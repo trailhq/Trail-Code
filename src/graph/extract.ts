@@ -95,6 +95,15 @@ export interface RawEdge {
   /** calls with viaMember: the receiver's resolved type name (from bindings /
    * self / this / Go receiver), when a confident local clue exists. */
   recvType?: string;
+  /** Python calls with viaMember: the receiver is a name bound by `import m` /
+   * `import m as x` / `from p import m`, so it names a MODULE, not a typed value.
+   * Holds the dotted module specifier (`util`, `pkg.sub`, or a relative `.sub`);
+   * resolve.ts maps it to a file and looks `name` up inside that file only. */
+  recvModule?: string;
+  /** With `recvModule` from a `from pkg import m` binding: `m` may be a name
+   * `pkg` itself defines rather than a submodule. Python's own order puts the
+   * attribute first, so resolve.ts drops the edge when `pkg` defines `name`. */
+  recvModuleOf?: { pkg: string; name: string };
   /** calls without viaMember: which kinds the bare-name match may resolve to.
    * Every other language's bare-name call is always a free function, so this
    * is absent for them (resolve.ts defaults to `["function"]`). R (Phase 4) is
@@ -325,6 +334,13 @@ const FUNCTION_VALUE_TYPES = new Set([
 
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
+/** What a Python import binds a local name to: a dotted module specifier, plus —
+ * for `from pkg import name` — the package it may instead be an attribute of. */
+export interface PyModuleBinding {
+  specifier: string;
+  of?: { pkg: string; name: string };
+}
+
 export interface WalkCtx {
   rel: string;
   source: string;
@@ -345,6 +361,9 @@ export interface WalkCtx {
   /** Java single-type imports: simple class name → fully qualified name. */
   javaImports: ReadonlyMap<string, string>;
   goLocals: ReadonlyMap<string, number>;
+  /** Python: local name → module it binds (`import m`, `import m as x`,
+   * `from p import m`). Empty for every other language. */
+  pyModules: ReadonlyMap<string, PyModuleBinding>;
   // R6 (Phase 2): which list we're inside while walking an `R6Class(...)` call's
   // arguments — set only for the direct span of a `public =`/`private =`/
   // `active =` `list(...)`'s own entries (see walk()'s special-cased `argument`
@@ -397,6 +416,7 @@ function extractTree(rel: string, source: string, lang: Language, root: SyntaxNo
   const tsClassRefs = lang === "typescript" || lang === "tsx" ? collectTsClassRefs(root, importedSymbols) : new Map<string, string>();
   const goImports = lang === "go" ? collectGoImports(root) : new Map<string, string>();
   const javaImports = lang === "java" ? collectJavaImports(root) : new Map<string, string>();
+  const pyModules = lang === "python" ? collectPyModules(root) : new Map<string, PyModuleBinding>();
   const rGenerics = lang === "r" ? collectRGenerics(root) : EMPTY_SET;
 
   const nodes: NodeV1[] = [
@@ -434,6 +454,7 @@ function extractTree(rel: string, source: string, lang: Language, root: SyntaxNo
     goImports,
     javaImports,
     goLocals: new Map(),
+    pyModules,
     rR6Access: null,
     rGenerics,
     rSuperClass: null,
@@ -665,6 +686,10 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
         (desc.kind === "function" || desc.kind === "method") && ctx.tsClassRefs.size > 0
           ? withoutDeclaredNames(ctx.tsClassRefs, node)
           : ctx.tsClassRefs,
+      pyModules:
+        ctx.lang === "python" && (desc.kind === "function" || desc.kind === "method")
+          ? withoutShadowedPyModules(ctx.pyModules, node)
+          : ctx.pyModules,
       // Reset on every new definition — this is a purely local marker for "we're
       // still inside THIS class-defining call's own public=/private=/active=
       // argument chain," not something that should leak into a nested definition
@@ -822,13 +847,16 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
         // A Java receiver that is a single-type import names where its class lives, so a
         // class imported from outside the repo is not matched to an in-repo one of the same name.
         const javaImport = ctx.lang === "java" && recvType === callee.receiver ? ctx.javaImports.get(recvType!) : undefined;
-        edges.push(
-          recvType
-            ? { ...callEdge, recvType, ...(javaImport ? { specifier: javaImport } : {}) }
-            : goPackage
-              ? { ...callEdge, specifier: goPackage }
-              : callEdge,
-        );
+        const pyModule = !recvType && callee.receiver ? ctx.pyModules.get(callee.receiver) : undefined;
+        if (recvType) edges.push({ ...callEdge, recvType, ...(javaImport ? { specifier: javaImport } : {}) });
+        else if (goPackage) edges.push({ ...callEdge, specifier: goPackage });
+        else if (pyModule)
+          edges.push({
+            ...callEdge,
+            recvModule: pyModule.specifier,
+            ...(pyModule.of ? { recvModuleOf: pyModule.of } : {}),
+          });
+        else edges.push(callEdge);
       }
     }
   } else if (ctx.lang === "php" && node.type === "use_declaration") {
@@ -1235,6 +1263,128 @@ function sameSyntaxNode(
   b: SyntaxNode | null | undefined,
 ): boolean {
   return !!a && !!b && a.tree === b.tree && a.id === b.id;
+}
+
+/**
+ * Python module bindings: `import util` / `import util as u` / `import a.b as x`
+ * bind a local name to a module, and `from pkg import sub` binds `sub` to the
+ * submodule `pkg.sub` when `pkg` does not itself define a `sub` (resolve.ts
+ * checks that, since only it can see other files). `import a.b` binds `a`, the
+ * top package. Wildcard imports bind nothing nameable.
+ */
+function collectPyModules(root: SyntaxNode): Map<string, PyModuleBinding> {
+  const out = new Map<string, PyModuleBinding>();
+  // One table serves the whole file, function-local imports included, so a name
+  // imported as two different things (`import json` here, `import ujson as json`
+  // there) cannot be attributed to either — it is dropped, not guessed.
+  const conflicted = new Set<string>();
+  const bind = (local: string, binding: PyModuleBinding): void => {
+    const prev = out.get(local);
+    if (prev && prev.specifier !== binding.specifier) conflicted.add(local);
+    out.set(local, binding);
+  };
+  const visit = (node: SyntaxNode): void => {
+    if (node.type === "import_statement") {
+      // Every named child is an imported module (`dotted_name`, or `aliased_import`
+      // for `as`); `import` itself is an anonymous token, comments are skipped.
+      for (const n of node.namedChildren) {
+        if (n.type === "aliased_import") {
+          const mod = n.childForFieldName("name")?.text;
+          const alias = n.childForFieldName("alias")?.text;
+          if (mod && alias) bind(alias, { specifier: mod });
+        } else if (n.type === "dotted_name") {
+          const top = n.text.split(".")[0];
+          bind(top, { specifier: top });
+        }
+      }
+      return;
+    }
+    if (node.type === "import_from_statement") {
+      const pkg = node.childForFieldName("module_name")?.text;
+      if (!pkg) return;
+      // The module (`pkg`, `.`, `.a`) is a `dotted_name` or `relative_import`
+      // BEFORE the `import` keyword, and the imported names are `dotted_name` /
+      // `aliased_import` nodes AFTER it. Filtering namedChildren by type alone
+      // would take `pkg` for a name, so only look past the keyword. Wildcards
+      // (`wildcard_import`) and comments match neither type below.
+      const keyword = node.children.findIndex((c) => c.type === "import");
+      if (keyword < 0) return;
+      for (const n of node.children.slice(keyword + 1)) {
+        if (n.type !== "dotted_name" && n.type !== "aliased_import") continue;
+        const imported = n.type === "aliased_import" ? n.childForFieldName("name") : n;
+        const alias = n.type === "aliased_import" ? n.childForFieldName("alias")?.text : undefined;
+        if (imported?.type !== "dotted_name" || imported.text.includes(".")) continue;
+        // `from . import x` → `.x`; `from .a import x` → `.a.x`.
+        const specifier = pkg.endsWith(".") ? `${pkg}${imported.text}` : `${pkg}.${imported.text}`;
+        bind(alias ?? imported.text, { specifier, of: { pkg, name: imported.text } });
+      }
+      return;
+    }
+    for (const child of node.namedChildren) visit(child);
+  };
+  visit(root);
+  for (const local of conflicted) out.delete(local);
+  return out;
+}
+
+/**
+ * A parameter, or a name assigned / bound by `for` / `with` / `as` inside a
+ * Python function, wins over a module binding of the same name there: `util.f()`
+ * is then a call on a local value, not on the module. Nested functions and
+ * classes are separate scopes and filter themselves.
+ */
+function withoutShadowedPyModules(
+  modules: ReadonlyMap<string, PyModuleBinding>,
+  definition: SyntaxNode,
+): ReadonlyMap<string, PyModuleBinding> {
+  if (modules.size === 0) return modules;
+  const shadowed = new Set<string>();
+  const bindTargets = (n: SyntaxNode | null): void => {
+    if (!n) return;
+    if (n.type === "identifier") shadowed.add(n.text);
+    else if (n.type === "pattern_list" || n.type === "tuple_pattern" || n.type === "list_pattern" || n.type === "list_splat_pattern")
+      for (const c of n.namedChildren) bindTargets(c);
+  };
+  const visit = (node: SyntaxNode): void => {
+    if (!sameSyntaxNode(node, definition) && (node.type === "function_definition" || node.type === "class_definition")) {
+      const name = node.childForFieldName("name");
+      if (name) shadowed.add(name.text);
+      return;
+    }
+    switch (node.type) {
+      case "identifier":
+        if (node.parent?.type === "parameters" || node.parent?.type === "lambda_parameters") shadowed.add(node.text);
+        break;
+      case "default_parameter":
+      case "typed_parameter":
+      case "typed_default_parameter":
+        bindTargets(node.childForFieldName("name") ?? node.namedChildren[0] ?? null);
+        break;
+      case "list_splat_pattern":
+      case "dictionary_splat_pattern":
+        bindTargets(node.namedChildren[0] ?? null);
+        break;
+      case "assignment":
+      case "augmented_assignment":
+      case "for_statement":
+      case "for_in_clause":
+        bindTargets(node.childForFieldName("left"));
+        break;
+      case "named_expression":
+        bindTargets(node.childForFieldName("name"));
+        break;
+      case "as_pattern":
+        {
+          const target = node.childForFieldName("alias");
+          bindTargets(target?.namedChildren[0] ?? target);
+        }
+        break;
+    }
+    for (const child of node.namedChildren) visit(child);
+  };
+  visit(definition);
+  if (![...shadowed].some((name) => modules.has(name))) return modules;
+  return new Map([...modules].filter(([local]) => !shadowed.has(local)));
 }
 
 /**
