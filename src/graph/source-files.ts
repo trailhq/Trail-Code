@@ -66,22 +66,33 @@ export function filterByOnlyDirs(
   });
 }
 
+/**
+ * When `repoFiles` is passed it must already carry the ignore-file filter
+ * (it comes from a walk that applied it) — `ignoreFiles` then applies only to
+ * the default walk. Callers doing their own enumeration pass one or the other,
+ * never both.
+ */
 export function listSourceFiles(
   root: string,
   outDir: string,
-  repoFiles: string[] = walkDir(root, readIncludeDirs(resolve(root)), {
-    followSubmodules: readFollowSubmodules(resolve(root)),
-    followNestedRepos: readFollowNestedRepos(resolve(root)),
-  }),
+  repoFiles?: string[],
   onlyDirs?: ReadonlySet<string>,
   extensions?: readonly string[],
+  ignoreFiles?: readonly string[],
 ): string[] {
   const selected = normalizeExtensions(extensions);
+  const files =
+    repoFiles ??
+    walkDir(root, readIncludeDirs(resolve(root)), {
+      followSubmodules: readFollowSubmodules(resolve(root)),
+      followNestedRepos: readFollowNestedRepos(resolve(root)),
+      ignoreFiles,
+    });
   // A file is a source file if a depth-tier grammar (languageOf), a breadth-tier
   // grammar (genericLangOf) or a container (containerLangOf) claims its extension.
   // All three must agree here or `build` and `check` would enumerate different sets.
   return filterByOnlyDirs(
-    repoFiles.filter(
+    files.filter(
       (f) =>
         !f.startsWith(outDir) &&
         (!selected || selected.includes(extname(f).toLowerCase())) &&
@@ -114,9 +125,10 @@ export function listSourceStats(
   repoFiles?: string[],
   onlyDirs?: ReadonlySet<string>,
   extensions?: readonly string[],
+  ignoreFiles?: readonly string[],
 ): SourceStat[] {
   const out: SourceStat[] = [];
-  for (const abs of listSourceFiles(root, outDir, repoFiles, onlyDirs, extensions)) {
+  for (const abs of listSourceFiles(root, outDir, repoFiles, onlyDirs, extensions, ignoreFiles)) {
     let s: { size: number; mtimeMs: number };
     try {
       s = statSync(abs);

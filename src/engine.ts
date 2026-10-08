@@ -37,6 +37,9 @@ export interface InitOptions {
   synthConcurrency?: number;
   /** Char budget of summary text one concept-synthesis call carries. Default 48_000. */
   synthBatchChars?: number;
+  /** Extra ignore files beyond the repo's own `.graftignore` / `.cursorignore`
+   * (`--ignore-file`), repo-relative or absolute. Additive. */
+  ignoreFiles?: string[];
   /** Progress callback for long builds. */
   onProgress?: (info: BuildProgress) => void;
 }
@@ -80,6 +83,7 @@ export class Graft {
       concurrency: opts.concurrency,
       synthConcurrency: opts.synthConcurrency,
       synthBatchChars: opts.synthBatchChars,
+      ignoreFiles: opts.ignoreFiles,
       model: this.modelLabel(),
       synthModel: this.synthModelLabel(),
       summarizer: this.summarizer(),
