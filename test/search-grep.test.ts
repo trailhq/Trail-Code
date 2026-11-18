@@ -356,3 +356,37 @@ test('formatGrepResult labels test-file groups [test] and lists them after produ
   assert.ok(!/service\.ts.*\[test\]/.test(out), 'the production file is not labelled');
   assert.ok(out.indexOf('NEEDLE in production') < out.indexOf('NEEDLE inside the test'), 'the test group is listed after production, even though it sorted first');
 });
+
+// Issue #816: parse failures ride the result and the answers blame the index,
+// not the pattern. An old graph without meta.parseFailed answers exactly as
+// before — the sentence must never appear from nothing.
+test('grepResult carries parseFailed; the notes say what was never searched (#816)', () => {
+  const repo = needleRepo();
+  const graph = loadBuiltGraph(repo);
+  graph.meta.parseFailed = [
+    { path: 'big/failed1.ts', error: 'big/failed1.ts: parse failed — c_sharp grammar threw: Aborted()' },
+    { path: 'big/failed2.ts', error: 'big/failed2.ts: parse failed — c_sharp grammar threw: Aborted()' },
+  ];
+  const r = grepGraph(graph, repo, 'NEEDLE');
+  assert.equal(r.parseFailed, 2, 'the count rides the result');
+
+  const hitText = formatGrepResult(r);
+  assert.match(hitText, /2 source files failed to parse and were not searched/);
+  assert.match(hitText, /use rg for exhaustive search/);
+
+  const zero = { ...r, totalHits: 0, groups: [] };
+  const note = zeroHitNote(zero);
+  assert.match(note, /no hits for "NEEDLE"/);
+  assert.match(note, /2 source files failed to parse and were not searched/);
+  assert.doesNotMatch(note, /All indexed code was searched/, 'that sentence is a lie when files failed');
+
+  // Adversarial: an old graph (no meta.parseFailed) must answer unchanged —
+  // no sentence from nothing, retry advice intact.
+  const old = loadBuiltGraph(repo);
+  delete old.meta.parseFailed;
+  const rOld = grepGraph(old, repo, 'NOPE_NOT_PRESENT');
+  assert.equal(rOld.parseFailed, 0);
+  const noteOld = zeroHitNote(rOld);
+  assert.doesNotMatch(noteOld, /failed to parse/);
+  assert.match(noteOld, /All indexed code was searched/);
+});
