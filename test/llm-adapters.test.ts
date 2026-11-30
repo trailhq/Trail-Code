@@ -311,6 +311,32 @@ test("openai: extraBody cannot overwrite the keys the adapter owns", async () =>
   assert.match(warnings[0], /model.*tool_choice.*stream|tool_choice/);
 });
 
+test("openai: extraBody never reaches the request's prototype", async () => {
+  const warnings: string[] = [];
+  const realWarn = console.warn;
+  console.warn = (...args: unknown[]) => void warnings.push(args.join(" "));
+  const { client, box } = fakeOpenAI(openAiResp());
+  // JSON.parse keeps "__proto__" as an own key, which is how GRAFT_LLM_EXTRA_BODY arrives.
+  const extraBody = JSON.parse('{"__proto__":{"polluted":true},"constructor":{"x":1},"prototype":{},"top_p":0.5}');
+  try {
+    await new OpenAIChatModel({ apiKey: "k", model: "m", client, extraBody }).create({
+      messages: [{ role: "user", content: "hi" }],
+    });
+  } finally {
+    console.warn = realWarn;
+  }
+
+  const params = box.params! as unknown as Record<string, unknown>;
+  assert.equal(Object.getPrototypeOf(params), Object.prototype, "prototype untouched");
+  assert.equal(params.polluted, undefined);
+  assert.equal(Object.hasOwn(params, "constructor"), false);
+  assert.equal(Object.hasOwn(params, "prototype"), false);
+  assert.equal(params.top_p, 0.5, "ordinary keys still get through");
+  assert.equal(({} as Record<string, unknown>).polluted, undefined, "Object.prototype untouched");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /__proto__.*constructor.*prototype/);
+});
+
 // --- Anthropic adapter ------------------------------------------------------
 
 function fakeAnthropic(resp: unknown) {
