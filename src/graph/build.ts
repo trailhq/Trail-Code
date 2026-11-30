@@ -153,6 +153,10 @@ export interface GraphBuildOptions {
    * set, only files under these prefixes are indexed; the list is recorded in the
    * fingerprint so the freshness probe enumerates the same set. */
   onlyDirs?: string[];
+  /** Extra ignore files beyond the repo's own `.graftignore` / `.cursorignore`
+   * (`--ignore-file`), repo-relative or absolute. Additive; the list is recorded
+   * in the fingerprint so the probe and the auto-refresh enumerate the same set. */
+  ignoreFiles?: string[];
   onProgress?: (info: {
     phase: "parse" | "enrich";
     index: number;
@@ -226,6 +230,7 @@ export async function buildGraph(
   const walked = walkDir(root, readIncludeDirs(root), {
     followSubmodules: readFollowSubmodules(root),
     followNestedRepos: readFollowNestedRepos(root),
+    ignoreFiles: opts.ignoreFiles,
   });
   const onlyDirs = opts.onlyDirs && opts.onlyDirs.length > 0 ? new Set(opts.onlyDirs) : undefined;
   const repoFiles = filterByOnlyDirs(walked, root, onlyDirs);
@@ -436,7 +441,7 @@ export async function buildGraph(
   // these source bytes." Nothing about the projections below — which is why it is
   // safe to write here, and why `graphOnly` builds (the query path, which stops
   // right after this line) are still recorded as fresh.
-  writeFingerprint(outDir, entries, opts.onlyDirs, extensions);
+  writeFingerprint(outDir, entries, opts.onlyDirs, extensions, opts.ignoreFiles);
 
   // Tier-2 passive surface: project the nodes into per-file markdown cards, and
   // refresh the INDEX roster. Pure projection — no LLM, no network.

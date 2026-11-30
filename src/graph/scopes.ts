@@ -129,7 +129,14 @@ interface Candidate {
 }
 
 /** Walk the tree (reusing `walkDir`'s persisted directory and submodule
- * choices) and find project-marker dirs. */
+ * choices) and find project-marker dirs.
+ *
+ * The default walk below is a trap: it does not pass `ignoreFiles`, so it
+ * applies none of the repo's `.graftignore` / `.cursorignore` / `--ignore-file`
+ * filters. `buildGraph` always passes its own already-filtered `repoFiles`, so
+ * the default is unreachable today — but a future caller that omits the
+ * argument would discover scopes from files the build deliberately excluded.
+ * Pass the pre-filtered list; do not rely on the default. */
 export function discoverScopes(
   root: string,
   repoFiles: string[] = walkDir(root, readIncludeDirs(resolve(root)), {
