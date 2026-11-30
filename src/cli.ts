@@ -212,7 +212,15 @@ program
       "a build's synthesis cache is keyed by this model, so switching it re-synthesizes",
   )
   .option("--api-key <key>", "provider API key (env GRAFT_API_KEY)")
-  .option("--base-url <url>", "OpenAI-compatible endpoint URL (env GRAFT_BASE_URL)");
+  .option("--base-url <url>", "OpenAI-compatible endpoint URL (env GRAFT_BASE_URL)")
+  .option(
+    "--reasoning-effort <level>",
+    "hidden-reasoning budget: none | minimal | low | medium | high (env GRAFT_REASONING_EFFORT)",
+  )
+  .option(
+    "--extra-body <json>",
+    "JSON object merged into the LLM request body, for gateway-specific params (env GRAFT_LLM_EXTRA_BODY)",
+  );
 
 interface GlobalOpts {
   dir?: string;
@@ -221,6 +229,8 @@ interface GlobalOpts {
   synthModel?: string;
   apiKey?: string;
   baseUrl?: string;
+  reasoningEffort?: string;
+  extraBody?: string;
 }
 
 /** Config drawn from the global CLI flags (env + defaults fill the rest). */
@@ -233,6 +243,8 @@ function cliConfig(): EngineConfig {
     synthModel: o.synthModel,
     apiKey: o.apiKey,
     baseUrl: o.baseUrl,
+    reasoningEffort: o.reasoningEffort as EngineConfig["reasoningEffort"],
+    extraBody: o.extraBody,
   };
 }
 
