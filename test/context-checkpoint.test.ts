@@ -94,3 +94,43 @@ test("a rerun re-summarizes nothing — resume is $0 for unchanged files", async
     rmDir(dir);
   }
 });
+
+function diskSynthBatchCount(dir: string): number {
+  const p = cachePath(dir);
+  if (!existsSync(p)) return 0;
+  const parsed = JSON.parse(readFileSync(p, "utf8")) as { synth?: Record<string, Record<string, unknown>> };
+  return Object.values(parsed.synth ?? {}).reduce((n, plan) => n + Object.keys(plan).length, 0);
+}
+
+test("phase-2 synthesis batches flush to disk mid-run, so a cut synthesis resumes", async () => {
+  const dir = fixture(4);
+  const prev = process.env.GRAFT_SUMMARY_CHECKPOINT_MS;
+  process.env.GRAFT_SUMMARY_CHECKPOINT_MS = "0"; // flush after every batch
+  const inner = new BracketSynthesizer();
+  let calls = 0;
+  let diskAtThird = -1;
+  const synthesizer = {
+    async synthesize(files: Parameters<BracketSynthesizer["synthesize"]>[0]) {
+      calls++;
+      // One file per batch (budget 1), run in order: by the 3rd call the first
+      // two batches must already be on disk.
+      if (calls === 3) diskAtThird = diskSynthBatchCount(dir);
+      return inner.synthesize(files);
+    },
+  };
+  try {
+    await buildContext(dir, {
+      model: "fake",
+      summarizer: new PassthroughSummarizer(),
+      synthesizer,
+      synthBatchChars: 1,
+      synthConcurrency: 1,
+    });
+    assert.equal(calls, 4);
+    assert.ok(diskAtThird >= 2, `expected ≥2 synthesis batches flushed before the 3rd, saw ${diskAtThird}`);
+  } finally {
+    if (prev === undefined) delete process.env.GRAFT_SUMMARY_CHECKPOINT_MS;
+    else process.env.GRAFT_SUMMARY_CHECKPOINT_MS = prev;
+    rmDir(dir);
+  }
+});

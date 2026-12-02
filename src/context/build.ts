@@ -346,6 +346,10 @@ export async function buildContext(dir: string, opts: BuildOptions): Promise<Bui
     }
     if (nodes.length > 0) budgetPlan[batch.key] = nodes;
     else delete budgetPlan[batch.key];
+    // Same throttled flush as phase 1: a run cut partway through synthesis (a
+    // deadline, a kill, a reboot) keeps the batches it finished. Batch keys hash
+    // only their own files, so the next run serves those batches from cache.
+    maybeFlush();
     gate.succeeded();
     return { nodes, cached: false, state: "ok" };
   }
