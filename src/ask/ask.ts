@@ -352,6 +352,15 @@ function findSubjectNodes(query: string, graph: GraphV1, inPrefix?: string): { n
  * caller falls through to `lexical()` silently, same as before this fix. */
 type StructuralOutcome = { result: AskResult } | { fallthroughNote: string } | null;
 
+const STALE_SUMMARY_MARKER = "(summary may be out of date) ";
+
+function snippetForNode(node: NodeV1): string {
+  const summary = node.summary?.split("\n")[0].trim();
+  if (summary !== undefined)
+    return node.summary_state === "stale" ? STALE_SUMMARY_MARKER + summary : summary;
+  return node.signature ?? "";
+}
+
 function fallthroughNoteFor(subject: string): string {
   return (
     `structural index: no entries for '${subject}' — showing lexical matches; ` +
@@ -385,7 +394,7 @@ function structural(query: string, graph: GraphV1, limit: number, inPrefix?: str
       kind: outgoing ? "callee" : "caller",
       title: node ? node.name : other, // unresolved import target → raw module string
       pointer: node ? `${node.path}:${node.span}` : other,
-      snippet: node?.summary?.split("\n")[0].trim() ?? node?.signature ?? "",
+      snippet: node ? snippetForNode(node) : "",
       relation: e.relation,
       score: 1,
     });
@@ -675,7 +684,7 @@ function lexical(
       kind: "symbol",
       title: `${n.name} · ${n.kind}`,
       pointer: n.kind === "file" ? n.path : `${n.path}:${n.span}`,
-      snippet: n.summary?.split("\n")[0].trim() ?? n.signature ?? "",
+      snippet: snippetForNode(n),
       score: hitScore,
       ...(scope === undefined ? {} : { scope }),
     };
@@ -1292,15 +1301,16 @@ function sliceSpan(root: string, path: string, from: number, to: number): string
 }
 
 /** Attach inlined source to every hit whose pointer is a real `path:span`.
- * Crux-first: when the graph carries an LLM-chosen crux for the hit's node and
- * `full` is off, inline that ≤8-line excerpt (with an escalation marker) rather
- * than the whole definition — most hits only need the decision point, and the
- * marker tells the agent exactly how to get the rest when this one doesn't. */
+ * Crux-first: when the graph carries a ready LLM-chosen crux for the hit's node
+ * and `full` is off, inline that ≤8-line excerpt (with an escalation marker)
+ * rather than the whole definition — most hits only need the decision point, and
+ * the marker tells the agent exactly how to get the rest when this one doesn't. */
 function inlineSource(root: string, hits: AskHit[], graph: GraphV1 | null, full: boolean): void {
   const cruxByPointer = new Map<string, string>();
   if (!full && graph) {
     for (const n of graph.nodes)
-      if (n.crux?.code) cruxByPointer.set(`${n.path}:${n.span}`, n.crux.code);
+      if (n.summary_state === "ready" && n.crux?.code)
+        cruxByPointer.set(`${n.path}:${n.span}`, n.crux.code);
   }
   for (const h of hits) {
     const s = parseSpan(h.pointer);
