@@ -631,6 +631,31 @@ function gitInit(dir: string): void {
   execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
 }
 
+test("ensureGitignored: preserves legacy rules and user edits in a tracked .gitignore", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ctxgi-"));
+  const path = join(dir, ".gitignore");
+  const warning = t.mock.method(console, "warn", () => {});
+  try {
+    gitInit(dir);
+    writeFileSync(path, "graft/\n", "utf8");
+    execFileSync("git", ["add", "--", ".gitignore"], { cwd: dir, stdio: "ignore" });
+    execFileSync("git", [
+      "-c", "user.name=Graft Test", "-c", "user.email=graft@example.com",
+      "-c", "commit.gpgsign=false", "commit", "-qm", "Add legacy ignore rule",
+    ], { cwd: dir, stdio: "ignore" });
+
+    ensureGitignored(dir, contextDirFor(dir));
+    assert.equal(readFileSync(path, "utf8"), "graft/\n");
+
+    writeFileSync(path, "graft/\nnode_modules/\n", "utf8");
+    ensureGitignored(dir, contextDirFor(dir));
+    assert.equal(readFileSync(path, "utf8"), "graft/\nnode_modules/\n");
+    assert.match(String(warning.mock.calls[0]?.arguments[0]), /replace `graft\/` with `\/graft\/`/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("ensureGitignored: leaves .gitignore alone when .git/info/exclude already ignores the graph dir", () => {
   const dir = mkdtempSync(join(tmpdir(), "ctxgi-"));
   try {
