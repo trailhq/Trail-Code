@@ -824,7 +824,7 @@ grouped(program.command("build"), GROUP.setup)
     if (process.env.GRAFT_NO_GITIGNORE) {
       console.log(`  ${rel}/ is a local cache: add it to your gitignore if you want it untracked.`);
     } else {
-      console.log(`  ${rel}/ is git-ignored (added automatically), a local cache; teammates run \`${cmd("graft build")}\` to get their own.`);
+      console.log(`  ${rel}/ is a local cache; teammates run \`${cmd("graft build")}\` to get their own.`);
     }
 
     // #127: a --deep run whose LLM calls failed used to print the same success
