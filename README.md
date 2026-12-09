@@ -21,7 +21,7 @@ Trail-code gives Claude Code, Cursor, Codex and other coding agents a map of you
   <a href="https://github.com/trailhq/Trail-Code"><img src="https://img.shields.io/github/stars/trailhq/Trail-Code?style=for-the-badge&logo=github&logoColor=white&label=Star%20on%20GitHub&color=FFC83D" /></a>
   <a href="https://trailhq.com/trail-code"><img src="https://img.shields.io/badge/website-trailhq.com/trail--code-E5484D?style=for-the-badge" /></a>
   <a href="https://discord.gg/zxmKweAA29"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white" /></a>
-  <a href="https://coffeehouse.trailhq.com/open?repo=trailhq/Trail-Code"><img src="https://coffeehouse.trailhq.workers.dev/rooms/545166aed89c16da24a1b092/badge/o2-4k3HUr9fUesu9If3wdw" alt="How many people are in this repo's coffeehouse room right now" /></a>
+  <a href="https://coffeehouse.trailhq.com/open?repo=trailhq/Trail-Code"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fcoffeehouse.trailhq.workers.dev%2Frooms%2F545166aed89c16da24a1b092%2Fbadge%2Fo2-4k3HUr9fUesu9If3wdw.json&style=for-the-badge" alt="How many people are in this repo's coffeehouse room right now" /></a>
   <a href="https://www.npmjs.com/package/@trailhq/trail-code"><img src="https://img.shields.io/npm/v/%40trailhq%2Ftrail-code?style=for-the-badge&logo=npm&logoColor=white&label=npm" /></a>
   <a href="https://www.npmjs.com/package/@trailhq/trail-code"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Ftrailhq.github.io%2FTrail-Code%2Fbadges%2Fnpm-downloads.json&style=for-the-badge&logo=npm&logoColor=white" /></a>
   <a href="https://nodejs.org"><img src="https://img.shields.io/node/v/%40trailhq%2Ftrail-code?style=for-the-badge&logo=nodedotjs&logoColor=white" /></a>
