@@ -264,10 +264,3 @@ export function writeExtractCache(outDir: string, cache: ExtractCache): boolean 
   }
 }
 
-/** Test seam: read, mutate, rewrite. Tests used to JSON.parse the cache file
- * directly; the format is now line-oriented and this keeps them format-agnostic. */
-export function rewriteExtractCacheForTest(outDir: string, mutate: (files: Record<string, ExtractEntry>) => void): void {
-  const c = readExtractCache(outDir);
-  mutate(c.files);
-  writeExtractCache(outDir, c);
-}

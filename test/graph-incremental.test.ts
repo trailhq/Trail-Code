@@ -11,7 +11,7 @@ import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { buildGraph } from "../src/graph/build.js";
-import { extractCachePath, extractorStamp, readExtractCache, rewriteExtractCacheForTest, stampDir, writeExtractCache } from "../src/graph/extract-cache.js";
+import { extractCachePath, extractorStamp, readExtractCache, stampDir, writeExtractCache } from "../src/graph/extract-cache.js";
 import { fingerprintPath, isClean, probeDrift, readFingerprint } from "../src/graph/fingerprint.js";
 import { readAskIndex } from "../src/ask/index-file.js";
 import { readGraph, wiringPath } from "../src/graph/write.js";
@@ -496,10 +496,9 @@ test("a build repairs an edit that leaves size and mtime untouched", async () =>
   // you for free, and it avoids `utimesSync`, whose float-seconds round-trip can't
   // reproduce an mtimeMs exactly.
   const now = statSync(file);
-  rewriteExtractCacheForTest(outOf(d), (files) => {
-    files["src/math.ts"].size = now.size;
-    files["src/math.ts"].mtimeMs = now.mtimeMs;
-  });
+  const cache = readExtractCache(outOf(d));
+  Object.assign(cache.files["src/math.ts"], { size: now.size, mtimeMs: now.mtimeMs });
+  writeExtractCache(outOf(d), cache);
 
   const r = await buildGraph(d);
   assert.equal(r.parsed, 1, "the file was re-parsed despite the identical stat");

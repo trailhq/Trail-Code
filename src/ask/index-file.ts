@@ -23,7 +23,7 @@ import { constants as bufferConstants } from "node:buffer";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { GraphV1 } from "../graph/types.js";
-import { forEachFileLine, forEachLine, openAtomic, type LineWalker } from "../util/json-stream.js";
+import { forEachFileLine, openAtomic } from "../util/json-stream.js";
 import { CACHE_DIR } from "../context/node-file.js";
 
 /** Words too common/short to carry query intent — dropped before scoring. */
@@ -173,7 +173,7 @@ export function writeAskIndex(outDir: string, graph: GraphV1): string {
 
   const outPath = askIndexPath(outDir);
   // Streamed one doc per line: still valid JSON for JSON.parse readers, but the
-  // newline at each doc boundary lets readAskIndexFromBuffer walk a file over
+  // newline at each doc boundary lets readAskIndex walk a file over
   // V8's string cap without ever holding it as one string. On a 65k-file repo
   // the one-shot string measured ~590 MB, over the ~512 MB cap. Key
   // order matches AskIndex (version, avgBodyLen, df, docCount, docs).
@@ -220,7 +220,7 @@ function validateAskIndex(raw: unknown): AskIndex | null {
 /** Read the ask sidecar. Returns null on a missing file, unparseable JSON, or a
  * shape {@link validateAskIndex} rejects — any of which means the caller should
  * fall back to live tokenization, never crash or trust bad data. A file over
- * V8's string cap is walked line by line ({@link readAskIndexFromBuffer});
+ * V8's string cap is read line by line;
  * `opts.maxStringLength` lets a test force that path. */
 export function readAskIndex(outDir: string, opts: ReadAskIndexOptions = {}): AskIndex | null {
   const path = askIndexPath(outDir);
@@ -228,8 +228,7 @@ export function readAskIndex(outDir: string, opts: ReadAskIndexOptions = {}): As
   try { size = statSync(path).size; } catch { return null; }
   const cap = opts.maxStringLength ?? bufferConstants.MAX_STRING_LENGTH;
   if (size > cap) {
-    // Chunked: past 2 GiB the file is too large for one Buffer, let alone a string.
-    try { return readAskIndexFromLines((fn) => forEachFileLine(path, fn)); } catch { return null; }
+    try { return readAskIndexLines(path); } catch { return null; }
   }
   let raw: unknown;
   try {
@@ -241,20 +240,16 @@ export function readAskIndex(outDir: string, opts: ReadAskIndexOptions = {}): As
 }
 
 /** Parse the line-per-doc shape `writeAskIndex` produces without ever holding
- * the whole file as one string. Null when the buffer is not in that shape or
+ * the whole file as one string. Null when the file is not in that shape or
  * fails {@link validateAskIndex}. */
-export function readAskIndexFromBuffer(buf: Buffer): AskIndex | null {
-  return readAskIndexFromLines((fn) => forEachLine(buf, fn));
-}
-
-function readAskIndexFromLines(eachLine: LineWalker): AskIndex | null {
+function readAskIndexLines(path: string): AskIndex | null {
   const DOCS_OPEN = ',"docs":[';
   const END = "]}";
   let head: Record<string, unknown> | null = null;
   const docs: AskIndexDoc[] = [];
   let closed = false;
   let bad = false;
-  eachLine((line, i) => {
+  forEachFileLine(path, (line, i) => {
     if (bad || closed) { if (line !== "") bad = true; return; }
     try {
       if (i === 0) {
