@@ -55,6 +55,16 @@ test("GRAFT_PARSE_WORKERS with an invalid value is rejected the same way", () =>
   }
 });
 
+test("--workers outranks GRAFT_PARSE_WORKERS, so the background sync's --workers 0 holds whatever .env says", () => {
+  const d = repo();
+  try {
+    const r = runCliCapture(["build", d, "--workers", "0"], { GRAFT_PARSE_WORKERS: "4abc" });
+    assert.equal(r.status, 0, `the env value was never read\nstderr: ${r.stderr}`);
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("--workers 0 and --workers auto are accepted", () => {
   const d = repo();
   try {

@@ -446,13 +446,9 @@ test("with no extractor identity, nothing is memoized — and 'unknown' is never
   for (const f of readdirSync(join(outOf(d), ".cache"))) {
     if (!f.endsWith(".json") && !f.endsWith(".ndjson")) continue;
     assert.ok(!f.includes("unknown"), `${f} is filed under the failure sentinel`);
-    if (f.endsWith(".ndjson")) {
-      // The extract memo is NDJSON — its extractor identity is on the header line, not
-      // parseable as whole-file JSON — so read it back through readExtractCache.
-      assert.notEqual(readExtractCache(outOf(d)).extractor, "unknown", `${f} stores the sentinel`);
-      continue;
-    }
-    const body = JSON.parse(readFileSync(join(outOf(d), ".cache", f), "utf8")) as { extractor?: string };
+    // The extract memo is NDJSON: its identity is on the header line.
+    const text = readFileSync(join(outOf(d), ".cache", f), "utf8");
+    const body = JSON.parse(f.endsWith(".ndjson") ? text.slice(0, text.indexOf("\n")) : text) as { extractor?: string };
     if (body.extractor !== undefined) assert.notEqual(body.extractor, "unknown", `${f} stores the sentinel`);
   }
   assert.equal(stampDir(mkdtempSync(join(tmpdir(), "graft-empty-")), ".js"), null, "an empty dir has no identity");
