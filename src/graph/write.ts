@@ -11,7 +11,7 @@
 import { constants as bufferConstants } from "node:buffer";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { forEachFileLine, forEachLine, openAtomic, type LineWalker } from "../util/json-stream.js";
+import { forEachFileLine, openAtomic } from "../util/json-stream.js";
 import type { EdgeV1, GraphV1, NodeV1 } from "./types.js";
 
 /** Hidden subdir under the context dir that holds machine-only graph artifacts. */
@@ -28,16 +28,14 @@ export interface ReadGraphOptions { maxStringLength?: number }
 /**
  * Read an existing wiring graph for use as the Tier-2 cache. Returns null when the
  * file is absent or unparseable (a fresh build, or a corrupt file we'll replace).
- * A file over V8's string cap is walked line by line ({@link readGraphFromBuffer})
- * instead of read as one string; `opts.maxStringLength` lets a test force that path.
+ * A file over V8's string cap is read line by line instead of as one string; `opts.maxStringLength` lets a test force that path.
  */
 export function readGraph(path: string, opts: ReadGraphOptions = {}): GraphV1 | null {
   let size: number;
   try { size = statSync(path).size; } catch { return null; }
   const cap = opts.maxStringLength ?? bufferConstants.MAX_STRING_LENGTH;
   if (size > cap) {
-    // Chunked: past 2 GiB the file is too large for one Buffer, let alone a string.
-    try { return readGraphFromLines((fn) => forEachFileLine(path, fn)); } catch { return null; }
+    try { return readGraphLines(path); } catch { return null; }
   }
   try {
     return JSON.parse(readFileSync(path, "utf8")) as GraphV1;
@@ -58,12 +56,8 @@ export function asciiJson(json: string): string {
 }
 
 /** Parse the line-per-element shape `writeGraph` produces without ever holding
- * the whole file as one string. Null when the buffer is not in that shape. */
-export function readGraphFromBuffer(buf: Buffer): GraphV1 | null {
-  return readGraphFromLines((fn) => forEachLine(buf, fn));
-}
-
-function readGraphFromLines(eachLine: LineWalker): GraphV1 | null {
+ * the whole file as one string. Null when the file is not in that shape. */
+function readGraphLines(path: string): GraphV1 | null {
   const NODES_OPEN = ',"nodes":[';
   const EDGES_OPEN = '],"edges":[';
   const END = "]}";
@@ -73,15 +67,10 @@ function readGraphFromLines(eachLine: LineWalker): GraphV1 | null {
   let target: NodeV1[] | EdgeV1[] | null = null;
   let closed = false;
   let bad = false;
-  eachLine((line, i) => {
+  forEachFileLine(path, (line, i) => {
     if (bad || closed) { if (line !== "") bad = true; return; }
     try {
       if (i === 0) {
-        // Parse the whole header object (as readAskIndexFromBuffer does) rather than
-        // slicing `meta` out by fixed offsets: strip the trailing `,"nodes":[`, close
-        // the object, and JSON.parse it. This tolerates any top-level key that precedes
-        // `nodes` — not just `meta` — so a future header field round-trips instead of
-        // failing a slice that assumed `meta` was the only key before `nodes`.
         if (!line.startsWith('{"meta":') || !line.endsWith(NODES_OPEN)) { bad = true; return; }
         head = JSON.parse(line.slice(0, -NODES_OPEN.length) + "}") as Record<string, unknown>;
         target = nodes;
@@ -96,12 +85,8 @@ function readGraphFromLines(eachLine: LineWalker): GraphV1 | null {
       bad = true;
     }
   });
-  if (bad || !closed || head === null) return null;
-  const { meta, ...rest } = head as Record<string, unknown>;
-  if (meta === undefined || meta === null) return null;
-  // Spread any other top-level header keys (there are none today) alongside meta so
-  // the reader stays forward-compatible with whatever writeGraph writes next.
-  return { ...rest, meta, nodes, edges } as GraphV1;
+  if (bad || !closed || head === null || !(head as Record<string, unknown>).meta) return null;
+  return { ...(head as Record<string, unknown>), nodes, edges } as GraphV1;
 }
 
 export function writeGraph(graph: GraphV1, outDir: string): string {
@@ -110,7 +95,7 @@ export function writeGraph(graph: GraphV1, outDir: string): string {
   const path = wiringPath(outDir);
   // Streamed, one element per line: still valid JSON for every JSON.parse reader
   // (viz/serve, the viewer, fixtures, old grafts), but a newline at each element
-  // boundary lets readGraphFromBuffer walk a file over V8's string cap without
+  // boundary lets readGraph walk a file over V8's string cap without
   // ever holding it as one string. Compact within a line: pretty-printing was
   // ~30% of the bytes for a file only machines read (graft/ is gitignored by
   // default), and on a 65k-file repo it was the difference between a wiring.json

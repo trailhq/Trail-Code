@@ -1,15 +1,15 @@
 import { join } from 'node:path';
 import type { GraphV1 } from '../graph/types.js';
 import { readWorkspace } from '../graph/workspace.js';
-import { readGraph, wiringPath, type ReadGraphOptions } from '../graph/write.js';
+import { readGraph, wiringPath } from '../graph/write.js';
 import type { Stats } from './state.js';
 import { resolveContextDir } from '../util/state.js';
 
 /** The project's wiring graph, or null when it is missing or unreadable. Through
  * `readGraph`, so a graph over V8's string cap still reads (the statusline, the
- * hooks and the background sync all start here); `opts` lets a test force that. */
-export function readWiring(projectDir: string, opts: ReadGraphOptions = {}): GraphV1 | null {
-  return readGraph(wiringPath(resolveContextDir(projectDir)), opts);
+ * hooks and the background sync all start here). */
+export function readWiring(projectDir: string): GraphV1 | null {
+  return readGraph(wiringPath(resolveContextDir(projectDir)));
 }
 
 export function computeStats(

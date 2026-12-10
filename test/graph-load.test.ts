@@ -41,8 +41,7 @@ function fixtureDir(): string {
   return mkdtempSync(join(tmpdir(), "graft-load-"));
 }
 
-/** A well-formed GraphV1 for these fixtures: the version lives under `meta`, never
- * as a stray top-level key (which `writeGraph` now rejects). */
+/** A well-formed GraphV1 for these fixtures. */
 function graphOf(nodes: NodeV1[]): GraphV1 {
   return { meta: { version: 1, nodeCount: nodes.length, edgeCount: 0, languages: [] }, nodes, edges: [] };
 }

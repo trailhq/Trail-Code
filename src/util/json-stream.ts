@@ -1,5 +1,5 @@
 /**
- * Streamed, atomic file writes and line iteration over a Buffer.
+ * Streamed, atomic file writes and line iteration over a file.
  *
  * Every graft artifact used to be one `JSON.stringify` and one `JSON.parse`.
  * V8 caps a string at ~512 MiB (`buffer.constants.MAX_STRING_LENGTH`); a
@@ -74,29 +74,12 @@ function decodeLine(buf: Buffer, start: number, end: number): string {
   return buf.toString("utf8", start, end);
 }
 
-/** Feeds `fn` each line of some source, in order: {@link forEachLine} over a
- * Buffer, {@link forEachFileLine} over a file. */
-export type LineWalker = (fn: (line: string, index: number) => void) => void;
-
-/** Call `fn` for each line of `buf`. A trailing line without "\n" is still a line;
- * an empty buffer yields none. Each line is decoded on its own, so the Buffer may
- * be larger than any string V8 can hold. */
-export function forEachLine(buf: Buffer, fn: (line: string, index: number) => void): void {
-  let start = 0;
-  let index = 0;
-  while (start < buf.length) {
-    let end = buf.indexOf(0x0a, start);
-    if (end === -1) end = buf.length;
-    fn(decodeLine(buf, start, end), index++);
-    start = end + 1;
-  }
-}
-
 const LINE_CHUNK_BYTES = 32 * 1024 * 1024;
 
-/** {@link forEachLine} over a file, read `chunkBytes` at a time: the file is never
- * one Buffer either, so it may exceed Node's 2 GiB `readFileSync` limit
- * (`ERR_FS_FILE_TOO_LARGE`). A line split across chunks is carried over and
+/** Call `fn` for each line of the file at `path`. A trailing line without "\n" is
+ * still a line; an empty file yields none. Each line is decoded on its own, and the
+ * file is read `chunkBytes` at a time, so it may be larger than any string V8 can
+ * hold and than Node's 2 GiB `readFileSync` limit (`ERR_FS_FILE_TOO_LARGE`). A line split across chunks is carried over and
  * joined before it is decoded, so a multibyte character is never cut. */
 export function forEachFileLine(
   path: string,

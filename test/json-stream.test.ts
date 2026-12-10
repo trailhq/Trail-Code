@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { forEachFileLine, forEachLine, openAtomic } from "../src/util/json-stream.js";
+import { forEachFileLine, openAtomic } from "../src/util/json-stream.js";
 
 test("openAtomic: nothing is visible at the target until commit, and the temp file is gone after", () => {
   const d = mkdtempSync(join(tmpdir(), "graft-atomic-"));
@@ -26,7 +26,7 @@ test("openAtomic: abort leaves no file", () => {
   assert.deepEqual(readdirSync(d), []);
 });
 
-test("openAtomic: a multi-megabyte chunk is written whole (short-write loop)", () => {
+test("openAtomic: a multi-megabyte chunk ending in multibyte text is written whole", () => {
   const d = mkdtempSync(join(tmpdir(), "graft-atomic-"));
   const p = join(d, "big.txt");
   const chunk = "x".repeat(8 * 1024 * 1024) + "é\n"; // multibyte tail catches byte/char confusion
@@ -34,24 +34,6 @@ test("openAtomic: a multi-megabyte chunk is written whole (short-write loop)", (
   w.write(chunk);
   w.commit();
   assert.equal(readFileSync(p, "utf8"), chunk);
-});
-
-test("forEachLine: splits on newline, handles a missing trailing newline, and decodes UTF-8 per line", () => {
-  const seen: [string, number][] = [];
-  forEachLine(Buffer.from("a\n{\"k\":\"é\"}\n\nlast"), (l, i) => seen.push([l, i]));
-  assert.deepEqual(seen, [["a", 0], ["{\"k\":\"é\"}", 1], ["", 2], ["last", 3]]);
-});
-
-test("forEachLine: an empty buffer yields nothing", () => {
-  let n = 0;
-  forEachLine(Buffer.alloc(0), () => n++);
-  assert.equal(n, 0);
-});
-
-test("forEachLine: a CRLF line ending is stripped like LF", () => {
-  const seen: string[] = [];
-  forEachLine(Buffer.from("a\r\nb\r\n"), (l) => seen.push(l));
-  assert.deepEqual(seen, ["a", "b"]);
 });
 
 test("forEachFileLine: lines straddling every chunk boundary come out whole, multibyte UTF-8 and CRLF included", () => {
