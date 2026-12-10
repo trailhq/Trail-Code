@@ -23,7 +23,7 @@ export function wiringPath(outDir: string): string {
   return join(outDir, GRAPH_DIR, GRAPH_FILE);
 }
 
-export interface ReadGraphOptions { maxStringLength?: number }
+interface ReadGraphOptions { maxStringLength?: number }
 
 /**
  * Read an existing wiring graph for use as the Tier-2 cache. Returns null when the

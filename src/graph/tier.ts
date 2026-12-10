@@ -2,8 +2,7 @@
  * Tier dispatch: which extractor parses a file, and the grammar warm-up a
  * synchronous parse loop needs first. Shared by `buildGraph`, `extractOne` (in
  * thread and in a parser child), `checkGraph` and the edit-overlap check, so a
- * tier one of them extracts can never be one another can't see. Re-exported from
- * `build.ts`, its original home.
+ * tier one of them extracts can never be one another can't see.
  */
 import { languageLabelOf, languageOf, type Language } from "./extract.js";
 import { fallbackLangOf, genericLangOf, warmGenericGrammars, type GenericLang } from "./generic.js";
@@ -42,7 +41,7 @@ export function tierOf(path: string): FileTier {
 
 /** The language a person is shown for a file: its display label (`.mjs` is
  * "javascript"), else the container or breadth grammar that parses it. */
-export function labelOf(path: string, t: FileTier = tierOf(path)): string {
+export function labelOf(path: string, t: FileTier): string {
   return languageLabelOf(path) ?? t.container?.name ?? t.generic?.name ?? "unknown";
 }
 

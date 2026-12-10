@@ -209,7 +209,6 @@ export function runParsePool(
         outstanding--;
       }
       settleParked(succeeded === 0);
-      if (outstanding === 0) finish();
     };
     /** No queued work and no child holds a job: the pool has drained. Settle any
      * parked jobs (poisoned files if the pool ever worked, environmental if not),
