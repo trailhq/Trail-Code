@@ -18,10 +18,10 @@ import { availableParallelism } from "node:os";
 import { basename, dirname, resolve } from "node:path";
 import { walkDir } from "../ingest/fs.js";
 import { contextDirFor, ensureGitignored, ensureSearchable } from "../context/node-file.js";
-import { languageLabelOf, type Language, type RawEdge } from "./extract.js";
+import { type Language, type RawEdge } from "./extract.js";
 import { depthReady, missingDepthPackages } from "./depth-parser.js";
 import type { NativeFallback } from "./native.js";
-import { grammarsFor, tierOf, warmGrammars } from "./tier.js";
+import { grammarsFor, labelOf, tierOf, warmGrammars } from "./tier.js";
 import { contentHash } from "../util/id.js";
 import { relPosix } from "../util/paths.js";
 import { readSourceFile } from "../util/source.js";
@@ -225,20 +225,17 @@ export async function buildGraph(
   const fellBack = new Set<Language>();
   const fellBackLabels = new Set<string>();
 
-  const labelOf = (abs: string): string => {
-    const t = tierOf(abs);
-    return languageLabelOf(abs) ?? t.container?.name ?? t.generic?.name ?? "unknown";
-  };
   const applyResult = (f: SourceStat, r: ExtractOneResult): void => {
     const rel = f.rel;
     // Stand-in bookkeeping is a pure function of the path and of which grammars
     // loaded, so it is recorded here, for every file however it was extracted.
-    const { container, fellBack: standIn } = tierOf(f.abs);
+    const tier = tierOf(f.abs);
+    const { container, fellBack: standIn } = tier;
     // A .vue file's embedded script falls back the same way its language does.
     const inner = container && !depthReady(container.inner) ? container.inner : null;
     if (standIn) {
       fellBack.add(standIn);
-      fellBackLabels.add(labelOf(f.abs));
+      fellBackLabels.add(labelOf(f.abs, tier));
     }
     if (inner) {
       fellBack.add(inner);
@@ -251,7 +248,7 @@ export async function buildGraph(
         reused++;
         nodes.push(...cached.nodes);
         rawEdges.push(...cached.rawEdges);
-        langs.add(labelOf(f.abs));
+        langs.add(labelOf(f.abs, tier));
         return;
       }
       case "skipped":

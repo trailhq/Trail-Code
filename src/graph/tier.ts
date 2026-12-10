@@ -5,7 +5,7 @@
  * tier one of them extracts can never be one another can't see. Re-exported from
  * `build.ts`, its original home.
  */
-import { languageOf, type Language } from "./extract.js";
+import { languageLabelOf, languageOf, type Language } from "./extract.js";
 import { fallbackLangOf, genericLangOf, warmGenericGrammars, type GenericLang } from "./generic.js";
 import { containerLangOf, warmContainerGrammars, type ContainerLang } from "./container.js";
 import { depthReady, warmDepthGrammars } from "./depth-parser.js";
@@ -38,6 +38,12 @@ export function tierOf(path: string): FileTier {
   const container = containerLangOf(path);
   if (container) return { lang: null, container, generic: null, fellBack: null };
   return { lang: null, container: null, generic: genericLangOf(path), fellBack: null };
+}
+
+/** The language a person is shown for a file: its display label (`.mjs` is
+ * "javascript"), else the container or breadth grammar that parses it. */
+export function labelOf(path: string, t: FileTier = tierOf(path)): string {
+  return languageLabelOf(path) ?? t.container?.name ?? t.generic?.name ?? "unknown";
 }
 
 /** The grammars a set of files needs, by name: what {@link warmGrammars} loads.
