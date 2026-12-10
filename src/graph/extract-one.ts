@@ -9,7 +9,7 @@ import { extractFile } from "./extract.js";
 import { extractGeneric, fallbackLangOf } from "./generic.js";
 import { extractContainer } from "./container.js";
 import { depthReady } from "./depth-parser.js";
-import { labelOf, tierOf } from "./tier.js";
+import { tierOf } from "./tier.js";
 import { contentHash } from "../util/id.js";
 import { readSourceFile } from "../util/source.js";
 import type { ExtractEntry } from "./extract-cache.js";
@@ -18,7 +18,7 @@ import type { SourceStat } from "./source-files.js";
 export type ExtractOneResult =
   | { kind: "reused"; hash: string }
   | { kind: "skipped"; entry: ExtractEntry }
-  | { kind: "parsed"; entry: ExtractEntry; label: string }
+  | { kind: "parsed"; entry: ExtractEntry }
   | { kind: "error"; entry: ExtractEntry; message: string };
 
 /** What the extraction cache remembers about a file's last successful parse. */
@@ -32,9 +32,7 @@ export interface PriorParse {
  * is nothing to reuse, including a cached failure, which is always parsed again. */
 export function extractOne(f: SourceStat, prior: PriorParse | null): ExtractOneResult {
   const rel = f.rel;
-  const tier = tierOf(f.abs);
-  const { lang, container, generic, fellBack: standIn } = tier;
-  const label = labelOf(f.abs, tier);
+  const { lang, container, generic, fellBack: standIn } = tierOf(f.abs);
   // A .vue file's embedded script falls back the same way its language does.
   const inner = container && !depthReady(container.inner) ? container.inner : null;
   // Which stand-in parses this file, if one does. A cached parse is replayed only
@@ -68,7 +66,7 @@ export function extractOne(f: SourceStat, prior: PriorParse | null): ExtractOneR
       : container
         ? extractContainer(rel, source, container)
         : extractGeneric(rel, source, generic!.name);
-    return { kind: "parsed", label, entry: { size: f.size, mtimeMs: f.mtimeMs, hash, nodes, rawEdges, ...(via ? { via } : {}) } };
+    return { kind: "parsed", entry: { size: f.size, mtimeMs: f.mtimeMs, hash, nodes, rawEdges, ...(via ? { via } : {}) } };
   } catch (err) {
     const message = `${rel}: parse failed — ${err instanceof Error ? err.message : String(err)}`;
     return { kind: "error", message, entry: { size: f.size, mtimeMs: f.mtimeMs, hash, nodes: [], rawEdges: [], error: message, ...(via ? { via } : {}) } };

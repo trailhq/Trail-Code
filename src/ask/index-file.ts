@@ -195,7 +195,7 @@ export function writeAskIndex(outDir: string, graph: GraphV1): string {
   return outPath;
 }
 
-export interface ReadAskIndexOptions { maxStringLength?: number }
+interface ReadAskIndexOptions { maxStringLength?: number }
 
 /** Validate the shape of a parsed sidecar. Returns null on an unrecognized shape,
  * an unknown `version`, or a `docCount` that doesn't match the number of docs

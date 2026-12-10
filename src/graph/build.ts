@@ -49,7 +49,6 @@ import type { CruxSummarizer } from "../ai/crux.js";
 
 export { listSourceFiles } from "./source-files.js";
 
-export { tierOf, warmGrammarsFor, type FileTier } from "./tier.js";
 
 /** Minimum non-file node count for a discovered sub-scope to stand on its own
  * (over-split guard 3). A scope with fewer nodes than this is folded into the
@@ -231,11 +230,12 @@ export async function buildGraph(
     // loaded, so it is recorded here, for every file however it was extracted.
     const tier = tierOf(f.abs);
     const { container, fellBack: standIn } = tier;
+    const label = labelOf(f.abs, tier);
     // A .vue file's embedded script falls back the same way its language does.
     const inner = container && !depthReady(container.inner) ? container.inner : null;
     if (standIn) {
       fellBack.add(standIn);
-      fellBackLabels.add(labelOf(f.abs, tier));
+      fellBackLabels.add(label);
     }
     if (inner) {
       fellBack.add(inner);
@@ -248,7 +248,7 @@ export async function buildGraph(
         reused++;
         nodes.push(...cached.nodes);
         rawEdges.push(...cached.rawEdges);
-        langs.add(labelOf(f.abs, tier));
+        langs.add(label);
         return;
       }
       case "skipped":
@@ -260,7 +260,7 @@ export async function buildGraph(
         entries[rel] = r.entry;
         nodes.push(...r.entry.nodes);
         rawEdges.push(...r.entry.rawEdges);
-        langs.add(r.label);
+        langs.add(label);
         return;
       case "error":
         parsed++;
@@ -285,7 +285,7 @@ export async function buildGraph(
     ? poolSize(files.length)
     : Math.min(Math.max(0, Math.floor(opts.parseWorkers ?? 0)), availableParallelism(), files.length);
   let poolFallback = false;
-  if (workers > 0 && files.length > 0) {
+  if (workers > 0) {
     let done = 0;
     const results = await runParsePool(files, cachedOf, grammars, {
       workers,

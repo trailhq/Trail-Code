@@ -10,7 +10,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { tierOf, warmGrammarsFor } from "../graph/build.js";
+import { tierOf, warmGrammarsFor } from "../graph/tier.js";
 import { extractContainer } from "../graph/container.js";
 import { extractFile } from "../graph/extract.js";
 import { extractGeneric } from "../graph/generic.js";
