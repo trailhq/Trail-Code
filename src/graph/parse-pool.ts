@@ -56,7 +56,7 @@ export interface PoolOptions {
 
 /** `dist/graph/parse-worker.js`, or the `.ts` next to it when run from a checkout
  * under tsx (fork inherits `--import tsx` through execArgv). */
-export function parseWorkerEntry(): string {
+function parseWorkerEntry(): string {
   const js = fileURLToPath(new URL("./parse-worker.js", import.meta.url));
   if (existsSync(js)) return js;
   const ts = js.replace(/\.js$/, ".ts");
@@ -67,7 +67,7 @@ export function parseWorkerEntry(): string {
  * swapping: free, speculative and inactive pages, the measure psutil and Zabbix
  * use for "available" on macOS. Null when the page size or the free or inactive
  * count is missing, so the caller falls back instead of trusting a partial read. */
-export function parseVmStatAvailable(text: string): number | null {
+function parseVmStatAvailable(text: string): number | null {
   const page = /page size of (\d+) bytes/.exec(text);
   const count = (label: string): number | null => {
     const m = new RegExp(`^Pages ${label}:\\s+(\\d+)\\.`, "m").exec(text);
@@ -98,26 +98,17 @@ export function availableMemory(
   return fallback();
 }
 
-/** Children to fork for `files` files. 0 means in-thread, and 0 is the answer
- * unless `GRAFT_PARSE_WORKERS` says otherwise: `N` forces N, `auto` picks
- * `min(cores - 1, available memory / 300 MB, files / 200)` (see
- * {@link availableMemory}), anything else is in-thread. */
+/** Children `auto` forks for `files` files: `min(cores - 1, available memory /
+ * 300 MB, files / 200)` (see {@link availableMemory}), or 0 (in-thread) under
+ * two children or {@link PARSE_POOL_MIN_FILES} files. */
 export function poolSize(
   files: number,
-  env: NodeJS.ProcessEnv = process.env,
   cores = availableParallelism(),
   freeBytes?: number,
 ): number {
-  const v = (env.GRAFT_PARSE_WORKERS ?? "").trim();
-  if (v === "") return 0;
-  if (v !== "auto") {
-    const n = Number.parseInt(v, 10);
-    return Number.isFinite(n) && n >= 0 && String(n) === v ? n : 0;
-  }
   if (files < PARSE_POOL_MIN_FILES) return 0;
   const byCores = cores - 1;
-  // Read only now: `auto` is the one answer that depends on it, and on macOS the
-  // read is a `vm_stat` process.
+  // Read only past the file floor: on macOS the read is a `vm_stat` process.
   const byMemory = Math.floor((freeBytes ?? availableMemory()) / BYTES_PER_CHILD);
   const byWork = Math.ceil(files / FILES_PER_CHILD);
   const n = Math.min(byCores, byMemory, byWork);
@@ -148,7 +139,7 @@ export function runParsePool(
   // Retirements (a poisoned WASM runtime) are replaced free up to this many; past
   // it each costs a respawn credit, so a grammar that aborts on a common construct
   // ends in the in-thread fallback instead of a fork per file.
-  const freeRetirements = Math.max(1, opts.workers) * 4;
+  const freeRetirements = opts.workers * 4;
   let retirements = 0;
   const children = new Set<ChildProcess>();
   // Jobs that killed MAX_ATTEMPTS children: held here until the pool settles, when
@@ -375,6 +366,6 @@ export function runParsePool(
       if (!post(child, init)) onGone(null, null);
     };
 
-    for (let i = 0; i < Math.max(1, opts.workers) && !settled; i++) spawn();
+    for (let i = 0; i < opts.workers && !settled; i++) spawn();
   });
 }

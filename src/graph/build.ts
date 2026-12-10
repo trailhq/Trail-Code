@@ -285,7 +285,7 @@ export async function buildGraph(
   // An explicit count is honoured up to the cores and one child per file: more
   // children than either only costs warm-ups (`auto` has its own, tighter, bounds).
   const workers = opts.parseWorkers === "auto"
-    ? poolSize(files.length, { GRAFT_PARSE_WORKERS: "auto" })
+    ? poolSize(files.length)
     : Math.min(Math.max(0, Math.floor(opts.parseWorkers ?? 0)), availableParallelism(), files.length);
   let poolFallback = false;
   if (workers > 0 && files.length > 0) {
