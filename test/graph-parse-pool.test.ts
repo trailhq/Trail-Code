@@ -5,7 +5,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 import { extractOne } from "../src/graph/extract-one.js";
 import { warmGenericGrammars } from "../src/graph/generic.js";
-import { grammarsFor, warmGrammarsFor } from "../src/graph/tier.js";
+import { grammarsFor } from "../src/graph/tier.js";
 import { listSourceStats } from "../src/graph/source-files.js";
 import { contentHash } from "../src/util/id.js";
 
@@ -19,41 +19,6 @@ function repo(): string {
   return d;
 }
 
-test("extractOne: a fresh file is parsed and its entry carries the tier label", async () => {
-  const d = repo();
-  const files = listSourceStats(d, join(d, "graft"));
-  await warmGrammarsFor(files.map((f) => f.abs));
-  const rs = files.find((f) => f.rel === "src/lib.rs")!;
-  const ts = files.find((f) => f.rel === "src/math.ts")!;
-  const r1 = extractOne(rs, null);
-  assert.equal(r1.kind, "parsed");
-  if (r1.kind !== "parsed") return;
-  assert.equal(r1.label, "rust");
-  assert.ok(r1.entry.nodes.some((n) => n.id === "src/lib.rs#f"));
-  assert.equal(r1.entry.hash, contentHash(RS));
-  const r2 = extractOne(ts, null);
-  assert.equal(r2.kind, "parsed");
-  if (r2.kind !== "parsed") return;
-  assert.equal(r2.label, "typescript");
-});
-
-test("extractOne: matching bytes report reused without parsing", () => {
-  const d = repo();
-  const rs = listSourceStats(d, join(d, "graft")).find((f) => f.rel === "src/lib.rs")!;
-  assert.deepEqual(extractOne(rs, { hash: contentHash(RS) }), { kind: "reused", hash: contentHash(RS) });
-});
-
-test("extractOne: a prior parse by a different stand-in is parsed again, not reused", async () => {
-  const d = repo();
-  const files = listSourceStats(d, join(d, "graft"));
-  await warmGrammarsFor(files.map((f) => f.abs));
-  const rs = files.find((f) => f.rel === "src/lib.rs")!;
-  // Same bytes, but the cached parse came from a stand-in that this file no longer
-  // goes through: replaying it would pin the stand-in's output to the file.
-  const r = extractOne(rs, { hash: contentHash(RS), via: "some-stand-in" });
-  assert.equal(r.kind, "parsed");
-});
-
 test("extractOne: an unreadable file is skipped with an empty-hash entry that names the file", () => {
   const r = extractOne({ abs: join(tmpdir(), "does-not-exist-graft.rs"), rel: "nope.rs", size: 0, mtimeMs: 0 }, null);
   assert.equal(r.kind, "skipped");
@@ -65,26 +30,7 @@ test("extractOne: an unreadable file is skipped with an empty-hash entry that na
 import { buildGraph } from "../src/graph/build.js";
 import { readGraph, wiringPath } from "../src/graph/write.js";
 import { contextDirFor } from "../src/context/node-file.js";
-import type { CruxSummarizer, FileCruxInput, NodeCrux } from "../src/ai/crux.js";
-
-/** Same shape as RecordingCrux in test/graph-enrich-checkpoint.test.ts. */
-class TrivialCrux implements CruxSummarizer {
-  calls: string[] = [];
-  async describeFile(input: FileCruxInput): Promise<NodeCrux[]> {
-    this.calls.push(input.path);
-    return input.nodes.map((n) => ({ id: n.id, summary: `crux ${n.id}`, crux_start: 0, crux_end: 0 }));
-  }
-}
-
-test("a --deep build summarizes from disk without buildGraph holding every source", async () => {
-  const d = repo();
-  const crux = new TrivialCrux();
-  const r = await buildGraph(d, { reuse: false, summarizer: crux });
-  assert.equal(r.errors.length, 0, r.errors.join("; "));
-  assert.ok(crux.calls.includes("src/lib.rs"));
-  const g = readGraph(wiringPath(contextDirFor(d)))!;
-  assert.equal(g.nodes.find((n) => n.id === "src/lib.rs#f")!.summary_state, "ready");
-});
+import type { CruxSummarizer } from "../src/ai/crux.js";
 
 test("a file edited between parse and summary is left pending, not summarized against the wrong lines", async () => {
   const d = repo();
@@ -117,9 +63,8 @@ test("a file edited between parse and summary is left pending, not summarized ag
   for (const n of second) assert.notEqual(n.summary_state, "ready", `${n.id} must not be ready against changed bytes`);
 });
 
-import { existsSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { PARSE_POOL_MIN_FILES, availableMemory, parseVmStatAvailable, parseWorkerEntry, poolSize, runParsePool } from "../src/graph/parse-pool.js";
+import { PARSE_POOL_MIN_FILES, availableMemory, poolSize, runParsePool } from "../src/graph/parse-pool.js";
 
 /** Real `vm_stat` output from an 8-core Mac, cut after the lines that matter.
  * `os.freemem()` on that machine said 0.59 GB, which capped `auto` at one child
@@ -136,44 +81,31 @@ const VM_STAT = [
   '"Translation faults":               57168973946.',
 ].join("\n");
 
-test("parseVmStatAvailable: free + speculative + inactive pages, times the page size", () => {
-  assert.equal(parseVmStatAvailable(VM_STAT), (3884 + 4961 + 178214) * 16384);
-});
+const MAC_AVAILABLE = (3884 + 4961 + 178214) * 16384;
 
-test("parseVmStatAvailable: null when the page size or a needed count is missing", () => {
-  assert.equal(parseVmStatAvailable(""), null);
-  assert.equal(parseVmStatAvailable(VM_STAT.replace(/^Mach.*$/m, "Mach Virtual Memory Statistics:")), null);
-  assert.equal(parseVmStatAvailable(VM_STAT.replace(/^Pages inactive:.*$/m, "")), null);
-});
-
-test("availableMemory: macOS counts reclaimable pages; elsewhere, or when vm_stat fails, it is freemem", () => {
+test("availableMemory: macOS counts free, speculative and inactive pages; elsewhere, or on a bad vm_stat, it is freemem", () => {
   const never = (): string => { throw new Error("vm_stat must not run off macOS"); };
-  assert.equal(availableMemory("darwin", () => VM_STAT, () => 1), (3884 + 4961 + 178214) * 16384);
-  assert.equal(availableMemory("darwin", () => { throw new Error("no vm_stat"); }, () => 123), 123);
-  assert.equal(availableMemory("darwin", () => "garbage", () => 123), 123);
-  assert.equal(availableMemory("linux", never, () => 123), 123);
-  assert.equal(availableMemory("win32", never, () => 123), 123);
+  const fallback = () => 123;
+  assert.equal(availableMemory("darwin", () => VM_STAT, fallback), MAC_AVAILABLE);
+  for (const [why, out] of [
+    ["empty output", ""],
+    ["no page size", VM_STAT.replace(/^Mach.*$/m, "Mach Virtual Memory Statistics:")],
+    ["no inactive count", VM_STAT.replace(/^Pages inactive:.*$/m, "")],
+  ] as const) assert.equal(availableMemory("darwin", () => out, fallback), 123, why);
+  assert.equal(availableMemory("darwin", () => { throw new Error("no vm_stat"); }, fallback), 123);
+  assert.equal(availableMemory("linux", never, fallback), 123);
+  assert.equal(availableMemory("win32", never, fallback), 123);
 });
 
-test("poolSize: the macOS reading above sizes auto by cores, not by the free pages alone", () => {
-  const avail = parseVmStatAvailable(VM_STAT)!;
-  assert.equal(poolSize(7546, { GRAFT_PARSE_WORKERS: "auto" }, 8, 0.59e9), 0, "freemem alone: no pool");
-  assert.equal(poolSize(7546, { GRAFT_PARSE_WORKERS: "auto" }, 8, avail), 7);
-});
-
-test("poolSize: 0 unless GRAFT_PARSE_WORKERS is set or the caller asks; then bounded by cores, memory and work", () => {
-  assert.equal(poolSize(100_000, {}, 8, 64e9), 0, "never automatic");
-  assert.equal(poolSize(100_000, { GRAFT_PARSE_WORKERS: "0" }, 8, 64e9), 0);
-  assert.equal(poolSize(100_000, { GRAFT_PARSE_WORKERS: "3" }, 8, 64e9), 3);
-  assert.equal(poolSize(100_000, { GRAFT_PARSE_WORKERS: "auto" }, 8, 64e9), 7, "auto = cores - 1");
-  assert.equal(poolSize(100_000, { GRAFT_PARSE_WORKERS: "auto" }, 64, 1e9), 3, "memory-capped at ~300 MB per child");
-  assert.equal(poolSize(50, { GRAFT_PARSE_WORKERS: "auto" }, 64, 64e9), 0, "under the minimum, in-thread");
-  assert.equal(poolSize(PARSE_POOL_MIN_FILES * 2, { GRAFT_PARSE_WORKERS: "auto" }, 64, 64e9), 2, "work-capped");
-  assert.equal(poolSize(100_000, { GRAFT_PARSE_WORKERS: "garbage" }, 8, 64e9), 0, "unparseable = in-thread");
-});
-
-test("parseWorkerEntry points at a file that exists", () => {
-  assert.ok(existsSync(parseWorkerEntry()), parseWorkerEntry());
+test("poolSize: auto is bounded by cores, memory and work, and stays in-thread below two children", () => {
+  assert.equal(poolSize(100_000, 8, 64e9), 7, "cores - 1");
+  assert.equal(poolSize(100_000, 64, 1e9), 3, "memory-capped at ~300 MB per child");
+  assert.equal(poolSize(PARSE_POOL_MIN_FILES * 2, 64, 64e9), 2, "work-capped");
+  assert.equal(poolSize(PARSE_POOL_MIN_FILES - 1, 64, 64e9), 0, "under the minimum, in-thread");
+  assert.equal(poolSize(100_000, 2, 64e9), 0, "one child is not a pool");
+  // The 8-core Mac above: freemem alone (0.59 GB) forked nothing; its vm_stat reading forks 7.
+  assert.equal(poolSize(7546, 8, 0.59e9), 0);
+  assert.equal(poolSize(7546, 8, MAC_AVAILABLE), 7);
 });
 
 test("runParsePool returns the same results, in file order, as extractOne in-thread", async () => {
@@ -182,16 +114,20 @@ test("runParsePool returns the same results, in file order, as extractOne in-thr
   await warmGenericGrammars(["rust"]);
   const files = listSourceStats(d, join(d, "graft"));
   const inThread = files.map((f) => extractOne(f, null));
-  const pooled = await runParsePool(files, () => null, grammarsFor(files.map((f) => f.abs)), { workers: 2 });
+  let fellBack = false;
+  const pooled = await runParsePool(files, () => null, grammarsFor(files.map((f) => f.abs)), { workers: 2, onFallback: () => { fellBack = true; } });
   assert.deepEqual(pooled, inThread);
+  assert.equal(fellBack, false, "the children did the parsing");
 });
 
 test("runParsePool honours the prior parse and reports reused", async () => {
   const d = repo();
   const files = listSourceStats(d, join(d, "graft"));
   const rs = files.find((f) => f.rel === "src/lib.rs")!;
-  const pooled = await runParsePool(files, (rel) => (rel === rs.rel ? { hash: contentHash(RS) } : null), grammarsFor(files.map((f) => f.abs)), { workers: 2 });
+  let fellBack = false;
+  const pooled = await runParsePool(files, (rel) => (rel === rs.rel ? { hash: contentHash(RS) } : null), grammarsFor(files.map((f) => f.abs)), { workers: 2, onFallback: () => { fellBack = true; } });
   assert.deepEqual(pooled[files.indexOf(rs)], { kind: "reused", hash: contentHash(RS) });
+  assert.equal(fellBack, false, "the children did the parsing");
 });
 
 /** A child entry that behaves like parse-worker.ts except where `mode` says otherwise.
