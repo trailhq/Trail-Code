@@ -111,7 +111,7 @@ test("writeGraph with no nodes and no edges is still valid", () => {
 /** The AskIndex GRAPH must produce, written out by hand: one-letter names and the
  * "a" of "a.ts" are dropped by tokenize, as is "on" (a stop word). */
 const GRAPH_ASK_INDEX: AskIndex = {
-  version: 1,
+  version: 2,
   avgBodyLen: 1,
   df: [["ts", 2], ["dropped", 1], ["disk", 1]],
   docCount: 2,
@@ -194,12 +194,6 @@ test("readGraphFromBuffer tolerates a top-level header key other than meta befor
   assert.equal((g as unknown as { extra: number }).extra, 1, "the extra key survives on the result");
   assert.deepEqual(g!.nodes, []);
   assert.deepEqual(g!.edges, []);
-});
-
-test("writeGraph refuses a graph carrying a top-level key other than meta/nodes/edges", () => {
-  const d = mkdtempSync(join(tmpdir(), "graft-wiring-guard-"));
-  const rogue = { ...GRAPH, extra: 1 } as unknown as GraphV1;
-  assert.throws(() => writeGraph(rogue, d), /extra/, "the error names the offending key so it can't silently corrupt the head slice");
 });
 
 test("writeAskIndex writes one doc per line, still valid JSON, and streams back identically", () => {

@@ -105,15 +105,6 @@ function readGraphFromLines(eachLine: LineWalker): GraphV1 | null {
 }
 
 export function writeGraph(graph: GraphV1, outDir: string): string {
-  // The `head` slice below assumes the serialized object is exactly
-  // `{...meta...,"nodes":[],"edges":[]}` — meta the only key before `nodes`. A
-  // future top-level key would land between them and silently corrupt that slice,
-  // so refuse it here (naming it) rather than write a broken file.
-  for (const key of Object.keys(graph)) {
-    if (key !== "meta" && key !== "nodes" && key !== "edges") {
-      throw new Error(`writeGraph: unexpected top-level graph key ${JSON.stringify(key)} (only meta, nodes, edges are serialized)`);
-    }
-  }
   const nodes = [...graph.nodes].sort((a, b) => a.id.localeCompare(b.id));
   const edges = [...graph.edges].sort(edgeOrder);
   const path = wiringPath(outDir);
@@ -128,7 +119,9 @@ export function writeGraph(graph: GraphV1, outDir: string): string {
   const w = openAtomic(path);
   try {
     const { nodes: _n, edges: _e, ...rest } = graph;
-    const head = JSON.stringify({ ...rest, nodes: [], edges: [] }); // ends with `,"nodes":[],"edges":[]}`
+    // `nodes` and `edges` are added after `rest`, so they serialize last whatever
+    // other top-level keys the graph carries, and the slice below stays exact.
+    const head = JSON.stringify({ ...rest, nodes: [], edges: [] }); // ends with `"nodes":[],"edges":[]}`
     w.write(asciiJson(head.slice(0, head.length - '"nodes":[],"edges":[]}'.length)));
     w.write('"nodes":[');
     nodes.forEach((n, i) => w.write("\n" + asciiJson(JSON.stringify(stripBodyText(n))) + (i < nodes.length - 1 ? "," : "")));

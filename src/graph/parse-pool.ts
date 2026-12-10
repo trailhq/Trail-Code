@@ -86,7 +86,7 @@ export function parseVmStatAvailable(text: string): number | null {
  * `vm_stat` instead, and keep `freemem` for when that read fails. */
 export function availableMemory(
   platform: NodeJS.Platform = process.platform,
-  readVmStat: () => string = () => execFileSync("/usr/bin/vm_stat", { encoding: "utf8", timeout: 2000 }),
+  readVmStat: () => string = () => execFileSync("/usr/bin/vm_stat", { encoding: "utf8", timeout: 2000, windowsHide: true }),
   fallback: () => number = freemem,
 ): number {
   if (platform === "darwin") {
