@@ -207,9 +207,9 @@ export function extractContainer(rel: string, source: string, lang: ContainerLan
   const residuals: string[] = [];
 
   const language = loaded.get(lang.name);
-  const root = language ? parseWasm(language, source) : null;
 
-  if (root) {
+  // The tree is freed when the callback returns: nothing below keeps a node.
+  if (language) parseWasm(language, source, (root) => {
     // Ids are minted per file by the inner extractor, so two script blocks that
     // both define `setup` would collide. Threading one set across the blocks
     // makes the second one `path#setup~2`, and the rename is applied to that
@@ -260,7 +260,7 @@ export function extractContainer(rel: string, source: string, lang: ContainerLan
         rawEdges.push({ ...edge, source: source_, ...(targetId === undefined ? {} : { targetId }) });
       }
     }
-  }
+  });
 
   // Built last so it can carry the residual, but unshifted first so the file node
   // stays at index 0 like every other tier's output.
