@@ -5,11 +5,11 @@
  * code runs in-thread for a small refresh and inside a forked parser child for
  * a large cold build (`parse-worker.ts`), and the two cannot drift.
  */
-import { extractFile, languageLabelOf } from "./extract.js";
+import { extractFile } from "./extract.js";
 import { extractGeneric, fallbackLangOf } from "./generic.js";
 import { extractContainer } from "./container.js";
 import { depthReady } from "./depth-parser.js";
-import { tierOf } from "./tier.js";
+import { labelOf, tierOf } from "./tier.js";
 import { contentHash } from "../util/id.js";
 import { readSourceFile } from "../util/source.js";
 import type { ExtractEntry } from "./extract-cache.js";
@@ -32,8 +32,9 @@ export interface PriorParse {
  * is nothing to reuse, including a cached failure, which is always parsed again. */
 export function extractOne(f: SourceStat, prior: PriorParse | null): ExtractOneResult {
   const rel = f.rel;
-  const { lang, container, generic, fellBack: standIn } = tierOf(f.abs);
-  const label = languageLabelOf(f.abs) ?? container?.name ?? generic?.name ?? "unknown";
+  const tier = tierOf(f.abs);
+  const { lang, container, generic, fellBack: standIn } = tier;
+  const label = labelOf(f.abs, tier);
   // A .vue file's embedded script falls back the same way its language does.
   const inner = container && !depthReady(container.inner) ? container.inner : null;
   // Which stand-in parses this file, if one does. A cached parse is replayed only
