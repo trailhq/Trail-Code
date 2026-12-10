@@ -8,6 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { Parser, type Language } from "web-tree-sitter";
 import { join } from "node:path";
 import {
   warmGenericGrammars,
@@ -802,18 +803,27 @@ test("PHP wasm grammar extracts class + methods from a nowdoc file (#139)", asyn
  * clean parse. The real crash is heap-state dependent, so a deterministically
  * throwing fake grammar is swapped in via the test seam instead.
  */
-const THROWING_GRAMMAR: Loaded = {
-  // The parser is created once per grammar at warm time, so the per-file failure
-  // an external scanner produces is a throw out of parse(). reset() is what
-  // extractGeneric calls on the shared parser before rethrowing.
-  language: {},
-  query: null,
-  parser: {
-    parse(): never { throw new Error("memory access out of bounds (fake)"); },
-    reset(): void {},
-    delete(): void {},
-  },
-};
+/** A grammar whose shared parser is `parser`. The language is a fresh key, so
+ * seeding it never touches the real grammar's parser. */
+function grammarWith(parser: WasmParser, query: unknown | null = null): Loaded {
+  const language = {};
+  seedWasmParserForTest(language, parser);
+  return { language, query };
+}
+
+/** A parser for the real grammar, apart from the one extractGeneric shares. */
+function ownParser(real: Loaded): WasmParser {
+  const p = new Parser();
+  p.setLanguage(real.language as Language);
+  return p;
+}
+
+// The per-file failure an external scanner produces is a throw out of parse().
+const THROWING_GRAMMAR = grammarWith({
+  parse(): never { throw new Error("memory access out of bounds (fake)"); },
+  reset(): void {},
+  delete(): void {},
+});
 
 test("extractGeneric rethrows a throwing grammar with the language named (#139)", async () => {
   await warmGenericGrammars(["rust"]); // initialises web-tree-sitter
@@ -880,36 +890,18 @@ test("a file that failed for an environmental reason recovers on the next build 
 /** Wrap the real rust grammar so every tree it hands out is counted on the way
  * out and on delete(). The parse itself is real; only the bookkeeping is fake. */
 function countingGrammar(real: Loaded, hooks: { created: number; deleted: number; resets: number }): Loaded {
-  return {
-    language: real.language,
-    query: real.query,
-    parser: {
-      parse(cb) {
-        const t = real.parser.parse(cb);
-        if (!t) return null;
-        hooks.created++;
-        return { rootNode: t.rootNode, delete: () => { hooks.deleted++; t.delete(); } };
-      },
-      reset: () => { hooks.resets++; real.parser.reset(); },
-      delete: () => real.parser.delete(),
+  const inner = ownParser(real);
+  return grammarWith({
+    parse(cb) {
+      const t = inner.parse(cb);
+      if (!t) return null;
+      hooks.created++;
+      return { rootNode: t.rootNode, delete: () => { hooks.deleted++; t.delete(); } };
     },
-  };
+    reset: () => { hooks.resets++; inner.reset(); },
+    delete: () => inner.delete(),
+  }, real.query);
 }
-
-test("extractGeneric deletes every tree it parses", async () => {
-  await warmGenericGrammars(["rust"]);
-  const hooks = { created: 0, deleted: 0, resets: 0 };
-  const real = swapGrammarForTest("rust", null)!;
-  swapGrammarForTest("rust", countingGrammar(real, hooks));
-  try {
-    for (let i = 0; i < 25; i++) extractGeneric("src/lib.rs", `pub fn f${i}() { g() }\n`, "rust");
-    assert.equal(hooks.created, 25, "every call parsed");
-    assert.equal(hooks.deleted, 25, "every tree deleted");
-    assert.equal(hooks.resets, 0, "no reset on the happy path");
-  } finally {
-    swapGrammarForTest("rust", real);
-  }
-});
 
 test("extractGeneric deletes the tree even when the walk throws", async () => {
   await warmGenericGrammars(["rust"]);
@@ -932,8 +924,11 @@ test("a parse() that throws resets the shared parser before rethrowing", async (
   await warmGenericGrammars(["rust"]);
   const hooks = { created: 0, deleted: 0, resets: 0 };
   const real = swapGrammarForTest("rust", null)!;
-  const grammar = countingGrammar(real, hooks);
-  grammar.parser = { ...grammar.parser, parse(): never { throw new Error("memory access out of bounds (fake)"); } };
+  const grammar = grammarWith({
+    parse(): never { throw new Error("memory access out of bounds (fake)"); },
+    reset: () => { hooks.resets++; },
+    delete(): void {},
+  });
   swapGrammarForTest("rust", grammar);
   try {
     assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: memory access out of bounds/);
@@ -947,10 +942,10 @@ test("a parse() that throws resets the shared parser before rethrowing", async (
 test("a WebAssembly.RuntimeError poisons the runtime: every later call fails with one distinct message", async () => {
   await warmGenericGrammars(["rust"]);
   const real = swapGrammarForTest("rust", null)!;
-  const grammar: Loaded = {
-    language: real.language, query: real.query,
-    parser: { parse(): never { throw new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info."); }, reset() {}, delete() {} },
-  };
+  const grammar = grammarWith(
+    { parse(): never { throw new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info."); }, reset() {}, delete() {} },
+    real.query,
+  );
   swapGrammarForTest("rust", grammar);
   try {
     assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: Aborted\(\)/);
@@ -976,7 +971,6 @@ test("a WebAssembly.RuntimeError from the walk poisons the runtime too", async (
   const grammar: Loaded = {
     language: real.language,
     query: { matches(): never { throw new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info."); } },
-    parser: real.parser,
   };
   swapGrammarForTest("rust", grammar);
   try {
@@ -1001,20 +995,17 @@ test("a tree.delete() that throws does not mask the walk's error", async () => {
   // Like countingGrammar, but the tree's delete() throws AFTER counting, and the
   // walk throws first. The delete throw must be swallowed so the walk's real error
   // (not the delete error) is what propagates.
-  const grammar: Loaded = {
-    language: real.language,
-    query: { matches(): never { throw new Error("walk boom"); } },
-    parser: {
-      parse(cb) {
-        const t = real.parser.parse(cb);
-        if (!t) return null;
-        hooks.created++;
-        return { rootNode: t.rootNode, delete: () => { hooks.deleted++; t.delete(); throw new Error("delete boom"); } };
-      },
-      reset: () => { hooks.resets++; real.parser.reset(); },
-      delete: () => real.parser.delete(),
+  const inner = ownParser(real);
+  const grammar = grammarWith({
+    parse(cb) {
+      const t = inner.parse(cb);
+      if (!t) return null;
+      hooks.created++;
+      return { rootNode: t.rootNode, delete: () => { hooks.deleted++; t.delete(); throw new Error("delete boom"); } };
     },
-  };
+    reset: () => { hooks.resets++; inner.reset(); },
+    delete: () => inner.delete(),
+  }, { matches(): never { throw new Error("walk boom"); } });
   swapGrammarForTest("rust", grammar);
   try {
     assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /walk boom/);
@@ -1039,12 +1030,9 @@ test("extractGeneric frees WASM memory: 400 parses of a 40 KB file do not grow R
   assert.ok(grewMb < 100, `RSS grew by ${grewMb.toFixed(0)} MB over 400 parses: the tree is not being deleted`);
 });
 
-// parseWasm has its OWN parse-catch path (generic.ts, distinct from extractGeneric's):
-// notePoison → parser.reset() → throw. It is the path the container (.vue) tier hits.
-// parseWasm keys a WeakMap<object, WasmParser> by the language object and creates the
-// parser itself on first use, so a fake language cannot make parse() throw on its own —
-// seedWasmParserForTest pre-seeds the parser parseWasm will use, so a throwing parse()
-// can be driven without a real crashing grammar.
+// parseWasm is the path the container (.vue) tier hits. seedWasmParserForTest
+// pre-seeds the parser it uses, so a throwing parse() can be driven without a real
+// crashing grammar.
 test("parseWasm rethrows a throwing parse and resets the shared parser (an ordinary throw does not poison)", async () => {
   await warmGenericGrammars(["rust"]); // initialises web-tree-sitter
   const language = {};

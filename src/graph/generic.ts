@@ -135,13 +135,7 @@ export interface WasmParser {
 }
 // Loaded grammars + compiled tags queries, keyed by graft lang name. Populated by
 // warmGenericGrammars; read synchronously by extractGeneric.
-/** One warmed grammar. `parser` is created once per grammar and reused for every
- * file: creating one per parse and never deleting it is what exhausted the 2 GB
- * WASM heap on a 65k-file repo (`Aborted()` on every file after ~12k). */
-/** `parser` is null when creating it failed at warm time; extractGeneric then
- * retries per file so the failure is a build error for each file, not a grammar
- * silently skipped (#407). */
-export interface Loaded { language: unknown; query: unknown | null; parser: WasmParser | null }
+export interface Loaded { language: object; query: unknown | null }
 const loaded = new Map<string, Loaded>();
 let tsMod: typeof import("web-tree-sitter") | null = null;
 
@@ -224,24 +218,10 @@ export async function warmGenericGrammars(langNames: Iterable<string>): Promise<
       if (scm) {
         try { query = new Query(language, scm); } catch { query = null; }
       }
-      loaded.set(name, { language, query, parser: newParserFor(language) });
+      loaded.set(name, { language, query });
     } catch {
       /* grammar failed to instantiate — skip; files extract as file-only */
     }
-  }
-}
-
-/** A parser bound to `language`. Null on failure unless `rethrow`: warm time
- * tolerates it so the grammar stays loaded, and extractGeneric retries with
- * `rethrow` so the failure lands on the file being parsed. */
-function newParserFor(language: unknown, rethrow = false): WasmParser | null {
-  try {
-    const p = new tsMod!.Parser();
-    p.setLanguage(language as never);
-    return p;
-  } catch (err) {
-    if (rethrow) throw err;
-    return null;
   }
 }
 
@@ -264,7 +244,7 @@ export function swapGrammarForTest(name: string, entry: Loaded | null): Loaded |
 
 /** Test seam: pre-seed the parser parseWasm will use for `language`, so a
  * throwing parse() can be driven without a real crashing grammar. */
-export function seedWasmParserForTest(language: object, parser: WasmParser): void { parsersByLanguage.set(language, parser); }
+export function seedWasmParserForTest(language: object, parser: WasmParser): void { parsers.set(language, parser); }
 
 /** Load one grammar from the tree-sitter-wasms bundle, initialising
  * web-tree-sitter on first call. Null when the wasm is missing or won't
@@ -286,9 +266,21 @@ export async function loadWasmLanguage(wasm: string): Promise<unknown | null> {
 
 const PARSE_CHUNK = 16384; // <32KB slices — same tree-sitter limit workaround as extract.ts
 
-/** One shared parser per language object, for callers that loaded a grammar via
- * `loadWasmLanguage` (the container tier) rather than `warmGenericGrammars`. */
-const parsersByLanguage = new WeakMap<object, WasmParser>();
+/** One parser per grammar, made on first use and reused for every file, by both
+ * the breadth tier and the container tier. Making one per parse and never deleting
+ * it is what exhausted the 2 GB WASM heap on a 65k-file repo (`Aborted()` on every
+ * file after ~12k). It is made at parse time, not warm time, so a grammar whose
+ * parser can't be made fails each file that needs it instead of being skipped. */
+const parsers = new WeakMap<object, WasmParser>();
+
+function parserFor(language: object): WasmParser {
+  const cached = parsers.get(language);
+  if (cached) return cached;
+  const parser = new tsMod!.Parser();
+  try { parser.setLanguage(language as never); } catch (err) { parser.delete(); throw err; }
+  parsers.set(language, parser);
+  return parser;
+}
 
 /** Parse with an already-loaded grammar. Returns the tree, or null only when
  * web-tree-sitter was never initialised. Throws when the parse blows up, so a
@@ -297,13 +289,7 @@ const parsersByLanguage = new WeakMap<object, WasmParser>();
 export function parseWasm(language: unknown, source: string): WasmTree | null {
   if (!tsMod || typeof language !== "object" || language === null) return null;
   if (poisoned) throw poisonedError("wasm");
-  let parser = parsersByLanguage.get(language);
-  if (!parser) {
-    const p = new tsMod.Parser();
-    p.setLanguage(language as never);
-    parser = p;
-    parsersByLanguage.set(language, parser);
-  }
+  const parser = parserFor(language);
   try {
     return parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
   } catch (err) {
@@ -345,10 +331,10 @@ export function extractGeneric(rel: string, source: string, langName: string): E
 
   if (poisoned) throw poisonedError(langName);
   let tree: WasmTree | null;
-  let parser: WasmParser | null = entry.parser;
+  let parser: WasmParser | undefined;
   try {
-    if (!parser) parser = entry.parser = newParserFor(entry.language, true);
-    tree = parser!.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
+    parser = parserFor(entry.language);
+    tree = parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
   } catch (err) {
     // A grammar that throws (e.g. a WASM "memory access out of bounds" from an
     // external scanner) is not a per-file syntax problem: swallowing it here left

@@ -239,12 +239,13 @@ function poisoningWorker(dir: string): string {
   const src = pathToFileURL(join(process.cwd(), "src", "graph")).href;
   const swap = join(dir, "swap-on-boom.mjs");
   writeFileSync(swap, [
-    `import { swapGrammarForTest } from ${JSON.stringify(src + "/generic.ts")};`,
+    `import { seedWasmParserForTest, swapGrammarForTest } from ${JSON.stringify(src + "/generic.ts")};`,
     "process.on('message', (m) => {",
     "  if (m.type !== 'job' || !m.f.rel.endsWith('boom.rs')) return;",
     "  const real = swapGrammarForTest('rust', null);",
-    "  swapGrammarForTest('rust', { language: real.language, query: real.query,",
-    "    parser: { parse() { throw new WebAssembly.RuntimeError('Aborted(). test abort'); }, reset() {}, delete() {} } });",
+    "  const language = {};",
+    "  seedWasmParserForTest(language, { parse() { throw new WebAssembly.RuntimeError('Aborted(). test abort'); }, reset() {}, delete() {} });",
+    "  swapGrammarForTest('rust', { language, query: real.query });",
     "});",
   ].join("\n"));
   const entry = join(dir, "worker-poisoning.mjs");
