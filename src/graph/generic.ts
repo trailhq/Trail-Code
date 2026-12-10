@@ -228,18 +228,54 @@ export async function loadWasmLanguage(wasm: string): Promise<unknown | null> {
 
 const PARSE_CHUNK = 16384; // <32KB slices — same tree-sitter limit workaround as extract.ts
 
-/** Parse with an already-loaded grammar. Returns the root node, or null if the
- * grammar was never warmed or the parse blew up. Companion to
- * `loadWasmLanguage` for callers outside this module. */
-export function parseWasm(language: unknown, source: string): TsNode | null {
-  if (!tsMod) return null;
+/**
+ * One parser per grammar, reused for every file in that grammar.
+ *
+ * web-tree-sitter's `Parser` and `Tree` live in the WASM heap, which the JS garbage
+ * collector never frees: each needs an explicit `.delete()`. A new parser per file
+ * plus an undeleted tree per file grew the heap with every file until the Emscripten
+ * module aborted (~10k files on a C# repo), and every file parsed after that failed
+ * with `Aborted()` (#569). Reusing the parser and deleting each tree keeps the heap
+ * flat however many files a build parses.
+ */
+const parsers = new Map<unknown, import("web-tree-sitter").Parser>();
+
+/** Parse `source` with a reused parser for `language`. The caller owns the returned
+ * tree and must `.delete()` it. A parser that threw is dropped, not reused: its WASM
+ * state is unknown after a failure. */
+function parseTree(language: unknown, source: string): import("web-tree-sitter").Tree | null {
+  let parser = parsers.get(language);
   try {
-    const parser = new tsMod.Parser();
-    parser.setLanguage(language as never);
-    const tree = parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
-    return (tree?.rootNode as TsNode) ?? null;
+    if (!parser) {
+      parser = new tsMod!.Parser();
+      parser.setLanguage(language as never);
+      parsers.set(language, parser);
+    }
+    return parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
+  } catch (err) {
+    parsers.delete(language);
+    try { parser?.delete(); } catch { /* already unusable */ }
+    throw err;
+  }
+}
+
+/** Parse with an already-loaded grammar and hand the root node to `use`. Returns
+ * `use`'s result, or null if the grammar was never warmed or the parse blew up.
+ * The tree is freed when `use` returns, so the node must not escape it. Companion
+ * to `loadWasmLanguage` for callers outside this module. */
+export function parseWasm<T>(language: unknown, source: string, use: (root: TsNode) => T): T | null {
+  if (!tsMod) return null;
+  let tree: import("web-tree-sitter").Tree | null;
+  try {
+    tree = parseTree(language, source);
   } catch {
     return null;
+  }
+  if (!tree) return null;
+  try {
+    return use(tree.rootNode as TsNode);
+  } finally {
+    tree.delete();
   }
 }
 
@@ -275,9 +311,7 @@ export function extractGeneric(rel: string, source: string, langName: string): E
 
   let tree;
   try {
-    const parser = new tsMod.Parser();
-    parser.setLanguage(entry.language as never);
-    tree = parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
+    tree = parseTree(entry.language, source);
   } catch (err) {
     // A grammar that throws (e.g. a WASM "memory access out of bounds" from an
     // external scanner) is not a per-file syntax problem: swallowing it here left
@@ -287,7 +321,17 @@ export function extractGeneric(rel: string, source: string, langName: string): E
     throw new Error(`${langName} grammar threw: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!tree) return { nodes, rawEdges };
+  try {
+    return extractFromTree(tree.rootNode as TsNode, rel, source, langName, entry, nodes, rawEdges);
+  } finally {
+    tree.delete(); // WASM memory: never garbage-collected (see `parsers`)
+  }
+}
 
+function extractFromTree(
+  root: TsNode, rel: string, source: string, langName: string, entry: Loaded,
+  nodes: NodeV1[], rawEdges: RawEdge[],
+): ExtractResult {
   const minted = new Set<string>([rel]);
   const lines = source.split("\n");
   const defs: Def[] = [];
@@ -319,18 +363,18 @@ export function extractGeneric(rel: string, source: string, langName: string): E
   };
 
   if (entry.query) {
-    tagsExtract(entry.query, tree.rootNode as TsNode, rel, mkDef, defs, rawEdges, langName);
+    tagsExtract(entry.query, root, rel, mkDef, defs, rawEdges, langName);
   } else {
-    walkExtract(tree.rootNode as TsNode, mkDef); // no tags.scm → symbols only
+    walkExtract(root, mkDef); // no tags.scm → symbols only
   }
   // The preprocessor is invisible to tags.scm, but in C/C++ a local `#include "x.h"`
   // IS the dependency graph — capture it as a file→file import. Likewise a Rust
   // `use crate::…` is an in-crate module dependency.
-  if (langName === "c" || langName === "cpp") extractIncludes(tree.rootNode as TsNode, rel, rawEdges);
-  else if (langName === "rust") extractUses(tree.rootNode as TsNode, rel, rawEdges);
-  else if (langName === "php") extractPhpUses(tree.rootNode as TsNode, rel, rawEdges);
-  else if (langName === "gleam") extractGleamModules(tree.rootNode as TsNode, rel, defs, rawEdges);
-  else if (langName === "elixir") extractElixir(tree.rootNode as TsNode, rel, nodes, defs, rawEdges);
+  if (langName === "c" || langName === "cpp") extractIncludes(root, rel, rawEdges);
+  else if (langName === "rust") extractUses(root, rel, rawEdges);
+  else if (langName === "php") extractPhpUses(root, rel, rawEdges);
+  else if (langName === "gleam") extractGleamModules(root, rel, defs, rawEdges);
+  else if (langName === "elixir") extractElixir(root, rel, nodes, defs, rawEdges);
   return { nodes, rawEdges };
 }
 
