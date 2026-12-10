@@ -45,7 +45,9 @@ test("extract cache: a damaged file is an empty cache, never a throw and never a
   const damage: Array<[string, (text: string) => string]> = [
     ["blank header", (t) => ["", ...t.split("\n").slice(1)].join("\n")],
     ["wrong version", (t) => t.replace(/"version":\d+/, '"version":-1')],
+    ["stale extractor", (t) => t.replace(/"extractor":"[^"]*"/, '"extractor":"other"')],
     ["corrupt line", (t) => t + "{not json\n"],
+    ["entry without a path", (t) => t + '{"e":{}}\n'],
   ];
   for (const [why, mutate] of damage) {
     const d = tmp("ndjson");

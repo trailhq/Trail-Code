@@ -210,27 +210,26 @@ export function readExtractCache(outDir: string): ExtractCache {
   // string V8 holds, and than the 2 GiB one Buffer can.
   // No prototype: `rel` comes from disk, and `__proto__` must stay a plain key.
   const files: Record<string, ExtractEntry> = Object.create(null) as Record<string, ExtractEntry>;
-  let ok = true;
   let header = false;
   try {
+    // Any bad line throws: an unreadable file or one corrupt line makes the whole
+    // memo suspect, and nothing after a missing or stale header is trusted.
     forEachFileLine(path, (line, i) => {
-      if (!ok) return;
       if (i === 0) {
-        // A blank or missing header is no header: nothing after it is trusted.
-        const head = (line === "" ? null : JSON.parse(line)) as { version?: number; extractor?: string } | null;
-        header = head !== null && head.version === CACHE_VERSION && head.extractor === stamp;
-        if (!header) ok = false;
+        const head = JSON.parse(line) as { version?: number; extractor?: string } | null;
+        if (head?.version !== CACHE_VERSION || head.extractor !== stamp) throw new Error("stale header");
+        header = true;
         return;
       }
       if (line === "") return;
       const parsed = JSON.parse(line) as { rel?: string; e?: ExtractEntry };
-      if (typeof parsed.rel !== "string" || !parsed.e || typeof parsed.e !== "object") { ok = false; return; }
+      if (typeof parsed.rel !== "string" || !parsed.e || typeof parsed.e !== "object") throw new Error("bad entry");
       files[parsed.rel] = parsed.e;
     });
   } catch {
-    ok = false; // unreadable, or a corrupt line: the whole memo is suspect
+    return emptyExtractCache();
   }
-  return ok && header ? { version: CACHE_VERSION, extractor: stamp, files } : emptyExtractCache();
+  return header ? { version: CACHE_VERSION, extractor: stamp, files } : emptyExtractCache();
 }
 
 /** Best-effort write — a full graph is already on disk by the time this runs, so an
