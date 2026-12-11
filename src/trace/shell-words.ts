@@ -339,12 +339,20 @@ function outsideLiterals(s: string, segs: Piece[]): string {
 /** Whether one simple command that carries the text (or reads it from a pipe) leaves it unrun. */
 type Quiet = <T>(head: string, bodies: string[], hitOf: (text: string) => T | null) => boolean;
 
-/** One simple command that only reads or prints its quoted text, with nothing it is given run. */
-function textProgram<T>(head: string, bodies: string[], hitOf: (text: string) => T | null): boolean {
-  const plain = withoutCatHeredocs(head);
-  if (plain === null || !literalBodies(plain, bodies)) return false;
-  const w = words(plain);
+/** A compound body's reserved word, or `command` with only its portable-path option, before its program. */
+function textProgramWords(w: string[]): string[] {
+  while (/^(?:do|then|else|elif|if|while|until|!|time)$/.test(w[0] ?? '')) w = w.slice(1);
+  if (w[0] !== 'command') return w;
+  if (w[1] === '-v' || w[1] === '-V') return ['command-print'];
+  w = w.slice(1);
+  while (w[0] === '-p') w = w.slice(1);
+  return w[0] && !w[0].startsWith('-') ? w : ['command'];
+}
+
+function textProgramPart<T>(plain: string, hitOf: (text: string) => T | null): boolean {
+  const w = textProgramWords(words(plain));
   const prog = w[0] ?? '';
+  if (prog === 'command-print') return true;
   if (!TEXT_PROGRAMS.test(prog)) return false;
   if (prog === 'git' && !/^(?:commit|log|grep)$/.test(w[1] ?? '')) return false;
   const runs = RUNS_FLAG[prog];
@@ -352,6 +360,26 @@ function textProgram<T>(head: string, bodies: string[], hitOf: (text: string) =>
   if (/awk$/.test(prog) && AWK_RUNS.test(plain)) return false;
   if (prog === 'sed' && w.slice(1).some((x) => SED_RUNS.test(unquote(x)))) return false;
   return hitOf(unquotedText(plain)) === null;
+}
+
+/** One simple command that only reads or prints its quoted text, with nothing it is given run. */
+function textProgram<T>(head: string, bodies: string[], hitOf: (text: string) => T | null): boolean {
+  const plain = withoutCatHeredocs(head);
+  if (plain === null || !literalBodies(plain, bodies)) return false;
+  if (!OPEN_KW.has(words(plain)[0] ?? '')) return textProgramPart(plain, hitOf);
+  const segs = scan(plain, false).segs;
+  let fed = false;
+  let carried = false;
+  for (const p of segs) {
+    const part = plain.slice(p.start, p.end);
+    const own = hitOf(part) !== null;
+    if (own || fed) {
+      carried ||= own;
+      if (!textProgramPart(part, hitOf)) return false;
+    }
+    fed = p.sep === '|' && (own || fed);
+  }
+  return carried;
 }
 
 /**
@@ -410,11 +438,10 @@ const COPIES = /(?:^|[^<>&\d])\d*(?:&>>?|>>?\|?)\s*(?!\s|\/dev\/null(?:\s|$)|&\d
  * head, tail, wc, git log/show/diff), with no substitution, no copy to a file and no flag that runs a program.
  * Given to `quotedTextHit` as its `quiet`, a name sits unrun as such a command's argument or in what it reads.
  */
-export function readsFiles<T>(head: string, bodies: string[], _hitOf: (text: string) => T | null): boolean {
-  const plain = withoutCatHeredocs(head);
-  if (plain === null || !literalBodies(plain, bodies)) return false;
-  const w = words(plain);
+function readsFilesPart(plain: string): boolean {
+  const w = textProgramWords(words(plain));
   const prog = w[0] ?? '';
+  if (prog === 'command-print') return true;
   if (!FILE_READERS.test(prog)) return false;
   if (prog === 'git' && !GIT_READS.test(w[1] ?? '')) return false;
   if (prog === 'git' && w.some((x) => /^--(?:ext-diff|textconv)$/.test(unquote(x)))) return false;
@@ -424,6 +451,25 @@ export function readsFiles<T>(head: string, bodies: string[], _hitOf: (text: str
   if (prog === 'sort' && w.some((x) => /^(?:-[a-zA-Z]*o|--output)/.test(unquote(x)))) return false;
   if ((prog === 'less' || prog === 'more') && w.slice(1).some((x) => unquote(x).startsWith('+'))) return false;
   return !COPIES.test(unquotedText(plain));
+}
+
+export function readsFiles<T>(head: string, bodies: string[], hitOf: (text: string) => T | null): boolean {
+  const plain = withoutCatHeredocs(head);
+  if (plain === null || !literalBodies(plain, bodies)) return false;
+  if (!OPEN_KW.has(words(plain)[0] ?? '')) return readsFilesPart(plain);
+  const segs = scan(plain, false).segs;
+  let fed = false;
+  let carried = false;
+  for (const p of segs) {
+    const part = plain.slice(p.start, p.end);
+    const own = hitOf(part) !== null;
+    if (own || fed) {
+      carried ||= own;
+      if (!readsFilesPart(part)) return false;
+    }
+    fed = p.sep === '|' && (own || fed);
+  }
+  return carried;
 }
 
 /* --------------------------------------------- a hook script named, not run (the hook-script guard, fix-lab5) */
