@@ -28,6 +28,7 @@ Trail-code gives Claude Code, Cursor, Codex and other coding agents a map of you
   <img src="https://img.shields.io/badge/License-MIT-20C997?style=for-the-badge" />
   <a href="TELEMETRY.md"><img src="https://img.shields.io/badge/telemetry-anonymous%2C%20opt--out-546FFF?style=for-the-badge" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/trailhq/Trail-Code"><img src="https://img.shields.io/ossf-scorecard/github.com/trailhq/Trail-Code?style=for-the-badge&label=openssf%20scorecard" /></a>
+  <a href="https://coffeehouse.trailhq.com/open?repo=trailhq/Trail-Code"><img src="https://coffeehouse.trailhq.workers.dev/rooms/16abf5ea08c4251b1a5cc83c/badge/-tgFgNC9fPqrVWq-f-G5Zw" alt="How many people are in our coffeehouse room right now"></a>
 </p>
 
 ### **46% fewer tool calls**, **60% less time**, and more real issues solved.
