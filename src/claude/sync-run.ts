@@ -25,7 +25,10 @@ function realBuild(dir: string, timeout = BUILD_TIMEOUT_MS): void {
   for (const root of roots) {
     // A workspace's override belongs to its index, never its children's graphs.
     const outDir = workspace ? contextDirFor(root) : resolveContextDir(root);
-    const args = [cliPath, 'build', '.'];
+    // `--workers 0`: a background sync never forks a parser pool. The flag outranks
+    // GRAFT_PARSE_WORKERS, which the child would otherwise inherit from this env or
+    // load from the repo's own .env through dotenv.
+    const args = [cliPath, 'build', '.', '--workers', '0'];
     // Mirrors `withContextDirArg` in hooks.ts: a no-op unless GRAFT_DIR is set.
     if (!workspace && process.env.GRAFT_DIR) args.push('--dir', outDir);
     const extensions = readGraph(wiringPath(outDir))?.meta?.extensions;

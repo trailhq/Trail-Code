@@ -1,13 +1,13 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { GraphV1 } from '../graph/types.js';
+import { readGraph, wiringPath } from '../graph/write.js';
 import type { Stats } from './state.js';
 import { resolveContextDir } from '../util/state.js';
 
+/** The project's wiring graph, or null when it is missing or unreadable. Through
+ * `readGraph`, so a graph over V8's string cap still reads (the statusline, the
+ * hooks and the background sync all start here). */
 export function readWiring(projectDir: string): GraphV1 | null {
-  try {
-    return JSON.parse(readFileSync(join(resolveContextDir(projectDir), '.graph', 'wiring.json'), 'utf8')) as GraphV1;
-  } catch { return null; }
+  return readGraph(wiringPath(resolveContextDir(projectDir)));
 }
 
 export function computeStats(

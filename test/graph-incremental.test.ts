@@ -388,11 +388,12 @@ test("the stamp moves for any module in the extractor directory, not just one", 
 test("a memo written by a different extractor is dropped, not replayed", async () => {
   const d = repo();
   await buildGraph(d);
-  const path = extractCachePath(outOf(d));
-  const cache = JSON.parse(readFileSync(path, "utf8"));
+  const cache = readExtractCache(outOf(d));
   assert.ok(Object.keys(cache.files).length > 0);
 
-  writeFileSync(path, JSON.stringify({ ...cache, extractor: "deadbeefdeadbeef" }));
+  // The header carries the extractor identity; rewriting it with a foreign stamp
+  // is a memo produced by a different extractor, keyed under our own filename.
+  writeExtractCache(outOf(d), { ...cache, extractor: "deadbeefdeadbeef" });
   assert.deepEqual(readExtractCache(outOf(d)).files, {}, "entries from an unknown extractor are worthless");
 
   // So the next build re-parses everything rather than trusting them.
@@ -443,9 +444,11 @@ test("with no extractor identity, nothing is memoized — and 'unknown' is never
   // failure sentinel AND a value written into the files, so every later run compared
   // equal to it and extractor-change invalidation silently stopped working forever.
   for (const f of readdirSync(join(outOf(d), ".cache"))) {
-    if (!f.endsWith(".json")) continue;
+    if (!f.endsWith(".json") && !f.endsWith(".ndjson")) continue;
     assert.ok(!f.includes("unknown"), `${f} is filed under the failure sentinel`);
-    const body = JSON.parse(readFileSync(join(outOf(d), ".cache", f), "utf8")) as { extractor?: string };
+    // The extract memo is NDJSON: its identity is on the header line.
+    const text = readFileSync(join(outOf(d), ".cache", f), "utf8");
+    const body = JSON.parse(f.endsWith(".ndjson") ? text.slice(0, text.indexOf("\n")) : text) as { extractor?: string };
     if (body.extractor !== undefined) assert.notEqual(body.extractor, "unknown", `${f} stores the sentinel`);
   }
   assert.equal(stampDir(mkdtempSync(join(tmpdir(), "graft-empty-")), ".js"), null, "an empty dir has no identity");
@@ -488,14 +491,10 @@ test("a build repairs an edit that leaves size and mtime untouched", async () =>
   // pre-edit hash and nodes. That is precisely the state a 1s-granularity mount hands
   // you for free, and it avoids `utimesSync`, whose float-seconds round-trip can't
   // reproduce an mtimeMs exactly.
-  const memoPath = extractCachePath(outOf(d))!;
-  const memo = JSON.parse(readFileSync(memoPath, "utf8")) as {
-    files: Record<string, { size: number; mtimeMs: number }>;
-  };
   const now = statSync(file);
-  memo.files["src/math.ts"].size = now.size;
-  memo.files["src/math.ts"].mtimeMs = now.mtimeMs;
-  writeFileSync(memoPath, JSON.stringify(memo));
+  const cache = readExtractCache(outOf(d));
+  Object.assign(cache.files["src/math.ts"], { size: now.size, mtimeMs: now.mtimeMs });
+  writeExtractCache(outOf(d), cache);
 
   const r = await buildGraph(d);
   assert.equal(r.parsed, 1, "the file was re-parsed despite the identical stat");

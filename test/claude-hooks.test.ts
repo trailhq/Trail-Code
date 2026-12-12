@@ -154,7 +154,7 @@ test("runSync's default build retains extension selection after an extractor cha
     writeFileSync(fpPath, JSON.stringify(fp));
     runSync(d);
     assert.deepEqual(JSON.parse(readFileSync(argsFile, 'utf8')), [
-      'build', '.', '--dir', resolveContextDir(d), '--extensions', '.go', '.rs',
+      'build', '.', '--workers', '0', '--dir', resolveContextDir(d), '--extensions', '.go', '.rs',
     ]);
   } finally {
     delete process.env.GRAFT_TEST_CLI;
