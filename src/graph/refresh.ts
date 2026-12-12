@@ -207,6 +207,7 @@ async function rebuild(args: RefreshRunArgs): Promise<void> {
       graphOnly: true,
       onlyDirs: args.onlyDirs,
       extensions: args.extensions,
+      ignoreFiles: args.ignoreFiles,
     });
     return;
   }
@@ -331,9 +332,15 @@ export async function ensureFreshGraph(root: string, opts: RefreshOptions = {}):
       // card's mtime, and skipping them is most of what keeps this cheap.
       // Re-apply saved filters. Extension selection lives in the graph itself,
       // so a missing or obsolete extractor fingerprint cannot widen the build.
-      const onlyDirs = readFingerprint(outDir)?.onlyDirs;
+      // A `--only-dir` build recorded its whitelist, and a `--ignore-file` build
+      // recorded its explicit ignore list, in the fingerprint; re-apply both here
+      // so an auto-rebuild keeps the same limited file set instead of silently
+      // widening to the whole tree.
+      const fingerprint = readFingerprint(outDir);
+      const onlyDirs = fingerprint?.onlyDirs;
       const extensions = loadGraphCached(outDir)?.meta?.extensions;
-      await rebuild({ dir, contextDir: opts.contextDir, onlyDirs, extensions });
+      const ignoreFiles = fingerprint?.ignoreFiles;
+      await rebuild({ dir, contextDir: opts.contextDir, onlyDirs, extensions, ignoreFiles });
       invalidateGraphCaches(outDir);
       return { refreshed: true, drift: drift ?? undefined, note: seedNote };
     } finally {

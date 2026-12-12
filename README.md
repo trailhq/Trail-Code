@@ -702,6 +702,8 @@ trail build --follow-submodules      # include initialized submodules; persist t
 trail build --no-follow-submodules   # exclude submodules again and persist that choice (the default)
 trail build --follow-nested-repos    # include nested git clones the index doesn't track; persist the choice
 trail build --no-follow-nested-repos # exclude nested clones again and persist that choice (the default)
+trail build --ignore-file <path>     # extra ignore file (gitignore syntax), repeatable, on top of .graftignore
+trail build --no-graftignore         # skip reading — and creating — .graftignore (same as GRAFT_NO_GRAFTIGNORE=1)
 
 trail status [dir]                   # the graft map, learnings and tokens saved, on one screen
 trail upgrade                        # npm install -g the latest published version
@@ -809,6 +811,24 @@ the parent gets the federated view; one started in a child sees that repo alone.
 Commands also find the graph from a subdirectory: with no `[dir]` argument they
 walk up to the nearest `graft/`, so `trail ask` works from `src/deep/inside/`
 without a `cd` to the repo root.
+
+## Keep files out of the graph
+
+Graft's file set is Git's file set, and Git's ignore rules only gate
+*untracked* files — so a committed file cannot be kept out of the index with
+`.gitignore`. For that there is `.graftignore` (gitignore syntax): files it
+lists are never parsed, indexed, or searchable, even though Git still tracks
+and commits them. The first `trail build` creates a comments-only starter;
+commit the file to share exclusions with the team.
+
+- `.cursorignore` is honored too, when this repo is wired for Cursor
+  (`trail init` picked Cursor) — same syntax, no extra flag.
+- `trail build --ignore-file <path>` adds any other file (repeatable,
+  additive: a later file may re-include with `!` what an earlier one
+  excluded). The list is recorded in the graph fingerprint, so the drift
+  probe and the pre-query auto-refresh keep the same file set without the
+  flag.
+- `--no-graftignore` (or `GRAFT_NO_GRAFTIGNORE=1`) skips the file entirely.
 
 ## Visualize it (`trail viz`)
 
