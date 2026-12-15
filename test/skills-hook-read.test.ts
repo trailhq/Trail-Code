@@ -132,3 +132,62 @@ test('running it stays denied, also from code an interpreter is given, a heredoc
     assert.equal(d?.permissionDecision, 'deny', cmd);
   }
 });
+
+// #923: the scanner takes `for` as a keyword lead, so the word list after `in` sits in no command and the
+// whole-text fallback denied a loop that only tested the file. A list item is a name; the loop body decides.
+const FOR_LIST_READS = [
+  // The reporter's health check, in its two spellings.
+  `for p in ${H}; do [ -e "$p" ] && echo ok; done`,
+  `for p in ~/.claude/helpers/graft-hooks.cjs; do [ -e "$p" ] && echo ok; done`,
+  // The same read with the body's other shapes.
+  `for p in ${H}\ndo\n  test -f "$p" || echo missing\ndone`,
+  `for f in ${H} ./keep.txt; do ls -l "$f"; done`,
+  `for f in "${H}"; do cat "$f" | head -1; done`,
+  `for f in ${H}; do wc -c < "$f"; done`,
+  `for f in ${H}; do echo "$f"; done`,
+  `for f in ${H}; do grep -c "preBash" "$f"; done`,
+  `for p in ${H}; do rm -f "$p"; done`, // a stale copy goes, as it does outside a loop
+  `for p in ${H}; do sudo test -e "$p"; done`, // a wrapper around a test is a test, as outside a loop
+  `for p in ${H}; do for q in "$p"; do [ -e "$q" ] && echo ok; done; done`, // nested: the name is still only in a list
+];
+
+const FOR_LIST_RUNS = [
+  `for p in ${H}; do node "$p"; done`,
+  `for p in ${H}; do node "\${p}" stop; done`,
+  `for p in ${H}; do sh "$p" stop; done`,
+  `for p in ${H}; do . "$p"; done`,
+  `for p in ${H}; do "$p" stop; done`, // command position
+  `for p in ${H}; do eval "$p"; done`,
+  `for p in ${H}; do bash -c "$p"; done`,
+  `for p in ${H}; do node < "$p"; done`, // stdin is the program
+  `for p in ${H}; do cat "$p" | node -; done`, // a read piped into an interpreter
+  `for p in ${H}; do [ -e "$p" ] && node "$p"; done`, // one runner among the reads is enough
+  `for p in ${H}; do env node "$p"; done`,
+  `for p in ${H}; do timeout 5 node "$p"; done`,
+  `for p in ${H}; do xargs node < "$p"; done`,
+  `for p in ${H}; do cat > run.sh <<EOF\nnode "$p"\nEOF\nsh run.sh; done`, // a heredoc that writes a runner
+  `for p in $(cat ${H}); do [ -e "$p" ] && echo ok; done`, // the list comes from a substitution
+  `for p in ${H}; do for q in "$p"; do node "$q"; done; done`, // a nested loop filled from the first runs its variable
+  `for p in ${H}\ndo\n  for q in "$p"; do node "$q"; done\ndone`, // the same, one loop a line
+  `for p in ${H}; do cat "$p" > /tmp/x.cjs; done`, // a copy by redirection can run under another name
+  `for p in ${H}; do [ -e "$p" ] && echo ok; done || echo "no ${H}"`, // a mention outside the lists keeps the whole-text answer
+  `for p in ${H}; do [ -e "$p" ] && echo ok; done  # ${H} is the file`, // so does a comment's mention, as `echo done # …` gets today
+  `for p in ${H}; do echo "$p" > run.sh; done`, // the path written to a file can run under another name
+];
+
+test('a `for … in` word list only names the hook script; a loop body that reads or tests the variable is not denied (#923)', async () => {
+  for (const cmd of FOR_LIST_READS) {
+    assert.equal(agentGuard(cmd), null, cmd);
+    const d = await preBashSkills(input(cmd), '/tmp', ENV, cmd);
+    assert.notEqual(d?.permissionDecision, 'deny', cmd);
+    assert.equal(tamperOf('Bash', { command: cmd }, cmd, CTX), null, cmd);
+  }
+});
+
+test('a `for … in` loop that runs the variable stays denied: an interpreter, source, command position, eval, stdin, a pipe, a wrapper, a heredoc runner, a substituted list (#923)', async () => {
+  for (const cmd of FOR_LIST_RUNS) {
+    assert.equal(agentGuard(cmd)?.hit, 'hook-script', cmd);
+    const d = await preBashSkills(input(cmd), '/tmp', ENV, cmd);
+    assert.equal(d?.permissionDecision, 'deny', cmd);
+  }
+});
