@@ -25,10 +25,10 @@
  */
 import { closeSync, constants, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
+import { constants as bufferConstants } from "node:buffer";
 import { fileURLToPath } from "node:url";
 import { dirname, extname, join } from "node:path";
 import { CACHE_DIR } from "../context/node-file.js";
-import { readJson } from "../util/state.js";
 import { asciiJson } from "./write.js";
 import type { RawEdge } from "./extract.js";
 import type { NodeV1 } from "./types.js";
@@ -206,11 +206,134 @@ export function readExtractCache(outDir: string): ExtractCache {
   const path = extractCachePath(outDir);
   const stamp = extractorStamp();
   if (path === null || stamp === null) return emptyExtractCache();
-  const c = readJson<ExtractCache>(path);
+  const c = readCacheFile(path);
   if (!c || c.version !== CACHE_VERSION || c.extractor !== stamp || typeof c.files !== "object") {
     return emptyExtractCache();
   }
   return { version: c.version, extractor: c.extractor, files: c.files ?? {} };
+}
+
+/**
+ * Parse the cache file without ever holding it as one string.
+ *
+ * `JSON.parse(readFileSync(path, "utf8"))` needs the whole file as a single string,
+ * and V8 caps a string at ~512 MiB (`0x1fffffe8` characters). A large repo's cache
+ * passes that (a 24k-file C# repo writes ~680 MB): the read threw, `readJson`
+ * swallowed it, and every build — including the refresh before every query — started
+ * cold and re-parsed the whole repo.
+ *
+ * A file that fits in a string is still read with one `JSON.parse`, which is the
+ * fastest way (the walk below is ~15% slower on a 350 MB cache). A bigger one is read
+ * as bytes, its top-level object walked here, and each value (each file's entry under
+ * `files`) parsed on its own. The walk only has to find where each value ends: outside
+ * a string that is matching brackets, and inside one the next unescaped quote, found
+ * with `indexOf` rather than byte by byte. Either way malformed input reads as "no
+ * cache", as it did. The file itself must still fit in one Buffer, which
+ * `readFileSync` caps at 2 GiB.
+ *
+ * `maxString` is a test seam: 0 forces the walk on a small file.
+ */
+export function readCacheFile(path: string, maxString = bufferConstants.MAX_STRING_LENGTH): ExtractCache | null {
+  let b: Buffer;
+  try { b = readFileSync(path); } catch { return null; }
+  try {
+    // An ASCII file has one character per byte, and a UTF-8 one fewer: a file under
+    // the cap in bytes is under it in characters.
+    if (b.length < maxString) return JSON.parse(b.toString("utf8")) as ExtractCache;
+    return parseTopLevel(b) as unknown as ExtractCache;
+  } catch {
+    return null;
+  }
+}
+
+const QUOTE = 0x22, BACKSLASH = 0x5c, COLON = 0x3a, COMMA = 0x2c;
+const OPEN_OBJ = 0x7b, CLOSE_OBJ = 0x7d, OPEN_ARR = 0x5b, CLOSE_ARR = 0x5d;
+
+function parseTopLevel(b: Buffer): Record<string, unknown> {
+  let i = skipWs(b, 0);
+  if (b[i] !== OPEN_OBJ) throw new Error("not an object");
+  const out: Record<string, unknown> = {};
+  i = readMembers(b, i + 1, (key, start) => {
+    if (key === "files" && b[start] === OPEN_OBJ) {
+      const files: Record<string, unknown> = {};
+      const end = readMembers(b, start + 1, (rel, s) => {
+        const e = valueEnd(b, s);
+        setOwn(files, rel, JSON.parse(b.toString("utf8", s, e)));
+        return e;
+      });
+      out.files = files;
+      return end;
+    }
+    const e = valueEnd(b, start);
+    setOwn(out, key, JSON.parse(b.toString("utf8", start, e)));
+    return e;
+  });
+  if (skipWs(b, i) !== b.length) throw new Error("trailing bytes");
+  return out;
+}
+
+/** Walk `"key": value, …}` from just inside an object's `{`. `onValue` gets each key
+ * and the offset its value starts at, and returns the offset just past the value.
+ * Returns the offset just past the object's `}`. */
+function readMembers(b: Buffer, i: number, onValue: (key: string, start: number) => number): number {
+  i = skipWs(b, i);
+  if (b[i] === CLOSE_OBJ) return i + 1;
+  for (;;) {
+    if (b[i] !== QUOTE) throw new Error(`expected a key at ${i}`);
+    const keyEnd = stringEnd(b, i);
+    const key = JSON.parse(b.toString("utf8", i, keyEnd)) as string;
+    i = skipWs(b, keyEnd);
+    if (b[i] !== COLON) throw new Error(`expected ':' at ${i}`);
+    i = skipWs(b, onValue(key, skipWs(b, i + 1)));
+    if (b[i] === COMMA) { i = skipWs(b, i + 1); continue; }
+    if (b[i] === CLOSE_OBJ) return i + 1;
+    throw new Error(`expected ',' or '}' at ${i}`);
+  }
+}
+
+/** Offset just past the JSON value starting at `i`. Validation is left to JSON.parse. */
+function valueEnd(b: Buffer, i: number): number {
+  const c = b[i];
+  if (c === QUOTE) return stringEnd(b, i);
+  if (c !== OPEN_OBJ && c !== OPEN_ARR) {
+    // A number, true, false or null: runs to the next delimiter.
+    while (i < b.length && b[i] !== COMMA && b[i] !== CLOSE_OBJ && b[i] !== CLOSE_ARR && !isWs(b[i])) i++;
+    return i;
+  }
+  let depth = 0;
+  for (; i < b.length; i++) {
+    const x = b[i];
+    if (x === QUOTE) { i = stringEnd(b, i) - 1; continue; }
+    if (x === OPEN_OBJ || x === OPEN_ARR) depth++;
+    else if (x === CLOSE_OBJ || x === CLOSE_ARR) { if (--depth === 0) return i + 1; }
+  }
+  throw new Error("unterminated value");
+}
+
+/** Offset just past the string whose opening quote is at `i`. A quote closes it
+ * unless an odd number of backslashes precede it. UTF-8 continuation bytes are all
+ * >= 0x80, so they never look like a quote or a backslash. */
+function stringEnd(b: Buffer, i: number): number {
+  for (let q = b.indexOf(QUOTE, i + 1); q !== -1; q = b.indexOf(QUOTE, q + 1)) {
+    let slashes = 0;
+    while (b[q - 1 - slashes] === BACKSLASH) slashes++;
+    if (slashes % 2 === 0) return q + 1;
+  }
+  throw new Error("unterminated string");
+}
+
+function skipWs(b: Buffer, i: number): number {
+  while (i < b.length && isWs(b[i])) i++;
+  return i;
+}
+
+function isWs(c: number | undefined): boolean {
+  return c === 0x20 || c === 0x0a || c === 0x0d || c === 0x09;
+}
+
+/** `o[k] = v`, but a `__proto__` key stays an own property as it does in JSON.parse. */
+function setOwn(o: Record<string, unknown>, k: string, v: unknown): void {
+  Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
 }
 
 /** Best-effort write — a full graph is already on disk by the time this runs, so an
