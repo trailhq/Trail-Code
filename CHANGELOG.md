@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A web-tree-sitter abort is reported once.** After the WASM runtime
+  aborts, every later file fails with one message that says to restart,
+  instead of each failing with its own `Aborted()`. `graft build` lists the
+  first 20 errors and a count of the rest.
+
 ## 0.30.5
 
 - **`trail share-session` says what to type, and lets you leave folders
