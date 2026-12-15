@@ -46,7 +46,7 @@ function parentAlive(pid: number): boolean {
 export function installMcpParentWatchdog(intervalMs = WATCHDOG_MS): void {
   const parent = process.ppid;
   const timer = setInterval(() => {
-    if (process.ppid !== parent || process.ppid === 1 || !parentAlive(parent)) endMcpSession();
+    if (process.ppid !== parent || !parentAlive(parent)) endMcpSession();
   }, intervalMs);
   timer.unref();
 }
