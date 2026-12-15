@@ -38,7 +38,9 @@ function flushReadyHome(): string {
 }
 
 function interceptSpawn() {
-  const spawn = mock.method(childProcess, 'spawn', () => ({ unref() {} }) as ChildProcess);
+  // #876's startBackgroundWorker reports success from child.pid and attaches an error handler, so a stub
+  // without them reads as a failed launch.
+  const spawn = mock.method(childProcess, 'spawn', () => ({ pid: 123, once() {}, unref() {} }) as ChildProcess);
   syncBuiltinESMExports();
   return spawn;
 }
