@@ -65,7 +65,7 @@
 - **Structural graph failures can now fail the build command with `--strict`**
   instead of printing a successful wiring banner. Partial graph artifacts remain
   available, workspace builds report failed children, and `--allow-partial`
-  continues to waive only incomplete LLM meaning passes.
+  continues to waive only incomplete LLM meaning passes (#407).
 
 - **`graft build --include-dir` can opt a named hidden directory into the
   repo-root walk** (#221). Default is unchanged: `.github`, `.vscode`, `.kb`
