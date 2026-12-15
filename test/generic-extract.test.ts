@@ -17,6 +17,8 @@ import {
   loadWasmLanguage,
   parseWasm,
   swapGrammarForTest,
+  wasmRuntimePoisoned,
+  clearWasmPoisonForTest,
   type TsNode,
 } from "../src/graph/generic.js";
 import { resolveEdges } from "../src/graph/resolve.js";
@@ -531,6 +533,26 @@ test("breadth tier: C #include becomes a resolved file→file import (local only
   assert.deepEqual(targetsOf("src/amb.c"), ["util.h"], "ambiguous include kept external, never guessed");
 });
 
+// A C++ header routed to the C grammar misparses a big brace initializer into
+// right-nested comma_expressions: the tree is as deep as the array is long. The
+// walks over it must not recurse per level, or V8's stack overflows (RangeError).
+test("breadth tier: a C header with a 20,000-element initializer extracts without overflowing the stack", async () => {
+  await warmGenericGrammars(["c"]);
+  const n = 20000;
+  const values = Array.from({ length: n }, (_, i) => String(i + 1)).join(", ");
+  const src =
+    '#include "dep.h"\n' +
+    "#include <array>\n" +
+    `std::array<int, ${n}> data = { ${values} };\n` +
+    "int after(void) { return 0; }\n";
+  const { nodes, rawEdges } = extractGeneric("big.h", src, "c");
+  assert.ok(
+    rawEdges.some((e) => e.relation === "imports" && e.specifier === "dep.h"),
+    "the quoted include before the array is captured",
+  );
+  assert.ok(nodes.some((x) => x.kind === "function" && x.name === "after"), "the function after the array is extracted");
+});
+
 // Rust `use crate::…` → a file→module import, resolved against the file's crate root
 // (the lib.rs/main.rs dir). The longest-prefix rule disambiguates a module from an item
 // and a `foo.rs` from a `foo/mod.rs`; std/super/external/glob are skipped, and an
@@ -814,7 +836,7 @@ test("extractGeneric rethrows a throwing grammar with the language named (#139)"
   }
 });
 
-test("a throwing grammar is a per-file build error, cached as a failure (#139)", async () => {
+test("a throwing grammar is a per-file build error, and the file is retried next build (#139)", async () => {
   const dir = mkdtempSync(join(tmpdir(), "graft-throwing-grammar-"));
   writeFileSync(join(dir, "lib.rs"), "pub fn f() {}\n");
   await warmGenericGrammars(["rust"]); // so buildGraph's own warm call is a no-op
@@ -832,10 +854,80 @@ test("a throwing grammar is a per-file build error, cached as a failure (#139)",
     // entry carrying an error is re-parsed rather than replayed (#312), so the
     // still-throwing grammar reports the error again on the incremental rebuild.
     const second = await buildGraph(dir, { reuse: true });
-    assert.equal(second.parsed, 1, "a cached failure is re-parsed, not replayed (#312)");
     assert.equal(second.errors.length, 1, `error replayed (got: ${second.errors.join("; ")})`);
     assert.match(second.errors[0], /rust grammar threw/);
+    assert.equal(second.parsed, 1, "the errored file was re-parsed, not replayed");
+    assert.equal(second.reused, 0, "an errored entry never counts as reused");
   } finally {
     swapGrammarForTest("rust", prev);
+  }
+});
+
+test("a file that failed for an environmental reason recovers on the next build without a cache delete", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "graft-recovering-grammar-"));
+  writeFileSync(join(dir, "lib.rs"), "pub fn f() {}\npub fn g() { f() }\n");
+  await warmGenericGrammars(["rust"]);
+  const prev = swapGrammarForTest("rust", THROWING_GRAMMAR);
+  try {
+    const first = await buildGraph(dir, { reuse: false });
+    assert.equal(first.errors.length, 1, "first build fails");
+  } finally {
+    swapGrammarForTest("rust", prev); // the "environment" is healthy again
+  }
+  const second = await buildGraph(dir, { reuse: true });
+  assert.equal(second.errors.length, 0, `second build clean (got: ${second.errors.join("; ")})`);
+  const g = readGraph(wiringPath(contextDirFor(dir)));
+  assert.ok(g!.nodes.some((n) => n.id === "lib.rs#f"), "the file's symbols are in the graph now");
+});
+
+/** A grammar whose every touch throws a WASM abort, the way a runtime that hit
+ * Emscripten's abort() fails. */
+const ABORTING_GRAMMAR = {
+  language: new Proxy({}, { get(): never { throw new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info."); } }),
+  query: null,
+};
+const POISONED = /web-tree-sitter aborted earlier in this process .*restart/;
+
+test("an ordinary grammar throw does not poison the runtime", async () => {
+  await warmGenericGrammars(["rust"]);
+  const prev = swapGrammarForTest("rust", THROWING_GRAMMAR);
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: memory access out of bounds/);
+    assert.equal(wasmRuntimePoisoned(), null);
+  } finally {
+    swapGrammarForTest("rust", prev);
+  }
+  assert.ok(extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust").nodes.some((n) => n.id === "src/lib.rs#f"), "the next file parses");
+});
+
+test("a WASM abort in parse() poisons the runtime: every later file fails with one message", async () => {
+  await warmGenericGrammars(["rust"]);
+  const prev = swapGrammarForTest("rust", ABORTING_GRAMMAR);
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: Aborted\(\)/);
+    assert.match(wasmRuntimePoisoned() ?? "", /^Aborted\(\)/);
+    // The real grammar is back, but the process is poisoned: no parse is attempted.
+    swapGrammarForTest("rust", prev);
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), POISONED);
+  } finally {
+    clearWasmPoisonForTest();
+    swapGrammarForTest("rust", prev);
+  }
+});
+
+test("a WASM abort from the walk poisons the runtime too, and keeps its own error", async () => {
+  await warmGenericGrammars(["rust"]);
+  const real = swapGrammarForTest("rust", null)!;
+  // query.matches() is WASM-backed, so an abort can surface after parse() succeeded.
+  const abort = new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info.");
+  swapGrammarForTest("rust", { language: real.language, query: { matches(): never { throw abort; } } });
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), (err) => err === abort);
+    assert.match(wasmRuntimePoisoned() ?? "", /^Aborted\(\)/);
+    swapGrammarForTest("rust", real);
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), POISONED);
+  } finally {
+    clearWasmPoisonForTest();
+    swapGrammarForTest("rust", real);
   }
 });
