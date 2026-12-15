@@ -17,6 +17,8 @@ import {
   loadWasmLanguage,
   parseWasm,
   swapGrammarForTest,
+  wasmRuntimePoisoned,
+  clearWasmPoisonForTest,
   type TsNode,
 } from "../src/graph/generic.js";
 import { resolveEdges } from "../src/graph/resolve.js";
@@ -837,5 +839,57 @@ test("a throwing grammar is a per-file build error, cached as a failure (#139)",
     assert.match(second.errors[0], /rust grammar threw/);
   } finally {
     swapGrammarForTest("rust", prev);
+  }
+});
+
+/** A grammar whose every touch throws a WASM abort, the way a runtime that hit
+ * Emscripten's abort() fails. */
+const ABORTING_GRAMMAR = {
+  language: new Proxy({}, { get(): never { throw new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info."); } }),
+  query: null,
+};
+const POISONED = /web-tree-sitter aborted earlier in this process .*restart/;
+
+test("an ordinary grammar throw does not poison the runtime", async () => {
+  await warmGenericGrammars(["rust"]);
+  const prev = swapGrammarForTest("rust", THROWING_GRAMMAR);
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: memory access out of bounds/);
+    assert.equal(wasmRuntimePoisoned(), null);
+  } finally {
+    swapGrammarForTest("rust", prev);
+  }
+  assert.ok(extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust").nodes.some((n) => n.id === "src/lib.rs#f"), "the next file parses");
+});
+
+test("a WASM abort in parse() poisons the runtime: every later file fails with one message", async () => {
+  await warmGenericGrammars(["rust"]);
+  const prev = swapGrammarForTest("rust", ABORTING_GRAMMAR);
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), /rust grammar threw: Aborted\(\)/);
+    assert.match(wasmRuntimePoisoned() ?? "", /^Aborted\(\)/);
+    // The real grammar is back, but the process is poisoned: no parse is attempted.
+    swapGrammarForTest("rust", prev);
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), POISONED);
+  } finally {
+    clearWasmPoisonForTest();
+    swapGrammarForTest("rust", prev);
+  }
+});
+
+test("a WASM abort from the walk poisons the runtime too, and keeps its own error", async () => {
+  await warmGenericGrammars(["rust"]);
+  const real = swapGrammarForTest("rust", null)!;
+  // query.matches() is WASM-backed, so an abort can surface after parse() succeeded.
+  const abort = new WebAssembly.RuntimeError("Aborted(). Build with -sASSERTIONS for more info.");
+  swapGrammarForTest("rust", { language: real.language, query: { matches(): never { throw abort; } } });
+  try {
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), (err) => err === abort);
+    assert.match(wasmRuntimePoisoned() ?? "", /^Aborted\(\)/);
+    swapGrammarForTest("rust", real);
+    assert.throws(() => extractGeneric("src/lib.rs", "pub fn f() {}\n", "rust"), POISONED);
+  } finally {
+    clearWasmPoisonForTest();
+    swapGrammarForTest("rust", real);
   }
 });
