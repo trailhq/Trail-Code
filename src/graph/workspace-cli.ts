@@ -51,6 +51,11 @@ export interface WorkspaceBuildOptions {
   followNestedRepos?: boolean;
   /** The npm package this runs from, for the fix in the native-parser notice. */
   packageName?: string;
+  /** The CLI's `--ignore-file` list, passed to EVERY child build. Children are
+   * independent repos, so a relative path is resolved against each child's own
+   * root and a file missing in a child is skipped there (the child's own
+   * .graftignore still applies). */
+  ignoreFiles?: string[];
 }
 
 /** Build every git child into its own committable `graft/`, then replace the
@@ -85,9 +90,15 @@ export async function runWorkspaceBuild(root: string, opts: WorkspaceBuildOption
         concurrency: opts.concurrency,
         synthConcurrency: opts.synthConcurrency,
         synthBatchChars: opts.synthBatchChars,
+        ignoreFiles: opts.ignoreFiles,
       });
     }
-    const g = await engine.graph(childDir, { llm: opts.deep, concurrency: opts.concurrency, extensions: opts.extensions });
+    const g = await engine.graph(childDir, {
+      llm: opts.deep,
+      concurrency: opts.concurrency,
+      extensions: opts.extensions,
+      ignoreFiles: opts.ignoreFiles,
+    });
     if (g.structuralErrors > 0) {
       failedChildren.push(childName);
       firstStructuralError ??= g.errors[0];

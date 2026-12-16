@@ -84,10 +84,15 @@ export async function checkGraph(
   // Freshly extract Tier-1 nodes from the code on disk (same file set as build).
   // Read the saved filters so `check` diffs the same limited set. Extension
   // selection lives in the graph itself and survives extractor-cache changes.
+  // A `--only-dir` build records its whitelist and a `--ignore-file` build its
+  // explicit ignore list in the fingerprint; read both back so `check` diffs
+  // the same limited set instead of flagging every excluded file as "added".
   const fingerprint = readFingerprint(outDir);
   const fpOnlyDirs = fingerprint?.onlyDirs;
   const onlyDirs = fpOnlyDirs && fpOnlyDirs.length > 0 ? new Set(fpOnlyDirs) : undefined;
-  const sourceFiles = listSourceFiles(root, outDir, undefined, onlyDirs, committed.meta?.extensions);
+  const fpIgnoreFiles = fingerprint?.ignoreFiles;
+  const ignoreFiles = fpIgnoreFiles && fpIgnoreFiles.length > 0 ? fpIgnoreFiles : undefined;
+  const sourceFiles = listSourceFiles(root, outDir, undefined, onlyDirs, committed.meta?.extensions, ignoreFiles);
   // Container-tier grammars need the same warmup as the generic ones, for the same
   // reason: extraction below is synchronous. Missing that is what made `graft
   // check` report every `.vue` node as `removed` right after a clean build (#236)

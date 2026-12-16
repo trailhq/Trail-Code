@@ -13,11 +13,12 @@ export interface RefreshRunArgs {
   contextDir?: string;
   onlyDirs?: string[];
   extensions?: string[];
+  ignoreFiles?: string[];
 }
 
 export async function main(arg: string): Promise<void> {
-  const { dir, contextDir, onlyDirs, extensions } = JSON.parse(arg) as RefreshRunArgs;
-  await buildGraph(dir, { contextDir, graphOnly: true, onlyDirs, extensions });
+  const { dir, contextDir, onlyDirs, extensions, ignoreFiles } = JSON.parse(arg) as RefreshRunArgs;
+  await buildGraph(dir, { contextDir, graphOnly: true, onlyDirs, extensions, ignoreFiles });
 }
 
 // Run only when executed directly, not on import.
