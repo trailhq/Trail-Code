@@ -4,6 +4,13 @@
 
 ### Added
 
+- **`trail init` ends by showing Trail on your last task.** It replays your
+  newest task in this repo, lists the learnings that bear on it, and gives a
+  first prompt that is sure to bring one up. A teammate's learning asks
+  `right? (y/n)`, one key each. graft's ending is unchanged (#757).
+- **Trail asks once whether a reused learning helped.** Once a session,
+  Claude's credit line ends with "did it help? yes/no". Only the vote and the
+  learning's id are counted (#727).
 - **`trail grep` and `trail callers` put your own code first.** Hits in test
   files are marked `[test]` and listed last, and `--no-tests` leaves them out,
   the way `trail ask` already does (#862).
@@ -26,6 +33,11 @@
   source (#930). A cache over 512 MB is read instead of thrown away, so the
   next build doesn't start cold (#931). A deep build that is cut short keeps
   the concept batches it already finished (#913).
+- **Save-a-learning asks.** In Claude Desktop, a correction now leads to a
+  save ask. After a compacted session the Stop hook no longer asks about a
+  correction nobody made, and after a push it sees the learning that went
+  with the work (#739). On Claude Code 2.1.163 and later, the ask shows as
+  hook feedback instead of a red hook error (#845).
 - **Other agents.** Codex no longer gets a second MCP table when the first
   one's name is quoted (#874). OpenCode's config is refreshed only where you
   registered Trail, so a fresh worktree doesn't get a stray `opencode.json`
