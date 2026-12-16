@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **The Bash guard lets a `for` loop through when it only checks a hook
+  script.** `for p in ~/.claude/helpers/graft-hooks.cjs; do [ -e "$p" ] &&
+  echo ok; done` was denied as running the script. The word list after `in`
+  only names it, and the loop body decides: a loop that runs the variable
+  (node, sh, source, command position, a pipe into an interpreter) stays
+  denied (#936).
+
 ## 0.30.5
 
 - **`trail share-session` says what to type, and lets you leave folders

@@ -572,6 +572,8 @@ export function hookUnrun<T>(head: string, bodies: string[], hitOf: (text: strin
   if (readsFiles(head, bodies, hitOf)) return true;
   const plain = withoutCatHeredocs(head);
   if (plain === null || substitutes(plain)) return false;
+  // A `for … in` loop comes whole: its word list only names the script, and the body decides (#923).
+  if (LOOP_START.test(plain)) return forListQuiet(plain, hitOf);
   const w = programWords(plain);
   const prog = base(w[0] ?? '');
   const args = w.slice(1).map((x) => unquote(x));
@@ -599,3 +601,70 @@ export function hookUnrun<T>(head: string, bodies: string[], hitOf: (text: strin
 
 /** Files that hold text, never run as a script: what a heredoc writes into them only names a hook. */
 const TEXT_FILE = /\.(?:md|txt|json|jsonl|ya?ml|toml|ts|tsx|html|csv|log)$/i;
+
+/* --------------------------------------------- a `for … in` word list only names (the hook-script guard, #923) */
+
+/** A compound the scanner hands over whole: a `for`/`select` loop, header to `done`. */
+const LOOP_START = /^\s*(?:for|select)\s/;
+/** `for`/`select` headers: the loop variable, and the word list after `in` up to `;`, a newline or `do`. A nested header follows `do`. */
+const LOOP_HEAD = /(?:^|[\n;&|()]|\bdo\b)\s*(?:for|select)\s+([A-Za-z_]\w*)\s+in\s+([^\n;&|]*?)(?=\s*(?:;|\n|\bdo\b|$))/g;
+/** Beyond tests, deletions and the read-only commands: what a loop body may do with the variable without running it. */
+const VAR_BENIGN = /^(?:echo|printf|true|false|read)$/;
+/** What a command holding the variable may pipe into: more reading, never a program that runs text. */
+const VAR_PIPE_INTO = /^(?:grep|egrep|fgrep|rg|ag|head|tail|wc|sort|uniq|cut|tr|awk|sed|nl|column|less|more|cat)$/;
+
+/**
+ * #923: a loop whose word list names a hook script. The list only names; the body decides. Quiet when every
+ * command that uses the loop variable, or a variable filled from one, only tests, reads, echoes or deletes it:
+ * never command position, an interpreter, source, eval, a redirection to a file, a heredoc, a copy (a copy can
+ * run under another name), or a pipe into anything but a reader. The name may sit nowhere but these lists: a
+ * mention elsewhere in the compound keeps the guard's whole-text answer. A loop holding a substitution never
+ * reaches here (`hookUnrun` refuses it first).
+ */
+export function forListQuiet<T>(loop: string, hitOf: (text: string) => T | null): boolean {
+  const heads = [...loop.matchAll(LOOP_HEAD)];
+  if (!heads.length) return false;
+  const named = new Set<string>();
+  const uses = (t: string): boolean => {
+    for (const v of named) if (new RegExp(`\\$\\{?${v}(?![\\w])`).test(t)) return true;
+    return false;
+  };
+  let rest = loop;
+  for (const m of heads) {
+    const list = m[2] ?? '';
+    if (hitOf(list) === null) continue; // this loop's items are not the name
+    named.add(m[1]!);
+    rest = rest.replace(list, ' ');
+  }
+  if (!named.size) return false;
+  for (let grew = true; grew;) { // a loop filled from a watched variable (`for q in "$p"`) hands its own the same name
+    grew = false;
+    for (const m of heads) if (!named.has(m[1]!) && uses(m[2] ?? '')) { named.add(m[1]!); grew = true; }
+  }
+  if (hitOf(rest) !== null) return false; // named somewhere else too: nothing new is said here
+  // The loop's simple commands, with the shell's structural words (`do`, `done`, a nested header) out of the way.
+  const body = scan(loop, false).segs
+    .map((p) => ({
+      text: loop.slice(p.start, p.end).replace(/^(?:do|then|else|elif|!)\s+/, '').replace(/\s*(?:done|fi|esac)\s*$/, ''),
+      sep: p.sep,
+      bodies: p.bodies.map(([a, b]) => loop.slice(a, b)),
+    }))
+    .filter((c) => c.text.trim() !== '' && !LOOP_START.test(c.text));
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i]!;
+    if (!uses(c.text) && !c.bodies.some(uses)) continue;
+    if (c.bodies.length) return false;
+    const plain = withoutCatHeredocs(c.text);
+    if (plain === null || substitutes(plain) || writesFile(plain)) return false;
+    const w = programWords(plain);
+    if (uses(w[0] ?? '')) return false; // command position: the variable is the program
+    const prog = base(unquote(w[0] ?? ''));
+    if (!NEVER_RUNS.test(prog) && !VAR_BENIGN.test(prog) && !readsFiles(plain, c.bodies, hitOf)) return false;
+    if (c.sep === '|') {
+      const next = body[i + 1];
+      const into = next ? base(unquote(programWords(withoutCatHeredocs(next.text) ?? next.text)[0] ?? '')) : '';
+      if (!VAR_PIPE_INTO.test(into)) return false;
+    }
+  }
+  return true;
+}
