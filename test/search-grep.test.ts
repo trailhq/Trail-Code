@@ -356,3 +356,77 @@ test('formatGrepResult labels test-file groups [test] and lists them after produ
   assert.ok(!/service\.ts.*\[test\]/.test(out), 'the production file is not labelled');
   assert.ok(out.indexOf('NEEDLE in production') < out.indexOf('NEEDLE inside the test'), 'the test group is listed after production, even though it sorted first');
 });
+
+// Issue #816: parse failures ride the result and the answers blame the index,
+// not the pattern. An old graph without meta.parseFailed answers exactly as
+// before — the sentence must never appear from nothing.
+test('grepResult carries parseFailed; the notes say what was never searched (#816)', () => {
+  const repo = needleRepo();
+  const graph = loadBuiltGraph(repo);
+  graph.meta.parseFailed = [
+    { path: 'big/failed1.ts', error: 'big/failed1.ts: parse failed — c_sharp grammar threw: Aborted()' },
+    { path: 'big/failed2.ts', error: 'big/failed2.ts: parse failed — c_sharp grammar threw: Aborted()' },
+  ];
+  const r = grepGraph(graph, repo, 'NEEDLE');
+  assert.equal(r.parseFailed, 2, 'the count rides the result');
+
+  const hitText = formatGrepResult(r);
+  assert.match(hitText, /2 source files failed to parse and were not searched/);
+  assert.match(hitText, /use rg for exhaustive search/);
+
+  const zero = { ...r, totalHits: 0, groups: [] };
+  const note = zeroHitNote(zero);
+  assert.match(note, /no hits for "NEEDLE"/);
+  assert.match(note, /2 source files failed to parse and were not searched/);
+  assert.doesNotMatch(note, /All indexed code was searched/, 'that sentence is a lie when files failed');
+
+  // Adversarial: an old graph (no meta.parseFailed) must answer unchanged —
+  // no sentence from nothing, retry advice intact.
+  const old = loadBuiltGraph(repo);
+  delete old.meta.parseFailed;
+  const rOld = grepGraph(old, repo, 'NOPE_NOT_PRESENT');
+  assert.equal(rOld.parseFailed, 0);
+  const noteOld = zeroHitNote(rOld);
+  assert.doesNotMatch(noteOld, /failed to parse/);
+  assert.match(noteOld, /All indexed code was searched/);
+});
+
+// Review of PR #856: the parse-failure note COMPOSES with the git-ignored
+// note (only "All indexed code was searched" is replaced), the count is
+// scoped like filesSearched (--in, --no-tests), the grammar handles one file,
+// and the hint no longer suggests --no-reuse (a failed file is re-parsed on
+// every build since #791).
+test('parse-failure notes compose, scope, and decline honestly (#816 review)', () => {
+  const repo = needleRepo();
+  const graph = loadBuiltGraph(repo);
+  graph.meta.parseFailed = [
+    { path: 'src/failed1.ts', error: 'failed1.ts: parse failed' },
+    { path: 'src/failed2.ts', error: 'failed2.ts: parse failed' },
+    { path: 'outside/failed3.ts', error: 'outside/failed3.ts: parse failed' },
+    { path: 'src/failed.test.ts', error: 'failed.test.ts: parse failed' },
+  ];
+
+  // --in scopes the count to the prefix, exactly like filesSearched.
+  const scoped = grepGraph(graph, repo, 'NEEDLE', { in: 'src' });
+  assert.equal(scoped.parseFailed, 3, 'outside/failed3 is out of scope under --in src');
+
+  // --no-tests drops a test-file failure from the count as well.
+  const noTests = grepGraph(graph, repo, 'NEEDLE', { in: 'src', includeTests: false });
+  assert.equal(noTests.parseFailed, 2, 'the test-file failure is not the reader\'s problem under --no-tests');
+
+  // Zero-hit with BOTH parse failures and ignored files keeps both sentences.
+  const zero = { ...noTests, totalHits: 0, groups: [] };
+  const note = zeroHitNote(zero, ['vendored/dep.cjs']);
+  assert.match(note, /2 source files failed to parse and were not searched/);
+  assert.match(note, /Git-ignored code isn't indexed and wasn't searched/);
+  assert.doesNotMatch(note, /All indexed code was searched/);
+
+  // One file: singular grammar, on both the hit path and the zero-hit path.
+  const one = { ...zero, parseFailed: 1 };
+  assert.match(zeroHitNote(one), /1 source file failed to parse and was not searched/);
+  assert.match(formatGrepResult({ ...scoped, parseFailed: 1 }), /1 source file failed to parse and was not searched/);
+
+  // The hint says a plain build, never --no-reuse.
+  assert.doesNotMatch(note, /--no-reuse/);
+  assert.doesNotMatch(formatGrepResult(scoped), /--no-reuse/);
+});
