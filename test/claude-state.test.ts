@@ -187,7 +187,9 @@ test("a dead pid's lock goes to exactly ONE of many simultaneous takers (#635 re
   writeFileSync(helper, [
     "import { existsSync } from 'node:fs';",
     "import { setTimeout as sleep } from 'node:timers/promises';",
-    "const { acquireLock } = await import(process.argv[2]);",
+    "import { pathToFileURL } from 'node:url';",
+    // a bare Windows path is not a module specifier; only file URLs are portable
+    "const { acquireLock } = await import(pathToFileURL(process.argv[2]).href);",
     "const won = acquireLock(process.argv[3]);",
     "process.stdout.write(won ? '1' : '0');",
     "if (won) {",
