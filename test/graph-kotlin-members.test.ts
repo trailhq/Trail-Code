@@ -166,3 +166,257 @@ class Outer {
   assert.deepEqual(calls(g, "Outer.kt#Outer.Inner.viaOuter"), ["Outer.kt#Outer.save"]);
   assert.deepEqual(calls(g, "Outer.kt#Outer.Inner.viaSelf"), ["Outer.kt#Outer.Inner.save"]);
 });
+
+const OVERLOAD_KT = `package app
+
+class Repo {
+    fun lookup(id: Int): Int = id
+    fun lookup(name: String): Int = name.length
+    fun size(): Int = 0
+    fun implicitThis() { lookup("alice") }
+    fun viaThis() { this.lookup("alice") }
+    fun viaSibling() { size() }
+}
+
+open class Parent {
+    fun lookup(id: Int): Int = id
+    fun lookup(name: String): Int = name.length
+}
+
+class Child : Parent() {
+    fun inherited() { lookup("alice") }
+}
+
+object Pick {
+    fun of(id: Int): Int = id
+    fun of(name: String): Int = name.length
+}
+
+class Box {
+    companion object {
+        fun make(id: Int): Box = Box()
+        fun make(name: String): Box = Box()
+    }
+}
+
+fun sameFile(r: Repo) {
+    r.lookup("alice")
+    r.size()
+}
+
+fun viaObjects() {
+    Pick.of("a")
+    Box.make(1)
+}
+`;
+
+test("kotlin members: a call to an overloaded member in the call's own file resolves to nothing", async () => {
+  const g = await buildKotlin({ "Repo.kt": OVERLOAD_KT });
+  assert.deepEqual(calls(g, "Repo.kt#sameFile"), ["Repo.kt#Repo.size"]);
+  assert.deepEqual(calls(g, "Repo.kt#Repo.implicitThis"), []);
+  assert.deepEqual(calls(g, "Repo.kt#Repo.viaThis"), []);
+  assert.deepEqual(calls(g, "Repo.kt#Repo.viaSibling"), ["Repo.kt#Repo.size"]);
+  assert.deepEqual(calls(g, "Repo.kt#Child.inherited"), []);
+  assert.deepEqual(calls(g, "Repo.kt#viaObjects"), []);
+});
+
+test("kotlin members: an overloaded member called from another file resolves to nothing", async () => {
+  const g = await buildKotlin({
+    "Repo.kt": OVERLOAD_KT,
+    "Uses.kt": `package app
+
+class Uses(private val repo: Repo) {
+    fun go() { repo.lookup("alice"); repo.size() }
+}
+`,
+  });
+  assert.deepEqual(calls(g, "Uses.kt#Uses.go"), ["Repo.kt#Repo.size"]);
+});
+
+test("kotlin members: the caller's own file settles a name that is declared once there and elsewhere", async () => {
+  const g = await buildKotlin({
+    "A.kt": `package a
+
+class Foo {
+    fun handle(): Int = 1
+    fun go(f: Foo) { f.handle() }
+}
+`,
+    "B.kt": `package b
+
+class Foo {
+    fun handle(id: Int): Int = id
+    fun handle(name: String): Int = name.length
+}
+`,
+    "C.kt": `package c
+
+class Foo {
+    fun handle(): Int = 3
+}
+`,
+  });
+  assert.deepEqual(calls(g, "A.kt#Foo.go"), ["A.kt#Foo.handle"]);
+});
+
+const HIDDEN_KT = `package app
+
+class HiddenField {
+    private val Utils = build()
+    fun viaField() { Utils.helper(1) }
+}
+
+class Hidden {
+    fun untyped() {
+        val Utils = makeOther()
+        Utils.helper(1)
+    }
+    fun lambdaParam(xs: List<Other>) { xs.forEach { Utils -> Utils.helper(1) } }
+    fun forVariable(xs: List<Other>) { for (Utils in xs) Utils.helper(1) }
+    fun destructured(pair: Pair<Other, Other>) {
+        val (Utils, _) = pair
+        Utils.helper(1)
+    }
+    fun opaqueParam(Utils: (Int) -> Int) { Utils.helper(1) }
+    fun typedLocal() {
+        val Utils: Other = build()
+        Utils.handle(1)
+    }
+    fun notHidden() { Utils.helper(2); Registry.create() }
+}
+`;
+
+test("kotlin members: a name declared with a type we cannot read is not read as the type of that name", async () => {
+  const g = await buildKotlin({ "Foo.kt": FOO_KT, "Hidden.kt": HIDDEN_KT });
+  assert.deepEqual(calls(g, "Hidden.kt#HiddenField.viaField"), []);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.untyped"), []);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.lambdaParam"), []);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.forVariable"), []);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.destructured"), []);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.opaqueParam"), []);
+});
+
+test("kotlin members: a typed local named like a type binds to its declared type, and a hidden name does not leak into other functions", async () => {
+  const g = await buildKotlin({ "Foo.kt": FOO_KT, "Hidden.kt": HIDDEN_KT });
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.typedLocal"), ["Foo.kt#Other.handle"]);
+  assert.deepEqual(calls(g, "Hidden.kt#Hidden.notHidden"), ["Foo.kt#Registry.create", "Foo.kt#Utils.helper"]);
+});
+
+const LOCAL_KT = `package app
+
+val handle = { x: Int -> x }
+
+class Runner {
+    private val field = 1
+    fun handle(x: Int): Int = x
+    fun __proto__(x: Int): Int = x
+    fun localLambda() {
+        val handle = { x: Int -> x }
+        handle(8)
+    }
+    fun parameter(handle: (Int) -> Int) { handle(8) }
+    fun lambdaParam(fns: List<(Int) -> Int>) { fns.forEach { handle -> handle(8) } }
+    fun forVariable(fns: List<(Int) -> Int>) { for (handle in fns) handle(8) }
+    fun destructured(pair: Pair<(Int) -> Int, Int>) {
+        val (handle, _) = pair
+        handle(8)
+    }
+    fun typedLocal() {
+        val handle: Callback = build()
+        handle(8)
+    }
+    fun protoLocal() {
+        val __proto__ = { x: Int -> x }
+        __proto__(8)
+    }
+    fun declaresElsewhere() { val handle = { x: Int -> x } }
+    fun noLocal() { handle(8); __proto__(8) }
+    fun nameInsideAType(cb: (handle: Int) -> Unit) { handle(8) }
+}
+
+class FieldLambda {
+    private val handle = { x: Int -> x }
+    fun handle(x: Int): Int = x
+    fun go() { handle(8) }
+}
+
+class Visibility {
+    fun handle(x: Int): Int = x
+    fun size(): Int = 0
+    fun ownInitializer() { val size = size() }
+    fun beforeLocal() { handle(1); val handle = { x: Int -> x } }
+    fun afterLambda(fns: List<(Int) -> Int>) { fns.forEach { handle -> handle(1) }; handle(2) }
+    fun sameName(handle: (Int) -> Int) { handle(1) }
+    fun sameName() { handle(3) }
+}
+
+class InitializerLambda {
+    private val twice = { handle: Int -> handle * 2 }
+    fun handle(x: Int): Int = x
+    fun go() { handle(8) }
+}
+`;
+
+test("kotlin members: a local or parameter named like a member is not the member", async () => {
+  const g = await buildKotlin({ "Runner.kt": LOCAL_KT });
+  for (const fn of ["localLambda", "parameter", "lambdaParam", "forVariable", "destructured", "typedLocal", "protoLocal"]) {
+    assert.deepEqual(calls(g, `Runner.kt#Runner.${fn}`), [], fn);
+  }
+});
+
+test("kotlin members: a name that is a member, a field or a top-level value, not a local, still reads as the member", async () => {
+  const g = await buildKotlin({ "Runner.kt": LOCAL_KT });
+  assert.deepEqual(calls(g, "Runner.kt#Runner.noLocal"), ["Runner.kt#Runner.__proto__", "Runner.kt#Runner.handle"]);
+  assert.deepEqual(calls(g, "Runner.kt#Runner.nameInsideAType"), ["Runner.kt#Runner.handle"]);
+  assert.deepEqual(calls(g, "Runner.kt#FieldLambda.go"), ["Runner.kt#FieldLambda.handle"]);
+  assert.deepEqual(calls(g, "Runner.kt#InitializerLambda.go"), ["Runner.kt#InitializerLambda.handle"]);
+});
+
+test("kotlin members: a local is only in sight after its declaration and inside its own block, lambda or function", async () => {
+  const g = await buildKotlin({ "Runner.kt": LOCAL_KT });
+  assert.deepEqual(calls(g, "Runner.kt#Visibility.ownInitializer"), ["Runner.kt#Visibility.size"]);
+  assert.deepEqual(calls(g, "Runner.kt#Visibility.beforeLocal"), ["Runner.kt#Visibility.handle"]);
+  assert.deepEqual(calls(g, "Runner.kt#Visibility.afterLambda"), ["Runner.kt#Visibility.handle"]);
+  assert.deepEqual(calls(g, "Runner.kt#Visibility.sameName"), []);
+  assert.deepEqual(calls(g, "Runner.kt#Visibility.sameName~2"), ["Runner.kt#Visibility.handle"]);
+});
+
+const EXTRA_LOCALS_KT = `package app
+
+class Extras {
+    fun handle(): Int = 1
+    val mapped = listOf(1).map { handle: Int -> handle() }
+    init { listOf(1).forEach { handle -> handle() } }
+    fun loopIterable() { for (handle in handle()) {} }
+    fun destructureInitializer() { val (a, handle) = handle() }
+    fun afterInit() { handle() }
+}
+`;
+
+const LOCAL_FUN_KT = `package app
+
+class LocalFun {
+    fun handle(): Int = 1
+    fun localFun() {
+        fun handle() {}
+        handle()
+    }
+}
+`;
+
+test("kotlin members: a local function is the callee of its own bare call, not the member", async () => {
+  const g = await buildKotlin({ "LocalFun.kt": LOCAL_FUN_KT });
+  assert.deepEqual(calls(g, "LocalFun.kt#LocalFun.localFun"), ["LocalFun.kt#LocalFun.localFun.handle"]);
+});
+
+test("kotlin members: a lambda parameter in a property initializer or init block is not the member", async () => {
+  const g = await buildKotlin({ "Extras.kt": EXTRA_LOCALS_KT });
+  assert.deepEqual(calls(g, "Extras.kt#Extras"), []);
+  assert.deepEqual(calls(g, "Extras.kt#Extras.afterInit"), ["Extras.kt#Extras.handle"]);
+});
+
+test("kotlin members: a loop or destructured name is not in sight in its own iterable or initializer", async () => {
+  const g = await buildKotlin({ "Extras.kt": EXTRA_LOCALS_KT });
+  assert.deepEqual(calls(g, "Extras.kt#Extras.loopIterable"), ["Extras.kt#Extras.handle"]);
+  assert.deepEqual(calls(g, "Extras.kt#Extras.destructureInitializer"), ["Extras.kt#Extras.handle"]);
+});

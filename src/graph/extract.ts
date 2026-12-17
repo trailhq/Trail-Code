@@ -801,7 +801,9 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
       // resolve.ts's class/struct/enum fallback instead — extension nodes (kind
       // "module") can never false-match it.
       const swiftImplicitSelf =
-        (ctx.lang === "swift" || (ctx.lang === "kotlin" && !kotlinInReceiverLambda(node))) &&
+        (ctx.lang === "swift" ||
+          // A Kotlin local (a lambda, a parameter) of the same name is called instead of the member.
+          (ctx.lang === "kotlin" && !kotlinInReceiverLambda(node) && !ctx.bindings.isLocal(ctx.scope, callee.name, node.startIndex))) &&
         !callee.viaMember &&
         !callee.kinds &&
         ctx.enclosingClass &&
