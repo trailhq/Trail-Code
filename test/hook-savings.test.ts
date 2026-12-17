@@ -118,3 +118,49 @@ test("a learning's title that reads like a savings line adds nothing of its own"
   assert.notEqual(await hook('tool-savings', read), '');
   assert.equal(readSession(dir, 't1').savedTokens ?? 0, 0);
 });
+
+// ── Cursor's doubly-stringified shapes (review of PR #853) ──────────────────
+// Cursor hands the hook `tool_output` as an ALREADY-JSON-stringified result, and
+// classifyAndScore stringifies it AGAIN before scanning. With the savings line at
+// the TOP of stdout — where withSavings puts it — the footer then sits right
+// after `\"` with a `:` before it, and no lookbehind matched. A 1,200-token save
+// was recorded as 0 on Cursor. These tests pin the real shape, driven through
+// the real producer (cursor-post-tool / cursor-mcp), never hand-built strings.
+
+test('cursor-post-tool: savings line at the TOP of stdout, tool_output already a JSON string', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'graft-cursor-top-'));
+  process.env.CLAUDE_PROJECT_DIR = d;
+  try {
+    await hook('cursor-post-tool', {
+      conversation_id: 'c1', tool_name: 'Shell',
+      tool_input: { command: 'trail ask "x"' },
+      tool_output: JSON.stringify({ stdout: '[trail] tokens saved ≈ 1,200 — …\nrest of output' }),
+    });
+    assert.equal(readSession(d, 'c1').savedTokens, 1_200, 'the footer right after \\" in the doubly-stringified payload counts');
+  } finally {
+    delete process.env.CLAUDE_PROJECT_DIR;
+  }
+});
+
+test('cursor-mcp: result_json arriving as a string keeps its savings', async () => {
+  const d = mkdtempSync(join(tmpdir(), 'graft-cursor-rj-'));
+  process.env.CLAUDE_PROJECT_DIR = d;
+  try {
+    await hook('cursor-mcp', {
+      conversation_id: 'c2', tool_name: 'graft_find_code',
+      result_json: JSON.stringify({ content: '[trail] tokens saved ≈ 700 — …' }),
+    });
+    assert.equal(readSession(d, 'c2').savedTokens, 700, 'a stringified result_json string is scanned, not skipped');
+  } finally {
+    delete process.env.CLAUDE_PROJECT_DIR;
+  }
+});
+
+test('doubly-stringified prose quotation still counts 0 — only a JSON field value opens the count', () => {
+  // The same double-stringify as above, but the footer is QUOTED PROSE inside
+  // the payload (`she said "…"`), preceded by a space-word, not by `:`.
+  const level1 = JSON.stringify({ stdout: 'she said "[trail] tokens saved ≈ 9" today' });
+  assert.equal(sumSavingsFooters(JSON.stringify(level1)), 0, 'prose quotation, doubly stringified, is not a footer');
+  // And an escaped `\"[trail]` NOT preceded by a colon is data, never a count.
+  assert.equal(sumSavingsFooters(JSON.stringify('wrote \\"[trail] tokens saved ≈ 9\\" in chat')), 0);
+});
