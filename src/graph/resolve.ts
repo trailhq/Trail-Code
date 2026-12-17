@@ -594,6 +594,9 @@ function resolveTypedMember(
           const c = candidates[0];
           return { id: c.id, confidence: c.path === file ? "extracted" : "inferred" };
         }
+        // Kotlin: several overloads in the caller's own file differ only by parameter types,
+        // which this pass cannot read, so picking the first would be a confidently wrong edge.
+        if (KOTLIN_EXT.test(file) && candidates.filter((c) => c.path === file).length > 1) return "ambiguous";
         const sameFile = candidates.find((c) => c.path === file);
         if (sameFile) return { id: sameFile.id, confidence: "extracted" };
         return "ambiguous"; // several, none same-file — drop and stop
