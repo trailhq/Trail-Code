@@ -244,7 +244,11 @@ export function grepGraph(graph: GraphV1, repoRoot: string, pattern: string, opt
     totalHits: collected,
     groups: sortedGroups,
     truncated: { files: truncatedFiles, hits: truncatedHits },
-    parseFailed: graph.meta.parseFailed?.length ?? 0,
+    // Scoped exactly like filesSearched: the prefix (--in) and --no-tests
+    // decide which failures are the reader's problem (review of #816).
+    parseFailed: (graph.meta.parseFailed ?? []).filter((f) =>
+      (inPrefix === undefined || pathUnderPrefix(f.path, inPrefix))
+      && (opts.includeTests !== false || !isTestPath(f.path))).length,
     saved: savingsFor(graph, sortedGroups.map((g) => g.path)),
   };
 }
