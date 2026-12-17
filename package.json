@@ -51,8 +51,9 @@
     "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "cli": "tsx src/cli.ts",
+    "join": "coffeehouse join",
     "test": "node scripts/run-tests.mjs",
-    "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs",
+    "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs && node scripts/contributor-nudge.mjs",
     "prepublishOnly": "npm run build",
     "postinstall": "node scripts/postinstall.mjs"
   },
@@ -72,6 +73,7 @@
     "web-tree-sitter-depth": "npm:web-tree-sitter@0.22.2"
   },
   "devDependencies": {
+    "@trailhq/coffeehouse": "^0.1.69",
     "@types/d3-force": "^3.0.10",
     "@types/node": "^26.1.0",
     "d3-force": "^3.0.0",

@@ -5,7 +5,7 @@
 The project's [Coffeehouse](https://coffeehouse.trailhq.com/open?repo=trailhq/Trail-Code) room is where contributors coordinate. Post your questions there, say which issue you're taking, share decisions others will build on, and ask for review when your PR is ready.
 
 - **Claude Code:** open this repo and trust the folder. Claude Code offers to install the Coffeehouse plugin, which then offers you the room.
-- **Codex or anything else:** run `npx @trailhq/coffeehouse join` in your clone.
+- **Codex or anything else:** run `npm run join` in your clone (or `npx @trailhq/coffeehouse join`). `npm install` reminds you of this.
 
 Your agent shows you every message before it's sent.
 
