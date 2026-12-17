@@ -1,5 +1,75 @@
 # Changelog
 
+## 0.31.0
+
+### Added
+
+- **`trail init` ends by showing Trail on your last task.** It replays your
+  newest task in this repo, lists the learnings that bear on it, and gives a
+  first prompt that is sure to bring one up. A teammate's learning asks
+  `right? (y/n)`, one key each. graft's ending is unchanged (#757).
+- **Trail asks once whether a reused learning helped.** Once a session,
+  Claude's credit line ends with "did it help? yes/no". Only the vote and the
+  learning's id are counted (#727).
+- **`trail grep` and `trail callers` put your own code first.** Hits in test
+  files are marked `[test]` and listed last, and `--no-tests` leaves them out,
+  the way `trail ask` already does (#862).
+- **More callers found.** Go calls through typed parameters, methods on
+  generic types and methods promoted through embedded types. Java and
+  TypeScript static calls made through the class name. TypeScript imports
+  through `tsconfig.json` path aliases, and named re-exports now count as
+  references (#808, #812, #814, #806, #810, #867, #869).
+- **MQL5 sources** (`.mq5`, `.mqh`) are indexed with the C++ grammar (#885).
+- **`trail upgrade` works for Bun global installs.** It updates the copy Bun
+  installed instead of adding a second one with npm (#892).
+- **Overlap warnings work in worktree sessions.** They name the file from the
+  checkout it's in, skip branches whose change already landed on main, and
+  also cover your own other open branches (#738).
+
+### Fixed
+
+- **Large builds finish.** Parsers and syntax trees are freed after each file,
+  so a big build no longer starts failing every file after about 27 MB of
+  source (#930). A cache over 512 MB is read instead of thrown away, so the
+  next build doesn't start cold (#931). A deep build that is cut short keeps
+  the concept batches it already finished (#913).
+- **Save-a-learning asks.** In Claude Desktop, a correction now leads to a
+  save ask. After a compacted session the Stop hook no longer asks about a
+  correction nobody made, and after a push it sees the learning that went
+  with the work (#739). On Claude Code 2.1.163 and later, the ask shows as
+  hook feedback instead of a red hook error (#845).
+- **Other agents.** Codex no longer gets a second MCP table when the first
+  one's name is quoted (#874). OpenCode's config is refreshed only where you
+  registered Trail, so a fresh worktree doesn't get a stray `opencode.json`
+  (#875). Cursor's hooks name the shim by its path in the repo, so they work
+  on teammates' machines, and session start returns the map orientation (#893,
+  #879). Pi's hook shim moves out of `~/.pi/hooks`, so pi started in your home
+  folder opens the session instead of stopping (#872).
+- **Claude Code.** The tool savings hook now matches Trail's MCP tools (#850).
+  The end-of-turn learning ask stays quiet when the commit already carries a
+  learning (#900). Non-English text in Claude's output during `trail init` is
+  no longer garbled (#880). A skill is never named after a Claude Code command
+  such as `/ship`, which Claude Code refuses to load (#901).
+- **Background work.** Upkeep never treats your home folder as a repo, so an
+  upgrade no longer removes your global wiring (#860). A background helper
+  that fails to start no longer crashes the command you ran (#876), and a
+  first map build that fails to start releases its lock, so the next query
+  retries instead of waiting on a build that never started (#881). The MCP
+  server exits when the program that started it goes away, instead of staying
+  behind (#909).
+- **Search and the map.** A one-character CJK word, such as a function named
+  野, is found by `trail ask` (#883). When a summary is out of date,
+  `trail ask` shows the symbol's current code instead of the old one (#914).
+  The repo map's language label counts languages from the generic tree-sitter
+  tier (#852). Two files with the same name and different extensions each keep
+  their own card (#886). A workspace root's status line counts its children
+  instead of saying "not built" (#858).
+- **Learnings and safety.** A private key whose BEGIN line was cut off is
+  still redacted (#903). File paths with non-English characters or ` -> ` in
+  the name keep their exact spelling in a learning's `touches` (#888). The
+  guard no longer blocks a Python call that only passes a hook script's path
+  to `git diff` (#939).
+
 ## 0.30.5
 
 - **`trail share-session` says what to type, and lets you leave folders
