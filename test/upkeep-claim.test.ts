@@ -133,7 +133,9 @@ test('a storm of real processes on one window yields exactly one claim winner (#
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
   const helper = join(tmpdir(), `claim-race-${process.pid}.mjs`);
   writeFileSync(helper, [
-    "const { claimWindow } = await import(process.argv[2]);",
+    "import { pathToFileURL } from 'node:url';",
+    // a bare Windows path is not a module specifier; only file URLs are portable
+    "const { claimWindow } = await import(pathToFileURL(process.argv[2]).href);",
     "const won = claimWindow(process.argv[3], Number(process.argv[4]), Number(process.argv[5]));",
     "process.stdout.write(won ? '1' : '0');",
   ].join('\n'));
