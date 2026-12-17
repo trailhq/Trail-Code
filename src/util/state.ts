@@ -9,9 +9,9 @@
  * on top of each other. `claude/state.ts` re-exports all of this, so nothing
  * outside had to change when it moved.
  */
-import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, openSync, writeSync, closeSync, fchmodSync, constants } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, openSync, writeSync, closeSync, fchmodSync, constants, linkSync, readdirSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join, dirname, isAbsolute } from 'node:path';
+import { join, dirname, isAbsolute, basename } from 'node:path';
 import { mapDirFor } from '../context/map-dir.js';
 
 export interface Stats {
@@ -40,33 +40,55 @@ export function emptyStats(): Stats {
 }
 
 /**
- * Claim a once-per-window right across processes (#833): the winner creates the
- * claim file exclusively (`wx`), every concurrent caller loses until the claim
- * goes stale. A crashed winner's claim expires after `staleMs` so it cannot
- * block a window forever, and a corrupt claim file counts as expired too —
- * neither may wedge the guarded action permanently. Any other error (an
- * unwritable home, a sandbox) reports "not claimed", so the caller spawns
- * nothing: no claim, no storm.
+ * Claim a once-per-window right across processes (#833): one winner per window,
+ * by construction. The claim's NAME carries the window — `<claimPath>.<window
+ * start>` — so taking a new window is a fresh exclusive create and never a
+ * read-then-write over a file another process may be taking at the same
+ * instant (the two races the fixed-name claim still had: N starters of the
+ * same window could all read the old claim as expired and all win; and a
+ * racer could read the winner's still-empty file between its `wx` create and
+ * its write, count it as garbage, and win too). The payload is written to a
+ * temp file and `link`-ed into place, so the claim is never observed
+ * half-written. A crashed winner cannot block: its claim ages out with its
+ * window (at most `staleMs`), and claims from earlier windows are removed
+ * best-effort on the way past. Any other error (an unwritable home, a
+ * sandbox) reports "not claimed", so the caller spawns nothing: no claim, no
+ * storm (review of #833).
  */
 export function claimWindow(claimPath: string, staleMs: number, now: number = Date.now()): boolean {
+  const window = Math.floor(now / staleMs) * staleMs;
+  const p = `${claimPath}.${window}`;
+  const tmp = `${p}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   try {
     mkdirSync(dirname(claimPath), { recursive: true });
     try {
-      const fd = openSync(claimPath, 'wx');
-      try { writeSync(fd, JSON.stringify({ claimedAt: now })); } finally { closeSync(fd); }
-      return true;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'EEXIST') return false;
-      let claimedAt = Number.NaN;
+      writeFileSync(tmp, JSON.stringify({ claimedAt: now, window }));
       try {
-        claimedAt = (JSON.parse(readFileSync(claimPath, 'utf8')) as { claimedAt?: number }).claimedAt ?? Number.NaN;
-      } catch { /* garbage counts as expired */ }
-      if (Number.isFinite(claimedAt) && now - claimedAt < staleMs) return false;
-      writeFileSync(claimPath, JSON.stringify({ claimedAt: now }));
-      return true;
+        linkSync(tmp, p); // atomic: exactly one winner per window, ever
+        return true;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        return false; // this window already has its winner
+      }
+    } finally {
+      try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
     }
   } catch {
     return false; // unwritable home — the guarded action just doesn't run
+  } finally {
+    try {
+      // Older windows' claims are dead files; remove them on the way past.
+      const dir = dirname(claimPath);
+      const prefix = `${basename(claimPath)}.`;
+      for (const f of readdirSync(dir)) {
+        if (!f.startsWith(prefix)) continue;
+        const tail = f.slice(prefix.length);
+        if (!/^\d+\.?$/.test(tail)) continue; // a tmp or foreign file, not ours
+        if (Number(tail.replace(/\.$/, '')) < window) { try { rmSync(join(dir, f), { force: true }); } catch { /* best effort */ } }
+      }
+    } catch {
+      /* cleanup never blocks the claim */
+    }
   }
 }
 
