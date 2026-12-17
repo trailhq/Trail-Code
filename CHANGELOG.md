@@ -1,13 +1,141 @@
 # Changelog
 
-## Unreleased
+## 0.31.0
 
 ### Added
 
+- **`trail init` ends by showing Trail on your last task.** It replays your
+  newest task in this repo, lists the learnings that bear on it, and gives a
+  first prompt that is sure to bring one up. A teammate's learning asks
+  `right? (y/n)`, one key each. graft's ending is unchanged (#757).
+- **Trail asks once whether a reused learning helped.** Once a session,
+  Claude's credit line ends with "did it help? yes/no". Only the vote and the
+  learning's id are counted (#727).
+- **`trail grep` and `trail callers` put your own code first.** Hits in test
+  files are marked `[test]` and listed last, and `--no-tests` leaves them out,
+  the way `trail ask` already does (#862).
+- **More callers found.** Go calls through typed parameters, methods on
+  generic types and methods promoted through embedded types. Java and
+  TypeScript static calls made through the class name. TypeScript imports
+  through `tsconfig.json` path aliases, and named re-exports now count as
+  references (#808, #812, #814, #806, #810, #867, #869).
+- **MQL5 sources** (`.mq5`, `.mqh`) are indexed with the C++ grammar (#885).
+- **`trail upgrade` works for Bun global installs.** It updates the copy Bun
+  installed instead of adding a second one with npm (#892).
+- **Overlap warnings work in worktree sessions.** They name the file from the
+  checkout it's in, skip branches whose change already landed on main, and
+  also cover your own other open branches (#738).
+
+### Fixed
+
+- **Large builds finish.** Parsers and syntax trees are freed after each file,
+  so a big build no longer starts failing every file after about 27 MB of
+  source (#930). A cache over 512 MB is read instead of thrown away, so the
+  next build doesn't start cold (#931). A deep build that is cut short keeps
+  the concept batches it already finished (#913).
+- **Save-a-learning asks.** In Claude Desktop, a correction now leads to a
+  save ask. After a compacted session the Stop hook no longer asks about a
+  correction nobody made, and after a push it sees the learning that went
+  with the work (#739). On Claude Code 2.1.163 and later, the ask shows as
+  hook feedback instead of a red hook error (#845).
+- **Other agents.** Codex no longer gets a second MCP table when the first
+  one's name is quoted (#874). OpenCode's config is refreshed only where you
+  registered Trail, so a fresh worktree doesn't get a stray `opencode.json`
+  (#875). Cursor's hooks name the shim by its path in the repo, so they work
+  on teammates' machines, and session start returns the map orientation (#893,
+  #879). Pi's hook shim moves out of `~/.pi/hooks`, so pi started in your home
+  folder opens the session instead of stopping (#872).
+- **Claude Code.** The tool savings hook now matches Trail's MCP tools (#850).
+  The end-of-turn learning ask stays quiet when the commit already carries a
+  learning (#900). Non-English text in Claude's output during `trail init` is
+  no longer garbled (#880). A skill is never named after a Claude Code command
+  such as `/ship`, which Claude Code refuses to load (#901).
+- **Background work.** Upkeep never treats your home folder as a repo, so an
+  upgrade no longer removes your global wiring (#860). A background helper
+  that fails to start no longer crashes the command you ran (#876), and a
+  first map build that fails to start releases its lock, so the next query
+  retries instead of waiting on a build that never started (#881). The MCP
+  server exits when the program that started it goes away, instead of staying
+  behind (#909).
+- **Search and the map.** A one-character CJK word, such as a function named
+  野, is found by `trail ask` (#883). When a summary is out of date,
+  `trail ask` shows the symbol's current code instead of the old one (#914).
+  The repo map's language label counts languages from the generic tree-sitter
+  tier (#852). Two files with the same name and different extensions each keep
+  their own card (#886). A workspace root's status line counts its children
+  instead of saying "not built" (#858).
+- **Learnings and safety.** A private key whose BEGIN line was cut off is
+  still redacted (#903). File paths with non-English characters or ` -> ` in
+  the name keep their exact spelling in a learning's `touches` (#888). The
+  guard no longer blocks a Python call that only passes a hook script's path
+  to `git diff` (#939).
+
+## 0.30.5
+
+- **`trail share-session` says what to type, and lets you leave folders
+  out.** After the preview, one line says what each answer does: `y` sends
+  it all, `n` sends nothing, and folder numbers leave those folders out
+  (like `2 3`). The preview then shows what's left, and you can leave out
+  more before sending (#847).
+
+## 0.30.4
+
+- **`trail share-session` no longer stops on one unusual session.** A
+  session holding deeply nested JSON from a tool crashed the scrub with
+  "Maximum call stack size exceeded", and nothing was sent. A line that deep
+  is now scrubbed as text. A session the scrub still can't read is left out
+  and named in the summary, and the rest still go. Two scrub patterns no
+  longer slow to a halt on a very long word (#844).
+
+## 0.30.3
+
+- **`trail share-session`'s preview is shorter and asks one question.** It
+  now shows four short sections: what's sent, from which folders, what's
+  removed before sending, and what happens after you say yes. Then it asks
+  `→ Send it? [y/N]`, where Enter means no. Typing folder numbers there
+  still leaves those folders out (#840).
+
+## 0.30.2
+
+- **`trail share-session` keeps sending after a trail upgrade.** The first
+  Claude Code session after an upgrade rewrites trail's hooks in
+  `~/.claude/settings.json`, and that rewrite used to take out
+  share-session's hook with them. It now leaves it in place; only `--stop`
+  and `--delete` take it out (#838).
+
+## 0.30.1
+
+- **`trail share-session` needs no flag.** It's still for the Trail team
+  only: Trail's server checks the signed-in email before anything is read.
+  On a laptop that isn't signed in, it opens the sign-in the way
+  `trail login` does, then carries on (#836).
+
+## 0.30.0
+
+### Added
+
+- **Trail just for you.** `trail init` asks who trail is for. Enter keeps the
+  team setup that commits as before. "Just me" keeps trail's files out of git
+  for that clone and saves every learning in `~/.trail` (#750).
+- **Claude Desktop and Codex.** AGENTS.md gets a Learnings part, and hooks
+  report the host they ran in, so learnings work in both (#733).
+- **Stale learnings are flagged.** A learning whose `touches:` names code
+  that's gone is shown as "may be stale", with what's gone and how to replace
+  it. No model call (#731).
+- **`trail init --claude-memory <file>`** imports a Claude memory export.
+  It keeps only facts about code, never personal ones or secrets, and offers
+  them just for you (#732).
+- **One learning file per session.** A later `trail note` in the same session
+  and branch adds to that file; a new branch starts a new one (#748).
+- **`trail summary one-line`** turns each sources-diff block into one line
+  (#729).
+- **New languages:** Julia, Bash, GLSL and PowerShell in the breadth tier,
+  `.svelte` and `.astro` through their script blocks, Elixir calls through
+  `alias`, and Pi as a host (#379, #354, #358, #550, #444, #351, #776).
 - **Structural graph failures can now fail the build command with `--strict`**
   instead of printing a successful wiring banner. Partial graph artifacts remain
   available, workspace builds report failed children, and `--allow-partial`
-  continues to waive only incomplete LLM meaning passes.
+  continues to waive only incomplete LLM meaning passes (#407).
 
 - **`graft build --include-dir` can opt a named hidden directory into the
   repo-root walk** (#221). Default is unchanged: `.github`, `.vscode`, `.kb`
@@ -21,6 +149,20 @@
 
 ### Fixed
 
+- **Your terminal title keeps the repo name.** Trail adds its status line
+  only when you don't already have one, and takes back the line an older
+  init wrote (#749, #756, #780).
+- **Share sync re-sends a session only when it grew**, instead of on every
+  touched timestamp (#828).
+- **More callers found.** TypeScript barrel re-exports, named imports,
+  interface-typed receivers and JSX components; Go package and interface
+  calls; Kotlin constructors; Python class receivers; PHP type usages
+  (#726, #335, #768, #764, #766, #687, #316, #339).
+- **Windows:** no more console windows flashing from child processes, and the
+  post-edit blast radius shows (#683, #769, #755).
+- The tokens-saved counter counts the learnings hooks hand over, so it keeps
+  moving in long sessions (#747). Telemetry events carry the time they were
+  sent, with the event's own time as `occurred_at` (#728).
 - Prevent telemetry helpers from repeatedly starting new copies when a sandbox
   blocks writes to the telemetry state. Internal flush commands skip startup
   upkeep, and background flushes require a saved timestamp before spawning.
@@ -36,6 +178,46 @@
   macro-generated function (`use Ecto.Repo`) lands on the module node instead of vanishing;
   multi-clause heads collapse to one target. Measured on a 219-file app against
   `mix xref graph`: cross-file call-edge precision 0.38 → 0.93, recall 0.41 → 0.64.
+
+## 0.29.0
+
+### Added
+
+- **A sign-in link to your team's Trail.** At the end of Claude's reply in a
+  repo with learnings, trail now offers "sign in to Trail" by default. It
+  used to need `TRAIL_CLOUD=1`. It stays off with `DO_NOT_TRACK`, with
+  telemetry off, in CI, or with `TRAIL_CLOUD=0` (#730).
+- **`trail share-session` can send your whole Claude setup**: the last 30
+  days of Claude Code sessions, your memory notes and setup, scrubbed on your
+  laptop and sent only after you say yes. It's off unless
+  `TRAIL_SHARE_SESSION=1` is set. `--stop` and `--delete <code>` always work,
+  so anyone who tried it can take everything back (#740).
+
+### Fixed
+
+- **Background builds no longer pile up and hang a laptop.** The build lock
+  counted as abandoned after 5 minutes even while its build was still
+  running, so a slow laptop could run two or three builds at once. The lock
+  now names the process holding it, and background builds run at low CPU
+  priority (#736).
+- **Lower peak memory on big repos.** Rebuilds after an edit run in their own
+  short-lived process instead of the MCP server, queries no longer copy the
+  whole search index, and map files are written as plain ASCII. On a repo
+  with 88k symbols, one turn peaked at 2.9 GB instead of 4.3 GB (#737).
+- **Install and upgrade without sudo.** `trail upgrade` clears what a stopped
+  npm install leaves behind (ENOTEMPTY, EEXIST) and tries again, and on
+  EACCES it shows how to install into your home folder instead. On a Node
+  older than 20.16 or 22.3, `trail` stops with one plain line (#734).
+- **Installing compiles nothing.** The depth tier (TypeScript, Python, Go,
+  Java, Kotlin, Swift, PHP, R) now parses on WASM, so a laptop without a C
+  toolchain installs cleanly. The map is the same (#707).
+- `trail init`'s list of always-follow learnings says what each one makes
+  Claude do, and who gets it is said once as a heading (#724).
+
+## 0.28.1
+
+- Lists Trail Code's MCP server in MCP directories (`mcpName`, `server.json`,
+  `.mcp.json`). The code is the same as 0.28.0.
 
 ## 0.28.0
 

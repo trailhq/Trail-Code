@@ -53,6 +53,20 @@ test("genericLangOf routes .rs to the breadth tier (and not depth-tier extension
   assert.equal(genericLangOf("README.md"), null);
 });
 
+test("an MQL5 project contributes definitions and local include and call edges", async (t) => {
+  const repo = mkdtempSync(join(tmpdir(), "trail-mql5-"));
+  t.after(() => rmSync(repo, { recursive: true, force: true }));
+  writeFileSync(join(repo, "Example.mq5"), '#property strict\n#include "Checks.mqh"\ninput int Period = 14;\nint OnInit() { return checkReady(); }\n');
+  writeFileSync(join(repo, "Checks.mqh"), Buffer.from('\uFEFFenum Ready { No, Yes };\nint checkReady() { return Yes; }\n', "utf16le"));
+
+  const built = await buildGraph(repo);
+  const graph = readGraph(wiringPath(built.contextDir));
+  assert.ok(graph?.nodes.some((node) => node.id === "Example.mq5#OnInit"));
+  assert.ok(graph?.nodes.some((node) => node.id === "Checks.mqh#checkReady"));
+  assert.ok(graph?.edges.some((edge) => edge.source === "Example.mq5" && edge.relation === "imports" && edge.target === "Checks.mqh"));
+  assert.ok(graph?.edges.some((edge) => edge.source === "Example.mq5#OnInit" && edge.relation === "calls" && edge.target === "Checks.mqh#checkReady"));
+});
+
 test("extractGeneric emits nodes + bare-name call edges for Rust (no rust-specific code)", async () => {
   await warmGenericGrammars(["rust"]);
   assert.ok(isWarm("rust"), "rust grammar should warm");
@@ -748,10 +762,12 @@ function namedOfType(root: TsNode, type: string): string[] {
 async function assertPhpWasmExtractsClassAndMethods(source: string, className: string, label: string): Promise<void> {
   const language = await loadWasmLanguage("php");
   assert.ok(language, "tree-sitter-wasm must ship a php grammar");
-  const root = parseWasm(language, source);
-  assert.ok(root, `${label}: PHP wasm parse must not crash (1.1.4 threw on heredoc/nowdoc)`);
-  const classes = namedOfType(root, "class_declaration");
-  const methods = namedOfType(root, "method_declaration");
+  const found = parseWasm(language, source, (root) => ({
+    classes: namedOfType(root, "class_declaration"),
+    methods: namedOfType(root, "method_declaration"),
+  }));
+  assert.ok(found, `${label}: PHP wasm parse must not crash (1.1.4 threw on heredoc/nowdoc)`);
+  const { classes, methods } = found;
   assert.ok(classes.includes(className), `${label}: expected class ${className}, got: ${classes.join(", ") || "(none)"}`);
   assert.ok(methods.includes("sql"), `${label}: expected method sql, got: ${methods.join(", ") || "(none)"}`);
   assert.ok(methods.includes("other"), `${label}: expected method other, got: ${methods.join(", ") || "(none)"}`);

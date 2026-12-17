@@ -6,13 +6,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BRAND_ENV } from '../src/brand.js';
 import { main } from '../src/claude/hooks.js';
 import { askAnswer, fileWordRe, noteAsk, noteSignals } from '../src/claude/note-signals.js';
+import { branchAddsLearning } from '../src/cloud/diff.js';
 import { ensureRepoHome } from '../src/notes/home.js';
+import { tmpRepo } from './helpers.js';
 
 let n = 0;
 const uid = () => `u${++n}`;
@@ -144,6 +147,35 @@ test('committing, pushing or opening a PR for code with no learning is a sign', 
   assert.deepEqual(learned.map((s) => s.kind), [], "the branch's commits already add a learning");
 });
 
+test('a commit that ships a learning is not a sign, even on the default branch with no remote (#899)', () => {
+  const repo = tmpRepo('note-ask-shipped-learning');
+  const g = (args: string[]) => spawnSync('git', ['-c', 'commit.gpgsign=false', '-c', 'user.name=T', '-c', 'user.email=t@x', ...args], { cwd: repo });
+  writeFileSync(join(repo, 'a.go'), 'package a\n');
+  g(['init', '-q', '-b', 'main']);
+  g(['add', '-A']);
+  g(['commit', '-qm', 'init']);
+  mkdirSync(join(repo, '.trail', 'learnings'), { recursive: true });
+  writeFileSync(join(repo, '.trail', 'learnings', 'retry.md'), '# Decided\nUse a channel.\n');
+  writeFileSync(join(repo, 'a.go'), 'package a\n// fix\n');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'fix retry, add learning']);
+  const shipped = jsonl(prompt('fix retry'), bash('trail note --title "Use a channel for retries" <<EOF', '✓ saved'), edit('a.go', repo), bash('git add -A && git commit -m "fix retry"', 'ok'));
+  assert.deepEqual(
+    noteSignals(shipped, repo, () => branchAddsLearning(repo)).map((s) => s.kind),
+    [],
+    'the commit carries the learning',
+  );
+  // Control: a later commit on the same branch that carries no learning still asks.
+  writeFileSync(join(repo, 'a.go'), 'package a\n// fix\n// review fix\n');
+  g(['add', '-A']);
+  g(['commit', '-qm', 'review fix']);
+  const bare = jsonl(prompt('fix retry'), edit('a.go', repo), bash('git add -A && git commit -m "fix retry"', 'ok'));
+  assert.deepEqual(
+    noteSignals(bare, repo, () => branchAddsLearning(repo)).map((s) => s.kind),
+    ['shipped'],
+  );
+});
+
 test('writes outside the repo are no code edit: Claude memory after a cd, a PR body in a scratch file', () => {
   const memory = "cd ~/.claude/projects/-work-app/memory && python3 - <<'PY'\np='MEMORY.md'\ns=open(p).read()\nopen(p,'w').write(s)\nPY";
   assert.deepEqual(kinds(jsonl(prompt('x'), bash(memory), bash('git push -q --force-with-lease'))), []);
@@ -157,13 +189,22 @@ test('writes outside the repo are no code edit: Claude memory after a cd, a PR b
 test("the stop after an ask reads whether a learning was saved in answer, in the repo or personal; another hook's block isn't trail's", () => {
   const ask = noteAsk({ kind: 'corrected', key: 'corrected:u', what: 'The user corrected you ("na").' });
   const asked = [prompt('x'), say('ok'), meta(`Stop hook feedback:\n${ask}`)];
-  assert.equal(askAnswer(jsonl(...asked, bash('trail note --personal --title "Growth reasoning stays out of the repo" <<\'EOF\'', '✓ saved just for you'))), 'personal');
-  assert.equal(askAnswer(jsonl(...asked, bash('trail note --title "x" <<\'EOF\'', '✓ added to this repo'))), 'repo');
-  assert.equal(askAnswer(jsonl(...asked, bash('trail note --title "x"', '✗ not saved yet', true))), 'no', 'the gate turned it away');
-  assert.equal(askAnswer(jsonl(...asked, say('Nothing worth keeping.'))), 'no');
-  assert.equal(askAnswer(jsonl(bash('trail note --title "x"', '✓'), ...asked)), 'no', 'a learning saved before the ask');
+  assert.deepEqual(askAnswer(jsonl(...asked, bash('trail note --personal --title "Growth reasoning stays out of the repo" <<\'EOF\'', '✓ saved just for you'))), { saved: 'personal', form: 'block' });
+  assert.equal(askAnswer(jsonl(...asked, bash('trail note --title "x" <<\'EOF\'', '✓ added to this repo')))?.saved, 'repo');
+  assert.equal(askAnswer(jsonl(...asked, bash('trail note --title "x"', '✗ not saved yet', true)))?.saved, 'no', 'the gate turned it away');
+  assert.equal(askAnswer(jsonl(...asked, say('Nothing worth keeping.')))?.saved, 'no');
+  assert.equal(askAnswer(jsonl(bash('trail note --title "x"', '✓'), ...asked))?.saved, 'no', 'a learning saved before the ask');
   assert.equal(askAnswer(jsonl(...asked, meta('Stop hook feedback:\nlint failed'))), null, "another hook's block");
   assert.equal(askAnswer(jsonl(prompt('x'), say('ok'))), null, 'no ask');
+
+  // Claude Code 2.1.163 and later: the ask as a Stop's additionalContext leaves an attachment, not a "Stop hook feedback" line.
+  const ctx = (hookEvent: string, ...content: string[]) => [{ type: 'attachment', uuid: uid(), attachment: { type: 'hook_additional_context', content, hookName: hookEvent, toolUseID: 't', hookEvent } }];
+  const fed = [prompt('x'), say('ok'), ctx('Stop', ask)];
+  assert.deepEqual(askAnswer(jsonl(...fed, bash('trail note --personal --title "x" <<\'EOF\'', '✓ saved just for you'))), { saved: 'personal', form: 'feedback' });
+  assert.deepEqual(askAnswer(jsonl(...fed, bash('trail note --title "x" <<\'EOF\'', '✓ added to this repo'))), { saved: 'repo', form: 'feedback' });
+  assert.deepEqual(askAnswer(jsonl(...fed, say('Nothing worth keeping.'))), { saved: 'no', form: 'feedback' });
+  assert.equal(askAnswer(jsonl(...fed, ctx('Stop', 'lint failed'))), null, "another hook's feedback");
+  assert.equal(askAnswer(jsonl(prompt('x'), say('ok'), ctx('SessionStart', ask))), null, "only a Stop's");
 });
 
 test('a turn that read a lot to find its answer is a sign, with no edit needed', () => {

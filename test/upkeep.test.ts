@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import childProcess from 'node:child_process';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import {
   DEFAULT_WIRING_OPTS,
@@ -21,6 +23,7 @@ import {
   writeStamp,
   type WiringOpts,
 } from '../src/upkeep.js';
+import { runUpkeep } from '../src/upkeep-run.js';
 import { tmpRepo } from './helpers.js';
 
 test('compareVersions orders releases numerically, not lexically', () => {
@@ -81,6 +84,31 @@ test('an attempt stamp that cannot be saved starts no update check', () => {
   mkdirSync(updateCachePath(home), { recursive: true });
 
   assert.equal(maybeRefreshInBackground(home, 1_700_000_000_000, {}), false);
+});
+
+test('a detached registry spawn error does not crash the foreground command', async (t) => {
+  const home = tmpRepo('upkeep-spawn-error');
+  const realSpawn = childProcess.spawn;
+  let closed = Promise.resolve();
+  const spawn = t.mock.method(childProcess, 'spawn', () => {
+    const child = realSpawn(process.execPath, [], { cwd: join(home, 'missing'), stdio: 'ignore' });
+    closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
+    return child;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    spawn.mock.restore();
+    syncBuiltinESMExports();
+    rmSync(home, { recursive: true, force: true });
+  });
+
+  const now = 1_700_000_000_000;
+  const started = maybeRefreshInBackground(home, now, {});
+  await closed;
+  assert.equal(started, false);
+  assert.equal(maybeRefreshInBackground(home, now + 1, {}), false);
+  assert.equal(spawn.mock.callCount(), 1);
+  assert.equal(JSON.parse(readFileSync(updateCachePath(home), 'utf8')).checkedAt, now);
 });
 
 test('runningVersion resolves this package, not the caller depth', () => {
@@ -150,6 +178,25 @@ test('by default a refresh DOES reach ~/.codex — nothing else ever would', () 
   });
   assert.deepEqual(seen, DEFAULT_WIRING_OPTS);
   assert.equal(r?.global, true);
+});
+
+test('a stampless checkout with shared agent instructions does not gain an OpenCode config', () => {
+  const repo = tmpRepo('upkeep-opencode');
+  const home = tmpRepo('upkeep-opencode-home');
+  mkdirSync(join(home, '.config', 'opencode'), { recursive: true });
+  writeFileSync(join(repo, 'AGENTS.md'), '<!-- graft:start -->\nShared repo instructions\n<!-- graft:end -->\n');
+  assert.equal(readStamp(repo), null);
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, GRAFT_MCP_NPX: process.env.GRAFT_MCP_NPX };
+  Object.assign(process.env, { HOME: home, USERPROFILE: home, GRAFT_MCP_NPX: '1' });
+  try {
+    runUpkeep(repo, '2.0.0', { background: false, home });
+    assert.equal(readStamp(repo)?.version, '2.0.0', 'the checkout was actually refreshed');
+    assert.equal(existsSync(join(repo, 'opencode.json')), false);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
 });
 
 test('wiredHostIds reads what init actually wrote, not what the machine has', () => {
@@ -253,4 +300,47 @@ test('formatWiringRefresh discloses machine-wide writes', () => {
   const local = formatWiringRefresh({ from: '0.7.0', to: '0.11.0', hosts: ['agents'], global: false });
   assert.ok(local);
   assert.doesNotMatch(local, /~\/\.codex/);
+});
+
+/*
+ * Issue #829: user-scope agent wiring (~/.claude/helpers/*.cjs, ~/.claude/
+ * skills, the graft MCP entry in ~/.claude.json) made the home folder look
+ * like a wired repository, so a version-change upkeep ran a full wiring
+ * refresh against ~ — deleting user-scope helpers and skills and disabling
+ * the graft MCP server with nothing registered in its place. The home folder
+ * is not a repository; reconcileWiring must refuse it no matter what its disk
+ * looks like, while a real repo under the same home keeps refreshing.
+ */
+test("reconcileWiring refuses the home folder: user-scope wiring is not a repo (#829)", () => {
+  const home = tmpRepo("upkeep-home-folder");
+  mkdirSync(join(home, ".claude", "helpers"), { recursive: true });
+  const helper = join(home, ".claude", "helpers", "graft-hooks.cjs");
+  writeFileSync(helper, "module.exports = {}; // user-scope wiring, not a repo's");
+
+  let rewrote = 0;
+  const refreshed = reconcileWiring(home, "9.9.9", { rewrite: () => { rewrote++; }, home });
+  assert.equal(refreshed, null, "home is not a repository — nothing to reconcile");
+  assert.equal(rewrote, 0, "no wiring rewrite ran against the home folder");
+  assert.ok(existsSync(helper), "the user-scope helper survives upkeep");
+});
+
+test("a home stamped by an older version stays refused on upgrade (#829)", () => {
+  const home = tmpRepo("upkeep-home-stamped");
+  mkdirSync(join(home, ".trail"), { recursive: true });
+  writeStamp(home, "0.28.0", ["claude"], { global: false, hooks: true });
+  let rewrote = 0;
+  const refreshed = reconcileWiring(home, "0.29.0", { rewrite: () => { rewrote++; }, home });
+  assert.equal(refreshed, null, "an init-wired home must not refresh either — the guard is positional, not stamp-based");
+  assert.equal(rewrote, 0);
+});
+
+test("a real repository under the same home still refreshes (#829)", () => {
+  const home = tmpRepo("upkeep-home-parent");
+  const repo = join(home, "code", "assign");
+  mkdirSync(join(repo, ".trail"), { recursive: true });
+  writeFileSync(join(repo, ".trail", "hook.cjs"), "");
+  let rewrote = 0;
+  const refreshed = reconcileWiring(repo, "9.9.9", { rewrite: () => { rewrote++; }, home });
+  assert.ok(refreshed, "the guard is positional: only ~ itself is refused");
+  assert.equal(rewrote, 1, "and the refresh really ran");
 });

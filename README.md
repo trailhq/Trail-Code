@@ -28,6 +28,7 @@ Trail-code gives Claude Code, Cursor, Codex and other coding agents a map of you
   <img src="https://img.shields.io/badge/License-MIT-20C997?style=for-the-badge" />
   <a href="TELEMETRY.md"><img src="https://img.shields.io/badge/telemetry-anonymous%2C%20opt--out-546FFF?style=for-the-badge" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/trailhq/Trail-Code"><img src="https://img.shields.io/ossf-scorecard/github.com/trailhq/Trail-Code?style=for-the-badge&label=openssf%20scorecard" /></a>
+  <a href="https://coffeehouse.trailhq.com/open?repo=trailhq/Trail-Code"><img src="https://coffeehouse.trailhq.workers.dev/rooms/16abf5ea08c4251b1a5cc83c/badge/-tgFgNC9fPqrVWq-f-G5Zw" alt="How many people are in our coffeehouse room right now"></a>
 </p>
 
 ### **46% fewer tool calls**, **60% less time**, and more real issues solved.
@@ -492,6 +493,9 @@ compiler-grade layer, all `$0` and deterministic (no model, no key):
   Dart, Clojure, Nix, Lua, Gleam, Julia, PowerShell**, and **OCaml, Zig, GLSL** (symbols only for now, no call edges).
   **Bash** (`.sh`, `.bash`) also uses this tier for function symbols;
   Bash call edges and extensionless shell scripts are not yet supported.
+  **MQL5** files (`.mq5`, `.mqh`) use the C++ parser for definitions, local
+  includes and calls. UTF-8 and BOM-tagged UTF-16LE are supported. MQL5-specific
+  declarations such as `input` may be skipped by the parser.
 
 - **Single-file components**: **Vue** (`.vue`), **Svelte** (`.svelte`) and
   **Astro** (`.astro`). The wrapper grammar only locates the `<script>` block
@@ -592,7 +596,7 @@ Some agents also get **user-level** files, so the wiring follows you into worktr
 | Codex | `~/.codex/hooks.json` | the same five hook events, matching `apply_patch\|Write\|Edit\|MultiEdit` after edits |
 | Codex | `~/.codex/hooks/graft/graft-hooks.cjs` | the hooks shim |
 | Pi | `~/.pi/agent/extensions/graft-hooks.ts` | the same four hook events as an extension (`session_start`, `before_agent_start`, `tool_result`, `agent_end`) |
-| Pi | `~/.pi/hooks/graft/graft-hooks.cjs` | the hooks shim it spawns |
+| Pi | `~/.pi/agent/graft/graft-hooks.cjs` | the hooks shim it spawns |
 | Antigravity | `~/.gemini/config/mcp_config.json` | the `trail` MCP server |
 | Antigravity | `~/.gemini/skills/trail/SKILL.md` | its skill file |
 

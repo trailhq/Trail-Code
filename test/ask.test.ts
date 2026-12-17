@@ -130,6 +130,7 @@ function stampCrux(dir: string, code: string): void {
   const g = JSON.parse(readFileSync(p, "utf8"));
   const n = g.nodes.find((n: any) => n.name === "addNumbers");
   n.crux = { code, span: "L2-L2" };
+  n.summary_state = "ready"; // a crux comes from a ready summary; only a ready one is inlined
   writeFileSync(p, JSON.stringify(g));
 }
 

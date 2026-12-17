@@ -63,6 +63,8 @@ import { NEVER_INCLUDE_DIRS } from "./ingest/fs.js";
 import { normalizePathPrefix } from "./util/paths.js";
 import { latestSession, formatSessionStats, sessionInputRate } from "./claude/session-metrics.js";
 import { listSessionIds, readSession, sessionDir } from "./claude/state.js";
+import { patchStats } from "./claude/state.js";
+import { workspaceStats } from "./claude/stats.js";
 import { costLabel, listNotes, noteName, notePlace, noteTargets, readingTokens, commitLines, PERSONAL_SAVED_LINE, PR_SPEEDUP, SECTIONS, tokensWorthSaying, sectionLead, shortDate, tokensLabel, writeNote, type Note, mentionedFiles } from "./notes/notes.js";
 import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
@@ -132,7 +134,7 @@ import {
   trackFirstRunIfNew,
 } from "./telemetry/index.js";
 import { bundleSession, listLines, MAX_GZ_BYTES, pickSession, previewLines, redactedCount, sessionsHere, shortId, sizeLabel, whoIAm } from "./cloud/share-session.js";
-import { bundlePreviewLines, deleteCode, deleteHash, itemPayload, leaveOut, newCopyDir, newSentState, parseDeleteCode, parseLeaveOut, prepareBundle, readSent, SEND_ASK, SEND_REST_ASK, unfinishedCopy, writeSent, type Manifest, type SentState } from "./cloud/share-bundle.js";
+import { bundlePreviewLines, deleteCode, deleteHash, itemPayload, leaveOut, newCopyDir, newSentState, parseDeleteCode, parseLeaveOut, prepareBundle, readSent, sendAsk, unfinishedCopy, writeSent, type Manifest, type SentState } from "./cloud/share-bundle.js";
 import { trailHome } from "./notes/trail-home.js";
 import { readSyncState, runSync, syncDir, writeSyncState, type SyncState } from "./cloud/share-sync.js";
 import { hasShareSyncHook, installShareSyncHook, removeShareSyncHook, settingsPath, type HookResult } from "./cloud/share-hook.js";
@@ -728,6 +730,18 @@ grouped(program.command("build"), GROUP.setup)
         followNestedRepos: followNestedReposWasExplicit ? opts.followNestedRepos : undefined,
         packageName: readPackageName(import.meta.url),
       });
+      // #433: the parent's stats.json must carry the children's real totals —
+      // everything reading the root stats (statusline, stale-count) should see
+      // the workspace the way the federated queries serve it, not zeros.
+      patchStats(
+        buildRoot,
+        {
+          ...(workspaceStats(buildRoot, buildGlobalDir) ?? {}),
+          dirty: false,
+          syncing: false,
+          syncedAt: new Date().toISOString(),
+        },
+      );
       return;
     }
 
@@ -1111,13 +1125,14 @@ grouped(program.command("callers"), GROUP.find)
   .option("--direction <in|out>", 'edge direction: "in" = callers (default), "out" = callees')
   .option("-d, --depth <n>", 'walk transitively up to N hops for blast radius, or "all" for the full connected closure (default 1)')
   .option("--in <path>", "narrow matches to nodes at or under this path prefix")
+  .option("--no-tests", "leave test-file hits out (paths like *.test.ts, _test.go, conftest.py) — default labels them [test] and lists them last")
   .option("--json", "output as JSON")
   .option(...NO_REFRESH_FLAG)
   .action(
     async (
       symbol: string,
       dirArg: string | undefined,
-      opts: { direction?: string; depth?: string; in?: string; json?: boolean; refresh?: boolean },
+      opts: { direction?: string; depth?: string; in?: string; json?: boolean; tests?: boolean; refresh?: boolean },
     ) => {
       const dir = noteQuery(queryRoot(dirArg));
       await refreshBefore(dir, opts);
@@ -1129,6 +1144,7 @@ grouped(program.command("callers"), GROUP.find)
             ? (/^(all|full|max)$/i.test(opts.depth) ? Number.POSITIVE_INFINITY : Number(opts.depth))
             : undefined,
           in: opts.in,
+          includeTests: opts.tests !== false, // #425
         });
         return;
       }
@@ -1138,6 +1154,7 @@ grouped(program.command("callers"), GROUP.find)
         depth: opts.depth,
         in: opts.in,
         json: opts.json,
+        includeTests: opts.tests !== false, // #425
         globalDir: globalOpts.dir,
       });
     },
@@ -1182,13 +1199,14 @@ grouped(program.command("grep"), GROUP.find)
   .option("-i, --ignore-case", "case-insensitive match")
   .option("--fixed", "treat pattern as a literal string, not a regex")
   .option("--in <path>", "narrow to files at or under this path prefix")
+  .option("--no-tests", "leave test files out (paths like *.test.ts, _test.go, conftest.py) — default labels them [test] and lists them last")
   .option("--json", "output as JSON")
   .option(...NO_REFRESH_FLAG)
   .action(
     async (
       pattern: string,
       dirArg: string | undefined,
-      opts: { ignoreCase?: boolean; fixed?: boolean; in?: string; json?: boolean; refresh?: boolean },
+      opts: { ignoreCase?: boolean; fixed?: boolean; in?: string; json?: boolean; tests?: boolean; refresh?: boolean },
     ) => {
       const dir = noteQuery(queryRoot(dirArg));
       await refreshBefore(dir, opts);
@@ -1196,12 +1214,14 @@ grouped(program.command("grep"), GROUP.find)
       if (readWorkspace(dir, globalOpts.dir)) {
         runWorkspaceGrep(dir, globalOpts.dir, pattern, {
           ignoreCase: opts.ignoreCase, fixed: opts.fixed, json: opts.json,
+          includeTests: opts.tests !== false, // #425
         });
         return;
       }
       const { runGrepCommand } = await import("./search/grep-cli.js");
       runGrepCommand(pattern, dir, {
         ignoreCase: opts.ignoreCase,
+        includeTests: opts.tests !== false, // #425
         fixed: opts.fixed,
         in: opts.in,
         json: opts.json,
@@ -2841,8 +2861,9 @@ async function shareWholeClaude(cloud: Cloud, opts: { days: number; leaveOut?: s
     track("share_bundle", { outcome: "declined", items_bucket: shareItemsBucket(m.items.length), size_bucket: shareSizeBucket(bundleGz(m)) }, { repo: checkout });
     console.error("· nothing sent, and the copy is deleted");
   };
+  // Asked until y or n: folders can be left out in more than one go, and the preview shows what's left each time.
   for (;;) {
-    const a = await askLine(SEND_ASK);
+    const a = await askLine(sendAsk(m, m.dropped.length > 0));
     if (a === null || /^(n|no)?$/i.test(a)) return declined();
     if (/^y(es)?$/i.test(a)) return void (await sendCopy(cloud, out, m, newSentState(), checkout, opts.sync));
     const ns = parseLeaveOut(a, m);
@@ -2852,8 +2873,6 @@ async function shareWholeClaude(cloud: Cloud, opts: { days: number; leaveOut?: s
     }
     m = leaveOut(out, m, ns);
     show();
-    if (await askYes(SEND_REST_ASK)) return void (await sendCopy(cloud, out, m, newSentState(), checkout, opts.sync));
-    return declined();
   }
 }
 

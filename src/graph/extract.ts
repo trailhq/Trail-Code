@@ -337,7 +337,13 @@ export interface WalkCtx {
   enclosingClass: string | null; // nearest enclosing class (py/ts `self`/`this`)
   goReceiverVar: string | null; // Go receiver var, e.g. `w` in `func (w *Worker)`
   importedSymbols: ReadonlyMap<string, { name: string; specifier: string }>;
+  /** TS/JS names that stand for a class here: a class declared in the file, or a
+   * named import from a relative module, mapped to the class's own name. A receiver
+   * outside it (an external import, a local value) is never read as a class. */
+  tsClassRefs: ReadonlyMap<string, string>;
   goImports: ReadonlyMap<string, string>;
+  /** Java single-type imports: simple class name → fully qualified name. */
+  javaImports: ReadonlyMap<string, string>;
   goLocals: ReadonlyMap<string, number>;
   // R6 (Phase 2): which list we're inside while walking an `R6Class(...)` call's
   // arguments — set only for the direct span of a `public =`/`private =`/
@@ -388,7 +394,9 @@ export function extractFile(rel: string, source: string, lang: Language): Extrac
 function extractTree(rel: string, source: string, lang: Language, root: SyntaxNode): ExtractResult {
   const bindings = collectBindings(root, lang);
   const importedSymbols = collectImportedSymbols(root, lang);
+  const tsClassRefs = lang === "typescript" || lang === "tsx" ? collectTsClassRefs(root, importedSymbols) : new Map<string, string>();
   const goImports = lang === "go" ? collectGoImports(root) : new Map<string, string>();
+  const javaImports = lang === "java" ? collectJavaImports(root) : new Map<string, string>();
   const rGenerics = lang === "r" ? collectRGenerics(root) : EMPTY_SET;
 
   const nodes: NodeV1[] = [
@@ -422,7 +430,9 @@ function extractTree(rel: string, source: string, lang: Language, root: SyntaxNo
     enclosingClass: null,
     goReceiverVar: null,
     importedSymbols,
+    tsClassRefs,
     goImports,
+    javaImports,
     goLocals: new Map(),
     rR6Access: null,
     rGenerics,
@@ -625,7 +635,10 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
     // A TS interface's `extends A, B` is heritage too: it is what lets a call on a
     // `LockingStore` find `save` declared on the `Store` it extends.
     const tsInterfaceDecl = (ctx.lang === "typescript" || ctx.lang === "tsx") && desc.kind === "interface";
-    if (desc.kind === "class" || javaTypeDecl || kotlinTypeDecl || swiftTypeDecl || tsInterfaceDecl)
+    // A Go struct embedding `Base` / `*Base` (or an interface embedding another) is the
+    // same promotion: the outer type's method set includes the embedded one's.
+    const goEmbeddingDecl = ctx.lang === "go" && (desc.kind === "struct" || desc.kind === "interface");
+    if (desc.kind === "class" || javaTypeDecl || kotlinTypeDecl || swiftTypeDecl || tsInterfaceDecl || goEmbeddingDecl)
       edges.push(...heritageEdges(node, id, ctx));
     if (ctx.lang === "php") edges.push(...phpAttributeReferenceEdges(node, id, ctx));
     if (ctx.lang === "java") edges.push(...javaAnnotationReferenceEdges(node, id, ctx));
@@ -648,6 +661,10 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
         desc.kind === "function" || desc.kind === "method"
           ? withoutShadowedImports(ctx.importedSymbols, node)
           : ctx.importedSymbols,
+      tsClassRefs:
+        (desc.kind === "function" || desc.kind === "method") && ctx.tsClassRefs.size > 0
+          ? withoutDeclaredNames(ctx.tsClassRefs, node)
+          : ctx.tsClassRefs,
       // Reset on every new definition — this is a purely local marker for "we're
       // still inside THIS class-defining call's own public=/private=/active=
       // argument chain," not something that should leak into a nested definition
@@ -718,7 +735,16 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
   const callTypes = CALL_TYPES[ctx.lang];
   if (isImport(node, ctx.lang)) {
     const spec = importSpecifier(node, ctx.lang);
-    if (spec) edges.push({ source: ctx.rel, relation: "imports", specifier: spec, file: ctx.rel });
+    if (spec) {
+      edges.push({ source: ctx.rel, relation: "imports", specifier: spec, file: ctx.rel });
+      // `export { X } from "./y"` also names X, so the barrel file mentions it.
+      // Without this edge `callers X` never lists the barrel and the chain stops.
+      if ((ctx.lang === "typescript" || ctx.lang === "tsx") && node.type === "export_statement") {
+        for (const name of tsReExportedNames(node)) {
+          edges.push({ source: ctx.rel, relation: "references", name, specifier: spec, file: ctx.rel });
+        }
+      }
+    }
     // Imported identifiers are declarations, not uses. The import-binding pass
     // above already recorded them, so do not descend and emit false references.
     return;
@@ -793,7 +819,16 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
           !recvType && callee.receiver && node.startIndex < (ctx.goLocals.get(callee.receiver) ?? Infinity)
             ? ctx.goImports.get(callee.receiver)
             : undefined;
-        edges.push(recvType ? { ...callEdge, recvType } : goPackage ? { ...callEdge, specifier: goPackage } : callEdge);
+        // A Java receiver that is a single-type import names where its class lives, so a
+        // class imported from outside the repo is not matched to an in-repo one of the same name.
+        const javaImport = ctx.lang === "java" && recvType === callee.receiver ? ctx.javaImports.get(recvType!) : undefined;
+        edges.push(
+          recvType
+            ? { ...callEdge, recvType, ...(javaImport ? { specifier: javaImport } : {}) }
+            : goPackage
+              ? { ...callEdge, specifier: goPackage }
+              : callEdge,
+        );
       }
     }
   } else if (ctx.lang === "php" && node.type === "use_declaration") {
@@ -902,6 +937,49 @@ function collectImportedSymbols(
   return new Map();
 }
 
+function collectTsClassRefs(
+  root: SyntaxNode,
+  imports: ReadonlyMap<string, { name: string; specifier: string }>,
+): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [local, { name, specifier }] of imports) if (specifier.startsWith(".")) out.set(local, name);
+  for (const top of root.namedChildren) {
+    const decl = top.type === "export_statement" ? top.childForFieldName("declaration") : top;
+    if (decl?.type !== "class_declaration" && decl?.type !== "abstract_class_declaration") continue;
+    const name = decl.childForFieldName("name")?.text;
+    if (name) out.set(name, name);
+  }
+  return out;
+}
+
+/** Drop the class names a function redeclares anywhere inside it (a local, a parameter,
+ * a nested function or class): the name then stands for that value, not the class. */
+function withoutDeclaredNames(refs: ReadonlyMap<string, string>, definition: SyntaxNode): ReadonlyMap<string, string> {
+  const declared = new Set<string>();
+  const collect = (pattern: SyntaxNode | null): void => {
+    if (!pattern) return;
+    if (pattern.type === "identifier" || pattern.type === "shorthand_property_identifier_pattern") declared.add(pattern.text);
+    for (const c of pattern.namedChildren) collect(c);
+  };
+  const visit = (node: SyntaxNode): void => {
+    if (node.type === "variable_declarator") collect(node.childForFieldName("name"));
+    else if (node.type === "required_parameter" || node.type === "optional_parameter") collect(node.childForFieldName("pattern"));
+    else if (node.type === "formal_parameters") {
+      for (const c of node.namedChildren) if (c.type === "identifier") declared.add(c.text);
+    }
+    else if (node.type === "arrow_function") collect(node.childForFieldName("parameter"));
+    else if (node.type === "catch_clause") collect(node.childForFieldName("parameter"));
+    else if (!sameSyntaxNode(node, definition) && /^(function|generator_function|class|abstract_class)_declaration$/.test(node.type)) {
+      const name = node.childForFieldName("name")?.text;
+      if (name) declared.add(name);
+    }
+    for (const c of node.namedChildren) visit(c);
+  };
+  visit(definition);
+  if (![...declared].some((name) => refs.has(name))) return refs;
+  return new Map([...refs].filter(([local]) => !declared.has(local)));
+}
+
 function collectGoLocals(definition: SyntaxNode): Map<string, number> {
   const out = new Map<string, number>();
   const declare = (holder: SyntaxNode | null, end: number): void => {
@@ -918,6 +996,17 @@ function collectGoLocals(definition: SyntaxNode): Map<string, number> {
     node.namedChildren.forEach(visit);
   };
   visit(definition);
+  return out;
+}
+
+function collectJavaImports(root: SyntaxNode): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const node of root.namedChildren) {
+    if (node.type !== "import_declaration" || node.children.some((c) => c.type === "static" || c.type === "asterisk")) continue;
+    const fqn = importSpecifier(node, "java");
+    const simple = fqn?.split(".").at(-1);
+    if (fqn && simple) out.set(simple, fqn);
+  }
   return out;
 }
 
@@ -1097,6 +1186,24 @@ function javaAnnotationTypeName(anno: SyntaxNode): string | null {
   if (!nameNode) return null;
   if (nameNode.type === "identifier" || nameNode.type === "scoped_identifier") return nameNode.text;
   return null;
+}
+
+/**
+ * Original names listed in `export { a, b as c } from "./y"` (here `a` and `b`).
+ * `export *` lists no names, and `default` is not a symbol name to look up.
+ */
+function tsReExportedNames(exportStatement: SyntaxNode): string[] {
+  const names: string[] = [];
+  const visit = (node: SyntaxNode): void => {
+    if (node.type === "export_specifier") {
+      const name = node.childForFieldName("name")?.text;
+      if (name && name !== "default") names.push(name);
+      return;
+    }
+    for (const child of node.namedChildren) visit(child);
+  };
+  visit(exportStatement);
+  return names;
 }
 
 function collectTsImportBindings(
@@ -2089,13 +2196,43 @@ function swiftSuperClassName(node: SyntaxNode): string | null {
 }
 
 /** The receiver's base type name for a Go method, unwrapping a pointer receiver
- * (`func (u *User) …` → `User`). Null if it can't be read. */
+ * (`func (u *User) …` → `User`) and a generic one (`func (s *Stack[T]) …` → `Stack`).
+ * Null if it can't be read. */
 function goReceiverType(node: SyntaxNode): string | null {
   const recv = node.childForFieldName("receiver"); // parameter_list
   const param = recv?.namedChildren.find((c) => c.type === "parameter_declaration");
   let type = param?.childForFieldName("type");
   if (type?.type === "pointer_type") type = type.namedChildren.at(-1) ?? null;
+  if (type?.type === "generic_type") type = type.childForFieldName("type");
   return type?.type === "type_identifier" ? type.text : null;
+}
+
+/** The same-package types a Go struct or interface embeds, by bare name: `Base`, `*Base`
+ * and `Base[T]` in a struct, a bare `Reader` in an interface. A package-qualified
+ * embed (`http.Handler`) names another package, which a bare name cannot pin down, and a
+ * union or `~int` constraint element is not an embed at all. */
+function goEmbeddedTypeNames(type: SyntaxNode | null): string[] {
+  const names: string[] = [];
+  const nameOf = (t: SyntaxNode | null | undefined): string | null => {
+    let base = t?.type === "pointer_type" ? t.namedChildren.at(-1) : t;
+    if (base?.type === "generic_type") base = base.childForFieldName("type");
+    return base?.type === "type_identifier" ? base.text : null;
+  };
+  if (type?.type === "struct_type") {
+    const fields = type.namedChildren.find((c) => c.type === "field_declaration_list");
+    for (const f of fields?.namedChildren ?? []) {
+      if (f.type !== "field_declaration" || f.childForFieldName("name")) continue;
+      const name = nameOf(f.childForFieldName("type"));
+      if (name) names.push(name);
+    }
+  } else if (type?.type === "interface_type") {
+    for (const elem of type.namedChildren) {
+      if (elem.type !== "type_elem" || elem.namedChildren.length !== 1) continue;
+      const name = nameOf(elem.namedChildren[0]);
+      if (name) names.push(name);
+    }
+  }
+  return names;
 }
 
 function goInterfaceName(node: SyntaxNode): string | null {
@@ -2159,6 +2296,12 @@ function phpClosureName(node: SyntaxNode): string {
 
 function heritageEdges(node: SyntaxNode, classId: string, ctx: WalkCtx): RawEdge[] {
   const edges: RawEdge[] = [];
+  if (ctx.lang === "go") {
+    for (const name of goEmbeddedTypeNames(node.childForFieldName("type"))) {
+      edges.push({ source: classId, relation: "extends", name, file: ctx.rel });
+    }
+    return edges;
+  }
   if (ctx.lang === "java") {
     // `superclass` holds `extends X`; `super_interfaces` holds `implements A, B`
     // (and, on an interface declaration, `extends A, B` — which tree-sitter-java

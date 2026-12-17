@@ -78,7 +78,7 @@ export const EVENTS: Record<string, ReadonlySet<string>> = {
    *  answer (`saved`: in the repo, just for the person, or not). The share of
    *  `kind=corrected` asks with a learning saved is how many corrections
    *  become learnings. The transcript and the learning never travel. */
-  note_asked: new Set<string>(['kind', 'saved']),
+  note_asked: new Set<string>(['kind', 'saved', 'form']),
   /** Once a day per repo, from the session-start hook, for a repo trail runs
    *  in: whether `.trail/` is committed there, how many learnings it holds,
    *  as a bucket, and whether this machine shares it with a workspace. With
@@ -90,6 +90,11 @@ export const EVENTS: Record<string, ReadonlySet<string>> = {
    *  buckets, and whether it's the clone's first look. Committed learnings
    *  are trail's activation. Paths and titles never travel. */
   learnings_committed: new Set<string>(['added_bucket', 'total_bucket', 'first_look']),
+  /** Once a session at most: a reply that credited a learning asked "did it
+   *  help? yes/no", and the person's next prompt answered (`none` when it moved
+   *  on, or the session closed unanswered). The vote and the learning's id; the
+   *  prompt never travels. */
+  learning_rated: new Set<string>(['vote', 'learning_id']),
   /** `trail init` read the repo's past Claude sessions, the review comments
    *  on its merged PRs, or Claude Code's memory notes of it (`source`), for
    *  learnings: how it went, how many sessions or reviewed PRs there were,
@@ -135,6 +140,16 @@ export const EVENTS: Record<string, ReadonlySet<string>> = {
   guardrail: new Set<string>(['class', 'outcome']),
   /** A failing command matched a known wall: which one, and whether the person had kept a lesson for it. */
   wall_hit: new Set<string>(['class', 'had_lesson']),
+  /** After an edit, the agent was told a pushed branch, a teammate's or the
+   *  person's own other one, changes the same function: whether GitHub lists
+   *  an open pull request for it, and whose it is. */
+  overlap_warned: new Set<string>(['pr', 'whose']),
+  /** Later that session, the person's prompt named that teammate or branch. */
+  overlap_acted: new Set<string>(['pr', 'whose']),
+  /** Learnings reached the agent because it opened, edited or named a file
+   *  they list: how, and whether the file was a worktree's copy while the
+   *  session's project is the main checkout. */
+  learnings_on_touch: new Set<string>(['via', 'worktree']),
   /** How long one hook took, as a bucket: which hook. */
   hook_ms: new Set<string>(['event', 'bucket']),
   /** A Trail teammate sent one of their Claude Code sessions to the Trail
@@ -172,11 +187,13 @@ export const HOOK_MS_BUCKETS = ['<50ms', '50-100ms', '100-300ms', '300ms-1s', '1
  * for it. Every key of the skills events is listed here.
  */
 export const VALUES: Record<string, Record<string, ReadonlySet<string>>> = {
+  learning_rated: { vote: new Set(['up', 'down', 'none']) },
   init_completed: { statusline: new Set(['trail', 'theirs', 'off']), scope: new Set(['just_me', 'team', 'unasked']) },
   cold_start: Object.fromEntries(INIT_KINDS.flatMap((k) => [`offered_${k}`, `kept_${k}`]).map((key) => [key, new Set(SMALL_COUNTS)])),
   note_asked: {
     kind: new Set(['fixed', 'corrected', 'undone', 'chose', 'overrode', 'shipped', 'explored']),
     saved: new Set(['repo', 'personal', 'no']),
+    form: new Set(['block', 'feedback']),
   },
   skill_offered: { moment: new Set(['asked', 'repeated', 'repaired', 'correction', 'update', 'drift', 'retire', 'promote']) },
   skill_answer: { answer: new Set(['yes', 'no', 'show', 'none', 'off', 'retire']) },
@@ -187,10 +204,13 @@ export const VALUES: Record<string, Record<string, ReadonlySet<string>>> = {
   team_pull: { outcome: new Set(['updated', 'unchanged', 'diverged', 'failed']) },
   skill_used: { outcome: new Set(['checked', 'failed', 'unchecked']) },
   skill_stale: { reason: new Set(['failed', 'corrected', 'missing', 'unused', 'unfollowed']) },
+  learnings_on_touch: { via: new Set(['read', 'edit', 'command']), worktree: new Set(['true', 'false']) },
   guardrail: {
     class: new Set(['no-timeout', 'prod-after-beta']),
     outcome: new Set(['hint', 'ask', 'deny', 'sure-fail', 'avoided']),
   },
+  overlap_warned: { pr: new Set(['open', 'none', 'unknown']), whose: new Set(['mine', 'teammate']) },
+  overlap_acted: { pr: new Set(['open', 'none', 'unknown']), whose: new Set(['mine', 'teammate']) },
   wall_hit: {
     class: new Set(['timeout-missing', 'zsh-no-match', 'git-https-auth', 'docker-rootless', 'npm-e401-eotp', 'claude-not-logged-in', 'enospc']),
     had_lesson: new Set(['true', 'false']),
@@ -210,8 +230,14 @@ export const VALUES: Record<string, Record<string, ReadonlySet<string>>> = {
   },
 };
 
-/** Whether `value` may go under `key` of `event`: always, unless {@link VALUES} fixes the key's values. */
+/** Keys whose values are ids of one fixed shape: a learning's id is `l-` and hex, as in its file, never its title. */
+export const SHAPES: Record<string, Record<string, RegExp>> = {
+  learning_rated: { learning_id: /^l-[0-9a-f]{6,16}$/ },
+};
+
+/** Whether `value` may go under `key` of `event`: always, unless {@link VALUES} fixes the key's values or {@link SHAPES} its shape. */
 export function allowedValue(event: string, key: string, value: string): boolean {
+  if (Object.hasOwn(SHAPES, event) && Object.hasOwn(SHAPES[event]!, key)) return SHAPES[event]![key]!.test(value);
   if (!Object.hasOwn(VALUES, event)) return true;
   const keys = VALUES[event]!;
   return !Object.hasOwn(keys, key) || keys[key]!.has(value);

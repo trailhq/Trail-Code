@@ -215,12 +215,10 @@ export function goReceiverVarOf(node: SyntaxNode): string | null {
 function goReceiverTypeOf(node: SyntaxNode): string | null {
   const recv = node.childForFieldName("receiver");
   const param = recv?.namedChildren.find((c) => c.type === "parameter_declaration");
-  let type = param?.childForFieldName("type");
-  if (type?.type === "pointer_type") type = type.namedChildren.at(-1) ?? null;
-  return type?.type === "type_identifier" ? type.text : null;
+  return goTypeName(param?.childForFieldName("type") ?? null);
 }
 
-type RecvCtx = Pick<WalkCtx, "scope" | "enclosingClass" | "goReceiverVar" | "lang" | "bindings" | "rSuperClass">;
+type RecvCtx = Pick<WalkCtx, "scope" | "enclosingClass" | "goReceiverVar" | "lang" | "bindings" | "rSuperClass" | "tsClassRefs">;
 
 /** Resolves a call site's receiver text (from `calleeName`) to a bound type
  * name, given the enclosing walk state. `self`/`cls`/`this`/the Go receiver
@@ -251,6 +249,11 @@ export function resolveRecvType(
   return (
     (ctx.lang === "go" && receiver === ctx.goReceiverVar ? ctx.enclosingClass : undefined) ??
     ctx.bindings.lookup(ctx.scope, receiver) ??
+    // Java static call `Strings.trim(s)`: an uppercase receiver with no local binding is the
+    // class itself (types are UpperCamelCase, values lowerCamelCase — and a shadowing binding
+    // was already tried above). A constant such as `LOG.info()` or a JDK type (`List.of()`)
+    // owns no in-repo method of that name, so it still resolves to nothing.
+    (ctx.lang === "java" && /^[A-Z]/.test(receiver) ? receiver : undefined) ??
     // Swift type-member call `Animal.staticThing()`: an uppercase receiver with no
     // local binding is the type itself (Swift naming: types are UpperCamelCase,
     // values lowerCamelCase — and a shadowing binding was already tried above).
@@ -263,6 +266,11 @@ export function resolveRecvType(
     // `MyService.do_thing()` — resolved to nothing, so `graft callers` reported
     // only the internal `cls.` call sites (#305).
     (ctx.lang === "python" && /^[A-Z]/.test(receiver) ? receiver : undefined) ??
+    // TypeScript/JavaScript static call `Cache.create()`: the receiver is the class itself when
+    // the file declares that class or imports it from a relative module (an external import or
+    // a local value of the same name is not a class here). A class that owns no such method
+    // still finds no owner-qualified match and drops, as it did before.
+    ((ctx.lang === "typescript" || ctx.lang === "tsx") ? ctx.tsClassRefs.get(receiver) : undefined) ??
     undefined
   );
 }
@@ -824,6 +832,29 @@ function handleGo(node: SyntaxNode, scope: string[], bindings: FileBindings): vo
     const name = node.childForFieldName("name");
     const type = goTypeName(node.childForFieldName("type"));
     if (name?.type === "identifier" && type) bindings.set(scopePath, name.text, type);
+    else for (const id of node.namedChildren.filter((c) => c.type === "identifier")) bindings.shadow(scopePath, id.text);
+    return;
+  }
+  if (node.type === "parameter_declaration") {
+    // A declared function's or method's parameter, which is how Go code receives its
+    // collaborators (`func handle(s *Server)`). A func literal's parameters share the
+    // enclosing definition's scope here, so they hide the outer name instead of binding.
+    const owner = node.parent?.parent;
+    const declared = owner?.type === "function_declaration" || owner?.type === "method_declaration";
+    if (!declared && owner?.type !== "func_literal") return;
+    const type = declared ? goTypeName(node.childForFieldName("type")) : null;
+    for (const name of node.namedChildren.filter((c) => c.type === "identifier")) {
+      if (type) bindings.set(scopePath, name.text, type);
+      else bindings.shadow(scopePath, name.text);
+    }
+    return;
+  }
+  if (node.type === "range_clause" || node.type === "receive_statement") {
+    for (const id of node.childForFieldName("left")?.namedChildren ?? []) if (id.type === "identifier") bindings.shadow(scopePath, id.text);
+    return;
+  }
+  if (node.type === "type_switch_statement") {
+    for (const id of node.childForFieldName("alias")?.namedChildren ?? []) if (id.type === "identifier") bindings.shadow(scopePath, id.text);
     return;
   }
   if (node.type === "field_declaration") {
@@ -841,24 +872,31 @@ function handleGo(node: SyntaxNode, scope: string[], bindings: FileBindings): vo
   for (let i = 0; i < names.length; i++) {
     const nameNode = names[i];
     let expr = exprs[i];
-    if (!nameNode || nameNode.type !== "identifier" || !expr) continue;
+    if (!nameNode || nameNode.type !== "identifier") continue;
+    if (!expr) {
+      bindings.shadow(scopePath, nameNode.text);
+      continue;
+    }
     if (expr.type === "unary_expression") {
       expr = expr.namedChildren.find((c) => c.type === "composite_literal") ?? expr;
     }
     let typeName: string | null = null;
     if (expr.type === "composite_literal") {
-      const t = expr.childForFieldName("type");
-      typeName = t?.type === "type_identifier" ? t.text : null;
+      typeName = goTypeName(expr.childForFieldName("type"));
     } else if (expr.type === "call_expression") {
       const fn = expr.childForFieldName("function");
       // Go convention: NewX(...) binds to X.
       if (fn?.type === "identifier" && /^New[A-Z]/.test(fn.text)) typeName = fn.text.slice(3);
     }
     if (typeName) bindings.set(scopePath, nameNode.text, typeName);
+    else bindings.shadow(scopePath, nameNode.text);
   }
 }
 
-function goTypeName(type: SyntaxNode | null): string | null {
-  const base = type?.type === "pointer_type" ? type.namedChildren.at(-1) : type;
+/** A Go type's bare name: a pointer and a type-argument list are both erased
+ * (`*Stack[int]` → `Stack`), since the method set belongs to the generic type. */
+function goTypeName(type: SyntaxNode | null | undefined): string | null {
+  let base = type?.type === "pointer_type" ? type.namedChildren.at(-1) : type;
+  if (base?.type === "generic_type") base = base.childForFieldName("type");
   return base?.type === "type_identifier" ? base.text : null;
 }
