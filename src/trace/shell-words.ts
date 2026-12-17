@@ -577,7 +577,9 @@ export function hookUnrun<T>(head: string, bodies: string[], hitOf: (text: strin
   const args = w.slice(1).map((x) => unquote(x));
   const quietBodies = literalBodies(plain, bodies);
   // git bookkeeping verbs: their quoted bodies are messages and search patterns — words, never a run (#832).
-  if (NEVER_RUNS.test(prog) || (prog === 'git' && GIT_KEEPS.test(args[0] ?? ''))) return !writesFile(plain);
+  // An UNQUOTED body is different: the shell expands its $(...) and `...` while
+  // building the heredoc, so it is words the shell runs (review of #832).
+  if (NEVER_RUNS.test(prog) || (prog === 'git' && GIT_KEEPS.test(args[0] ?? ''))) return quietBodies && !writesFile(plain);
   if (/^node(?:js)?$/.test(prog) && args.some((a) => a === '--check' || a === '-c')) return !args.some((a) => NODE_RUNS.test(a)) && !bodies.length && !writesFile(plain);
   const inline = inlineScript(w);
   if (inline !== null) {
@@ -598,8 +600,9 @@ export function hookUnrun<T>(head: string, bodies: string[], hitOf: (text: strin
   // D89 for the hook guard: echo/printf only print their arguments — a quoted
   // word is the words, never a run (#832). A pipe is judged per segment
   // upstream (the receiving segment's own quiet decides), and a redirect
-  // writes, never runs.
-  if (/^(?:echo|printf)$/.test(prog)) return !writesFile(plain);
+  // writes, never runs. printf -v is the exception: its argument becomes a
+  // variable the shell runs later, so it is never inert (review of #832).
+  if (/^(?:echo|printf)$/.test(prog)) return quietBodies && !writesFile(plain) && !(prog === 'printf' && args.some((a) => /^-v/.test(a)));
   return false;
 }
 
