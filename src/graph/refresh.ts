@@ -61,12 +61,16 @@ const LOCK_WAIT_MS = 2000;
 const LOCK_POLL_MS = 50;
 
 /** Same directory, by realpath — a symlinked entry (`hub/entry -> ../repo`) and
- * the repo's own path are one root (#438). Falls back to the string compare when
- * realpath fails (a deleted root can't be the same as anything). */
+ * the repo's own path are one root (#438). Windows realpaths can differ only in
+ * drive-letter case (`c:` against `C:`), so the compare is case-blind there.
+ * Falls back to the string compare when realpath fails (a deleted root can't be
+ * the same as anything). */
 function sameDir(a: string, b: string): boolean {
   if (a === b) return true;
   try {
-    return realpathSync(a) === realpathSync(b);
+    const ra = realpathSync(a);
+    const rb = realpathSync(b);
+    return process.platform === "win32" ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
   } catch {
     return false;
   }
@@ -315,10 +319,17 @@ export async function ensureFreshGraph(root: string, opts: RefreshOptions = {}):
     // a different root — the usual way is no repo-root positional, so cwd wins —
     // must not re-root the fingerprint onto that directory: the rebuild would be
     // empty and would overwrite a valid graph behind surviving cards. Answer
-    // as-is and say what root built it. A freshly seeded worktree copy is the
-    // one deliberate exception: repairing it to THIS checkout is the point.
+    // as-is and say what root built it. The check guards exactly the setup that
+    // can re-root: a separate context dir (--dir or GRAFT_DIR) with the root
+    // left to cwd. Same-root queries skip it; a recorded root that no longer
+    // exists (the repo folder was moved) skips it too — that message would
+    // point at a path that isn't there, and the rebuild to the new location is
+    // the repair (review of #438). A freshly seeded worktree copy is the one
+    // deliberate exception: the seed itself rewrites meta.root (seed.ts).
     const recordedRoot = loadGraphCached(outDir)?.meta.root;
-    if (!seededFrom && recordedRoot && !sameDir(dir, recordedRoot)) {
+    const separateContext = opts.contextDir !== undefined || process.env.GRAFT_DIR !== undefined;
+    const rootGone = recordedRoot !== undefined && !existsSync(recordedRoot);
+    if (!seededFrom && separateContext && recordedRoot && !rootGone && !sameDir(dir, recordedRoot)) {
       return {
         refreshed: false,
         note: `${tag()} graph was built for ${recordedRoot}; pass it as the argument, or use --no-refresh to answer as-is`,

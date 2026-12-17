@@ -43,6 +43,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { ASK_INDEX_FILE } from "../ask/index-file.js";
@@ -187,11 +188,26 @@ function copyTree(srcDir: string, outDir: string): void {
  * rest of the copy has landed and must never appear half-written: a seed killed
  * midway then leaves no graph, and the next call simply seeds again.
  */
-function installGraph(srcGraph: string, destGraph: string): void {
+function installGraph(srcGraph: string, destGraph: string, root: string): void {
   mkdirSync(dirname(destGraph), { recursive: true });
   const tmp = `${destGraph}.seed.${process.pid}`;
   try {
     copyFileSync(srcGraph, tmp);
+    // The copy carries the MAIN checkout's meta.root. Left in, every later
+    // query of this worktree reads as "built for" the main checkout, and the
+    // #438 guard refuses to refresh forever — so the worktree owns the graph
+    // from the moment it is seeded (review of #438). Best-effort: a graph that
+    // fails to re-serialize still installs byte-for-byte.
+    try {
+      const g: unknown = JSON.parse(readFileSync(tmp, "utf8"));
+      if (g && typeof g === "object" && "meta" in (g as Record<string, unknown>)) {
+        const withRoot = g as { meta: Record<string, unknown> };
+        withRoot.meta = { ...withRoot.meta, root };
+        writeFileSync(tmp, JSON.stringify(withRoot));
+      }
+    } catch {
+      /* byte copy is still a usable graph */
+    }
     renameSync(tmp, destGraph);
   } catch (err) {
     try { rmSync(tmp, { force: true }); } catch { /* nothing to clean up */ }
@@ -220,7 +236,7 @@ export function seedGraph(root: string, opts: { contextDir?: string } = {}): See
     const srcGraph = wiringPath(srcDir);
     if (!existsSync(srcGraph)) return NOT_SEEDED; // parent never built either
     copyTree(srcDir, outDir);
-    installGraph(srcGraph, wiringPath(outDir));
+    installGraph(srcGraph, wiringPath(outDir), dir);
     return { seeded: true, from: main };
   } catch {
     return NOT_SEEDED;

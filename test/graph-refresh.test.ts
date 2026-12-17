@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import childProcess, { spawn } from "node:child_process";
+import childProcess, { execFileSync, spawn } from "node:child_process";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 import { buildGraph } from "../src/graph/build.js";
@@ -741,5 +741,48 @@ test("a graph without a recorded root keeps the old refresh behavior (#438 back-
     rmSync(src, { recursive: true, force: true });
     rmSync(hub, { recursive: true, force: true });
     rmSync(strangers, { recursive: true, force: true });
+  }
+});
+
+// Review of PR #857: the guard must block ONLY the setup it was built for — a
+// separate context dir with the root left to cwd. Two plain setups that main
+// refreshes must keep refreshing: a seeded worktree (the copy is the worktree's
+// graph from the moment it is seeded) and a repo folder that was moved (the
+// recorded root no longer exists; the rebuild to the new location IS the repair).
+test('a seeded worktree refreshes after its own edits — the copy is its graph (#438 review)', async () => {
+  const main = repo();
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: main });
+  execFileSync('git', ['add', '.'], { cwd: main });
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'x'], { cwd: main });
+  await buildGraph(main);
+  const wt = join(main, 'wt'); // inside main's tree, but a real linked worktree
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', wt], { cwd: main });
+  try {
+    const first = await ensureFreshGraph(wt);
+    assert.ok(existsSync(wiringPath(outOf(wt))), `seeded from the main checkout (${JSON.stringify(first)})`);
+    writeFileSync(join(wt, 'src', 'more.ts'), MUL);
+    const r = await ensureFreshGraph(wt);
+    assert.equal(r.refreshed, true, 'the worktree refreshes after its own edit, not refused as "built for" the main checkout');
+    assert.ok(graphOf(wt).nodes.length >= 2, 'the graph grew with the edit');
+  } finally {
+    execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: main, stdio: 'ignore' });
+    rmSync(main, { recursive: true, force: true });
+  }
+});
+
+test('a moved repo folder refreshes — the recorded root is gone, and no message names a dead path (#438 review)', async () => {
+  const a = repo();
+  await buildGraph(a);
+  const b = join(tmpdir(), `graft-moved-${process.pid}`);
+  rmSync(b, { recursive: true, force: true });
+  renameSync(a, b);
+  writeFileSync(join(b, 'src', 'moved.ts'), MUL);
+  try {
+    const r = await ensureFreshGraph(b);
+    assert.equal(r.refreshed, true, 'rebuilds rooted at the new location');
+    assert.doesNotMatch(r.note ?? '', /built for/, JSON.stringify(r));
+    assert.ok(graphOf(b).nodes.length >= 2, 'the graph is real at the new root');
+  } finally {
+    rmSync(b, { recursive: true, force: true });
   }
 });
