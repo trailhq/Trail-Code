@@ -154,7 +154,10 @@ export function savingsLine(body: string, saved: Savings | undefined): string {
  * payload renders a string field), or right after the OPENING quote of a
  * stringified bare-string payload (`"[graft] …"` — the hooks unwrap
  * `tool_response`, so a string result serialises with no field name before
- * it). What must NOT count is a footer quoted as data: a prose quotation is
+ * it), or right after a DOUBLY-stringified field's opening quote
+ * (`:\"[graft] …\"` — Cursor hands `tool_output`/`result_json` over as an
+ * already-JSON string and the hook stringifies it again; the Cursor adapters
+ * in src/claude/hooks.ts). What must NOT count is a footer quoted as data: a prose quotation is
  * preceded by a quote that is NOT the payload's opening one — mid-text after
  * a word (`wrote "[graft] …`) or escaped (`\"[graft] …` inside a stringified
  * payload) — so the quote alternatives above only fire at text start or after
@@ -162,7 +165,7 @@ export function savingsLine(body: string, saved: Savings | undefined): string {
  * so only comma groups. `/g`: a blob can carry several; `matchAll` clones the
  * regex, so the shared constant carries no index state between calls.
  */
-const SAVINGS_FOOTER_RE = /(?:^"?|(?<=[^"\\])|(?<=:"))\[(?:graft|trail)\] (?:tokens|learnings) saved ≈ ([\d,]+)/g;
+const SAVINGS_FOOTER_RE = /(?:^"?|(?<=[^"\\])|(?<=:")|(?<=:\\"))\[(?:graft|trail)\] (?:tokens|learnings) saved ≈ ([\d,]+)/g;
 
 /**
  * Sum every `[graft] tokens saved ≈ N` footer in a blob of text — the reader
