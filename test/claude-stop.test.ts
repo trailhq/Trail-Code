@@ -7,13 +7,14 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BRAND_ENV } from '../src/brand.js';
 import { main } from '../src/claude/hooks.js';
 import { handleStopEvent, stopTakesContext, transcriptVersion } from '../src/claude/stop.js';
-import { emptyStats, readSession, readStats, writeStats } from '../src/claude/state.js';
+import { emptyStats, readSession, readStats, writeStats, acquireLock, cacheDir } from '../src/claude/state.js';
+import { lockHeldIn } from '../src/util/state.js';
 import { ensureRepoHome } from '../src/notes/home.js';
 
 const prompt = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
@@ -163,4 +164,29 @@ test('only Claude Code\'s main agent, by its transcript\'s version, takes the St
   writeFileSync(long, jsonl([{ type: 'user', version: '2.1.317', message: { role: 'user', content: 'x' } }]));
   appendFileSync(long, JSON.stringify({ type: 'user', version: '2.1.317', message: { role: 'user', content: 'y'.repeat(300 * 1024) } }) + '\n');
   assert.equal(transcriptVersion(long), null);
+});
+
+// Review of PR #861: the Stop hook exits right after spawning the detached
+// sync, and the child only claims the lock 0.2–0.4 s in (longer under load).
+// In that gap the lock must already name the CHILD — a dead parent pid hands
+// the lock to the next waiter and starts a second build beside the first
+// (the pile #736 fixed). The stub child stays alive so the window is real.
+test('the Stop hook hands the lock to the sync child at the instant of the spawn (#635 review)', async () => {
+  const { dir } = trailRepo();
+  writeStats(dir, { ...emptyStats(), dirty: true });
+  const syncRun = join(dir, 'sync-run-stub.js');
+  writeFileSync(syncRun, 'setTimeout(() => {}, 2500); // test stub: alive through the startup window\n');
+  process.env.GRAFT_TEST_SYNC_RUN = syncRun;
+  let childPid: number | undefined;
+  try {
+    await captured(() => handleStopEvent({ session_id: 'handoff' }, dir));
+    const lock = JSON.parse(readFileSync(join(cacheDir(dir), '.sync.lock'), 'utf8'));
+    childPid = lock.pid;
+    assert.notEqual(lock.pid, process.pid, 'the lock names the spawned child, not the exiting hook process');
+    assert.equal(lockHeldIn(cacheDir(dir)), true, 'the child\'s lock is live while it starts up');
+    assert.equal(acquireLock(dir), false, 'a waiter cannot take the lock during the child\'s startup');
+  } finally {
+    delete process.env.GRAFT_TEST_SYNC_RUN;
+    if (childPid !== undefined) { try { process.kill(childPid); } catch { /* already gone */ } }
+  }
 });

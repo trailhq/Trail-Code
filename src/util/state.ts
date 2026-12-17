@@ -9,7 +9,7 @@
  * on top of each other. `claude/state.ts` re-exports all of this, so nothing
  * outside had to change when it moved.
  */
-import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, openSync, writeSync, closeSync, fchmodSync, constants } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, existsSync, openSync, writeSync, closeSync, fchmodSync, constants } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, dirname, isAbsolute } from 'node:path';
 import { mapDirFor } from '../context/map-dir.js';
@@ -211,9 +211,47 @@ export function acquireLockIn(cache: string): boolean {
   } catch (e: any) {
     if (e?.code !== 'EEXIST') throw e;
     if (!lockStale(p)) return false;
-    try { rmSync(p); } catch { /* another process reclaimed it */ }
-    try { writeFileSync(p, payload, { flag: 'wx' }); return true; }
-    catch (e2: any) { if (e2?.code === 'EEXIST') return false; throw e2; }
+    return takeStaleLock(p, payload);
+  }
+}
+
+/**
+ * Take a lock already judged stale, atomically. The old shape — `rm` then
+ * `wx` — let two waiters both win: both read the stale payload, both removed
+ * it, both created their own, and two builds ran beside each other (the pile
+ * #736 fixed). Here the stale payload is renamed aside first, and only a
+ * renamer that finds it moved the very payload it judged creates the new
+ * lock; every other waiter meets the fresh lock and loses (review of #635).
+ */
+function takeStaleLock(p: string, payload: string): boolean {
+  const aside = `${p}.${process.pid}.takeover`;
+  let moved = false;
+  try {
+    const stale = readFileSync(p, 'utf8');
+    renameSync(p, aside);
+    moved = true;
+    if (readFileSync(aside, 'utf8') === stale) {
+      // We moved exactly the payload we judged stale: ours to replace. A
+      // racer that linked in between makes this EEXIST and we lose, rightly.
+      try { writeFileSync(p, payload, { flag: 'wx' }); return true; }
+      catch (e: any) { if (e?.code === 'EEXIST') return false; throw e; }
+    }
+    // We moved a payload that was already REPLACED after our staleness
+    // judgement — someone else's fresh lock. Put it back (unless p was
+    // recreated meanwhile, in which case the lock at p governs) and lose.
+    if (!existsSync(p)) { try { renameSync(aside, p); } catch { /* the lock at p governs */ } }
+    return false;
+  } catch (e: any) {
+    // Another waiter moved the stale lock aside before us: at most one
+    // creator wins now, and it may as well be us; EEXIST says it wasn't.
+    if (e?.code === 'ENOENT' && !moved) {
+      try { writeFileSync(p, payload, { flag: 'wx' }); return true; }
+      catch (e2: any) { if (e2?.code === 'EEXIST') return false; throw e2; }
+    }
+    if (e?.code === 'ENOENT') return false; // our rename raced away; not ours to take
+    throw e;
+  } finally {
+    if (moved) { try { rmSync(aside, { force: true }); } catch { /* residue beats a wedge */ } }
   }
 }
 export function releaseLockIn(cache: string): void {
@@ -233,6 +271,23 @@ export function lockHeldIn(cache: string): boolean {
  */
 export function claimLock(d: string): void {
   try { writeFileSync(join(cacheDir(d), LOCK_FILE), JSON.stringify({ pid: process.pid, at: new Date().toISOString() })); } catch { /* the age rule still covers it */ }
+}
+
+/**
+ * Put `pid` in a lock this process took on the owner's behalf: the process
+ * that spawned `sync-run` (Stop hook, first build) writes the child's pid at
+ * the moment of the spawn, so the lock never names a dead pid while the child
+ * is still starting up — the child's own {@link claimLock} only lands 0.2 to
+ * 0.4 s later, and before this the takeover made exactly that window a second
+ * build (review of #635).
+ */
+export function claimLockPidIn(cache: string, pid: number): void {
+  try { writeFileSync(join(cache, LOCK_FILE), JSON.stringify({ pid, at: new Date().toISOString() })); } catch { /* the age rule still covers it */ }
+}
+
+/** {@link claimLockPidIn} by project dir — the same address space `claimLock` uses. */
+export function claimLockPid(d: string, pid: number): void {
+  claimLockPidIn(cacheDir(d), pid);
 }
 
 /**

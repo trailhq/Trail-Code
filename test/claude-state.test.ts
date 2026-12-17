@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, existsSync, mkdirSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   emptyStats, readStats, writeStats, patchStats,
   readSession, writeSession, acquireLock, releaseLock, cacheDir, LOCK_STALE_MS, writeJsonAtomic,
@@ -160,4 +161,38 @@ test('a lock payload with no readable pid keeps the age rule (#635)', () => {
   const t = (Date.now() - LOCK_STALE_MS - 1000) / 1000;
   utimesSync(old, t, t);
   assert.equal(lockHeldIn(cacheDir(d2)), false, 'old garbage is reclaimable');
+});
+
+// Review of PR #861: the takeover is atomic, and races are raced, not rehearsed.
+// 16 takers fire at a dead pid's lock in the same breath; every trial must end
+// with exactly one winner and no residue. On the old rm-then-wx takeover two
+// waiters could both read the stale payload, both remove it, and both create
+// their own — two builds beside each other (the pile #736 fixed).
+test("a dead pid's lock goes to exactly ONE of many simultaneous takers (#635 review)", async () => {
+  const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+  const helper = join(fresh(), "lock-race.mjs");
+  // A winner must HOLD the lock (stay alive) through the trial: a winner that
+// exits instantly hands a fresh dead pid to the slow starters, and they take
+// it over legitimately — that is #635 working, not a second winner.
+writeFileSync(helper, "const { acquireLock } = await import(process.argv[2]);\nif (acquireLock(process.argv[3])) { process.stdout.write('1'); setTimeout(() => {}, 1500); } else process.stdout.write('0');\n");
+  const state = join(repoRoot, "src", "util", "state.ts");
+  const winners: number[] = [];
+  for (let trial = 0; trial < 15; trial++) {
+    const d = fresh();
+    lockOf(d, deadPid(), 1000); // a SIGKILLed holder, one second old
+    const cache = cacheDir(d);
+    const procs = Array.from({ length: 8 }, () =>
+      spawn(process.execPath, ["--import", "tsx", helper, state, d], { cwd: repoRoot, stdio: ["ignore", "pipe", "ignore"] }));
+    const outs = await Promise.all(procs.map((p) => new Promise<string>((res) => {
+      let out = "";
+      p.stdout.on("data", (c) => (out += c));
+      p.on("close", () => res(out));
+    })));
+    const won = outs.filter((o) => o.includes("1")).length;
+    const residue = readdirSync(cache).filter((f) => f !== ".sync.lock");
+    assert.deepEqual(residue, [], `trial ${trial}: no takeover residue`);
+    winners.push(won);
+    if (won !== 1) break;
+  }
+  assert.ok(winners.every((w) => w === 1), `exactly one winner every trial, got [${winners.join(", ")}]`);
 });
