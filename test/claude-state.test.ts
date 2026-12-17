@@ -163,34 +163,70 @@ test('a lock payload with no readable pid keeps the age rule (#635)', () => {
   assert.equal(lockHeldIn(cacheDir(d2)), false, 'old garbage is reclaimable');
 });
 
+// A pid no process can hold: every supported kernel's pid space is far smaller
+// than this number, so kill(pid, 0) reports ESRCH on Linux and Windows alike,
+// and no spawn can inherit it mid-trial. (The Windows CI leg hit exactly that
+// with a freshly-exited pid: one of the 8 racers reused it, the seeded lock
+// read as live, and every racer rightly refused — 0 winners.)
+const UNREACHABLE_PID = 2 ** 31 - 1;
+
 // Review of PR #861: the takeover is atomic, and races are raced, not rehearsed.
-// 16 takers fire at a dead pid's lock in the same breath; every trial must end
+// 8 takers fire at a dead pid's lock in the same breath; every trial must end
 // with exactly one winner and no residue. On the old rm-then-wx takeover two
 // waiters could both read the stale payload, both remove it, and both create
 // their own — two builds beside each other (the pile #736 fixed).
 test("a dead pid's lock goes to exactly ONE of many simultaneous takers (#635 review)", async () => {
   const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
   const helper = join(fresh(), "lock-race.mjs");
-  // A winner must HOLD the lock (stay alive) through the trial: a winner that
-// exits instantly hands a fresh dead pid to the slow starters, and they take
-// it over legitimately — that is #635 working, not a second winner.
-writeFileSync(helper, "const { acquireLock } = await import(process.argv[2]);\nif (acquireLock(process.argv[3])) { process.stdout.write('1'); setTimeout(() => {}, 1500); } else process.stdout.write('0');\n");
+  // The parent gates the trial on ATTEMPTS, not on holding time: each racer
+  // prints its result the moment its acquireLock returns, and a winner holds
+  // the lock until the parent writes the release file — which happens only
+  // after all 8 have attempted. No racer can arrive after a winner's hold
+  // expires and "legitimately" re-take a fresh dead pid (#635 working, not a
+  // second winner) — the flake this harness had under a loaded suite.
+  writeFileSync(helper, [
+    "import { existsSync } from 'node:fs';",
+    "import { setTimeout as sleep } from 'node:timers/promises';",
+    "const { acquireLock } = await import(process.argv[2]);",
+    "const won = acquireLock(process.argv[3]);",
+    "process.stdout.write(won ? '1' : '0');",
+    "if (won) {",
+    "  const release = process.argv[4];",
+    "  for (let left = 30000; left > 0 && !existsSync(release); left -= 50) await sleep(50);",
+    "}",
+  ].join("\n"));
   const state = join(repoRoot, "src", "util", "state.ts");
   const winners: number[] = [];
   for (let trial = 0; trial < 15; trial++) {
     const d = fresh();
-    lockOf(d, deadPid(), 1000); // a SIGKILLed holder, one second old
+    lockOf(d, UNREACHABLE_PID, 1000); // a holder that cannot exist, one second old
     const cache = cacheDir(d);
+    const release = join(d, `release-${trial}`); // outside the cache dir: residue counts only lock files
     const procs = Array.from({ length: 8 }, () =>
-      spawn(process.execPath, ["--import", "tsx", helper, state, d], { cwd: repoRoot, stdio: ["ignore", "pipe", "ignore"] }));
-    const outs = await Promise.all(procs.map((p) => new Promise<string>((res) => {
-      let out = "";
-      p.stdout.on("data", (c) => (out += c));
-      p.on("close", () => res(out));
-    })));
+      spawn(process.execPath, ["--import", "tsx", helper, state, d, release], { cwd: repoRoot, stdio: ["ignore", "pipe", "ignore"] }));
+    // Listeners attach in the spawn's own tick, before ANY await: a loser that
+    // prints and exits during the digit await fires 'exit' before a later-attached
+    // listener could ever see it (late 'exit' listeners on an exited child never
+    // fire — the hang this harness had under a loaded suite). exit, not close:
+    // a racer's stdout can be held open past its exit by its tsx/esbuild helper.
+    const digits = procs.map((p) => new Promise<string>((res) => {
+      p.stdout.once("data", (c: unknown) => res(String(c)));
+      p.once("exit", () => res("X")); // a crashed racer fails loudly, never hangs
+    }));
+    const exits = procs.map((p) => new Promise<void>((res) => {
+      if (p.exitCode !== null || p.signalCode !== null) return res(); // already gone
+      p.once("exit", () => res());
+    }));
+    // Every racer attempts exactly once before anyone is released: each child
+    // prints its digit the instant its acquireLock returns, so resolve on the
+    // first data — a winner holds the lock (and its stdout) open until release.
+    const outs = await Promise.all(digits);
+    writeFileSync(release, "go"); // winners may exit now
+    await Promise.all(exits);
     const won = outs.filter((o) => o.includes("1")).length;
     const residue = readdirSync(cache).filter((f) => f !== ".sync.lock");
-    assert.deepEqual(residue, [], `trial ${trial}: no takeover residue`);
+    assert.deepEqual(residue, [], `trial ${trial}: no takeover residue (got ${outs.join("")})`);
+    assert.equal(outs.join("").length, 8, `trial ${trial}: every racer reported`);
     winners.push(won);
     if (won !== 1) break;
   }
