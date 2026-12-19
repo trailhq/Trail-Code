@@ -132,7 +132,7 @@ function runHook(sub: string, payload: Record<string, unknown>): Promise<string 
   return new Promise((resolveHook) => {
     let child;
     try {
-      child = spawn(process.execPath, [SHIM, sub], { stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn("node", [SHIM, sub], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true });
     } catch {
       resolveHook(null);
       return;
