@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Godot format indexing.** Search GDScript and Godot shader definitions and
+  calls, and navigate declarations in text scenes, resources, and
+  `project.godot` (#911).
+
 ## 0.31.0
 
 ### Added
