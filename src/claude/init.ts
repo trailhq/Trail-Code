@@ -223,6 +223,14 @@ function runTrailInit(
   // The map and its caches (`.trail/cache/`, context/map-dir.ts) are each machine's own. Said here as well as at
   // the build: a hook or `--no-build` writes the cache there before any build adds the line.
   ignoreInTrailDir(dir, 'cache/');
+  // The committed wiring intent (#711): what init chose, committed beside the
+  // hook, so a refresh with no stamp (a worktree, a fresh clone) replays this
+  // instead of the defaults — see reconcileWiring (upkeep.ts). No timestamp:
+  // the file is committed, so its bytes must be identical on every init (the
+  // "init's own writes read clean" guarantee).
+  writeJsonAtomic(join(dir, '.trail', 'wiring.json'), {
+    opts: { global, mcp: true, hooks: true, statusline: opts.statusline !== false },
+  });
   rememberInstall(home);
 
   // Either file, when it isn't plain JSON, is the person's and stays as it is

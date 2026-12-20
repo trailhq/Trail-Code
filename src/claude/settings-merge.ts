@@ -94,12 +94,16 @@ function hookBlocks(command: (arg: string) => string): Record<string, Json[]> {
     UserPromptSubmit: [{ hooks: [{ type: 'command', command: hookCmd_('prompt'), timeout: 15 }] }],
     // Before every shell command: pre-bash.js, which fails open, behind a
     // command that fails open too (see failOpen). Claude Code reads `timeout`
-    // in seconds, so 5 caps the wait a wedged hook could add to one command,
-    // after which the command runs anyway.
+    // in seconds. (#896: a PreToolUse hook that misses its timeout BLOCKS the
+    // tool call on current hosts — the || exit 0 never runs — so the budget
+    // here is the guard's own reliability, not just a wedged-hook cap.)
     PreToolUse: [
       // The learnings on a file, before the agent changes it: while they can still change the edit.
-      { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: hookCmd_('pre-edit'), timeout: 5 }] },
-      { matcher: 'Bash', hooks: [{ type: 'command', command: hookCmd_('pre-bash'), timeout: 5 }] },
+      // 15 s, not 5 (#896): these two gate tool calls and fail closed on their
+      // timeout — on a loaded host, node start-up alone can eat 5 s, and then
+      // the guard refuses the person's Bash or Edit instead of answering.
+      { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: hookCmd_('pre-edit'), timeout: 15 }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: hookCmd_('pre-bash'), timeout: 15 }] },
     ],
     // A Bash call that failed fires this, never PostToolUse (D34): learned
     // skills mark the outcome for the next catch-up. Fails open like
@@ -193,7 +197,9 @@ export function mergeGraftSettings(
   for (const [event, blocks] of Object.entries(graftBlocks(undefined, name))) {
     const prior = Array.isArray(merged.hooks[event]) ? merged.hooks[event] : [];
     const foreign = prior.filter((e: Json) => !isGraftEntry(e)); // drop old Graft entries → idempotent
-    merged.hooks[event] = [...foreign, ...blocks];
+    // A hand-raised timeout carries forward (#366); see carriedTimeouts.
+    const raised = carriedTimeouts(prior);
+    merged.hooks[event] = [...foreign, ...blocks.map((b) => carryTimeouts(b, raised))];
   }
 
   // Legacy graft footer entries were bare strings, which Claude Code rejects at
@@ -229,13 +235,63 @@ export function mergeGraftSettings(
  * trail entry kept is `trail share-session`'s hook: it calls the same shim, but the
  * person added it, and an upgrade's rewrite used to take it out with the rest.
  */
+
+/**
+ * #366: a wiring hook's stable identity is the command's argument (`pre-bash`,
+ * `session-start`, ...), which survives rebrands, helper paths and version
+ * bumps. The refresh replaces each block wholesale; a hand-raised `timeout`
+ * above the fresh default carries forward, so a person who raised a budget
+ * against #896 keeps it. A prior value below the fresh default loses — the
+ * floor is the floor.
+ */
+function wiringHookArg(command: unknown): string | null {
+  if (typeof command !== 'string') return null;
+  const m = command.match(/hooks\.cjs"?\s+(\S+)/);
+  return m ? m[1]! : null;
+}
+
+function carriedTimeouts(prior: Json[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const block of Array.isArray(prior) ? prior : []) {
+    const hooks = (block as { hooks?: unknown } | null)?.hooks;
+    if (!Array.isArray(hooks)) continue;
+    for (const h of hooks as Json[]) {
+      const arg = wiringHookArg(h?.command);
+      const t = (h as { timeout?: unknown })?.timeout;
+      if (arg && typeof t === 'number') out.set(arg, t);
+    }
+  }
+  return out;
+}
+
+function carryTimeouts(block: Json, raised: Map<string, number>): Json {
+  const hooks = (block as { hooks?: Json[] }).hooks;
+  if (!Array.isArray(hooks)) return block;
+  let changed = false;
+  const next = hooks.map((h) => {
+    const arg = wiringHookArg(h?.command);
+    // Above a few minutes is a pre-0.23 milliseconds value (10000 = 10 s meant),
+    // which merging exists to replace, not to carry (#366's neighbour: the
+    // ms-to-seconds rewrite). Only a sane seconds value carries.
+    const priorT = arg ? raised.get(arg) : undefined;
+    const nowT = (h as { timeout?: number }).timeout;
+    if (priorT !== undefined && priorT <= 600 && typeof nowT === 'number' && priorT > nowT) {
+      changed = true;
+      return { ...h, timeout: priorT };
+    }
+    return h;
+  });
+  return changed ? { ...block, hooks: next } : block;
+}
+
 export function mergeGraftHooks(existing: Json, helpers: string): { merged: Json } {
   const merged: Json = { ...(existing ?? {}) };
   merged.hooks = { ...(merged.hooks ?? {}) };
   for (const [event, blocks] of Object.entries(graftBlocks(helpers))) {
     const prior = Array.isArray(merged.hooks[event]) ? merged.hooks[event] : [];
     const foreign = prior.filter((e: Json) => !isGraftEntry(e) || isShareSyncEntry(e));
-    merged.hooks[event] = [...foreign, ...blocks];
+    const raised = carriedTimeouts(prior);
+    merged.hooks[event] = [...foreign, ...blocks.map((b) => carryTimeouts(b, raised))];
   }
   dropGraftFooter(merged);
   return { merged };
