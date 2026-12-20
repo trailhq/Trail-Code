@@ -73,7 +73,7 @@ export function readJson<T>(p: string): T | null {
  * open) accumulates one full-size file per attempt, and nothing in graft ever lists
  * `.cache/` to clean them up.
  */
-export function writeJsonAtomic(p: string, value: unknown, compact = false, mode?: number): void {
+export function writeJsonAtomic(p: string, value: unknown, compact = false, mode?: number, eol = ''): void {
   mkdirSync(dirname(p), { recursive: true });
   // A name no one can guess, opened new-only and never through a link: a link
   // planted where the temp file goes is neither written through nor renamed
@@ -85,7 +85,7 @@ export function writeJsonAtomic(p: string, value: unknown, compact = false, mode
     const fd = openSync(tmp, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0), mode ?? 0o666);
     try {
       if (mode !== undefined && process.platform !== 'win32') fchmodSync(fd, mode);
-      const buf = Buffer.from(compact ? JSON.stringify(value) : JSON.stringify(value, null, 2), 'utf8');
+      const buf = Buffer.from(compact ? JSON.stringify(value) : JSON.stringify(value, null, 2) + eol, 'utf8');
       for (let off = 0; off < buf.length; ) off += writeSync(fd, buf, off, buf.length - off);
     } finally {
       closeSync(fd);

@@ -1,4 +1,4 @@
-import { isGraftEntry, isShareSyncEntry } from '../hosts/config-write.js';
+import { isGraftEntry, isShareSyncCommand, isShareSyncEntry } from '../hosts/config-write.js';
 
 type Json = Record<string, any>;
 
@@ -256,7 +256,22 @@ export function withoutOurs(existing: Json): Json {
   if (merged.hooks && typeof merged.hooks === 'object' && !Array.isArray(merged.hooks)) {
     const hooks: Json = {};
     for (const [event, prior] of Object.entries(merged.hooks)) {
-      const kept = Array.isArray(prior) ? prior.filter((e: Json) => !isGraftEntry(e)) : prior;
+      // Command level, not block level (#870): a teammate's command sharing a
+      // block with ours must survive the refresh, and a block left holding
+      // only theirs stays (emptied of ours). A block whose shape we don't
+      // recognize stays whole; share-sync entries keep the protection they
+      // have in mergeGraftHooks — they're there because the person said yes.
+      const kept = Array.isArray(prior)
+        ? prior
+            .map((block: Json) => {
+              const entries = (block as { hooks?: unknown } | null)?.hooks;
+              if (!Array.isArray(entries)) return block;
+              const foreign = entries.filter((h: Json) => !isGraftEntry(h) || isShareSyncCommand(h));
+              if (foreign.length === entries.length) return block;
+              return foreign.length ? { ...(block as Json), hooks: foreign } : null;
+            })
+            .filter((b: Json | null) => b !== null)
+        : prior;
       if (!Array.isArray(kept) || kept.length) hooks[event] = kept;
     }
     if (Object.keys(hooks).length) merged.hooks = hooks;

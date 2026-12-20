@@ -55,6 +55,14 @@ export function isShareSyncEntry(entry: unknown): boolean {
   return Array.isArray(hooks) && hooks.some((h) => typeof h?.command === 'string' && h.command.includes(SHARE_SYNC_MARK));
 }
 
+/** The same, for a single hook-command entry (a block's `hooks[i]`), for the
+ *  command-level merge in settings-merge (#870): the mark travels in the
+ *  command, not in the shape around it. */
+export function isShareSyncCommand(entry: unknown): boolean {
+  const command = (entry as { command?: unknown } | null | undefined)?.command;
+  return typeof command === 'string' && command.includes(SHARE_SYNC_MARK);
+}
+
 /**
  * Load a JSON config that graft is about to merge into, distinguishing the three
  * outcomes an installer must treat differently:
