@@ -44,9 +44,11 @@ class Base:
 
 async function extract(file = "actor.gd", source = SOURCE) {
   await warmGenericGrammars(["gdscript"]);
-  const root = parseWasm(await loadWasmLanguage("gdscript"), source);
-  assert.ok(root);
-  assert.equal((root as typeof root & { hasError: boolean }).hasError, false, file);
+  const parsed = parseWasm(await loadWasmLanguage("gdscript"), source, (root) => ({
+    hasError: (root as typeof root & { hasError: boolean }).hasError,
+  }));
+  assert.ok(parsed);
+  assert.equal(parsed.hasError, false, file);
   return extractGeneric(file, source, "gdscript");
 }
 
@@ -67,10 +69,13 @@ test("bundled GDScript WASM loads and Trail Code query compiles without walker f
   const query = new Query(language as ConstructorParameters<typeof Query>[0],
     readFileSync(new URL("../src/graph/queries/gdscript.scm", import.meta.url), "utf8"));
   query.delete();
-  const root = parseWasm(language, SOURCE);
-  assert.ok(root);
-  assert.equal(root.type, "source");
-  assert.equal((root as typeof root & { hasError: boolean }).hasError, false);
+  const parsed = parseWasm(language, SOURCE, (root) => ({
+    type: root.type,
+    hasError: (root as typeof root & { hasError: boolean }).hasError,
+  }));
+  assert.ok(parsed);
+  assert.equal(parsed.type, "source");
+  assert.equal(parsed.hasError, false);
   await warmGenericGrammars(["gdscript"]);
   assert.ok(isWarm("gdscript"));
   const entry = swapGrammarForTest("gdscript", null);
