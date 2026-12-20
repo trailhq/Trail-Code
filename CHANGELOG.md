@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Refreshing agent instructions** keeps the blank line Prettier adds
+  before the Graft or Trail heading in shared Markdown files (#949).
+
 ## 0.31.0
 
 ### Added

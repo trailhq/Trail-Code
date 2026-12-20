@@ -52,7 +52,9 @@ export function fencedBlock(body: string, eol: LineEnding = '\n', markers: Marke
   // Normalize any pre-existing '\r' out of the body first so callers passing
   // a CRLF (or stray-CR) body never get doubled '\r' when eol is '\r\n'.
   const normalizedBody = body.replace(/\r/g, '');
-  const block = `${markers.start}\n${normalizedBody.replace(/\s+$/, '')}\n${markers.end}`;
+  // Match the blank line Prettier puts between an HTML comment and a heading.
+  const sep = /^#{1,6}[ \t]/.test(normalizedBody) ? '\n\n' : '\n';
+  const block = `${markers.start}${sep}${normalizedBody.replace(/\s+$/, '')}\n${markers.end}`;
   return eol === '\n' ? block : block.replace(/\n/g, '\r\n');
 }
 
