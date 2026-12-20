@@ -58,14 +58,22 @@ function spawnThree(dir: string, home: string, childPath: string): Promise<unkno
   return Promise.all(kids.map((c) => new Promise((res) => c.on('exit', res))));
 }
 
-test('a settings file that exists but reads empty is never overwritten (#499)', () => {
+test('an empty settings file is a new one and gets wired; markers are the person\'s (#499)', () => {
   const dir = tmpRepo('wiring-empty');
   const home = mkdtempSync(join(tmpdir(), 'graft-wiring-home-'));
   try {
+    // The repo's own contract (claude-pre-bash-wiring): an empty file is a new
+    // one. It holds nothing of the person's, so wiring it loses nothing.
     const p = fixture(dir, '');
+    runInit(dir, { build: false, home });
+    const wired = JSON.parse(readFileSync(p, 'utf8'));
+    assert.ok(Array.isArray(wired.hooks?.SessionStart) && wired.hooks.SessionStart.length, 'an empty file gets wired');
+    // A file we can't parse stays the person's, word for word.
+    const before = '{<<<<<<< HEAD\n"permissions": {"deny": ["Bash(rm -rf*)"]}\n=======\n{}\n>>>>>>> branch\n';
+    writeFileSync(p, before);
     const r = runInit(dir, { build: false, home });
-    assert.equal(readFileSync(p, 'utf8'), '', 'an empty file is the person\'s file: bytes untouched');
-    assert.ok(r.warnings.some((w) => /not plain JSON|isn't plain JSON/i.test(w)), `warns: ${r.warnings.join(' | ')}`);
+    assert.equal(readFileSync(p, 'utf8'), before, 'merge markers: bytes untouched');
+    assert.ok(r.warnings.some((w) => w.includes('.claude/settings.json')), `warns: ${r.warnings.join(' | ')}`);
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
