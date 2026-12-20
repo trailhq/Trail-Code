@@ -24,7 +24,7 @@
  * `shell.ts`, which loads only its lexer.
  */
 import type { GatedKind } from '../trace/types.js';
-import { hookUnrun, quotedTextHit, simpleCommands } from '../trace/shell.js';
+import { base, hookUnrun, quotedTextHit, simpleCommands, unquote, words, writesFile } from '../trace/shell.js';
 
 export const MAX_RUN_LINES = 12;
 export const MAX_STEP_CHARS = 300;
@@ -382,9 +382,68 @@ const namesHook = (t: string) => hookNamed(t) === true;
 /** fix-lab5: a command only naming a hook script leaves it unrun (shell-words' hookUnrun: a read, a delete, a check, an edit of another file). */
 const leavesHookUnrun = <T>(head: string, bodies: string[], hitOf: (text: string) => T | null) => hookUnrun(head, bodies, hitOf, namesHook);
 
+/**
+ * #923: a hook path named only in a `for … in` word list is words, not a run — `simpleCommands` drops the
+ * loop header, so the generic path never sees the list as a reader and falls back to the whole-text deny.
+ * The loop is quiet when its body only reads, tests or deletes the variable (nothing runs it, nothing
+ * substitutes, nothing writes the file). A body that runs it keeps the deny: node, sh, source, command
+ * position, a pipe into an interpreter.
+ */
+const LOOP_SAFE_PROG = /^(?:rm|unlink|rmdir|test|\[|\[\[|ls|stat|file|cat|head|tail|grep|egrep|fgrep|rg|wc|shasum|sha1sum|sha256sum|md5sum|md5|od|xxd|strings|sort|uniq|cut|tr|nl|column|diff|cmp|echo|printf|true|false)$/;
+const FOR_LOOP = /\bfor\s+([A-Za-z_]\w*)\s+in\s+([^;&|\n]*?)[;\n]\s*do([\s\S]*?)\bdone\b/g;
+
+function loopQuietly(name: string, list: string, body: string): boolean {
+  if (!namesHook(list)) return false; // the loop never had the hit; the generic path decides
+  const usesVar = (t: string) => new RegExp(`\\$\\{?${name}\\b`).test(t);
+  for (const seg of body.split(/[;&|\n]/)) {
+    const t = seg.trim().replace(/^do\s+/, '');
+    if (!t || t === 'done') continue;
+    if (/^\s*(?:done|fi|esac)\s*$/.test(t)) continue;
+    if (/\$\(|`/.test(t.replace(/'[^']*'/g, "''"))) return false; // a substitution could build the name
+    const prog = base(words(t)[0] ?? '');
+    if (!LOOP_SAFE_PROG.test(prog) && (usesVar(t) || namesHook(t))) return false;
+    if (LOOP_SAFE_PROG.test(prog) && writesFile(t)) return false; // echo x > "$p" writes the hook
+  }
+  return true;
+}
+
+/** A runner fed the loop variable outside the loop (`done && node "$p" prompt`): the last list item is the hook. */
+function runsVarOutside(outside: string, name: string): boolean {
+  for (const seg of outside.split(/[;&|\n]/)) {
+    const t = seg.trim();
+    if (!t || !new RegExp(`\\$\\{?${name}\\b`).test(t)) continue;
+    if (!LOOP_SAFE_PROG.test(base(words(t)[0] ?? ''))) return true;
+  }
+  return false;
+}
+
 /** D116 item 2: the hook script is run, not only read (an argument of grep, sed, cat, a pager, head, git log) or named (fix-lab5). */
 function runsHookScript(raw: string): boolean {
   if (raw.length > TEXT_MAX) return true;
+  // #923: every loop with a header-only hit quiet, and no other site naming one → not a run.
+  const loops = [...raw.matchAll(FOR_LOOP)];
+  
+  if (loops.length) {
+    let allQuiet = true;
+    for (const m of loops) {
+      const [, name, list, body] = m;
+      if (!namesHook(`${list ?? ''}\n${body ?? ''}`)) continue;
+      
+      
+      
+      if (!loopQuietly(name!, list!, body!)) { allQuiet = false; break; }
+    }
+    if (allQuiet) {
+      const outside = raw.replace(FOR_LOOP, ' ');
+      // the loop's own output fed to an interpreter runs what it printed (`done | node -`)
+      if (/\|\s*(?:node(?:js)?|bun|deno|python[\d.]*|perl|ruby|sh|bash|zsh|dash|ksh|source)\b/.test(outside)) return true;
+      if (!HOOK_SCRIPT.some((re) => re.test(shellWords(outside)))) {
+        // the loops were the only naming site: quiet unless a runner outside uses the loop variable
+        return loops.some((m) => runsVarOutside(outside, m[1]!));
+      }
+      return quotedTextHit(outside, hookNamed, false, 0, leavesHookUnrun) !== null;
+    }
+  }
   return quotedTextHit(raw, hookNamed, true, 0, leavesHookUnrun) !== null;
 }
 
