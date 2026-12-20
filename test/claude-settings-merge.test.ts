@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeGraftSettings, mergeGraftHooks } from '../src/claude/settings-merge.js';
+import { mergeGraftSettings, mergeGraftHooks, mergeTrailShared, withoutOurs } from '../src/claude/settings-merge.js';
 
 const SL = 'node "${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-statusline.cjs"';
 
@@ -187,7 +187,6 @@ test('permissions object with no allow key gets one added; other keys preserved'
 
 import { mkdirSync as mkdirP, readFileSync as readF, writeFileSync as writeF } from 'node:fs';
 import { join as joinP } from 'node:path';
-import { mergeGraftHooks } from '../src/claude/settings-merge.js';
 import { runInit } from '../src/claude/init.js';
 import { runRetract } from '../src/hosts/retract.js';
 import { tmpRepo } from './helpers.js';
@@ -247,4 +246,36 @@ test('the ~/.claude install describes every hook event it writes, PostToolUseFai
   const events = Object.keys(mergeGraftHooks({}, '/home/dev/.claude/helpers').merged.hooks);
   assert.ok(events.includes('PostToolUseFailure'));
   assert.deepEqual(what.split(' / ').sort(), [...new Set(events)].sort(), what);
+});
+
+const TEAMMATE = { type: 'command', command: 'bash "${CLAUDE_PROJECT_DIR:-.}/tools/setup.sh"', timeout: 300 };
+const OURS = { type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" session-start || exit 0', timeout: 10 };
+
+test('a foreign command sharing a block with ours survives withoutOurs (#870)', () => {
+  const existing = { hooks: { SessionStart: [{ hooks: [OURS, TEAMMATE] }] } };
+  const kept = withoutOurs(existing).hooks.SessionStart;
+  assert.equal(kept.length, 1, 'the block stays');
+  assert.deepEqual(kept[0].hooks, [TEAMMATE], 'only the teammate\'s command remains in it');
+});
+
+test('a block that is entirely ours is removed, and share-sync stays (#870)', () => {
+  const ours = { hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" session-start || exit 0' }] };
+  const share = { hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs" share-sync || exit 0' }] };
+  const kept = withoutOurs({ hooks: { SessionStart: [ours, share] } }).hooks.SessionStart;
+  assert.equal(kept.length, 1, 'only share-sync remains');
+  assert.match(kept[0].hooks[0].command, /share-sync/);
+});
+
+test('mergeTrailShared keeps a teammate\'s command and is idempotent (#870)', () => {
+  const existing = {
+    permissions: { deny: ['Bash(rm -rf*)'], allow: ['Bash(git status*)'] },
+    outputStyle: 'Explanatory',
+    hooks: { SessionStart: [{ hooks: [OURS, TEAMMATE] }] },
+  };
+  const once = mergeTrailShared(existing);
+  assert.ok(JSON.stringify(once).includes('tools/setup.sh'), 'the teammate\'s command is still there');
+  assert.deepEqual(once.permissions?.deny, ['Bash(rm -rf*)'], 'deny rules untouched');
+  assert.equal(once.outputStyle, 'Explanatory');
+  const twice = mergeTrailShared(JSON.parse(JSON.stringify(once)));
+  assert.deepEqual(twice, once, 'a second refresh changes nothing');
 });

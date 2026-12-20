@@ -60,7 +60,9 @@ function oldTrailLayout(target: string): string[] {
 
 function pathsFor(target: string, checkout: string, home: string): string[] {
   const writes = planInit(target, { home }).flatMap((p) => p.writes).filter((w) => w.scope === 'repo').map((w) => w.path);
-  return [...writes, ...graftCopies(target), ...oldTrailLayout(target), ...[...SHIMS, ...IGNORES].map((s) => join(target, s)), join(checkout, '.trail', 'README.md')]
+  // The committed wiring intent (#711): written by every trail init, byte-identical
+  // unless the person's choice changed, so it reads clean like the rest of init's own files.
+  return [...writes, ...graftCopies(target), ...oldTrailLayout(target), ...[...SHIMS, ...IGNORES].map((s) => join(target, s)), join(checkout, '.trail', 'README.md'), join(target, '.trail', 'wiring.json')]
     .map((p) => relative(checkout, p).split(sep).join('/'))
     .filter((r) => r && !r.startsWith('..'));
 }

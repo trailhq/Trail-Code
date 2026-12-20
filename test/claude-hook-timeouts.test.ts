@@ -31,7 +31,7 @@ function timeouts(hooks: Hooks): Record<string, number[]> {
   return out;
 }
 
-const EXPECTED = { PostToolUse: [10, 8], UserPromptSubmit: [15], PreToolUse: [5, 5], PostToolUseFailure: [5], SessionStart: [10], Stop: [10], SessionEnd: [5] };
+const EXPECTED = { PostToolUse: [10, 8], UserPromptSubmit: [15], PreToolUse: [15, 15], PostToolUseFailure: [5], SessionStart: [10], Stop: [10], SessionEnd: [5] };
 
 test('the repo and ~/.claude installs write every hook timeout in seconds', () => {
   assert.deepEqual(timeouts(mergeGraftSettings({}, { name: 'trail' }).merged.hooks), EXPECTED);
@@ -58,7 +58,7 @@ test('Codex hooks are written in seconds too', () => {
   mkdirSync(join(home, '.codex'), { recursive: true });
   installCodexHooks(home);
   const hooks = JSON.parse(readFileSync(join(home, '.codex', 'hooks.json'), 'utf8')).hooks as Hooks;
-  assert.deepEqual(timeouts(hooks), { SessionStart: [10], UserPromptSubmit: [15], PostToolUse: [10, 5], PreToolUse: [5], Stop: [10] });
+  assert.deepEqual(timeouts(hooks), { SessionStart: [10], UserPromptSubmit: [15], PostToolUse: [10, 5], PreToolUse: [15], Stop: [10] });
 });
 
 /** A repo whose UserPromptSubmit hook carries `timeout`, with no user-level hooks in the way. */

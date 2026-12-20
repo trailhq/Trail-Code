@@ -32,7 +32,7 @@ test('every Trail entry is pinned byte for byte (P33)', () => {
     `UserPromptSubmit {"hooks":[{"type":"command","command":"${cmd('prompt')}","timeout":15}]}`,
     `PostToolUse {"matcher":"apply_patch|Write|Edit|MultiEdit","hooks":[{"type":"command","command":"${cmd('post-edit')}","timeout":10}]}`,
     `PostToolUse {"matcher":"Bash","hooks":[{"type":"command","command":"${cmd('codex-post-bash')}","timeout":5}]}`,
-    `PreToolUse {"matcher":"Bash","hooks":[{"type":"command","command":"${cmd('pre-bash')}","timeout":5}]}`,
+    `PreToolUse {"matcher":"Bash","hooks":[{"type":"command","command":"${cmd('pre-bash')}","timeout":15}]}`,
     `Stop {"hooks":[{"type":"command","command":"${cmd('stop')}","timeout":10}]}`,
   ]);
 });

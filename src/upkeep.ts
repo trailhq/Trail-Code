@@ -179,6 +179,21 @@ export interface WiringOpts {
 
 export const DEFAULT_WIRING_OPTS: WiringOpts = { global: true, mcp: true, hooks: true, statusline: true };
 
+/** The committed wiring intent, `.trail/wiring.json` (#711): init writes what the
+ *  person chose, it commits beside `.trail/hook.cjs`, and a checkout with no
+ *  stamp (a worktree, a fresh clone — the stamp is git-ignored and per-clone)
+ *  inherits it instead of replaying the defaults over the person's
+ *  `~/.claude/settings.json`. Legacy graft-brand repos have no intent file; they
+ *  keep the stamp-then-defaults fallback. */
+export const WIRING_INTENT_REL = join('.trail', 'wiring.json');
+
+/** The intent file as a stamp: only its `opts` are meaningful here. */
+export function readWiringIntent(repo: string): WiringStamp | null {
+  const raw = readJson<{ opts?: Partial<WiringOpts> }>(join(repo, WIRING_INTENT_REL));
+  if (!raw || typeof raw.opts !== 'object' || raw.opts === null) return null;
+  return { version: '', hosts: [], opts: { ...DEFAULT_WIRING_OPTS, ...raw.opts }, at: '' };
+}
+
 /** An older stamp has no `opts`; a plain `graft init` wired everything. */
 export function wiringOpts(stamp: WiringStamp | null): WiringOpts {
   return { ...DEFAULT_WIRING_OPTS, ...(stamp?.opts ?? {}) };
@@ -302,7 +317,10 @@ export function reconcileWiring(
     const onDisk = (deps.wired ?? wiredHostIds)(repo);
     const hosts = [...new Set([...(stamp?.hosts ?? []), ...onDisk])].sort();
     if (hosts.length === 0) return null; // never wired here — not our business
-    const opts = wiringOpts(stamp);
+    // The committed intent answers when the stamp is gone: that is exactly the
+    // worktree / fresh-clone case, where replaying the defaults would override
+    // what the person chose when the repo was init'ed (#711).
+    const opts = wiringOpts(stamp ?? readWiringIntent(repo));
     deps.rewrite(repo, hosts, opts, toTrail);
     writeStamp(repo, current, hosts, opts);
     return { from: stamp?.version ?? 'unwired', to: current, hosts, global: opts.global, ...(toTrail ? { switched: true } : {}) };

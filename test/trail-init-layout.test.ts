@@ -108,7 +108,7 @@ test("trail init leaves git status with only the shared files, and writes the sk
 
   runInit(d, { build: false, home, brand: "trail" });
   const status = git(d, "status", "--porcelain", "--untracked-files=all").stdout.trim().split("\n").map((l) => l.slice(3)).sort();
-  assert.deepEqual(status, [".claude/settings.json", ".trail/.gitignore", ".trail/hook.cjs"]);
+  assert.deepEqual(status, [".claude/settings.json", ".trail/.gitignore", ".trail/hook.cjs", ".trail/wiring.json"]);
   assert.equal(readFileSync(join(d, ".gitignore"), "utf8"), "node_modules/\n", ".gitignore untouched");
   assert.equal(existsSync(join(d, ".mcp.json")), false, "no MCP server for Claude Code");
   assert.ok(existsSync(join(home, ".claude", "skills", "trail", "SKILL.md")));

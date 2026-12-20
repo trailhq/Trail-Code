@@ -1,4 +1,5 @@
 import { mkdirSync, writeFileSync, readFileSync, chmodSync, rmSync, rmdirSync, existsSync, appendFileSync } from 'node:fs';
+import { writeJsonAtomic } from '../util/state.js';
 import { join, dirname, resolve, isAbsolute } from 'node:path';
 import { homedir } from 'node:os';
 import { execFileSync } from 'node:child_process';
@@ -105,10 +106,23 @@ export function buildGraphIfMissing(dir: string, opts: { build?: boolean; cliPat
   }
 }
 
-/** The repo's settings as an object to merge into: {} when missing or empty, null when it isn't plain JSON. */
+/** The repo's settings as an object to merge into: {} when the file is missing, or
+ *  exists but holds nothing (an empty file is a new one — it gets wired, per the
+ *  contract in claude-pre-bash-wiring). null when a file exists that we can't read
+ *  as plain JSON — a comment, a trailing comma, merge markers, or one that answers
+ *  EBUSY because something else holds it. An existing file we can't parse is the
+ *  person's: rewriting it would drop what they put there, their own hooks and
+ *  permission rules included (#499). The truncation race itself is closed by the
+ *  atomic write below: a concurrent reader sees the old file or the new one, never
+ *  a half-written one. */
 function readSettings(path: string): Record<string, any> | null {
   let text: string;
-  try { text = readFileSync(path, 'utf8'); } catch { return {}; }
+  try {
+    text = readFileSync(path, 'utf8');
+  } catch (e) {
+    if ((e as { code?: string })?.code === 'ENOENT') return {};
+    return null;
+  }
   if (!text.trim()) return {};
   try {
     const parsed: unknown = JSON.parse(text);
@@ -150,7 +164,7 @@ export function runInit(
   // person's, and rewriting it would drop what they put there, their own
   // hooks included. Upkeep replays this at session start, so it has to hold
   // there too. The ~/.claude copy still runs the hooks.
-  if (existing) writeFileSync(settingsPath, `${JSON.stringify(merged, null, 2)}\n`);
+  if (existing) writeJsonAtomic(settingsPath, merged, false, undefined, '\n');
   else warnings.push(notPlainJson('.claude/settings.json', "graft's hooks"));
 
   const sl = statusline;
@@ -209,6 +223,14 @@ function runTrailInit(
   // The map and its caches (`.trail/cache/`, context/map-dir.ts) are each machine's own. Said here as well as at
   // the build: a hook or `--no-build` writes the cache there before any build adds the line.
   ignoreInTrailDir(dir, 'cache/');
+  // The committed wiring intent (#711): what init chose, committed beside the
+  // hook, so a refresh with no stamp (a worktree, a fresh clone) replays this
+  // instead of the defaults — see reconcileWiring (upkeep.ts). No timestamp:
+  // the file is committed, so its bytes must be identical on every init (the
+  // "init's own writes read clean" guarantee).
+  writeJsonAtomic(join(dir, '.trail', 'wiring.json'), {
+    opts: { global, mcp: true, hooks: true, statusline: opts.statusline !== false },
+  });
   rememberInstall(home);
 
   // Either file, when it isn't plain JSON, is the person's and stays as it is
@@ -219,7 +241,7 @@ function runTrailInit(
   const existingShared = justMe ? {} : readSettings(settings);
   if (existingShared) {
     mkdirSync(dirname(settings), { recursive: true });
-    if (!justMe) writeFileSync(settings, `${JSON.stringify(mergeTrailShared(existingShared), null, 2)}\n`);
+    if (!justMe) writeJsonAtomic(settings, mergeTrailShared(existingShared), false, undefined, '\n');
   }
 
   // Hooks for every other event come from `~/.claude`. Only when that's off do
@@ -231,7 +253,7 @@ function runTrailInit(
   const sharedNow = justMe ? readSettings(settings) : null;
   const sessionStart = justMe && !global && !(sharedNow && JSON.stringify(withoutOurs(sharedNow)) !== JSON.stringify(sharedNow));
   const { merged, warnings, statusline: shown } = mergeTrailLocal(existingLocal ?? {}, { statusline: opts.statusline, hooks: !global, sessionStart, theirs });
-  if (existingLocal) writeFileSync(local, `${JSON.stringify(merged, null, 2)}\n`);
+  if (existingLocal) writeJsonAtomic(local, merged, false, undefined, '\n');
   else warnings.push(notPlainJson('.claude/settings.local.json', "trail's status line and allowlist"));
   if (!existingShared) warnings.unshift(notPlainJson('.claude/settings.json', "trail's session-start hook"));
   keepOutOfGit(dir, join('.claude', 'settings.local.json'));

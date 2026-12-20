@@ -33,8 +33,8 @@ test('the repo install runs pre-bash before every Bash call, under either name',
   for (const name of ['graft', 'trail'] as const) {
     const { merged } = mergeGraftSettings({}, { name });
     assert.deepEqual(merged.hooks.PreToolUse, [
-      { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: `node "\${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/${name}-hooks.cjs" pre-edit || exit 0`, timeout: 5 }] },
-      { matcher: 'Bash', hooks: [{ type: 'command', command: `node "\${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/${name}-hooks.cjs" pre-bash || exit 0`, timeout: 5 }] },
+      { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: `node "\${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/${name}-hooks.cjs" pre-edit || exit 0`, timeout: 15 }] },
+      { matcher: 'Bash', hooks: [{ type: 'command', command: `node "\${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/${name}-hooks.cjs" pre-bash || exit 0`, timeout: 15 }] },
     ]);
   }
 });
@@ -43,8 +43,8 @@ test("under trail the shared settings run only session start; the personal file 
   assert.deepEqual(Object.keys(mergeTrailShared({}).hooks), ['SessionStart']);
   const local = mergeTrailLocal({}, { hooks: true }).merged;
   assert.deepEqual(local.hooks.PreToolUse, [
-    { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" pre-edit || exit 0', timeout: 5 }] },
-    { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" pre-bash || exit 0', timeout: 5 }] },
+    { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" pre-edit || exit 0', timeout: 15 }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" pre-bash || exit 0', timeout: 15 }] },
   ]);
   assert.deepEqual(local.hooks.PostToolUseFailure, [
     { matcher: 'Bash', hooks: [{ type: 'command', command: 'node "${CLAUDE_PROJECT_DIR:-.}/.trail/hook.cjs" post-bash-fail || exit 0', timeout: 5 }] },
@@ -69,8 +69,8 @@ test('the user-level merge names the shim by absolute path, and converges', () =
   const once = mergeGraftHooks({ hooks: { PreToolUse: [THEIRS] } }, helpers).merged;
   assert.deepEqual(once.hooks.PreToolUse, [
     THEIRS,
-    { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: `node "${helpers}/graft-hooks.cjs" pre-edit || exit 0`, timeout: 5 }] },
-    { matcher: 'Bash', hooks: [{ type: 'command', command: `node "${helpers}/graft-hooks.cjs" pre-bash || exit 0`, timeout: 5 }] },
+    { matcher: 'Write|Edit|MultiEdit', hooks: [{ type: 'command', command: `node "${helpers}/graft-hooks.cjs" pre-edit || exit 0`, timeout: 15 }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: `node "${helpers}/graft-hooks.cjs" pre-bash || exit 0`, timeout: 15 }] },
   ]);
   assert.deepEqual(mergeGraftHooks(once, helpers).merged, once);
 });
@@ -128,7 +128,7 @@ test('Codex gets pre-bash on Bash once, keeps its own PreToolUse hooks, and lose
   const shim = join(home, '.codex', 'hooks', 'graft', 'graft-hooks.cjs');
   assert.deepEqual(readJson(cfg).hooks.PreToolUse, [
     THEIRS,
-    { matcher: 'Bash', hooks: [{ type: 'command', command: `node "${shim}" pre-bash || exit 0`, timeout: 5 }] },
+    { matcher: 'Bash', hooks: [{ type: 'command', command: `node "${shim}" pre-bash || exit 0`, timeout: 15 }] },
   ]);
   assert.deepEqual(installCodexHooks(home).map((w) => w.action), ['unchanged', 'unchanged'], 'idempotent');
 

@@ -162,7 +162,7 @@ test("a real trail init: its files read clean until the person edits one", () =>
   assert.equal(r.status, 0, r.stderr);
   const rec = readInstallRecord(b.repo, b.env);
   // #619's layout: the shared hook and its settings, the personal file and status line (both kept out of git), and .trail/'s own files.
-  assert.deepEqual(Object.keys(rec ?? {}).sort(), [".claude/settings.json", ".claude/settings.local.json", ".trail/.gitignore", ".trail/README.md", ".trail/hook.cjs", ".trail/statusline.cjs"]);
+  assert.deepEqual(Object.keys(rec ?? {}).sort(), [".claude/settings.json", ".claude/settings.local.json", ".trail/.gitignore", ".trail/README.md", ".trail/hook.cjs", ".trail/statusline.cjs", ".trail/wiring.json"]);
   assert.equal(clean(b)?.ok, true);
   const settings = join(b.repo, ".claude", "settings.json");
   writeFileSync(settings, readFileSync(settings, "utf8").replace(/^\{/, '{\n  "model": "opus",'));

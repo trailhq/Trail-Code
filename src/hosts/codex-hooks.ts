@@ -62,8 +62,10 @@ const DESIRED: readonly DesiredEntry[] = Object.freeze([
   { event: 'UserPromptSubmit', sub: 'prompt', timeout: 15 },
   { event: 'PostToolUse', matcher: 'apply_patch|Write|Edit|MultiEdit', sub: 'post-edit', timeout: 10 },
   { event: 'PostToolUse', matcher: 'Bash', sub: 'codex-post-bash', timeout: 5 },
-  // Before every shell command, failing open; 5 (seconds) caps what a wedged hook can add.
-  { event: 'PreToolUse', matcher: 'Bash', sub: 'pre-bash', timeout: 5 },
+  // Before every shell command, failing open. 15 s, not 5 (#896): on current
+  // hosts a PreToolUse timeout blocks the tool call, and on a loaded host node
+  // start-up alone can eat 5 s — the budget is the guard's own reliability.
+  { event: 'PreToolUse', matcher: 'Bash', sub: 'pre-bash', timeout: 15 },
   { event: 'Stop', sub: 'stop', timeout: 10 },
 ]);
 
