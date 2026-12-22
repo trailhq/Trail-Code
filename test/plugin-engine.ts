@@ -131,7 +131,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     share({ session = SESSION, topic = "the crash", ...more }: any = {}) {
       const folder = path.join(home, "share-the-crash-abc123");
       const now = Date.now();
-      saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, answered: [], pageKey: "k", stream: {} as any, ...more });
+      saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://team.trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, answered: [], pageKey: "k", stream: {} as any, ...more });
       linkSession(home, { session, room: ROOM, pid: PID });
       const room = openRoom(folder);
       let seq = 0;
