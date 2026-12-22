@@ -138,6 +138,27 @@ test("extends chains, arrays, JSONC, inherited baseUrl, and child paths replacem
   });
 });
 
+test("${configDir} in a shared base config points at the package that extends it", async () => {
+  const caller = 'import { hit } from "@/hit";\nexport function run(): number { return hit(); }';
+  await withGraph({
+    "tooling/base.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["${configDir}/src/*"] } } }),
+    "tooling/base-url.json": JSON.stringify({ compilerOptions: { baseUrl: "${configDir}", paths: { "@/*": ["lib/*"] } } }),
+    "packages/web/tsconfig.json": JSON.stringify({ extends: "../../tooling/base.json" }),
+    "packages/web/src/hit.ts": "export function hit(): number { return 1; }\n",
+    "packages/web/src/caller.ts": caller,
+    "packages/api/tsconfig.json": JSON.stringify({ extends: "../../tooling/base.json" }),
+    "packages/api/src/hit.ts": "export function hit(): number { return 2; }\n",
+    "packages/api/src/caller.ts": caller,
+    "packages/cli/tsconfig.json": JSON.stringify({ extends: "../../tooling/base-url.json" }),
+    "packages/cli/lib/hit.ts": "export function hit(): number { return 3; }\n",
+    "packages/cli/lib/caller.ts": caller,
+  }, (graph) => {
+    assert.equal(callTarget(graph, "packages/web/src/caller.ts#run"), "packages/web/src/hit.ts#hit");
+    assert.equal(callTarget(graph, "packages/api/src/caller.ts#run"), "packages/api/src/hit.ts#hit");
+    assert.equal(callTarget(graph, "packages/cli/lib/caller.ts#run"), "packages/cli/lib/hit.ts#hit");
+  });
+});
+
 test("nested backend and frontend configs scope the same alias to different targets", async () => {
   await withGraph({
     "backend/tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"] } } }),
