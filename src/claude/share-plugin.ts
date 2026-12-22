@@ -144,15 +144,27 @@ const shellPath = (p: string) => (process.platform === 'win32' ? `"${p}"` : p);
 
 const byHand = (env: Env) => [`    /plugin marketplace add ${pluginHome(env)}`, `    /plugin install ${PLUGIN_ID}`];
 
-/** Copies the plugin and adds it to Claude Code. The lines say how it went. */
-export function installPlugin(from: { dir: string; version: string }, env: Env = process.env): { ok: boolean; lines: string[] } {
+/** The line of what `claude` printed that says what went wrong: its progress lines are in there too. */
+const whyNot = (said: string): string => {
+  const lines = said.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (lines.find((l) => /^[✘✗]|\b(?:failed|error)\b/i.test(l)) ?? lines.at(-1) ?? 'it gave no reason').replace(/^[✘✗]\s*/, '');
+};
+
+/** Copies the plugin and adds it to Claude Code. The lines say how it went. `blocked`: an organization's settings don't allow it. */
+export function installPlugin(from: { dir: string; version: string }, env: Env = process.env): { ok: boolean; blocked?: true; lines: string[] } {
   refreshCopy(from, { env, same: true });
   if (!commandOnPath('claude', env)) {
     return { ok: false, lines: ["· There is no `claude` command here to add the plugin with. In Claude Code, run these two:", ...byHand(env)] };
   }
   const added = claude(['marketplace', 'add', shellPath(pluginHome(env))], env);
   const done = added.ok ? claude(['install', PLUGIN_ID], env) : added;
-  if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take the plugin: ${done.said.split('\n').at(-1)}`, '  To add it yourself, run these two in Claude Code:', ...byHand(env)] };
+  // Adding it by hand is refused as well, so there is nothing to type, and no use for the copy.
+  if (!done.ok && /\bpolicy\b/i.test(done.said)) {
+    if (added.ok) claude(['marketplace', 'remove', MARKETPLACE], env);
+    rmSync(pluginHome(env), { recursive: true, force: true });
+    return { ok: false, blocked: true, lines: ["· Not added: your organization's Claude Code settings don't allow this plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, `trail init` adds it.'] };
+  }
+  if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take the plugin: ${whyNot(done.said)}`, '  To add it yourself, run these two in Claude Code:', ...byHand(env)] };
   return { ok: true, lines: ['✓ Session sharing added to Claude Code. In a new session, /trail:share-session gives you a link.'] };
 }
 
@@ -180,7 +192,14 @@ export function removePlugin(env: Env = process.env): { ok: boolean; lines: stri
 // ---- The offer ----
 
 type Answer = 'yes' | 'no';
-export const pluginAnswer = (env: Env = process.env): Answer | null => readJsonSafe<{ answer?: Answer }>(answerFile(env))?.answer ?? null;
+interface Answered {
+  answer?: Answer;
+  /** A yes an organization's settings held back: tried again without asking. */
+  blocked?: boolean;
+}
+const answered = (env: Env): Answered => readJsonSafe<Answered>(answerFile(env)) ?? {};
+const keepAnswer = (env: Env, a: Answered) => writePrivate(answerFile(env), `${JSON.stringify({ ...a, at: new Date().toISOString() })}\n`);
+export const pluginAnswer = (env: Env = process.env): Answer | null => answered(env).answer ?? null;
 
 export interface OfferIO {
   input: NodeJS.ReadableStream;
@@ -196,7 +215,13 @@ export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY
   if (brand(env) !== 'trail' || !from) return null;
   const before = pluginAnswer(env);
   if (before) {
-    if (currentCopy(env)) refreshCopy(from, { env, same: true });
+    if (answered(env).blocked) {
+      const again = installPlugin(from, env);
+      if (!again.blocked) {
+        keepAnswer(env, { answer: before });
+        for (const l of again.lines) io.output.write(`${l}\n`);
+      }
+    } else if (currentCopy(env)) refreshCopy(from, { env, same: true });
     return before;
   }
   if (!tty || env.CI) return null;
@@ -208,9 +233,13 @@ export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY
   // Closed without an answer: not a no, so it is asked another time.
   if (answer === null) return null;
   const typed: Answer = /^y(?:es)?$/i.test(answer) ? 'yes' : 'no';
-  writePrivate(answerFile(env), `${JSON.stringify({ answer: typed, at: new Date().toISOString() })}\n`);
+  keepAnswer(env, { answer: typed });
   if (typed === 'no') say("· Not added, and trail won't ask again. `trail uninstall` and a new `trail init` bring the question back.");
-  else for (const l of installPlugin(from, env).lines) say(l);
+  else {
+    const did = installPlugin(from, env);
+    if (did.blocked) keepAnswer(env, { answer: typed, blocked: true });
+    for (const l of did.lines) say(l);
+  }
   return typed;
 }
 

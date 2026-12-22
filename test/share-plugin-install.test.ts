@@ -24,20 +24,21 @@ function packaged(version: string, server = `// ${version}`) {
   return { dir, version };
 }
 /** A computer of its own, with a `claude` or without. */
-function computer({ claude = true, fails = "" } = {}) {
+function computer({ claude = true, fails = "", why = "policy says no" } = {}) {
   const root = mkdtempSync(join(tmpdir(), "trail-computer-"));
   const bin = join(root, "bin");
   mkdirSync(bin);
   const log = join(root, "asked.log");
+  const allow = join(root, "allowed");
   if (claude) {
-    writeFileSync(join(bin, "claude.cjs"), `const a = process.argv.slice(2).join(" ");\nrequire("fs").appendFileSync(${JSON.stringify(log)}, a + "\\n");\nif (${JSON.stringify(fails)} && a.includes(${JSON.stringify(fails)})) { console.error("policy says no"); process.exit(1); }\nif (a.includes("list")) console.log("[]");\n`);
+    writeFileSync(join(bin, "claude.cjs"), `const a = process.argv.slice(2).join(" ");\nrequire("fs").appendFileSync(${JSON.stringify(log)}, a + "\\n");\nif (${JSON.stringify(fails)} && !require("fs").existsSync(${JSON.stringify(allow)}) && a.includes(${JSON.stringify(fails)})) { console.log("Adding marketplace…"); console.error(${JSON.stringify(why)}); process.exit(1); }\nif (a.includes("list")) console.log("[]");\n`);
     writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "claude.cjs")}" "$@"\n`);
     chmodSync(join(bin, "claude"), 0o755);
     writeFileSync(join(bin, "claude.cmd"), `@"${process.execPath}" "${join(bin, "claude.cjs")}" %*\r\n`);
   }
   const system = process.platform === "win32" ? [dirname(process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe")] : [];
   const env: NodeJS.ProcessEnv = { TRAIL_HOME: join(root, "trail"), HOME: root, PATH: [bin, ...system].join(delimiter), TRAIL_INVOKED_AS: "trail", ...(process.platform === "win32" && { ComSpec: process.env.ComSpec, SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT }) };
-  return { env, asked: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => l.replaceAll('"', "")) : []) };
+  return { env, allow: () => writeFileSync(allow, ""), asked: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => l.replaceAll('"', "")) : []) };
 }
 function person(answer: string | null) {
   const input = new PassThrough();
@@ -86,13 +87,40 @@ test("with nobody to answer nothing is installed or decided: no terminal, CI, or
 });
 
 test("with no claude command, or one that refuses, it says what to type in Claude Code", () => {
-  for (const c of [computer({ claude: false }), computer({ fails: "install" })]) {
+  for (const c of [computer({ claude: false }), computer({ fails: "install", why: "✘ Failed to install: disk full" })]) {
     const { ok, lines } = installPlugin(packaged("0.32.0"), c.env);
     assert.equal(ok, false);
     assert.ok(lines.join("\n").includes(`/plugin marketplace add ${pluginHome(c.env)}`));
     assert.ok(lines.join("\n").includes("/plugin install trail@trail-code"));
     assert.ok(currentCopy(c.env), "the copy those commands name is there");
   }
+});
+
+test("Claude Code's own reason is shown, not its progress line", () => {
+  const c = computer({ fails: "marketplace add", why: "✘ Failed to add marketplace: disk full" });
+  assert.match(installPlugin(packaged("0.32.0"), c.env).lines[0]!, /: Failed to add marketplace: disk full$/);
+});
+
+test("where an organization's settings block it, it says so, leaves nothing, and a later init adds it without asking", async () => {
+  const why = "✘ Failed to add marketplace: Marketplace source 'dir:/x' is blocked by enterprise policy. No external marketplaces are allowed.";
+  const c = computer({ fails: "marketplace add", why });
+  const from = packaged("0.32.0");
+  const offer = async () => {
+    const p = person("y");
+    await offerPlugin({ env: c.env, tty: true, io: p.io, from });
+    return p.said();
+  };
+  const first = await offer();
+  assert.match(first, /your organization's Claude Code settings don't allow/);
+  assert.match(first, /blocked by enterprise policy/);
+  assert.doesNotMatch(first, /\/plugin marketplace add/, "typing it is refused too");
+  assert.equal(existsSync(pluginHome(c.env)), false);
+  assert.equal(await offer(), "", "still blocked: nothing new to say");
+  c.allow();
+  const later = await offer();
+  assert.match(later, /Session sharing added/);
+  assert.doesNotMatch(later, /Add it\?/);
+  assert.equal(await offer(), "");
 });
 
 test("a newer CLI brings its plugin, an older one never does, and open sessions keep their folder", () => {
