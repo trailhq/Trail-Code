@@ -5,6 +5,7 @@
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
 import { beforeShareTurn, buildSnapshot, cutOutput, dropEntries, firstEntries } from "../src/share/snapshot.js";
 import { blank } from "../src/share/clean.js";
@@ -363,7 +364,7 @@ test("a publish's step says which artifact it was, the same on every read", () =
   const longer = buildSnapshot(lines(...rows, pub("d"), published("d", "KEYthree", "1-c")), { repoDir: "/x/repo" });
   assert.deepEqual(longer.entries.slice(0, 3), s.entries);
   assert.equal(longer.entries[3].artifact.id, "a3");
-  assert.deepEqual(s.publishes.map((p) => [p.id, p.v, p.entry, p.version, p.call.files[0].path]), [["a1", 1, 0, "1-a", "/x/repo/a.html"], ["a2", 1, 1, "1-b", "/x/repo/b.html"], ["a1", 2, 2, "2-a", "/x/repo/c.html"]]);
+  assert.deepEqual(s.publishes.map((p) => [p.id, p.v, p.entry, p.version, p.call.files[0].path]), [["a1", 1, 0, "1-a", path.resolve("/x/repo/a.html")], ["a2", 1, 1, "1-b", path.resolve("/x/repo/b.html")], ["a1", 2, 2, "2-a", path.resolve("/x/repo/c.html")]]);
 });
 
 test("nothing on the page names the claude.ai artifact", () => {
@@ -481,5 +482,37 @@ test("a megabyte with no space in it is cleaned in moments", () => {
     const started = Date.now();
     blank(run.repeat(Math.ceil(1_000_000 / run.length)));
     assert.ok(Date.now() - started < 3000, `${run}: ${Date.now() - started} ms`);
+  }
+});
+
+test("on Windows too, however a path is written, the page shows neither who nor where", () => {
+  const s = buildSnapshot(
+    lines(
+      call("a", "Read", { file_path: "C:\\Users\\Me\\code\\repo\\src\\parse.js" }),
+      call("b", "Bash", { command: "cat /c/Users/Me/code/repo/src/a.js C:/Users/Me/code/repo/b.js c:\\users\\me\\.npmrc" }),
+      result("b", '{"at":"C:\\\\Users\\\\Me\\\\x.txt"} in /mnt/c/Users/Me/y and C:\\Users\\Me'),
+      { type: "assistant", message: { content: [{ type: "text", text: "Fixed C:\\Users\\Me\\code\\repo\\src\\parse.js:3, not C:\\Users\\Meg\\z." }] } },
+    ),
+    { repoDir: "C:\\Users\\Me\\code\\repo", home: "C:\\Users\\Me" },
+  );
+  assert.equal(s.entries[0].input.file_path, "src\\parse.js");
+  assert.equal(s.entries[1].input.command, "cat src/a.js b.js ~\\.npmrc");
+  assert.equal(s.entries[1].result, '{"at":"~\\\\x.txt"} in ~/y and ~');
+  assert.equal(s.entries[2].text, "Fixed src\\parse.js:3, not C:\\Users\\Meg\\z.");
+});
+
+test("on Windows too, a command on a file outside the repo is flagged, however its path is written", () => {
+  const ran = (command: string) => buildSnapshot(lines(call("a", "Bash", { command })), { repoDir: "C:\\work\\repo", home: "C:\\Users\\Me" }).outside.map((o) => o.path);
+  assert.deepEqual(ran("cat /c/work/repo/src/a.js C:/work/repo/b.js c:\\work\\repo\\c.js"), []);
+  assert.deepEqual(ran("cat /c/work/other/a.js"), ["/c/work/other/a.js"]);
+  assert.deepEqual(ran("type D:\\notes\\b.md"), ["D:\\notes\\b.md"]);
+  assert.deepEqual(ran("cat C:/Users/Me/c.md ~/d.md"), ["~/c.md", "~/d.md"]);
+  assert.deepEqual(ran("taskkill /F /IM node.exe"), [], "a switch is no path");
+});
+
+test("a step that reads Trail's own folder is left out, however Windows writes it", () => {
+  for (const command of ["cat /c/Users/Me/.trail/live-shares/shares.json", "type C:\\Users\\Me\\.trail\\config.json"]) {
+    const s = buildSnapshot(lines(call("a", "Bash", { command }), result("a", "token")), { repoDir: "C:\\work\\repo", home: "C:\\Users\\Me" });
+    assert.deepEqual(s.entries, [], command);
   }
 });

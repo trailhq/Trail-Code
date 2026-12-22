@@ -4,28 +4,31 @@
  * Code's transcript keeps.
  */
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
 import { leftOff, publishAnswer, publishCall } from "../src/share/artifact-publish.js";
 
+/** A path as this system has it: /w is D:\\w on Windows. */
+const at = (p: string) => path.resolve(p);
 const files = (tool: string, input: any, cwd?: string) => publishCall(tool, input, cwd)?.files;
 
 test("the Artifact tool's page is index.html, and a file of another kind keeps its name", () => {
   const call = publishCall("Artifact", { file_path: "/w/review.html", title: "Review" });
-  assert.deepEqual(call, { how: "files", files: [{ as: "index.html", path: "/w/review.html" }], remove: [], replace: false, base: null, title: "Review" });
-  assert.deepEqual(files("Artifact", { file_path: "/w/shot.png" }), [{ as: "shot.png", path: "/w/shot.png" }]);
-  assert.deepEqual(files("Artifact", { file_path: "page.html" }, "/w"), [{ as: "index.html", path: "/w/page.html" }]);
+  assert.deepEqual(call, { how: "files", files: [{ as: "index.html", path: at("/w/review.html") }], remove: [], replace: false, base: null, title: "Review" });
+  assert.deepEqual(files("Artifact", { file_path: "/w/shot.png" }), [{ as: "shot.png", path: at("/w/shot.png") }]);
+  assert.deepEqual(files("Artifact", { file_path: "page.html" }, "/w"), [{ as: "index.html", path: at("/w/page.html") }]);
 });
 
 test("its other files come as a map, or as a list under a root", () => {
   assert.deepEqual(files("Artifact", { action: "publish", file_path: "/w/p.html", files: { "demos/a.mp4": "/v/a.mp4", "b.png": "b.png" } }), [
-    { as: "index.html", path: "/w/p.html" },
-    { as: "demos/a.mp4", path: "/v/a.mp4" },
-    { as: "b.png", path: "/w/b.png" },
+    { as: "index.html", path: at("/w/p.html") },
+    { as: "demos/a.mp4", path: at("/v/a.mp4") },
+    { as: "b.png", path: at("/w/b.png") },
   ]);
   assert.deepEqual(files("Artifact", { file_path: "/w/p.html", root: "/v", files: ["demos/a.mp4", "/v/shots/b.png"] }), [
-    { as: "index.html", path: "/w/p.html" },
-    { as: "demos/a.mp4", path: "/v/demos/a.mp4" },
-    { as: "shots/b.png", path: "/v/shots/b.png" },
+    { as: "index.html", path: at("/w/p.html") },
+    { as: "demos/a.mp4", path: at("/v/demos/a.mp4") },
+    { as: "shots/b.png", path: at("/v/shots/b.png") },
   ]);
 });
 
@@ -37,7 +40,7 @@ test("the Artifact tool's other actions publish nothing", () => {
 
 test("publish_files, under any server's name, with what it removes", () => {
   const call = publishCall("mcp__x__publish_files", { slug: "s", base_version: "1-a", files: [{ as: "index.html", path: "/w/i.html" }, { as: "x" }], remove: ["old.png"], mode: "replace" });
-  assert.deepEqual(call, { how: "files", files: [{ as: "index.html", path: "/w/i.html" }], remove: ["old.png"], replace: true, base: "1-a", title: null });
+  assert.deepEqual(call, { how: "files", files: [{ as: "index.html", path: at("/w/i.html") }], remove: ["old.png"], replace: true, base: "1-a", title: null });
 });
 
 test("publish_version carries the page itself, and edit_version only what changes", () => {
