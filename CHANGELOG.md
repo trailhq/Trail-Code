@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-- **`trail share-session` is gone, and trail no longer sends Claude Code
-  sessions anywhere.** The command, the background send it started at each
+- **`trail share-session` is gone, and with it the Trail team's internal
+  session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,
   `share_bundle`) are removed. On a laptop that had said yes, the
   `share-sync` hook it left in `~/.claude/settings.json` now does nothing,

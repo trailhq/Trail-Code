@@ -69,6 +69,8 @@ export interface Built extends Snapshot {
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
 const OWN_TOOL = /coffeehouse|(?:^|__)(?:share_session|close_share)$/i;
+/** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
+export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
 const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share)\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
@@ -91,7 +93,7 @@ const MAX_CHARS = 4096;
 const BINARY = /\u0000|\uFFFD{3,}/;
 
 function isOwnStep(name: string, input: any, home: string | null): boolean {
-  if (OWN_TOOL.test(name)) return true;
+  if (isShareTool(name)) return true;
   if (name === 'ToolSearch' && OWN_TOOL_NAMED.test(JSON.stringify(input ?? {}))) return true;
   const mine = home ? path.join(home, '.trail') : null;
   return [...PATH_KEYS, 'command'].some((k) => typeof input?.[k] === 'string' && (OWN_FOLDER.test(input[k]) || (mine !== null && input[k].includes(mine))));

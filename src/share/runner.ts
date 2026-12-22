@@ -1,0 +1,133 @@
+/**
+ * Keeps this computer's shares live, from inside the MCP server: their
+ * connections, the work and artifacts on their way, the lines visitors are
+ * told by itself, and their end.
+ *
+ * Every Claude Code session runs its own server, so for each share one of them
+ * listens (room.ts, `listen`) and the others stand by to take over.
+ */
+import { readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { sendArtifacts } from './artifact-send.js';
+import { ShareConnection } from './connection.js';
+import { dropEnded } from './ending.js';
+import { removeFolder, shareOf, shares, type Share } from './records.js';
+import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js';
+import { openRoom, type Seat } from './room.js';
+import { streamShare } from './stream.js';
+import { linesDue, lineUnsent } from './visitors.js';
+
+const EVERY_MS = 1000;
+/** A share's folder with no record is one whose making was cut short; by then its room is of no use. */
+const LEFT_BEHIND_MS = 60 * 60_000;
+
+interface Live {
+  seat: Seat;
+  conn: ShareConnection;
+  /** What is going on for it now, one of each at a time: a video on its way never holds up the work. */
+  busy: Set<string>;
+}
+
+export class ShareRunner {
+  private readonly live = new Map<string, Live>();
+  private timer: NodeJS.Timeout | undefined;
+
+  constructor(
+    private readonly home: string,
+    private readonly log: (line: string) => void,
+    private readonly pid = process.pid,
+  ) {}
+
+  start(): void {
+    this.tidy();
+    const look = () => {
+      try {
+        this.look();
+      } catch (err) {
+        this.log(`trail share: ${(err as Error).message}`);
+      }
+    };
+    look();
+    this.timer = setInterval(look, EVERY_MS);
+  }
+
+  /** Lets another server take over at once. */
+  stop(): void {
+    clearInterval(this.timer);
+    for (const s of shares(this.home)) if (this.live.has(s.room)) openRoom(s.folder).stopListening(this.pid);
+    for (const room of [...this.live.keys()]) this.leave(room);
+  }
+
+  /** Connects to a room, before its share is on record too: making one needs its first message sent. */
+  join(folder: string, seat: Seat): ShareConnection {
+    const known = this.live.get(seat.room);
+    if (known) return known.conn;
+    const room = openRoom(folder);
+    room.listen(this.pid);
+    const conn = new ShareConnection({ seat, room, log: this.log });
+    this.live.set(seat.room, { seat, conn, busy: new Set() });
+    conn.connect();
+    return conn;
+  }
+  leave(room: string): void {
+    this.live.get(room)?.conn.close();
+    this.live.delete(room);
+  }
+
+  private look(): void {
+    const mine = new Set<string>();
+    for (const s of shares(this.home)) {
+      const room = openRoom(s.folder);
+      const seat = this.live.get(s.room)?.seat ?? room.seat();
+      if (!seat || !room.listen(this.pid)) continue;
+      mine.add(s.room);
+      this.join(s.folder, seat);
+    }
+    // One that another server listens to is that server's to end.
+    dropEnded(this.home, Date.now(), (room) => (mine.has(room) ? this.live.get(room)?.conn : { open: true }));
+    for (const [room, l] of this.live) {
+      const share = shareOf(this.home, room);
+      if (share && !mine.has(room)) this.leave(room);
+      else if (!share && this.known.has(room)) this.leave(room);
+      else if (share && l.conn.open) this.serve(share, l);
+      if (share) this.known.add(room);
+    }
+  }
+  /** Rooms whose share was on record: one that isn't any more is over, one that never was is being made. */
+  private readonly known = new Set<string>();
+
+  private serve(share: Share, { seat, conn, busy }: Live): void {
+    const { home, log } = this;
+    const once = (what: string, run: () => Promise<unknown>) => {
+      if (busy.has(what)) return;
+      busy.add(what);
+      run()
+        .catch((err) => log(`trail share: ${what} of "${share.topic}": ${(err as Error).message}`))
+        .finally(() => busy.delete(what));
+    };
+    for (const line of linesDue(home, share.room)) {
+      conn.send({ kind: 'tell', ...line }).catch((err) => {
+        lineUnsent(home, share.room, line);
+        log(`trail share: couldn't tell visitors of "${share.topic}": ${(err as Error).message}`);
+      });
+    }
+    once('the work', () => streamShare({ home, share, send: (m) => conn.send(m), upload: (data) => uploadSnapshot(seat, data), log }));
+    once('the artifacts', () =>
+      sendArtifacts({ share, api: { config: () => relayConfig(seat.relayUrl), putPiece: (file, n, bytes) => putPiece(seat, file, n, bytes), putList: (list) => putArtifacts(seat, list) } }),
+    );
+  }
+
+  private tidy(): void {
+    let names: string[];
+    try {
+      names = readdirSync(this.home);
+    } catch {
+      return; // nothing was ever shared
+    }
+    const known = new Set(shares(this.home).map((s) => path.basename(s.folder)));
+    for (const name of names) {
+      const folder = path.join(this.home, name);
+      if (name.startsWith('share-') && !known.has(name) && Date.now() - (statSync(folder, { throwIfNoEntry: false })?.mtimeMs ?? Infinity) > LEFT_BEHIND_MS) removeFolder(this.home, folder);
+    }
+  }
+}

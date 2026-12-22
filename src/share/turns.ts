@@ -22,7 +22,7 @@ const OPEN_MS = 60_000;
 const TOUCH_MS = 15_000;
 /** A cleared session's process asks again within seconds. Much later, its number is another's. */
 const REPLACED_MS = 10 * 60_000;
-/** How long a turn may take to start once its message was claimed, and to run. */
+/** How long a turn may take to start once its message was claimed. A running one has no limit: it is the visitor's until it ends or the next prompt comes. */
 const TURN_MS = 10 * 60_000;
 /** How long a closed session can still hear that a share of its is over. */
 const ENDED_MS = 7 * 24 * 60 * 60_000;
@@ -80,6 +80,9 @@ export const linkSession = (home: string, { session, room, pid }: { session: str
 
 /** The shares this session answers for. */
 export const roomsOf = (home: string, session: string): string[] => read(home).links.filter((l) => l.session === session).map((l) => l.room);
+
+/** The sessions with a share that run in this process. */
+export const sessionsAt = (home: string, pid: number): string[] => [...new Set(read(home).links.filter((l) => l.pid === pid).map((l) => l.session))];
 
 /** This session is here, in this process. */
 export function touchSession(home: string, session: string, pid: number | null, now = Date.now()): void {

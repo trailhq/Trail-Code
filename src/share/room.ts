@@ -125,12 +125,15 @@ export function openRoom(folder: string) {
     release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
 
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. */
-    listen: (pid: number, now = Date.now()): boolean =>
-      change((s) => {
+    listen(pid: number, now = Date.now()): boolean {
+      const is = state().listener;
+      if (is?.pid === pid && now - is.at < LISTENER_MS / 3) return true;
+      return change((s) => {
         if (s.listener && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
         s.listener = { pid, at: now };
         return true;
-      }),
+      });
+    },
     stopListening: (pid: number): boolean => change((s) => s.listener?.pid === pid && (delete s.listener, true)),
   };
 }
