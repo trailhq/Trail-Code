@@ -44,6 +44,8 @@
   "files": [
     "dist",
     "plugin",
+    "!plugin/.claude-plugin/types",
+    "!plugin/tsconfig.json",
     "scripts",
     "README.md",
     "LICENSE"

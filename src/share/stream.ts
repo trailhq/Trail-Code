@@ -155,6 +155,8 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   let { stream } = share;
   if (share.wait && share.wait.at > (stream.waitSent ?? 0) && !stream.stopped) {
     await send({ kind: 'work', body: JSON.stringify({ entries: [{ kind: 'wait', text: share.wait.text }] }) });
+    // Kept in the stream at hand too, which is saved whole further down.
+    stream = { ...stream, waitSent: share.wait.at };
     save({ waitSent: share.wait.at });
   }
   let text: string;

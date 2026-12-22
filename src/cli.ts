@@ -26,7 +26,7 @@ import { codexStatusLines, codexTrustLine } from "./hosts/codex-trust.js";
 import { hostIds } from "./hosts/registry.js";
 import { agentList, autoSelection, autoSummary } from "./hosts/auto.js";
 import { checkoutRoot, ensureRepoHome, keepsNotes, noteCount, rememberRepo, repoName, repoPlace, shownPath } from "./notes/home.js";
-import { asksForTrail, brand, cmd, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
+import { asksForTrail, brand, cmd, commandOnPath, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
 import { branchDiff } from "./cloud/diff.js";
 import { openBrowser } from "./util/browser.js";
 import { committedAtBase, learningsAtBase, teammateEdits, withBaseLearnings } from "./check/learning-edits.js";
@@ -129,6 +129,7 @@ import {
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
 import { visitorHere } from "./share/visitor-here.js";
+import { offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -470,10 +471,12 @@ program
 
 grouped(program.command("upgrade"), GROUP.setup)
   .description(`Upgrade the globally installed ${brand()} to the latest version on npm`)
-  .action(() => {
+  .action(async () => {
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
+    // Someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
+    if (result.ran && commandOnPath("claude")) await offerPlugin();
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
 
@@ -2144,6 +2147,8 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       },
       { repo },
     );
+    // Last, once the repo is set up: it is about Claude Code everywhere, and asked once a laptop.
+    if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
     return { ids, laptop: laptop ?? ids };
 }
 
@@ -2430,6 +2435,7 @@ grouped(program.command("uninstall"), GROUP.setup)
 
     if (!opts.yes) {
       console.error(formatRetractions(planRetract(repo, common), false));
+      if (opts.global !== false && pluginThere()) console.error("  would remove: Trail's Claude Code plugin, its marketplace entry and its copy [machine-wide]");
       console.error("\nDry run: nothing was touched. Re-run with -y to remove.");
       if (opts.global !== false)
         console.error("Entries marked [machine-wide] affect every project; --no-global skips them.");
@@ -2437,11 +2443,15 @@ grouped(program.command("uninstall"), GROUP.setup)
     }
     const done = runRetract(repo, { ...common, apply: true });
     console.error(formatRetractions(done, true));
+    const plugin = opts.global !== false && pluginThere() ? removePlugin() : null;
+    for (const l of plugin?.lines ?? []) console.error(l);
     const bad = changed(done).filter((r) => r.action === "skipped-unparseable");
     console.error(
       bad.length
         ? `\n⚠ ${bad.length} file(s) could not be parsed and were left as-is: see above.`
-        : `\n✓ ${brand()} fully removed. \`${cmd("graft init")}\` re-wires from scratch.`,
+        : plugin?.ok === false
+          ? `\n⚠ ${brand()} removed, but for its Claude Code plugin: see above.`
+          : `\n✓ ${brand()} fully removed. \`${cmd("graft init")}\` re-wires from scratch.`,
     );
   });
 

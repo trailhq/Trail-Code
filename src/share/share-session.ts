@@ -27,6 +27,7 @@ import { beforeShareTurn, buildSnapshot, dropEntries, firstEntries } from './sna
 import { linkSession, sessionsAt, turnOf, unlink } from './turns.js';
 import { DEFAULT_HOURS, MAX_HOURS } from './visitors.js';
 import { firstMessage, previewText, sharedText } from './words.js';
+import { track } from '../telemetry/track.js';
 
 export interface Answer {
   text: string;
@@ -188,6 +189,7 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: { sessi
     };
     linkSession(home, { session: call.session, room: made.room, pid: desk.pid });
     saveShare(home, record);
+    track('share_started', {}, { host: 'claude-code' });
     // Copied now, while the files are still there.
     try {
       keepPublishes(record, publishes);
@@ -230,5 +232,6 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
 export async function endShare(home: string, s: Share): Promise<'closed' | 'unsupported'> {
   if ((await closeRoom(closeSeat(s))) === 'unsupported') return 'unsupported';
   forgetShare(home, s, null);
+  track('share_closed', {}, { host: 'claude-code' });
   return 'closed';
 }

@@ -75,6 +75,8 @@ The events:
 | `learnings_on_touch` | `via` (`read`/`edit`/`command`), `worktree` (`true`/`false`) | Learnings reach Claude because it opened or edited a file they list, or ran a command that names one, each once a session. `worktree` is whether the file was a worktree's copy while the session's project is the main checkout. The learnings, the file and the command are never sent |
 | `wall_hit` | `class` (`timeout-missing`/`zsh-no-match`/`git-https-auth`/`docker-rootless`/`npm-e401-eotp`/`claude-not-logged-in`/`enospc`), `had_lesson` (`true`/`false`) | A failing command matches a known wall, and whether you had kept a lesson for it. The command and its output are never sent |
 | `hook_ms` | `event` (`session-start`/`prompt`/`pre-bash`/`pre-edit`/`tool-savings`/`post-bash`/`post-bash-fail`/`post-edit`/`post-edit-sync`/`stop`), `bucket` (`<50ms`/`50-100ms`/`100-300ms`/`300ms-1s`/`1-3s`/`3s+`) | A Claude Code hook finishes: which one, and how long it took, bucketed |
+| `share_started` | none | You share a Claude Code session as a link. The topic, the name you gave, the link, who opens it and everything in the session are never sent |
+| `share_closed` | none | You close a shared session, with `/trail:close-share` or in its panel. One that ends by itself isn't counted |
 
 Two rules govern every value above, and both are enforced in code rather than by
 review:

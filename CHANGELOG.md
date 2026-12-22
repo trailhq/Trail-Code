@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Share a Claude Code session as a link.** `/trail:share-session` gives a
+  link anyone can open in a browser: they read the session, watch it, see the
+  artifacts it publishes and ask it questions. They only talk until you let
+  them in from `/trail-shares`, and then what they write runs under your
+  session's own permission settings, never in bypass or accept-edits mode. A
+  visitor's "yes" saves nothing, and your personal learnings aren't added to
+  a turn that answers one. It closes after 3 hours, or with
+  `/trail:close-share`. This is a Claude Code plugin, Trail's first:
+  `trail init` and `trail upgrade` offer it once, a yes installs it, and
+  `trail uninstall` takes it out. Two usage events, `share_started` and
+  `share_closed`, say nothing about the session.
+
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,
