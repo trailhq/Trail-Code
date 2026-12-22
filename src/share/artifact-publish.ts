@@ -85,7 +85,8 @@ function artifactFiles(i: any, cwd: string): PublishCall['files'] {
   if (Array.isArray(i.files)) {
     for (const f of i.files.filter(str)) {
       const full = path.resolve(root, f);
-      out.push({ as: path.relative(root, full), path: full });
+      // Served names have / on every system.
+      out.push({ as: path.relative(root, full).split(path.sep).join('/'), path: full });
     }
   } else if (i.files && typeof i.files === 'object') {
     for (const [as, f] of Object.entries(i.files)) if (str(f)) out.push({ as, path: path.resolve(root, f as string) });

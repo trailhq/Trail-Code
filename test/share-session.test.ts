@@ -24,7 +24,8 @@ import { OLD_RELAY, startRelay } from "./share-stand-in.js";
 
 const REAL = process.env.TRAIL_TEST_RELAY;
 const main = fileURLToPath(new URL("../src/share/main.ts", import.meta.url));
-const loader = fileURLToPath(import.meta.resolve("tsx"));
+/** A file:// address, not a path: Node takes `C:\\…` after --import for an address with the scheme "c:". */
+const loader = import.meta.resolve("tsx");
 const fixture = fileURLToPath(new URL("./fixtures/share/transcript.jsonl", import.meta.url));
 const TALK = { topic: "the parser crash on empty input", summary: "It indexes an empty string. Three ways to fix it.", name: "Anay" };
 
@@ -69,17 +70,28 @@ function computer(url = REAL ?? relay.url) {
   return { root, home, env, repo, transcript, plugin, add, says, end, publish, serve: () => serve(env, repo), done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-async function serve(env: NodeJS.ProcessEnv, cwd: string) {
-  const child: ChildProcess = spawn(process.execPath, ["--import", loader, main], { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+async function serve(env: NodeJS.ProcessEnv, cwd: string, load = loader) {
+  const child: ChildProcess = spawn(process.execPath, ["--import", load, main], { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   const answers = new Map<number, (m: any) => void>();
   let stderr = "";
+  // A server that dies fails what waits for it, saying why, instead of leaving it to wait for good.
+  const gone = new Promise<string>((done) => {
+    child.once("error", (err) => done(`the server didn't start: ${err.message}`));
+    child.once("close", (code, signal) => done(`the server ended (${code ?? signal}): ${stderr}`));
+  });
+  child.stdin!.on("error", () => {}); // it ended; `gone` says so
   child.stderr!.on("data", (d) => (stderr += d));
   createInterface({ input: child.stdout! }).on("line", (l) => {
     const m = JSON.parse(l);
     answers.get(m.id)?.(m);
   });
   let id = 0;
-  const ask = (method: string, params: any = {}) => new Promise<any>((done) => (answers.set(++id, done), child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n")));
+  const ask = (method: string, params: any = {}) =>
+    new Promise<any>((done, fail) => {
+      answers.set(++id, done);
+      void gone.then((why) => fail(new Error(why)));
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
   const hello = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2" } });
   return {
     hello,
@@ -91,7 +103,14 @@ async function serve(env: NodeJS.ProcessEnv, cwd: string) {
       assert.ok(result, JSON.stringify(error));
       return { text: result.content[0].text, isError: result.isError === true };
     },
-    stop: () => new Promise<void>((done) => (child.once("exit", () => done()), child.stdin!.end())),
+    /** Ends its input, as Claude Code does. It has to end by itself. */
+    async stop() {
+      child.stdin!.end();
+      const late = setTimeout(() => child.kill(), 15_000);
+      await gone;
+      clearTimeout(late);
+      assert.equal(child.signalCode, null, "the server didn't end when its input did");
+    },
   };
 }
 
@@ -139,6 +158,10 @@ async function visitor(link: string, name: string) {
     leave: () => ws.close(),
   };
 }
+
+test("a server that can't start fails the test that waits for it", async () => {
+  await assert.rejects(serve(process.env, os.tmpdir(), "c:\\no\\such\\loader.mjs"), /the server ended \(1\)[\s\S]*ERR_UNSUPPORTED_ESM_URL_SCHEME/);
+});
 
 const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
 

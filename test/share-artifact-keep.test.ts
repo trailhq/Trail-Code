@@ -255,6 +255,7 @@ test("reading the same transcript again changes nothing, and what is kept is the
   assert.deepEqual(s.keep(), first);
   assert.equal(fs.statSync(file).mtimeMs, written);
   assert.deepEqual(keptState(s.share), first);
+  if (process.platform === "win32") return; // it has no such permission bits
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(fs.statSync(blobFile(s.share, item(first).shown.files[0].sha)).mode & 0o777, 0o600);
   assert.equal(fs.statSync(path.join(s.folder, "artifacts")).mode & 0o777, 0o700);

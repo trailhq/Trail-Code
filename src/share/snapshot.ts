@@ -16,6 +16,7 @@
 import path from 'node:path';
 import { publishAnswer, publishCall, publishTitle, type Publish, type PublishCall } from './artifact-publish.js';
 import { blank } from './clean.js';
+import { asIn, names, rulesOf, shortener } from './paths.js';
 import { driveOf, unwrapPluginPrompt } from './visitor-turn.js';
 
 /** One thing on the page. The shapes are the page's: a new kind needs it to know it. */
@@ -95,8 +96,8 @@ const BINARY = /\u0000|\uFFFD{3,}/;
 function isOwnStep(name: string, input: any, home: string | null): boolean {
   if (isShareTool(name)) return true;
   if (name === 'ToolSearch' && OWN_TOOL_NAMED.test(JSON.stringify(input ?? {}))) return true;
-  const mine = home ? path.join(home, '.trail') : null;
-  return [...PATH_KEYS, 'command'].some((k) => typeof input?.[k] === 'string' && (OWN_FOLDER.test(input[k]) || (mine !== null && input[k].includes(mine))));
+  const mine = home ? names(rulesOf(home).join(home, '.trail')) : () => false;
+  return [...PATH_KEYS, 'command'].some((k) => typeof input?.[k] === 'string' && (OWN_FOLDER.test(input[k]) || mine(input[k])));
 }
 
 /** The start of an output: its first 40 lines and 4 KB, then how many lines were left out. */
@@ -258,7 +259,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
     }
   }
 
-  const local = localPaths({ repoDir, home });
+  const local = shortener(repoDir, home);
   const snapshot: Snapshot = {
     version: 1,
     title: title ?? aiTitle,
@@ -270,14 +271,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
 }
 
 /** Words as the page would show them, to match what a visitor wrote with the turn it became. */
-export const asShown = (text: unknown, where: Where): string => localPaths(where)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
-
-function localPaths({ repoDir, home }: Where): (text: string) => string {
-  const swaps: [string, string][] = [];
-  if (repoDir) swaps.push([`${path.resolve(repoDir)}/`, ''], [path.resolve(repoDir), '.']);
-  if (home) swaps.push([`${path.resolve(home)}/`, '~/'], [path.resolve(home), '~']);
-  return (t) => swaps.reduce((acc, [from, to]) => acc.split(from).join(to), t);
-}
+export const asShown = (text: unknown, where: Where): string => shortener(where.repoDir ?? null, where.home ?? null)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
 
 function deep<T>(v: T, fn: (s: string) => string): T {
   if (typeof v === 'string') return fn(v) as T;
@@ -285,22 +279,26 @@ function deep<T>(v: T, fn: (s: string) => string): T {
   return v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, fn)])) as T) : v;
 }
 
+/** What a Windows command takes for a switch (/F), not a path. */
+const SWITCH = /^\/\w+$/;
 /** A path in a shell command, as far as one can be told from its text. */
-const SHELL_PATH = /(?:^|[\s"'=(<>|;&])((?:~|\/)[^\s"'|;&<>()]*)/g;
+const SHELL_PATH = /(?:^|[\s"'=(<>|;&])((?:~|\/|[A-Za-z]:[\\/])[^\s"'|;&<>()]*)/g;
 
 function outsideOf(entries: Entry[], inputs: Map<Entry, any>, repoDir: string | null, home: string | null): Snapshot['outside'] {
   if (!repoDir) return [];
-  const root = path.resolve(repoDir);
+  const rules = rulesOf(repoDir);
+  const windows = rules === path.win32;
+  const root = rules.resolve(repoDir);
   const isOutside = (p: string) => {
     if (p.startsWith('~') && !home) return true;
-    const rel = path.relative(root, path.resolve(p.startsWith('~') ? path.join(home!, p.slice(1)) : p));
-    return rel.startsWith('..') || path.isAbsolute(rel);
+    const rel = rules.relative(root, rules.resolve(p.startsWith('~') ? rules.join(home!, p.slice(1)) : asIn(root, p)));
+    return rel.startsWith('..') || rules.isAbsolute(rel);
   };
   return entries.flatMap((e, index) => {
     const input = inputs.get(e);
     if (e.kind !== 'tool' || !input) return [];
-    const named = PATH_KEYS.map((k) => input[k]).filter((p) => typeof p === 'string' && path.isAbsolute(p));
-    const ran = typeof input.command === 'string' ? [...input.command.matchAll(SHELL_PATH)].map((m) => m[1]!).filter((p) => p !== '/' && !p.startsWith('/dev/') && /^(?:\/|~\/)/.test(p)) : [];
+    const named = PATH_KEYS.map((k) => input[k]).filter((p) => typeof p === 'string' && rules.isAbsolute(p));
+    const ran = typeof input.command === 'string' ? [...input.command.matchAll(SHELL_PATH)].map((m) => m[1]!).filter((p) => p !== '/' && !p.startsWith('/dev/') && /^(?:\/|~[\\/]|[A-Za-z]:)/.test(p) && !(windows && SWITCH.test(p))) : [];
     return [...new Set<string>([...named, ...ran])].filter(isOutside).map((p) => ({ index, path: p }));
   });
 }

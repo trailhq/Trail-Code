@@ -29,5 +29,7 @@ touches:
 ## Watch out
 - Tests that need a big page can't use random base64: it is redacted as a long secret, so the page never gets big. Short random words work.
 - Before trusting a run against a local relay, check who listens on the port. One run here went to another session's relay because ours had failed to start on a taken port, and it passed all the same.
+- On Windows a session writes the same folder several ways, because its commands run in Git Bash. Hiding only the way Node writes it would have left the person's user name on the shared page.
+- A test that starts a server has to fail when that server dies. One here waited for a reply for good, so Windows CI hung for 40 minutes instead of showing the error.
 
 In the code: src/share/stream.ts (outbox.json, answerTalk), src/share/visitors.ts `claimNext`, src/share/turns.ts `turnOf`, src/share/connection.ts, src/share/records.ts `noteCall`; TRAIL_TEST_RELAY=<url> runs test/share-session.test.ts against a real relay.
