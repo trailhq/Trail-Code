@@ -11,6 +11,10 @@
   Claude Code session after this upgrade in a repo set up with trail, or
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
+- **Workspace packages are found when the globs start with `./` or
+  `pnpm-workspace.yaml` has comments.** `"workspaces": ["./packages/*"]`
+  matched nothing, and a comment ended the `packages:` list early, so those
+  packages were not ranked as sub-projects of their own in `ask`.
 
 ## 0.31.0
 
