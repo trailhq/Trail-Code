@@ -36,6 +36,12 @@ const DENIED: Array<[string, string]> = [
   [`command -v "$(trail ${ON})"`, 'skills-on'],
   // A combined wrapper/body form must not turn the reader exception into a run bypass.
   [`for i in 1; do command node ${H} stop; done`, 'hook-script'],
+  // A heredoc on the loop or `if` can feed a part that does not carry the text.
+  [`if grep -q 'x ${ON}' f; then sh; fi <<'EOF'\ntrail ${ON}\nEOF`, 'skills-on'],
+  [`for i in 1; do cat '${H}' >/dev/null; node; done <<'EOF'\nrequire('${H}')\nEOF`, 'hook-script'],
+  [`while read c; do grep -c '${ON}' f; $c; done <<'EOF'\ntrail ${ON}\nEOF`, 'skills-on'],
+  // `command -v` only prints, but not when its output is copied over a hook script.
+  [`command -v node > ${H}`, 'hook-script'],
 ];
 
 test('the agent guard allows hook and switch text read behind command and in compound bodies', () => {

@@ -367,6 +367,8 @@ function textProgram<T>(head: string, bodies: string[], hitOf: (text: string) =>
   const plain = withoutCatHeredocs(head);
   if (plain === null || !literalBodies(plain, bodies)) return false;
   if (!OPEN_KW.has(words(plain)[0] ?? '')) return textProgramPart(plain, hitOf);
+  // A heredoc on a loop or `if` can feed a part that does not carry the text.
+  if (bodies.length) return false;
   const segs = scan(plain, false).segs;
   let fed = false;
   let carried = false;
@@ -441,7 +443,7 @@ const COPIES = /(?:^|[^<>&\d])\d*(?:&>>?|>>?\|?)\s*(?!\s|\/dev\/null(?:\s|$)|&\d
 function readsFilesPart(plain: string): boolean {
   const w = textProgramWords(words(plain));
   const prog = w[0] ?? '';
-  if (prog === 'command-print') return true;
+  if (prog === 'command-print') return !COPIES.test(unquotedText(plain));
   if (!FILE_READERS.test(prog)) return false;
   if (prog === 'git' && !GIT_READS.test(w[1] ?? '')) return false;
   if (prog === 'git' && w.some((x) => /^--(?:ext-diff|textconv)$/.test(unquote(x)))) return false;
@@ -457,6 +459,8 @@ export function readsFiles<T>(head: string, bodies: string[], hitOf: (text: stri
   const plain = withoutCatHeredocs(head);
   if (plain === null || !literalBodies(plain, bodies)) return false;
   if (!OPEN_KW.has(words(plain)[0] ?? '')) return readsFilesPart(plain);
+  // A heredoc on a loop or `if` can feed a part that does not carry the text.
+  if (bodies.length) return false;
   const segs = scan(plain, false).segs;
   let fed = false;
   let carried = false;
