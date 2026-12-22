@@ -77,10 +77,11 @@ test("a code carries what the page needs, and another code doesn't open it", asy
 test("the link is the site's /s page, the code after #, its relay before it when it isn't the live one", () => {
   const code = "K7QM-4XPA-9RTW-HD3F";
   const live = "https://coffeehouse.trailhq.workers.dev";
-  assert.equal(shareLink({ code, relayUrl: live, env: {} }), `https://trailhq.com/s#${code}`);
+  assert.equal(shareLink({ code, relayUrl: live, env: {} }), `https://team.trailhq.com/s#${code}`);
   assert.equal(shareLink({ code, relayUrl: live, env: { TRAIL_SITE_URL: "https://x.test/" } }), `https://x.test/s#${code}`);
-  assert.equal(shareLink({ code, relayUrl: "https://own.example", env: {} }), `https://trailhq.com/s#own.example/${code}`);
-  assert.equal(shareLink({ code, relayUrl: "http://localhost:8793", env: {} }), `https://trailhq.com/s#http://localhost:8793/${code}`);
+  assert.equal(shareLink({ code, relayUrl: live, env: { TRAIL_SITE_URL: "http://localhost:3000" } }), `http://localhost:3000/s#${code}`, "a site on this machine may be plain http");
+  assert.equal(shareLink({ code, relayUrl: "https://own.example", env: {} }), `https://team.trailhq.com/s#own.example/${code}`);
+  assert.equal(shareLink({ code, relayUrl: "http://localhost:8793", env: {} }), `https://team.trailhq.com/s#http://localhost:8793/${code}`);
 });
 
 test("the relay is the live one, or the one TRAIL_RELAY_URL names when it is safe to send credentials to", () => {

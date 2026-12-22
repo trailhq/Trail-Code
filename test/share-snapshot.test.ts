@@ -246,12 +246,12 @@ test("an invite or a join code anywhere in the session is removed", () => {
   const s = buildSnapshot(
     lines(
       { type: "user", message: { content: "join with npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F or https://coffeehouse.trailhq.com/join#up1.eyJ1IjoiaHR0cHM6Ly9yZWxheS5leGFtcGxlIn0abcdefghijkl" } },
-      { type: "assistant", message: { content: [{ type: "text", text: "The page: https://coffeehouse.trailhq.com/s#relay.example/ABCD-EFGH-JKMN-PQRS" }] } },
+      { type: "assistant", message: { content: [{ type: "text", text: "The page: https://coffeehouse.trailhq.com/s#relay.example/ABCD-EFGH-JKMN-PQRS and https://team.trailhq.com/s#WXYZ-2345-6789-TVWX" }] } },
     ),
     { repoDir: "/x/repo" },
   );
   const text = s.entries.map((e) => e.text).join("\n");
-  assert.doesNotMatch(text, /K7QM|up1\.|ABCD-EFGH/);
+  assert.doesNotMatch(text, /K7QM|up1\.|ABCD-EFGH|WXYZ-2345/);
   assert.match(text, /join \[removed\]/);
 });
 

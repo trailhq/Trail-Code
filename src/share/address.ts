@@ -5,7 +5,7 @@
 
 /** The relay shares are made on. Its name is on the wire and in links already sent, so it stays. */
 export const LIVE_RELAY = 'https://coffeehouse.trailhq.workers.dev';
-export const LIVE_SITE = 'https://trailhq.com';
+export const LIVE_SITE = 'https://team.trailhq.com';
 
 /** A relay on this machine, for testing, may be plain http. */
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
