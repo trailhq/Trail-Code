@@ -111,14 +111,15 @@ export function callersSavings(
   return savingsFor(graph, paths);
 }
 
-/** Loud, actionable empty-result note — never a bare empty list. `candidateCount`
- * is how many nodes {@link resolveSymbol} matched for this query (both call
- * sites already hold it as `matches.length`) — when it's >1, the query name is
+/** Loud, actionable empty-result note — never a bare empty list. `matches` is what
+ * {@link resolveSymbol} found for this query. When more than one is a definition
+ * (a C/C++ prototype is not a second one, see resolve.ts), the query name is
  * itself ambiguous (several definitions share it), which is exactly the case
  * `resolve.ts` drops a cross-file call/reference for rather than guessing which
  * one it means. Without saying so, a zero-hit result here reads as "nothing
  * calls this" when it may really be "something does, but the edge was dropped". */
-export function looseNoteFor(direction: Direction, name: string, candidateCount: number): string {
+export function looseNoteFor(direction: Direction, name: string, matches: NodeV1[]): string {
+  const candidateCount = matches.filter((n) => !n.prototype).length;
   const label = direction === "out" ? "callees" : "callers";
   const dir = direction === "out" ? "outgoing" : "incoming";
   const ambiguity =
@@ -237,7 +238,7 @@ export function runCallersCommand(query: string, dir: string, opts: CallersCliOp
       matches: results.map((r): MatchJson => {
         const m: MatchJson = { symbol: symbolJson(r.symbol), hits: r.hits.map(hitJson) };
         if (r.hits.length === 0) {
-          m.note = looseNoteFor(direction, r.symbol.name, matches.length);
+          m.note = looseNoteFor(direction, r.symbol.name, matches);
         }
         return m;
       }),
@@ -252,7 +253,7 @@ export function runCallersCommand(query: string, dir: string, opts: CallersCliOp
   const read = fileReader(root);
   for (const { symbol, hits } of results) {
     lines.push(headerOf(symbol));
-    if (hits.length === 0) lines.push(looseNoteFor(direction, symbol.name, matches.length));
+    if (hits.length === 0) lines.push(looseNoteFor(direction, symbol.name, matches));
     else for (const h of hits) lines.push(hitLine(direction, h, showDepth, quoteFor(h, symbol.name, read)));
     lines.push("");
   }
