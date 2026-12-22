@@ -189,8 +189,8 @@ test("the shared hook stands down when ~/.claude answers the event, like the old
   writeFileSync(globalShim, hooksShim());
   const cmd = `node "${globalShim.replace(/\\/g, "/")}" session-start`;
   writeFileSync(join(home, ".claude", "settings.json"), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: cmd }] }] } }));
-  assert.equal(globalCopyCovers("session-start", join(tmpRepo("layers-repo"), ".trail", "hook.cjs"), home), true);
-  assert.equal(globalCopyCovers("prompt", join(tmpRepo("layers-repo2"), ".trail", "hook.cjs"), home), false);
+  assert.equal(globalCopyCovers("session-start", join(tmpRepo("layers-repo"), ".trail", "hook.cjs"), home, {}), true);
+  assert.equal(globalCopyCovers("prompt", join(tmpRepo("layers-repo2"), ".trail", "hook.cjs"), home, {}), false);
 });
 
 test("the first reply asks for the shared setup until it's committed", () => {
