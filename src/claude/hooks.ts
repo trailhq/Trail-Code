@@ -45,6 +45,7 @@ import { recordSkillUse, skillOfToolUse } from './skill-use.js';
 import { keptContext, keptNotice } from './start-init.js';
 import { teamSignInLine } from '../cloud/team-file.js';
 import { overlapsShown } from './overlap-telemetry.js';
+import { visitorEvent } from '../share/visitor-here.js';
 
 export { lastFileScopeHint, promptAskTimeout } from './prompt-hook.js';
 
@@ -556,6 +557,9 @@ export async function main(event: string): Promise<void> {
   // Every event this hook sends, and every trail command it starts, is put down to the agent that sent the payload.
   process.env[HOST_ENV] = telemetryHost(input);
   const dir = projectDir(input);
+  // A visitor's turn of a shared session: nothing in it is the person's answer, and nothing is offered,
+  // asked or added in it. Its tokens and edits are counted at the end of the person's next turn.
+  if (visitorEvent(input) && (event === 'prompt' || event === 'stop')) return;
   // A failed Bash call (PostToolUseFailure, D34): the skills mark, and 1b's wall fix as its one answer, before any of
   // the work the other events share.
   if (event === 'post-bash-fail') { emitHook('PostToolUseFailure', await postBashPart(input, dir, true)); return; }

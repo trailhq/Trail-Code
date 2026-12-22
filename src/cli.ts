@@ -128,6 +128,7 @@ import {
   trackFirstRunIfNew,
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
+import { visitorHere } from "./share/visitor-here.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -315,11 +316,25 @@ function parseTabs(raw: string | undefined): VizTab[] | undefined {
 const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "mcp"]);
 
 /**
+ * What runs in the turn of a visitor to a shared session: reading the map and
+ * trail's own background work. Saving a learning or a skill, or changing how
+ * trail is set up, takes the person's word, which a visitor's never is.
+ */
+const VISITOR_MAY = new Set([
+  "ask", "grep", "skeleton", "callers", "map", "build", "blast", "check", "version", "status", "mcp",
+  "_update-check", "_telemetry-flush", "_trail-branches", "_trail-sync",
+]);
+
+/**
  * Every other command: top up the cached registry answer in the background and,
  * if a newer graft is out, say so once on stderr. This is what makes the CLI the
  * cache filler for the hooks, which are not allowed to touch the network.
  */
 program.hook("preAction", (_parent, action) => {
+  if (!VISITOR_MAY.has(spelling(action).split(" ")[1] ?? "") && visitorHere()) {
+    console.error("✗ a visitor is using this shared session, so nothing is saved or changed for its owner. They can run this themselves.");
+    process.exit(1);
+  }
   if (UPKEEP_SKIP.has(action.name())) return;
   // Someone typing graft by hand learns its new name, once a day. Agents,
   // hooks, CI and pipes never see it (see graftNotice).

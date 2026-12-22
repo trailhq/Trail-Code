@@ -1,0 +1,151 @@
+/**
+ * Trail's Claude Code plugin with a stand-in for Claude Code around it, so its
+ * rules are tested where there is no `claude`: the hooks module as it ships,
+ * its calls answered by the real share engine on a folder of its own.
+ */
+import { buildSync } from "esbuild";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { runHook } from "../src/share/hook.js";
+import { saveShare, shareOf } from "../src/share/records.js";
+import { openRoom, type Message } from "../src/share/room.js";
+import { linkSession } from "../src/share/turns.js";
+
+export const pluginDir = fileURLToPath(new URL("../plugin", import.meta.url));
+export const ROOM = "abc123".padEnd(24, "0");
+export const SESSION = "s-anay";
+const PID = 4242;
+
+const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")), "register.mjs");
+buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.tsx")], bundle: true, format: "esm", outfile: built, jsxFactory: "h", jsxFragment: "Fragment", external: ["claude-code"], tsconfigRaw: "{}" });
+type El = { type: string; props: Record<string, any>; children: any[] };
+(globalThis as any).h = (type: string, props: any, ...children: any[]): El => ({ type, props: props ?? {}, children: children.flat(9).filter((c) => c || c === 0) });
+const { register } = await import(pathToFileURL(built).href);
+
+type Hook = ($: any, e: any, next: any) => any;
+type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
+
+/** `rules`: what the session's own permission settings say of a tool. */
+export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION }: { rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
+  const home = path.join(root, "live-shares");
+  const cc = {
+    root, home, mode: mode as string | undefined, id, box: "", rules,
+    ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], copied: [] as string[], logs: [] as string[],
+    /** Script calls that fail, and what else fails. */
+    broken: new Set<string>(), checkFails: false, drop: null as string | null, onScript: (_: string) => {},
+  };
+  const entries: Entry[] = [];
+  const timers: { ms: number; fn: () => any }[] = [];
+  const panes: any[] = [];
+  register((event: string, a: any, b?: any) => {
+    const entry: Entry = b ? { event, match: a, hook: b } : { event, match: {}, hook: a };
+    entries.push(entry);
+    return { catch: (fn: Hook) => void (entry.caught = fn) };
+  }, {});
+  const $ = {
+    plugin: { root: pluginDir },
+    env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root })[n] },
+    fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8") },
+    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: path.join(root, "s.jsonl") }), surfaces: async () => surfaces },
+    process: {
+      hookEnv: async () => ({ CLAUDE_PID: String(PID) }),
+      run: async (argv: string[], init: any) => {
+        const call = argv.at(-1)!;
+        cc.scripts.push(call);
+        cc.onScript(call);
+        if (cc.broken.has(call) || cc.broken.has("*")) return { exitCode: 1, stdout: "", stderr: "broken" };
+        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root }), stderr: "" };
+      },
+    },
+    state: { get: async () => ({ value: cc.mode, version: 1 }) },
+    tool: {
+      check: async ({ tool }: any) => {
+        if (cc.checkFails) throw new Error("no answer");
+        return { decision: cc.rules[tool] ?? "ask" };
+      },
+    },
+    prompt: {
+      read: async () => ({ text: cc.box, cursor: 0 }),
+      submit: async ({ text }: any) => (cc.drop ? { drop: cc.drop } : (cc.submitted.push(text), { text })),
+    },
+    ui: {
+      toast: (t: string) => cc.toasts.push(t), log: (t: string) => cc.logs.push(t), invalidate: () => {},
+      open: async (p: any) => (panes.push(p), { isPlaced: true }), panes: async () => panes,
+      copy: async ({ text }: any) => (cc.copied.push(text), { isCopied: true }),
+      resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }),
+    },
+    command: { register: async () => ({}) },
+    clock: { every: (ms: number, fn: () => any) => timers.push({ ms, fn }) },
+  };
+  /** Raises an event; `beneath` is Claude Code's own answer. */
+  async function raise(event: string, e: any, beneath: (e: any) => any = (x) => x): Promise<any> {
+    const list = entries.filter((x) => x.event === event && Object.entries(x.match).every(([k, v]) => e[k] === v));
+    const run = (i: number) => async (given: any): Promise<any> => {
+      const entry = list[i];
+      if (!entry) return beneath(given);
+      const next: any = async (x: any) => ((next.called = true), run(i + 1)(x));
+      try {
+        return await entry.hook($, given, next);
+      } catch (err) {
+        if (!entry.caught) return next.called ? undefined : run(i + 1)(given);
+        return entry.caught($, given, next);
+      }
+    };
+    return run(0)(e);
+  }
+  let calls = 0;
+  const wrap = (text: string, by: string) => `The ${by} plugin sent a message:\n${text}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
+  const api = Object.assign(cc, {
+    raise,
+    start: () => raise("session.start", { cwd: root, surface: "terminal", isInteractive: interactive }),
+    /** A prompt and the turn it starts. Returns the context added to it. */
+    async prompt(text: string, origin: any = { kind: "composer" }, more: any = {}) {
+      const got = await raise("prompt.submit", { text, origin, wait: false, ...more });
+      if (more.turnId === undefined) await raise("turn.start", { text: origin.kind === "plugin" ? wrap(text, origin.name) : text, turnId: "t" });
+      return (got.context ?? []).join("\n");
+    },
+    /** The visitor's prompt the plugin submitted, as Claude Code starts it. */
+    visitorTurn: () => api.prompt(cc.submitted.shift()!, { kind: "plugin", name: "trail" }),
+    end: () => raise("turn.complete", { reason: "answer", text: "", turnId: "t" }),
+    /** Calls a tool; `ran` when it reached Claude Code. */
+    async call(tool: string, input: any = {}, agentId?: string) {
+      const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };
+      return raise("tool.call", e, (x) => (cc.ran.push(x), { result: "ok" }));
+    },
+    /** What the timers do, once each. */
+    async tick() {
+      for (const t of timers) await t.fn();
+    },
+    async pane(): Promise<El> {
+      return raise("ui.render", { component: "Pane", requestId: "trail-shares", surface: "terminal" });
+    },
+    async press(label: string, nth = 0) {
+      const all = find(await api.pane(), "Button").filter((b) => b.props.label === label);
+      if (!all[nth]) throw new Error(`no button ${label}`);
+      await all[nth].props.onPress({ surface: "terminal" });
+    },
+    /** A share of this session, with a visitor who can write. */
+    share({ session = SESSION, topic = "the crash", ...more }: any = {}) {
+      const folder = path.join(home, "share-the-crash-abc123");
+      const now = Date.now();
+      saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, answered: [], pageKey: "k", stream: {} as any, ...more });
+      linkSession(home, { session, room: ROOM, pid: PID });
+      const room = openRoom(folder);
+      let seq = 0;
+      return { says: (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message), record: () => shareOf(home, ROOM)! };
+    },
+    async allow(name = "Bea", way = "drive") {
+      await runHook("allowVisitor", JSON.stringify([{ room: ROOM, name, way }]), { TRAIL_HOME: root });
+    },
+  });
+  return api;
+}
+
+export function find(at: any, type: string): El[] {
+  if (!at || typeof at !== "object") return [];
+  return [...(at.type === type ? [at] : []), ...(at.children ?? []).flatMap((c: any) => find(c, type))];
+}
+export const words = (at: any): string => (typeof at === "object" ? (at.props?.label ? `[${at.props.label}]` : (at.children ?? []).map(words).join(" ")) : String(at ?? ""));

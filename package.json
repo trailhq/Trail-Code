@@ -43,17 +43,18 @@
   },
   "files": [
     "dist",
+    "plugin",
     "scripts",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs && node scripts/build-plugin.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "cli": "tsx src/cli.ts",
     "join": "coffeehouse join",
     "test": "node scripts/run-tests.mjs",
-    "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs && node scripts/contributor-nudge.mjs",
+    "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs && node scripts/build-plugin.mjs && node scripts/contributor-nudge.mjs",
     "prepublishOnly": "npm run build",
     "postinstall": "node scripts/postinstall.mjs"
   },
