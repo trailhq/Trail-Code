@@ -88,6 +88,18 @@ test("names the user gave are only looked up: they are confirmed all the same, a
   assert.equal(wrong.ran.length, 0);
 });
 
+test("with no repo in the workspace, someone named is confirmed with nothing said of a repo", async () => {
+  trail.people = [{ ...PRIYA, can_open_repo: null }];
+  const cc = await signedIn([YES, "Specific people", P, YES], { inRepo: false });
+  await cc.call(SHARE, { ...TALK, people: ["Priya"] });
+  assert.doesNotMatch(cc.asked[0]!.question, /repo/);
+  assert.deepEqual(cc.chosen(), { audience: "private", people: ["p1"] });
+  // The only member there is, picked from the list.
+  await cc.call(SHARE, TALK);
+  assert.deepEqual(cc.asked[2]!.options, [P, "Nobody"]);
+  assert.deepEqual(cc.chosen()!.people, ["p1"]);
+});
+
 test("a name two people have is asked about, and a long list takes typed names", async () => {
   const other = { id: "p3", name: "Priya Shah", email: "pshah@acme.test", can_open_repo: true };
   trail.people = [PRIYA, other, LEI, ...["Ann", "Ben", "Cy"].map((n) => ({ id: n, name: n, email: `${n}@acme.test`, can_open_repo: true }))];

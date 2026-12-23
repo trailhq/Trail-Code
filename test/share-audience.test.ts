@@ -41,7 +41,7 @@ function reset() {
 }
 beforeEach(reset);
 
-function computer({ signedIn = true, url = relay.url } = {}) {
+function computer({ signedIn = true, remote = true, url = relay.url } = {}) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-audience-")));
   const cwd = path.join(root, "work");
   const transcript = path.join(root, "claude", "projects", "-work", "s1.jsonl");
@@ -49,6 +49,7 @@ function computer({ signedIn = true, url = relay.url } = {}) {
   fs.copyFileSync(fixture, transcript);
   const env = { ...process.env, TRAIL_HOME: path.join(root, "trail"), CLAUDE_CONFIG_DIR: path.join(root, "claude"), TRAIL_RELAY_URL: url, TRAIL_SITE_URL: "https://site.test" };
   if (signedIn) trail.signIn(env.TRAIL_HOME, cwd);
+  if (!remote) fs.writeFileSync(path.join(cwd, ".git", "config"), "[core]\n\tbare = false\n");
   const home = shareHome(env);
   const desk: Desk = { home, env, runner: new ShareRunner(home, () => {}), pid: 7, log: () => {} };
   const plugin = sharePlugin({ env });
@@ -105,6 +106,19 @@ test("a repo that isn't in the workspace is never recorded there", async () => {
   trail.options = { repo: null, audiences: ["private", "link"], default: "link" };
   assert.ok(!(await computer().share(picked)).isError);
   assert.ok(!("repo" in trail.requests.find((r) => r.path === "")!.body));
+});
+
+test("from a git folder with no remote, a private share works, and Trail is told of no repo", async () => {
+  const c = computer({ remote: false });
+  const said = await c.share({ audience: "private", people: [{ ...PRIYA, can_open_repo: null }] });
+  assert.ok(!said.isError, said.text);
+  assert.match(said.text, /Only Priya Shah \(priya@acme\.test\), signed in to Trail, can read/);
+  const { body } = trail.requests.find((r) => r.path === "")!;
+  assert.deepEqual([body.audience, body.people, "repo" in body], ["private", ["p1"], false]);
+  assert.equal(made()[0].passes, true);
+  // There is no team to share it with, so asking for one makes nothing.
+  assert.match((await computer({ remote: false }).share({ audience: "team" })).text, /isn't in your Trail workspace.*Nothing was shared/);
+  assert.equal(made().length, 1);
 });
 
 test("without a Trail account nothing is different: the same room is asked for, and Trail isn't", async () => {
