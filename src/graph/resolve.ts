@@ -16,6 +16,7 @@ import { posix } from "node:path";
 import { toPosixPath } from "../util/paths.js";
 import type { EdgeV1, Kind, NodeV1, Relation } from "./types.js";
 import { languageOf, type RawEdge } from "./extract.js";
+import { dispatchEdges, MAX_HIERARCHY_DEPTH, OVERRIDING } from "./dispatch.js";
 import { genericLangOf } from "./generic.js";
 import { resolveTsAlias, type TsPathConfig } from "./ts-paths.js";
 
@@ -232,6 +233,17 @@ export function resolveEdges(
     push(classParents, ownName, e.name);
   }
 
+  // classInterfaces: type name → the interfaces it implements, where `implements` means a
+  // contract that can carry default methods (Java, Kotlin, TS/JS). The typed-member walk
+  // tries them only after the whole class chain, since a class method beats an interface default.
+  const classInterfaces = new Map<string, string[]>();
+  for (const e of rawEdges) {
+    if (e.relation !== "implements" || !e.name || !OVERRIDING.test(e.file)) continue;
+    const ownName = byId.get(e.source)?.name;
+    if (!ownName || ownName === "{anonymous}") continue;
+    push(classInterfaces, ownName, e.name);
+  }
+
   // classTraits: class name → trait names from raw `implements` edges in PHP files.
   // PHP models `use SomeTrait;` as implements; trait methods live on the trait owner,
   // not the using class, so resolveTypedMember walks these after the class lookup fails.
@@ -354,7 +366,7 @@ export function resolveEdges(
       if (e.specifier && e.file.endsWith(".java") && !byId.has(resolveJavaImport(e.specifier, javaFilesBySuffix))) continue;
       if (e.viaMember) {
         if (!e.recvType) continue;
-        const hit = resolveTypedMember(e.recvType, e.name!, e.file, ownerMethod, classParents, classTraits, e.argCount);
+        const hit = resolveTypedMember(e.recvType, e.name!, e.file, ownerMethod, classParents, classInterfaces, classTraits, e.argCount);
         if (hit === "ambiguous") continue; // drop — never guess past an ambiguous owner
         if (hit) {
           add(e.source, hit.id, "calls", hit.confidence);
@@ -451,6 +463,7 @@ export function resolveEdges(
       if (hit) add(e.source, hit.id, "calls", hit.confidence); // drop unresolved calls (too noisy)
     }
   }
+  for (const e of dispatchEdges(byId, out)) add(e.source, e.target, e.relation, e.confidence);
   return out;
 }
 
@@ -562,10 +575,11 @@ function resolveTypedMember(
   file: string,
   ownerMethod: Map<string, NodeV1[]>,
   classParents: Map<string, string[]>,
+  classInterfaces: Map<string, string[]>,
   classTraits: Map<string, string[]>,
   argCount?: number,
 ): { id: string; confidence: EdgeV1["confidence"] } | "ambiguous" | null {
-  const MAX_DEPTH = 3;
+  const MAX_DEPTH = MAX_HIERARCHY_DEPTH;
   const visited = new Set<string>([recvType]);
   let frontier = [recvType];
   for (let depth = 0; depth <= MAX_DEPTH && frontier.length; depth++) {
@@ -575,32 +589,8 @@ function resolveTypedMember(
       return "ambiguous";
     }
     for (const type of frontier) {
-      const all = ownerMethod.get(`${type}.${name}`)?.filter((c) => reachable(file, c.path));
-      if (all && all.length > 0) {
-        const candidates = narrowByArity(all, argCount);
-        if (candidates.length === 1) {
-          const c = candidates[0];
-          return { id: c.id, confidence: c.path === file ? "extracted" : "inferred" };
-        }
-        // Swift: several candidates surviving arity narrowing are a genuine
-        // overload set distinguished only by parameter TYPES (`save(Int)` vs
-        // `save(String)`), which this pass cannot read — the same-file tiebreak
-        // below would pick whichever overload appears first in the file and
-        // stamp it `extracted`, a confidently wrong edge. Drop instead.
-        if (SWIFT_EXT.test(file)) return "ambiguous";
-        // Elixir multi-clause: several `def total(...)` heads of ONE function in one module.
-        // The first clause stands for the function.
-        if (EX_EXT.test(file) && candidates.every((c) => c.path === candidates[0].path)) {
-          const c = candidates[0];
-          return { id: c.id, confidence: c.path === file ? "extracted" : "inferred" };
-        }
-        const sameFile = candidates.find((c) => c.path === file);
-        if (sameFile) return { id: sameFile.id, confidence: "extracted" };
-        return "ambiguous"; // several, none same-file — drop and stop
-      }
-      const traitHit = resolveTraitMember(type, name, file, ownerMethod, classTraits, argCount);
-      if (traitHit === "ambiguous") return "ambiguous";
-      if (traitHit) return traitHit;
+      const hit = memberOf(type, name, file, ownerMethod, classTraits, argCount);
+      if (hit) return hit;
     }
     const next: string[] = [];
     for (const type of frontier) {
@@ -612,7 +602,61 @@ function resolveTypedMember(
     }
     frontier = next;
   }
+  // The class chain has no such method: a default method on an implemented interface (or on an
+  // interface that one extends) is what runs. After the chain because a class method beats it.
+  if (OVERRIDING.test(file)) {
+    const seen = new Set(visited);
+    let level = [...visited].flatMap((t) => classInterfaces.get(t) ?? []).filter((t) => !seen.has(t));
+    for (let depth = 0; depth < MAX_DEPTH && level.length; depth++) {
+      for (const type of level) seen.add(type);
+      for (const type of level) {
+        const hit = memberOf(type, name, file, ownerMethod, classTraits, argCount);
+        if (hit) return hit;
+      }
+      level = level
+        .flatMap((t) => [...(classInterfaces.get(t) ?? []), ...(classParents.get(t) ?? [])])
+        .filter((t) => !seen.has(t));
+    }
+  }
   return null; // chain exhausted, no candidate anywhere
+}
+
+/** The method `name` that `type` itself declares (or takes from a PHP trait), as a resolved edge
+ * target, `"ambiguous"` when there are several and none to prefer, or null when there is none. */
+function memberOf(
+  type: string,
+  name: string,
+  file: string,
+  ownerMethod: Map<string, NodeV1[]>,
+  classTraits: Map<string, string[]>,
+  argCount?: number,
+): { id: string; confidence: EdgeV1["confidence"] } | "ambiguous" | null {
+  const all = ownerMethod.get(`${type}.${name}`)?.filter((c) => reachable(file, c.path));
+  if (all && all.length > 0) {
+    const candidates = narrowByArity(all, argCount);
+    if (candidates.length === 1) {
+      const c = candidates[0];
+      return { id: c.id, confidence: c.path === file ? "extracted" : "inferred" };
+    }
+    // Swift: several candidates surviving arity narrowing are a genuine
+    // overload set distinguished only by parameter TYPES (`save(Int)` vs
+    // `save(String)`), which this pass cannot read — the same-file tiebreak
+    // below would pick whichever overload appears first in the file and
+    // stamp it `extracted`, a confidently wrong edge. Drop instead.
+    if (SWIFT_EXT.test(file)) return "ambiguous";
+    // Elixir multi-clause: several `def total(...)` heads of ONE function in one module.
+    // The first clause stands for the function.
+    if (EX_EXT.test(file) && candidates.every((c) => c.path === candidates[0].path)) {
+      const c = candidates[0];
+      return { id: c.id, confidence: c.path === file ? "extracted" : "inferred" };
+    }
+    const sameFile = candidates.find((c) => c.path === file);
+    if (sameFile) return { id: sameFile.id, confidence: "extracted" };
+    return "ambiguous"; // several, none same-file — drop and stop
+  }
+  const traitHit = resolveTraitMember(type, name, file, ownerMethod, classTraits, argCount);
+  if (traitHit === "ambiguous") return "ambiguous";
+  return traitHit;
 }
 
 /** Resolve a member call against methods declared on PHP traits used by `type`. */

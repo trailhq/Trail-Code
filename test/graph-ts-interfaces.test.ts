@@ -88,10 +88,18 @@ test("TS interface: generic and namespace-qualified supertypes keep their bare n
   assert.deepEqual(calls(g, "sub.ts#use"), ["base.ts#Base.get", "base.ts#Other.put"]);
 });
 
-test("TS interface: no edge to an implementation — the interface method is the target, not a guess", async () => {
+test("TS interface: a call lands on the interface method, and only that method links on to the implementation", async () => {
   const g = await graphOf({ "store.ts": STORE_TS, "mem.ts": MEM_TS, "run.ts": RUN_TS });
+  // No caller is guessed to reach MemStore: the only edges into it come from the interface methods, as `inferred`.
   const intoImpl = g.edges.filter((e) => e.relation === "calls" && e.target.startsWith("mem.ts#MemStore."));
-  assert.deepEqual(intoImpl, []);
+  assert.deepEqual(
+    intoImpl.map((e) => `${e.source} -> ${e.target} ${e.confidence}`).sort(),
+    [
+      "store.ts#LockingStore.lock -> mem.ts#MemStore.lock inferred",
+      "store.ts#Store.save -> mem.ts#MemStore.save inferred",
+    ],
+  );
+  assert.deepEqual(calls(g, "run.ts#persist"), ["store.ts#Store.save"]);
   // A class-typed receiver still resolves to the class's own method (regression guard).
   const g2 = await graphOf({
     "store.ts": STORE_TS,

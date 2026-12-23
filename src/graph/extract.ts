@@ -169,6 +169,8 @@ const TS_KINDS: Record<string, Kind> = {
   function_declaration: "function",
   generator_function_declaration: "function",
   method_definition: "method",
+  // `abstract load(): string;` has no body but names a method a subclass implements.
+  abstract_method_signature: "method",
   interface_declaration: "interface",
   type_alias_declaration: "type",
   enum_declaration: "enum",
@@ -1370,6 +1372,8 @@ function describe(node: SyntaxNode, ctx: WalkCtx): DefDescriptor | null {
     if (ctx.lang === "php" && mapped === "function" && ctx.enclosingKind === "enum") {
       kind = "method";
     }
+    // An overload set of abstract signatures is one method: mint the first only.
+    if (node.type === "abstract_method_signature" && isRepeatedTsSignature(node, name)) return null;
     const body = node.childForFieldName("body");
     return { name, kind, headerEnd: body ? body.startIndex : node.endIndex, hashNode: node };
   }
@@ -2234,12 +2238,12 @@ function tsInterfaceName(node: SyntaxNode): string | null {
   return decl.childForFieldName("name")?.text ?? null;
 }
 
-/** Whether an earlier signature in the same interface body already declares `name`
+/** Whether an earlier signature of the same kind in the same body already declares `name`
  * (a TS overload set: `get(id: string): T; get(id: number): T;`). */
 function isRepeatedTsSignature(node: SyntaxNode, name: string): boolean {
   for (const sib of node.parent?.namedChildren ?? []) {
     if (sib.startIndex >= node.startIndex) return false;
-    if (sib.type === "method_signature" && sib.childForFieldName("name")?.text === name) return true;
+    if (sib.type === node.type && sib.childForFieldName("name")?.text === name) return true;
   }
   return false;
 }
@@ -2320,7 +2324,9 @@ function heritageEdges(node: SyntaxNode, classId: string, ctx: WalkCtx): RawEdge
     // the heritage target, so only the head type counts.
     for (const child of node.namedChildren) {
       if (child.type !== "delegation_specifier") continue;
-      const t = child.namedChildren.find((c) => c.type === "user_type")?.namedChildren.find(
+      // A superclass is written with its constructor call (`B()`), which wraps the type.
+      const entry = child.namedChildren.find((c) => c.type === "constructor_invocation") ?? child;
+      const t = entry.namedChildren.find((c) => c.type === "user_type")?.namedChildren.find(
         (c) => c.type === "type_identifier",
       );
       if (t) edges.push({ source: classId, relation: "extends", name: t.text, file: ctx.rel });
