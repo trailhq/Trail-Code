@@ -29,8 +29,11 @@ function matcher(dir: string): RegExp | null {
   return new RegExp(`(?:${d}:|/mnt/${d}|/${d})${SEP}${parts.join(SEP)}(?!\\w)`, 'gi');
 }
 
-/** As it is given, and as this system has it. */
-const matchers = (dir: string): RegExp[] => [...new Set([dir, rulesOf(dir).resolve(dir)])].flatMap((d) => matcher(d) ?? []);
+/** The folder's full path, as its system has it: one Git Bash wrote is translated like any other path. */
+export const fullPath = (dir: string): string => rulesOf(dir).resolve(asIn(dir, dir));
+
+/** As it is given, and in full. */
+const matchers = (dir: string): RegExp[] => [...new Set([dir, fullPath(dir)])].flatMap((d) => matcher(d) ?? []);
 
 /** The repo's files from its top, and the home folder as ~. */
 export function shortener(repoDir: string | null, home: string | null): (text: string) => string {
