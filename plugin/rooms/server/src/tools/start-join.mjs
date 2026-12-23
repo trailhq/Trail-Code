@@ -14,7 +14,7 @@ import { cleanLabel, findRepoRooms, repoListing, repoTop, rootCommits } from "..
 import { nameOffers, offerList, refusedNameAnswer } from "../names.mjs";
 import { Store, sameRelay, isPlainName, keepName, leftMembership, membershipElsewhere, noteAutoJoin, rememberLeft } from "../store.mjs";
 import { usualName } from "../rooms.mjs";
-import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, PEER_FRAME, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore } from "../context.mjs";
+import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, PEER_FRAME, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
 import { connect, roomVisibility } from "../connection.mjs";
 import { unregisterAsked } from "../listing.mjs";
 import { quietSignIn, nameSources, startSignIn } from "../signin.mjs";
@@ -255,7 +255,7 @@ export function registerStartJoin(tool) {
       } catch (err) {
         return fail(startFailure(err, relayUrl, BUILT_IN_RELAY));
       }
-      const room = { relayUrl, room: created.room, token: created.token, key: newKey(), name: name.trim(), member, creator: true, visibility, repoShare: share_with_repo ?? "ask", ...(separate ? { label: purpose } : cleanLabel(house_name ?? "") ? { label: cleanLabel(house_name) } : {}) };
+      const room = { relayUrl, room: created.room, token: created.token, key: newKey(), name: name.trim(), member, creator: true, visibility, repoShare: share_with_repo ?? (justMeHere() ? false : "ask"), ...(separate ? { label: purpose } : cleanLabel(house_name ?? "") ? { label: cleanLabel(house_name) } : {}) };
       beginEmpty(store);
       store.saveRoom(room);
       connect(room);
