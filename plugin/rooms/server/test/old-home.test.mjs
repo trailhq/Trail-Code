@@ -97,7 +97,7 @@ test("with Coffeehouse's own plugin on, Trail's rooms say nothing in that sessio
   const { user, app } = coffeehouseUser();
   const config = path.join(user, "config");
   const put = (file, value) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify(value)));
-  const beside = () => besideCoffeehouse({ env: {}, projectDir: app, configDir: config, managedDir: path.join(user, "managed") });
+  const beside = () => besideCoffeehouse({ env: {}, projectDir: app, configDir: config, managedDir: path.join(user, "managed"), args: "claude" });
   assert.equal(beside(), false);
   put(path.join(config, "settings.json"), { enabledPlugins: { "coffeehouse@coffeehouse": true } });
   assert.equal(beside(), true);
@@ -119,6 +119,37 @@ test("with Coffeehouse's own plugin on, Trail's rooms say nothing in that sessio
   assert.equal(beside(), true);
   put(path.join(app, ".claude", "settings.local.json"), { enabledPlugins: { "coffeehouse@synced": false } });
   assert.equal(beside(), false);
+});
+
+test("a Coffeehouse given to this run alone, by --plugin-dir or by the desktop app, is noticed", () => {
+  const user = tmp();
+  const config = path.join(user, ".claude");
+  const put = (file, value) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify(value)));
+  const given = path.join(user, "my plugins", "coffeehouse");
+  const trail = path.join(user, "trail");
+  put(path.join(given, ".claude-plugin", "plugin.json"), { name: "coffeehouse" });
+  put(path.join(trail, ".claude-plugin", "plugin.json"), { name: "trail" });
+  const app = path.join(user, "app");
+  const desktop = { CLAUDE_CODE_ENTRYPOINT: "claude-desktop", CLAUDE_CODE_ACCOUNT_UUID: "a", CLAUDE_CODE_ORGANIZATION_UUID: "o" };
+  const beside = (args, env = {}) => besideCoffeehouse({ env, projectDir: user, configDir: config, managedDir: path.join(user, "managed"), args, app });
+  assert.equal(beside(`claude --plugin-dir ${trail} --model haiku`), false);
+  assert.equal(beside(`claude --plugin-dir ${trail} --plugin-dir ${given} --model haiku`), true);
+  assert.equal(beside(`claude --plugin-dir=${given} say hello`), true, "words after the folder aren't part of it");
+  // The desktop app hides its command line; its list says what it gave.
+  const hidden = "/x/claude --args-from-env";
+  const list = path.join(app, "local-agent-mode-sessions", "a", "o", "rpm", "manifest.json");
+  assert.equal(beside(hidden, desktop), false);
+  put(list, { plugins: [{ name: "data" }, { name: "coffeehouse" }] });
+  assert.equal(beside(hidden, desktop), true);
+  assert.equal(beside(null, desktop), true, "where ps can't say");
+  assert.equal(beside("claude -p hi", desktop), false, "a run started from inside the app was given nothing");
+  assert.equal(beside(hidden, { ...desktop, CLAUDE_CODE_ORGANIZATION_UUID: "other" }), false);
+  // Turned off, each copy by its own id.
+  put(path.join(config, "settings.json"), { enabledPlugins: { "coffeehouse@synced": false } });
+  assert.equal(beside(hidden, desktop), true);
+  put(path.join(config, "settings.json"), { enabledPlugins: { "coffeehouse@inline": false } });
+  assert.equal(beside(hidden, desktop), false);
+  assert.equal(beside(`claude --plugin-dir ${given}`), false);
 });
 
 test("todos kept in Coffeehouse's feed folder show, and a change to them is written in Trail's own", () => {
