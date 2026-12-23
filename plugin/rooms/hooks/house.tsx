@@ -2508,7 +2508,9 @@ async function closeEarlierPane($: EngineInterface): Promise<void> {
 // Whether the pane docks beside the chat here (an app), so it may open by
 // itself. A phone (Remote Control) draws no pane: a terminal with one
 // attached is still a terminal here (surface.ts's docksPanes).
-const inApp = async ($: EngineInterface): Promise<boolean> => docksPanes(await $.session.surfaces())
+async function inApp($: EngineInterface): Promise<boolean> {
+  return docksPanes(await $.session.surfaces())
+}
 
 // The session's start: in a room, /house and the line above the prompt open
 // this pane (room.tsx's roomActions.open), and it opens unasked only in a
@@ -2524,7 +2526,14 @@ async function startHouse($: EngineInterface): Promise<void> {
   await update($, viewing, () => null)
   await closeReply($)
   await loadDecisions($).catch(() => undefined)
-  if (!(await inApp($))) return
+  await openByItself($)
+}
+
+// Where a pane docks beside the chat it opens unasked in a room, until the
+// person closes it. Also called when the app shows a session it started
+// before it had a window for it (../../hooks/register.ts).
+export async function openByItself($: EngineInterface): Promise<void> {
+  if (beside.on || !(await inApp($))) return
   if (roomActions.visit) return void (await openHouse($))
   if ((await $.store.get(CLOSED)) === true) return
   await poll($)

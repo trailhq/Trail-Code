@@ -111,6 +111,14 @@ test("with Coffeehouse's own plugin on, Trail's rooms say nothing in that sessio
   put(path.join(app, ".claude", "settings.local.json"), { enabledPlugins: { "coffeehouse@coffeehouse": true } });
   put(path.join(config, "plugins", "installed_plugins.json"), { version: 2, plugins: {} });
   assert.equal(beside(), false);
+  // The one an organization gives its members is in no settings.
+  put(path.join(config, "plugins", "synced", "before", "manifest.json"), { lastUpdated: 1, plugins: [{ name: "coffeehouse" }] });
+  put(path.join(config, "plugins", "synced", "now", "manifest.json"), { lastUpdated: 2, plugins: [{ name: "data" }] });
+  assert.equal(beside(), false);
+  put(path.join(config, "plugins", "synced", "now", "manifest.json"), { lastUpdated: 2, plugins: [{ name: "data" }, { name: "coffeehouse" }] });
+  assert.equal(beside(), true);
+  put(path.join(app, ".claude", "settings.local.json"), { enabledPlugins: { "coffeehouse@synced": false } });
+  assert.equal(beside(), false);
 });
 
 test("todos kept in Coffeehouse's feed folder show, and a change to them is written in Trail's own", () => {

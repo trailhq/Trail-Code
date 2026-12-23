@@ -1104,6 +1104,7 @@ function askRow(c: Ctx, act: Actions, x: Move, waits: Decision[]): TodoRow {
   const gone = Boolean(chat && d.sessionInfo?.gone.includes(chat))
   const session = chat && !gone && (state || review) ? action(`${k}-work`, `${review?.words ?? DOING[state!]}: open the session on “${title}”`, 'Open the session', undefined, () => act.openChat(chat)) : null
   const ago = x.ago.replace(/\s*ago$/, '')
+  // Asking a teammate about it is one more act here, once it is built.
   const acts = [
     review?.step === 'ready' ? action(`${k}-post`, `Post your Claude’s review of “${title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(x, title))) : null,
     review?.step === 'again' ? action(`${k}-again`, `Start the review of “${title}” again, in a new session`, 'Start the review again', undefined, () => act.startWork({ ...work, again: true })) : null,

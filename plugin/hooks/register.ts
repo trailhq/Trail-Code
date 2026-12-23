@@ -2,6 +2,7 @@ import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolC
 
 import { engine, links } from './engine'
 import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, whileAsked, type Shell } from './inbox'
+import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
 import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
@@ -587,6 +588,7 @@ export const register: Register = on => {
     if (!s.attended && e.surface === 'desktop') {
       s.attended = true
       await attend($)
+      await openByItself($).catch(() => undefined)
     }
     return done
   })

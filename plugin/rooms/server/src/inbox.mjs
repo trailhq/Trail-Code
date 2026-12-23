@@ -1,5 +1,5 @@
 // What the room holds for me right now, sorted by what I have to do about it:
-// the headline (through the status hook) and /trail:inbox both read it from
+// the headline (through the status hook) and the inbox tool both read it from
 // here, so the bar and the inbox never disagree. Only Node built-ins and the
 // local store, so the hooks can import it without the bundled server.
 
@@ -216,7 +216,7 @@ export function answeredForMe(store, now = Date.now()) {
     .filter((a) => a.ask && a.answer);
 }
 
-// Everything new, in the order /trail:inbox shows it:
+// Everything new, in the order the inbox tool gives it:
 //   waitingOnYou    questions asked of me that are still open (read or not), oldest first
 //   replies         unread answers to my messages
 //   answeredForYou  what my Claude sent in my name while I was away

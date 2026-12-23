@@ -72,6 +72,18 @@ const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...conc
   stdio: "inherit",
   env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1" },
 });
+// The rooms' server has tests of its own (plugin/rooms/server/test), which see
+// nothing of the machine they run on: clean-env.mjs. The pane's run in Claude
+// Code itself: `claude plugin test plugin`.
+const roomsDir = join(repoRoot, "plugin", "rooms", "server");
+const roomFiles = readdirSync(join(roomsDir, "test")).filter((f) => f.endsWith(".test.mjs")).sort().map((f) => join("test", f));
+const rooms = result.error
+  ? result
+  : spawnSync(process.execPath, ["--import", "./test/clean-env.mjs", "--test", ...concurrencyArgs, ...roomFiles], {
+      cwd: roomsDir,
+      stdio: "inherit",
+      env: { ...process.env, ...gitEnv, ...tmpEnv },
+    });
 try {
   rmSync(runTmp, { recursive: true, force: true });
 } catch {
@@ -83,4 +95,4 @@ if (result.error) {
   process.exit(1);
 }
 // A signal-killed run reports null status; treat anything non-zero as failure.
-process.exit(result.status ?? 1);
+process.exit((result.status ?? 1) || (rooms.status ?? 1));
