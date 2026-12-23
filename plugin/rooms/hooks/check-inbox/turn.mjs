@@ -6,7 +6,7 @@ import { noteSessionFresh, nobodyThere } from "../../server/src/attended.mjs";
 import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
 import { bindAgentSession, homeDir, inVisitorTurn, noteSessionStarted, noteVisitorTurn, sessionStarted } from "../../server/src/store.mjs";
-import { WRAP_UP, boxFilled, promptedIn } from "../../server/src/questions.mjs";
+import { boxFilled, promptedIn } from "../../server/src/questions.mjs";
 import { clearWaiting, noteWaiting, waitingKind } from "../../server/src/waiting.mjs";
 import { heldAs, inThisTurn, noteWokenAnswer } from "./checks.mjs";
 import { trackAsks } from "./for-you.mjs";
@@ -120,13 +120,14 @@ export function noteWaitingSession() {
 
 // What this session last asked the person, for the todo it works on
 // (server/src/questions.mjs). Only in the desktop app, whose chats the pane
-// can name.
+// can name. The app's box has a hook of its own (box, for its one tool), so
+// that no other tool call has to start Node to look for it.
 export function noteQuestion() {
   if (AGENT || FEATURES.serverWake || input.agent_id) return;
   const chat = process.env.CLAUDE_CODE_HOST_SESSION_ID;
   try {
     if (event === "prompt") promptedIn(homeDir(), chat, String(input.prompt ?? ""));
-    else if (event === "tool" && input.tool_name === WRAP_UP) boxFilled(homeDir(), chat, input.tool_input);
+    else if (event === "box") boxFilled(homeDir(), chat, input.tool_input);
   } catch {
     // The todo says less about its session; the turn goes on.
   }

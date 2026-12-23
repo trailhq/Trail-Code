@@ -6,8 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { delimiter, join, resolve } from "node:path";
 import { driveLine, talkLine } from "../src/share/visitor-turn.js";
 import { findRepoPlace } from "../src/notes/home.js";
 import { isJustMe, setJustMe } from "../src/notes/just-me.js";
@@ -18,6 +18,7 @@ import { encodeInvite } from "../plugin/rooms/server/src/invite.mjs";
 import { isJustMe as roomsJustMe } from "../plugin/rooms/server/src/just-me.mjs";
 import { autoJoinPlan } from "../plugin/rooms/server/src/rooms.mjs";
 import { Store } from "../plugin/rooms/server/src/store.mjs";
+import { WRAP_UP, sessionQuestions } from "../plugin/rooms/server/src/questions.mjs";
 import { waitingSessions } from "../plugin/rooms/server/src/waiting.mjs";
 import { startServer } from "../plugin/rooms/server/test/session.mjs";
 
@@ -140,4 +141,104 @@ test("the rooms find a repo's just-me mark where trail init leaves it", () => {
     assert.equal(roomsJustMe(ann.folder, ann.env, ann.user), isJustMe(ann.folder, ann.env), moved.key);
   }
   assert.equal(roomsJustMe(tmpRepo("rooms-no-git"), {}, tmpRepo("rooms-no-home")), false);
+});
+
+// Git Bash names folders its own way, so there Node runs for every hook.
+const shellOnly = { skip: process.platform === "win32" && "the shell's check never matches on Windows" };
+
+/** The hooks as hooks.json runs them, through the shell launcher; each answer says whether Node was started. */
+function launched(ann: ReturnType<typeof person>, more: Record<string, string> = {}) {
+  const bin = join(ann.user, "bin");
+  const log = join(ann.user, "node-ran");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "node"), `#!/bin/sh\n[ "$1" = --version ] || echo ran >> "${log}"\nexec "${process.execPath}" "$@"\n`);
+  chmodSync(join(bin, "node"), 0o755);
+  const { hooks } = JSON.parse(readFileSync("plugin/hooks/hooks.json", "utf8"));
+  return (name: string, input: Record<string, unknown> = {}, cwd = ann.folder) => {
+    rmSync(log, { force: true });
+    const env = { ...ann.env, ...more, PATH: bin + delimiter + process.env.PATH, CLAUDE_PLUGIN_ROOT: resolve("plugin") };
+    let said = "";
+    for (const group of hooks[name]) {
+      if (group.matcher && group.matcher !== input.tool_name) continue;
+      for (const { command } of group.hooks) {
+        const ran = spawnSync("sh", ["-c", command], { cwd, env, encoding: "utf8", input: JSON.stringify({ session_id: "s1", cwd, ...input }) });
+        assert.equal(ran.status, 0, ran.stderr);
+        said += ran.stdout;
+      }
+    }
+    return { said, node: existsSync(log) };
+  };
+}
+const NOTHING = { said: "", node: false };
+
+test("in no room, a prompt, a tool call and a turn's end start no Node", shellOnly, () => {
+  const ann = person();
+  const hook = launched(ann);
+  assert.equal(hook("SessionStart", { source: "startup" }).node, true);
+  const quiet = (cwd = ann.folder) => {
+    assert.deepEqual(hook("UserPromptSubmit", { prompt: "hi" }, cwd), NOTHING);
+    assert.deepEqual(hook("PostToolUse", { tool_name: "Read", tool_response: "x".repeat(300_000) }, cwd), NOTHING);
+    assert.deepEqual(hook("Stop", {}, cwd), NOTHING);
+  };
+  quiet();
+
+  // Another folder is told to Node once, for the server to follow.
+  const other = join(ann.user, "other");
+  mkdirSync(other);
+  assert.equal(hook("PostToolUse", { tool_name: "Read" }, other).node, true);
+  quiet(other);
+
+  // A room anywhere on this computer, or a shared session, and they all run.
+  const store = ann.room();
+  store.appendMessage({ seq: 1, ts: Date.now(), from: "Bob", to: ["Ann"], kind: "tell", body: "staging is back" });
+  assert.match(hook("UserPromptSubmit", { prompt: "hi" }).said, /#1 from \\"Bob\\"/);
+  rmSync(join(ann.home, "projects"), { recursive: true });
+  hook("Stop");
+  quiet();
+  writeFileSync(join(ann.home, "session-links.json"), "{}");
+  assert.equal(hook("Stop").node, true);
+});
+
+test("a session with no SessionStart (Trail installed in the middle of it) starts Node at its first prompt", shellOnly, () => {
+  const hook = launched(person());
+  assert.equal(hook("UserPromptSubmit", { prompt: "hi" }).node, true);
+  assert.deepEqual(hook("UserPromptSubmit", { prompt: "hi" }), NOTHING);
+});
+
+test("the first run still brings the person's Coffeehouse rooms, and their hooks run", shellOnly, () => {
+  const ann = person();
+  const old = new Store(join(ann.user, ".coffeehouse"), ann.folder);
+  old.saveRoom({ relayUrl: RELAY, room: "r1", token: "t", key: "k", name: "Ann", member: "m" });
+  const hook = launched(ann);
+  assert.match(hook("SessionStart", { source: "startup" }).said, /in a coffeehouse as Ann/);
+  assert.equal(new Store(ann.home, ann.folder).room()?.room, "r1");
+  assert.equal(hook("UserPromptSubmit", { prompt: "hi" }).node, true);
+});
+
+test("Decisions still has what a session in no room asks the person, until they answer", shellOnly, () => {
+  const ann = person();
+  const chat = "local_chat-1";
+  const hook = launched(ann, { CLAUDE_CODE_HOST_SESSION_ID: chat });
+  hook("SessionStart", { source: "startup" });
+  const waiting = () => waitingSessions(ann.home).length;
+  const asked = () => sessionQuestions(ann.home).map((q: { ask?: string }) => q.ask);
+
+  for (const [after, input] of [["PostToolUse", { tool_name: "Bash" }], ["Stop", {}], ["UserPromptSubmit", { prompt: "no" }]] as const) {
+    hook("Notification", { notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" });
+    assert.equal(waiting(), 1, after);
+    // A call that ran beside it isn't the answer.
+    hook("PostToolUse", { tool_name: "Read" });
+    assert.equal(waiting(), 1, after);
+    hook(after, input);
+    assert.equal(waiting(), 0, after);
+    assert.deepEqual(hook(after, input), NOTHING);
+  }
+
+  hook("PostToolUse", { tool_name: WRAP_UP, tool_input: { ask: "Ship it?" } });
+  assert.deepEqual(asked(), ["Ship it?"]);
+  assert.deepEqual(hook("Stop"), NOTHING);
+  assert.deepEqual(asked(), ["Ship it?"]);
+  hook("UserPromptSubmit", { prompt: "yes" });
+  assert.deepEqual(asked(), []);
+  assert.deepEqual(hook("UserPromptSubmit", { prompt: "and this" }), NOTHING);
 });
