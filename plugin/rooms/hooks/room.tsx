@@ -364,8 +364,8 @@ export function inviteToPaste(made: { install: string; join: string }): string {
   return `Join my Trail room in Claude Code: it lets our Claude Code sessions share what they're doing and ask each other questions.\n\nNo Trail yet? Run this in a terminal first, then type /reload-plugins in Claude Code (in the desktop app, open a new session):\n${made.install}\n\nThen join with:\n${made.join}`
 }
 
-// The command that opens the pane, as this client registered it (`house`,
-// typed as /house), or null where it wasn't taken: the line above the prompt
+// The command that opens the pane, as this client registered it (`inbox`,
+// typed as /inbox, else `house`), or null where it wasn't taken: the line above the prompt
 // offers it by that name, and only where it works.
 let command: string | null = null
 // The same pane, by the name Trail-Code's own inbox had.
@@ -403,9 +403,11 @@ export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: no
 async function startRoom($: EngineInterface): Promise<void> {
   roomActions.cafe = () => openCafe($)
   roomActions.cafeHere = () => cafeHere($)
-  const registered = await $.command.register({ name: 'house', description: 'Show your coffeehouse in a pane beside the chat: the room you are in, the other rooms, and who is here (as text over Remote Control)' })
+  const registered = await $.command.register({ name: 'house', description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
   command = registered.command
-  await $.command.register({ name: INBOX, description: 'Show what waits on you: your todos, your Claude sessions, the sessions you share, and your teammates' }).catch(() => undefined)
+  // The line above the prompt and `trail init` both say /inbox; /house is what
+  // someone coming from Coffeehouse types.
+  await $.command.register({ name: INBOX, description: 'Open Trail beside the chat: your todos, your decisions and your rooms' }).then(() => { command = INBOX }).catch(() => undefined)
   // The line above the prompt drew before this: let it add its button.
   $.ui.invalidate('ui.render')
 }
@@ -458,7 +460,7 @@ export const roomHooks: Hooks = on => {
       if (!fromPhone) throw err
       paneTrouble = errorText(err)
     }
-    if (!fromPhone) return { text: 'Coffeehouse opened.' }
+    if (!fromPhone) return { text: 'Trail opened.' }
     // Only an engine known to keep a display-only answer out of the model's
     // requests gets teammates' words; on any other the phone gets a line with
     // none of them (fails closed).
@@ -498,7 +500,7 @@ export const roomHooks: Hooks = on => {
   on('command.run', { command: INBOX }, async ($, e, next) => {
     if (beside.on) return next(e)
     await roomActions.open()
-    return { text: 'Inbox opened.' }
+    return { text: 'Trail opened.' }
   })
 
   // /cd moves the session: the pane follows as the command finishes. Only

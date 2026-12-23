@@ -492,12 +492,12 @@ function someNames(names: string[]): string {
 // be hidden for the folder (see the Hide button), so it never nags.
 // Outside a coffeehouse the line carries the next step in its own words,
 // never an absence: start one here, or join the one the repo has.
-export const NO_ROOM = 'Coffeehouse · Start a coffeehouse for this project and invite a teammate'
-export const REPO_ROOM = "This repo has a coffeehouse · Join it"
+export const NO_ROOM = 'Trail · Your todos and decisions, and rooms with your team'
+export const REPO_ROOM = "This repo has a room · Join it"
 // Under this many columns a band is narrow, and the line's button is the
 // command alone.
 export const NARROW_BAND = 60
-export const START_OR_JOIN = 'Start'
+export const START_OR_JOIN = 'Open'
 export const JOIN = 'Join'
 // A room of one: nothing happens in it until a second person is in.
 export const JUST_YOU = 'Just you so far'
@@ -556,14 +556,14 @@ function reviewsOf(s: Status) {
 
 function outsideLine(s: Status): Headline {
   const offered = s.offer !== undefined && s.offer !== null
-  const named = offered && typeof s.offer?.name === 'string' && s.offer.name.trim() ? `${s.offer.name.trim()} is this repo's coffeehouse · Join it` : REPO_ROOM
+  const named = offered && typeof s.offer?.name === 'string' && s.offer.name.trim() ? `${s.offer.name.trim()} is this repo's room · Join it` : REPO_ROOM
   // What is for me in my coffeehouses elsewhere still shows here, dim.
   const news = (s.otherHouses ?? []).filter(h => h.forMe > 0)
   const elsewhere = news.slice(0, 2).map(h => `${h.forMe} for you in ${h.house}`).join(' · ') + (news.length > 2 ? ` · +${news.length - 2} more` : '')
   // So do the reviews going on for me, in place of the words on how to start
   // here, which would leave them no room; the button still says it.
   const { actNote, goingNote } = reviewsOf(s)
-  const lead = actNote.act || goingNote.reviewing ? 'Coffeehouse' : offered ? named : NO_ROOM
+  const lead = actNote.act || goingNote.reviewing ? 'Trail' : offered ? named : NO_ROOM
   return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside: typeof s.dir === 'string' ? s.dir : '' }
 }
 

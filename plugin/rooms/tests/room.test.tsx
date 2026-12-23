@@ -544,7 +544,7 @@ test('the room as text says what the pane does: questions whole, then People, yo
       '**Rushabh** · idle · 27m',
       '> The README should say coffeehouse',
       'Offline (1) · Aarsh',
-      '_Reply: /trail:inbox · Everyone: /house history_',
+      '_Reply: /trail:messages · Everyone: /house history_',
     ].join('\n\n'),
   )
   // A blank line inside a message stays inside its quote.

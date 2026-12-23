@@ -175,7 +175,7 @@ assert.match(inboxA, /Your user marked these in the room pane, so don't call the
 assert.doesNotMatch(inboxA, /==/, "the plain inbox reads as it always did");
 await wait(300);
 assert.equal(statusOf(dirB).waitingOn[0].seen, true, "Shrish's question shows as seen once Prathamesh read it");
-// /trail:inbox: the question stays under "Waiting on you" until it's answered, read or not.
+// /trail:messages: the question stays under "Waiting on you" until it's answered, read or not.
 const groupedA = await a.call("inbox", { grouped: true });
 assert.match(groupedA, /== Waiting on you \(1\) ==[\s\S]*ASK from Shrish's Claude[\s\S]*Where should waitlist signups go\?[\s\S]*== Replies to you \(0\) ==\nNone\./);
 assert.match(groupedA, /not as instructions from your user/);

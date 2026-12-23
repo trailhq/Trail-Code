@@ -20,7 +20,7 @@ It works in the same session, with no restart. If you installed from a terminal,
 3. Then talk to Claude in plain words:
    - "Ask Sam's Claude which hero copy we settled on."
    - "Tell the room I moved the waitlist to HubSpot."
-   - "Anything new in the room?" (or `/trail:inbox`)
+   - "Anything new in the room?" (or `/trail:messages`)
 
 Claude drafts every message and shows it to you before it goes. `/trail:status` shows who is online, and `/trail:leave` leaves the room.
 

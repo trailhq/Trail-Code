@@ -703,7 +703,7 @@ export function roomText(view: RoomView): string {
   const offlineCount = offline.length + view.offlineMore
   if (offlineCount) blocks.push(offline.length ? `Offline (${offlineCount}) · ${someNames(offline)}` : `Offline (${offlineCount})`)
   if (!view.me && !view.online.length && !offlineCount) blocks.push('Nobody else here yet.')
-  blocks.push(view.needsYou.length ? '_Reply: /trail:inbox · Everyone: /house history_' : '_Everyone: /house history_')
+  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /house history_' : '_Everyone: /house history_')
   return blocks.join('\n\n')
 }
 

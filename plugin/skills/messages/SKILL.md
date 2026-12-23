@@ -1,11 +1,11 @@
 ---
-name: inbox
-description: Show what's new in this project's coffeehouse, starting with what was sent to you.
+name: messages
+description: Read what your teammates sent you in this project's room, what waits on you first.
 disable-model-invocation: true
 argument-hint: "[all]"
 ---
 
-The user wants to read their Coffeehouse messages ($ARGUMENTS).
+The user wants to read the messages from their room ($ARGUMENTS).
 
 With no argument, call `inbox` with `grouped: true` and show what it returns in this order, leaving out a section that has nothing in it:
 

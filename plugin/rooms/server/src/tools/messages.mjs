@@ -30,7 +30,7 @@ export function formatMessages(messages, view = store.current()) {
     .join("\n\n");
 }
 
-// The inbox for /trail:inbox: every section named, with how to show it.
+// The inbox for /trail:messages: every section named, with how to show it.
 function formatSections({ waitingOnYou, replies, answeredForYou, rest }, view = store) {
   if (!waitingOnYou.length && !replies.length && !answeredForYou.length && !rest.length) {
     return "Nothing new: no question is waiting on your user, and there are no replies, no answers sent for them, and no other unread messages.";

@@ -1078,7 +1078,7 @@ test('with nothing answered for the person, a prompt notes nothing', async ($, o
 test('a woken turn reads the plain inbox, so it cannot clear what was answered for the person', async ($, on) => {
   const shown = engine(on, [{ ...NONE, autoAnswer: true }, { ...QUESTION, autoAnswer: true }], 1)
   await wokenTurn($, on, [{ tool: INBOX, grouped: true }])
-  await $.turn.start({ text: '/trail:inbox', turnId: 't2' })
+  await $.turn.start({ text: '/trail:messages', turnId: 't2' })
   await $.tool.call({ tool: INBOX, grouped: true })
 
   expect(shown.inboxCalls).toEqual([false, true])
