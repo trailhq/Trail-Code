@@ -130,6 +130,7 @@ import {
 import { trailHome } from "./notes/trail-home.js";
 import { visitorHere } from "./share/visitor-here.js";
 import { addPlugin, pluginTargets, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { registerJoin } from "./join.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -3076,6 +3077,7 @@ if (TRAIL) {
   program.addCommand(loginCommand().helpGroup(GROUP.cloud));
   for (const c of [workspaceCommand(), logoutCommand()]) program.addCommand(c.helpGroup(GROUP.cloud), { hidden: !cloudEnabled() });
   program.addCommand(statusCommand().helpGroup(GROUP.setup));
+  registerJoin(program);
 
   // Help lists the groups in this order, and the commands within each.
   const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];
