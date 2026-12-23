@@ -10,7 +10,7 @@
  * The rules a plugin has to keep are here where it calls:
  *  - noteShareCall and allowVisitor only from something the person did.
  *  - A turn is a visitor's when turnOf says so. In one with way "talk" no tool
- *    runs; in one with way "drive" each call goes through the session's own
+ *    runs, though the first one it needs asks the person when `undecided`; in one with way "drive" each call goes through the session's own
  *    permission settings, and none in a mode that doesn't ask.
  *  - isShareTool names the tools that never run in a visitor's turn.
  */
@@ -22,7 +22,7 @@ import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, 
 import { openRoom } from './room.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf, type Turn } from './turns.js';
-import { allowVisitor, askingVisitors, claimNext, giveBack, nextMessage, noteWait, stuckQuestion, visitorWay, wroteIn, type Claimed } from './visitors.js';
+import { allowVisitor, askingVisitors, claimNext, giveBack, nextMessage, noteAsk, noteWait, stuckQuestion, visitorWay, wroteIn, type Claimed } from './visitors.js';
 
 export { isShareTool } from './snapshot.js';
 export { driveOf } from './visitor-turn.js';
@@ -63,6 +63,8 @@ export interface ListedShare {
   waiting: number;
   /** Everyone who wrote there. way: what the person decided, or null; canDrive: whether they can be let in. */
   visitors: { name: string; way: Way | null; canDrive: boolean }[];
+  /** The Claude Code session it was shared from. */
+  session: string;
 }
 
 export type SharePlugin = ReturnType<typeof sharePlugin>;
@@ -106,6 +108,11 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
 
     /** The person's decision on a visitor. False when it can't be: nobody of that name wrote there, or they couldn't see what their turn does. */
     allowVisitor: ({ room, name, way }: { room: string; name: string; way: Way }): boolean => allowVisitor(home, room, name, way),
+    /** This visitor's turn waits for the person to say whether they may make changes: its share is told. */
+    noteAsk(session: string): boolean {
+      const turn = turnOf(home, session);
+      return Boolean(turn?.room) && noteAsk(home, turn!.room!, turn!.from);
+    },
     /** A visitor's turn waits for the person to allow `step`, like "Bash: npm publish": its share is told. */
     noteWait(session: string, step: string): boolean {
       const share = shareOf(home, turnOf(home, session)?.room ?? '');
@@ -123,7 +130,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     /** Every share open on this computer. */
     listShares: (): ListedShare[] =>
       shares(home).map((s: Share) => ({
-        room: s.room, topic: s.topic, name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
+        room: s.room, session: s.session, topic: s.topic, name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
         sessionOpen: sessionOpen(home, s.room),
         waiting: openRoom(s.folder).open(s.name).filter((m) => openRoom(s.folder).claimed(m.seq) !== 'drive').length,
         visitors: wroteIn(s).map((v) => ({ ...v, way: visitorWay(s, v.name) })),

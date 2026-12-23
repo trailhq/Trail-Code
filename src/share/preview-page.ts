@@ -55,7 +55,11 @@ function part(p: Part): string {
     if (!r.command && !r.result) return `<li class="step">${esc(r.step)}</li>`;
     return `<li class="step"><details><summary>${esc(r.step)}</summary>${r.command ? `<pre class="cmd">${esc(r.command)}</pre>` : ''}${r.result ? `<pre class="out${r.error ? ' err' : ''}">${esc(r.result)}</pre>` : ''}</details></li>`;
   });
-  return `<details class="fold"><summary>Worked through ${p.steps} step${p.steps === 1 ? '' : 's'}</summary><ul class="work">${rows.join('')}</ul></details>`;
+  const not = p.rows.filter((r) => 'step' in r && r.refused).length;
+  const ran = p.steps - not;
+  const steps = (n: number) => `${n} step${n === 1 ? '' : 's'}`;
+  const line = [ran && `Worked through ${steps(ran)}`, not && `${steps(not)} not run`].filter(Boolean).join(', ');
+  return `<details class="fold"><summary>${line}</summary><ul class="work">${rows.join('')}</ul></details>`;
 }
 
 const turn = (t: Turn, i: number, name: string) =>
@@ -87,7 +91,7 @@ a{color:var(--ink)}h1,h2,h3{color:var(--ink);font-weight:600}
 .log>@media (max-width:980px){.app{display:block;max-width:740px;padding:24px 18px 64px}.stick{position:static;max-height:none;margin-top:28px}.asks{display:none}.reply{padding-inline:0}h1{font-size:28px}}
 `;
 
-export function pageHtml(snapshot: Pick<Snapshot, 'entries' | 'removed'>, { name, topic }: { name: string; topic: string }): string {
+export function pageHtml(snapshot: Pick<Snapshot, 'entries' | 'removed'>, { name, title }: { name: string; title: string }): string {
   const when = snapshot.entries.find((e) => e.at)?.at;
   const date = when ? new Date(when).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : null;
   const removed = removedLine(snapshot.removed ?? {});
@@ -96,11 +100,11 @@ export function pageHtml(snapshot: Pick<Snapshot, 'entries' | 'removed'>, { name
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
-<title>Preview: ${esc(topic)}</title><style>${CSS}</style></head>
+<title>Preview: ${esc(title)}</title><style>${CSS}</style></head>
 <body>
 <div class="bar">Preview, on this computer only. Nothing is shared yet: this is what anyone with the link would see.</div>
 <div class="app">
-<header><span class="brand">trail</span><h1>${esc(topic)}</h1><p class="meta">${esc(name)}’s Claude Code session${date ? `, ${esc(date)}` : ''}</p></header>
+<header><span class="brand">trail</span><h1>${esc(title)}</h1><p class="meta">${esc(name)}’s Claude Code session${date ? `, ${esc(date)}` : ''}</p></header>
 <aside class="side"><div class="stick">${asks.length > 1 ? `<nav class="asks"><h2>What was asked</h2>${asks.map((a) => `<a href="#ask-${a.turn + 1}">${esc(a.label)}</a>`).join('')}</nav>` : ''}</div></aside>
 <main class="log">${turns.map((t, i) => turn(t, i, name)).join('')}${removed ? `<p class="fine">Removed before sharing: ${esc(removed)}.</p>` : ''}</main>
 </div></body></html>`;
@@ -108,7 +112,7 @@ export function pageHtml(snapshot: Pick<Snapshot, 'entries' | 'removed'>, { name
 
 const KEPT = 5;
 /** Writes the page, readable by the person alone, and gives its file:// address. */
-export function writePreviewPage(home: string, key: string, snapshot: Pick<Snapshot, 'entries' | 'removed'>, about: { name: string; topic: string }): string {
+export function writePreviewPage(home: string, key: string, snapshot: Pick<Snapshot, 'entries' | 'removed'>, about: { name: string; title: string }): string {
   const dir = path.join(home, 'previews');
   const file = path.join(dir, `${key.slice(0, 16)}.html`);
   writePrivate(file, pageHtml(snapshot, about));

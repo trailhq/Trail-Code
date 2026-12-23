@@ -9,13 +9,12 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { relayUrl, shareLink } from './address.js';
 import { keepPublishes } from './artifact-keep.js';
 import { leftOff } from './artifact-publish.js';
 import { codeLookup, newCode, sealInvite } from './codes.js';
 import { forgetShare } from './ending.js';
-import { isPlainName } from './names.js';
+import { hostName, isPlainName } from './names.js';
 import { savePage } from './page.js';
 import { writePreviewPage } from './preview-page.js';
 import { callKey, closeSeat, notePreview, removeFolder, saveShare, sessionOfCall, shareFolderName, shares, shownPreview, transcriptAllowed, type Share } from './records.js';
@@ -85,8 +84,15 @@ function repoOf(cwd: string): string {
   }
 }
 
-/** The name visitors saw last, so it is asked for once. */
-const nameFile = (home: string) => path.join(home, 'name.json');
+/**
+ * The name visitors see: the one the person asked for, else the one found.
+ * Never one an earlier share used, and never what the session is about, which
+ * an agent told to fill in a name has put there.
+ */
+function nameFor(desk: Desk, asked: Asked, cwd: string, title: string | null): string {
+  const same = (a: string | null) => a !== null && a.trim().toLowerCase() === asked.name?.toLowerCase();
+  return asked.name && !same(asked.topic) && !same(title) ? asked.name : hostName(cwd, desk.env);
+}
 
 const VISITORS_TURN = "A visitor is using this session, and only its own person can share it or close a share. Say so in plain words.";
 
@@ -99,27 +105,23 @@ export function shareSession(desk: Desk, args: Record<string, unknown>): Promise
       const call = sessionOfCall(desk.home, asked);
       if (!call || !transcriptAllowed(call.transcript, { env: desk.env })) return refuse("Sharing works in Claude Code with Trail's plugin, which tells it which session this is. Nothing was shared.");
       if (turnOf(desk.home, call.session)) return refuse(`Nothing was shared. ${VISITORS_TURN}`);
-      const name = asked.name ?? readJsonSafe<string>(nameFile(desk.home));
-      if (!isPlainName(name)) return refuse('Ask the user what name visitors should see, then call again with name.');
       relay = relayUrl(desk.env);
-      const work = prepare(desk, asked, call, name);
+      const { name, ...work } = prepare(desk, asked, call);
       const relayHas = await relayConfig(relay);
       if (relayHas.hours === null || !(await keepsShares(relay))) return refuse(`The relay at ${relay} doesn't keep live shares (it's older than them). Nothing was shared.`);
       if (!relayHas.open) return refuse(`The relay at ${relay} keeps private rooms only, and anyone with the link opens a share. Nothing was shared.`);
       if (asked.hours > relayHas.hours) return refuse(`Nothing was shared: the relay at ${relay} keeps a share open for ${relayHas.hours} hours at most.`);
       if (asked.preview) return preview(desk, asked, call.session, name, work);
-      const text = await share(desk, asked, call, name, relay, work);
-      writePrivate(nameFile(desk.home), JSON.stringify(name));
-      return text;
+      return await share(desk, asked, call, name, relay, work);
     },
     (err) => `${relay ? relayTrouble(err, relay) : (err as Error).message} Nothing was shared.`,
   );
 }
 
-type Work = ReturnType<typeof prepare>;
+type Work = Omit<ReturnType<typeof prepare>, 'name'>;
 
 /** The page to share, and where the stream starts. */
-function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: string; cwd: string }, name: string) {
+function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: string; cwd: string }) {
   let jsonl = '';
   try {
     jsonl = readFileSync(call.transcript, 'utf8');
@@ -128,7 +130,9 @@ function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: 
   }
   const key = callKey(asked);
   const repoDir = repoOf(call.cwd);
-  const all = buildSnapshot(jsonl, { repoDir, home: homedir(), title: asked.topic, host: name });
+  const read = (host: string | null) => buildSnapshot(jsonl, { repoDir, home: homedir(), topic: asked.topic, host });
+  const name = nameFor(desk, asked, call.cwd, read(null).title);
+  const all = read(name);
   // A yes to a preview shares exactly what it showed, never what the session did after it.
   const seen = asked.confirm && !asked.preview ? shownPreview(desk.home, key, call.session) : null;
   const again = (what: string) => refuse(`Nothing was shared: ${what}. Preview again, and share after the user's yes to that.`);
@@ -143,14 +147,14 @@ function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: 
   const outside = asked.dropOutside ? page.outside.map((o) => o.index) : [];
   if (outside.length) page = dropEntries(page, outside);
   if (!page.entries.length) refuse('This session has nothing to share yet.');
-  return { key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
+  return { name, key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
 }
 
 function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: string, name: string, { key, page, count }: Work): string {
   notePreview(desk.home, key, session, { count, dropOutside, name, hours });
   let file: string | null = null;
   try {
-    file = writePreviewPage(desk.home, key, page, { name, topic });
+    file = writePreviewPage(desk.home, key, page, { name, title: page.title ?? topic });
   } catch (err) {
     desk.log(`trail share: couldn't write the preview page: ${(err as Error).message}`);
   }

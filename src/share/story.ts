@@ -7,7 +7,7 @@
  */
 import type { Entry } from './snapshot.js';
 
-export type Row = { note: string } | { step: string; command?: string; result?: string; error?: true };
+export type Row = { note: string } | { step: string; command?: string; result?: string; error?: true; refused?: true };
 export type Published = { id: string; v: number; title: string };
 export type Part = { kind: "reply"; text: string } | { kind: "wait"; text: string } | { kind: "work"; steps: number; rows: Row[] } | ({ kind: "artifact" } & Published);
 export type Turn = { ask: string | null; by?: string; gap?: number; parts: Part[] };
@@ -74,7 +74,7 @@ export function story(entries: Entry[]): Turn[] {
 // snapshot has them (shares from 0.1.78 on).
 function stepRow(e: Entry): Row {
   const command = typeof e.input?.command === "string" && e.input.command ? e.input.command : null;
-  return { step: stepName(e), ...(command && { command }), ...(typeof e.result === "string" && e.result && { result: e.result }), ...(e.error === true && { error: true as const }) };
+  return { step: stepName(e), ...(command && { command }), ...(typeof e.result === "string" && e.result && { result: e.result }), ...(e.error === true && { error: true as const }), ...(e.refused === true && { refused: true as const }) };
 }
 
 const DID: Record<string, string> = { Read: "Read", Write: "Wrote", Edit: "Edited", MultiEdit: "Edited", NotebookEdit: "Edited" };

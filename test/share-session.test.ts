@@ -205,7 +205,7 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
     const bea = await visitor(link, "Bea");
     assert.deepEqual([bea.seat.by, bea.seat.house], ["Anay", TALK.topic]);
     const page = await bea.page();
-    assert.deepEqual([page.title, page.by, page.summary, page.outside], [TALK.topic, "Anay", undefined, undefined]);
+    assert.deepEqual([page.title, page.by, page.summary, page.outside], ["Fix the parser crash", "Anay", undefined, undefined]);
     assert.match(JSON.stringify(page), /Why does the parser crash/);
     assert.doesNotMatch(JSON.stringify(page), /swordfish|share this|sk-ant|secret plans/);
     assert.equal((await until("the first message", () => bea.got[0])).body, "Anay invited you to collaborate on the parser crash on empty input.");
@@ -297,18 +297,28 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
-test("the name is remembered, so it is asked for once", async () => {
+test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
+  c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");
+  fs.writeFileSync(c.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = Zoë Quinn\n\temail = zoe@example.com\n");
+  fs.mkdirSync(c.home, { recursive: true });
+  fs.writeFileSync(path.join(c.home, "name.json"), JSON.stringify("First Shop Session"));
   const server = await c.serve();
   try {
     const { name: _, ...nameless } = TALK;
-    c.plugin.noteShareCall({ ...nameless, session: "s1", transcript: c.transcript, cwd: c.repo });
-    assert.match((await server.call("share_session", nameless)).text, /what name/);
-    await sharing(c, server);
-    await server.call("close_share");
-    c.plugin.noteShareCall({ ...nameless, session: "s1", transcript: c.transcript, cwd: c.repo });
-    assert.match((await server.call("share_session", nameless)).text, /as "Anay"/);
-    await server.call("close_share");
+    // Another name is for the share it was asked for, and what the session is called is nobody's name.
+    for (const [more, by] of [[{}, "Zoe Quinn"], [{ name: "Zed" }, "Zed"], [{}, "Zoe Quinn"], [{ name: "Fix the parser crash" }, "Zoe Quinn"], [{ name: TALK.topic }, "Zoe Quinn"]] as const) {
+      const args = { ...nameless, ...more };
+      c.plugin.noteShareCall({ ...args, session: "s1", transcript: c.transcript, cwd: c.repo });
+      const r = await server.call("share_session", args);
+      assert.equal(r.isError, false, r.text);
+      const bea = await visitor(linkIn(r.text), "Bea");
+      const page = await bea.page();
+      assert.deepEqual([bea.seat.by, page.by, page.title], [by, by, "Fix the parser crash"]);
+      assert.equal(page.entries.find((e: any) => e.kind === "user").by, by);
+      bea.leave();
+      await server.call("close_share");
+    }
   } finally {
     await server.stop();
     c.done();

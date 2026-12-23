@@ -29,7 +29,7 @@ export const SHARE_TOOLS = [
       properties: {
         topic: text('What was worked on, as a phrase that completes "invited you to collaborate on …" (e.g. "the parser crash on empty input")', { minLength: 3, maxLength: 80 }),
         summary: text("A few plain sentences: what was found and the options considered. It stays on this computer", { minLength: 10, maxLength: 1200 }),
-        name: text("The user's name as visitors should see it, in plain letters. Left out: the one they used last", { maxLength: 32 }),
+        name: text("Leave it out: the user's name is found. Only when the user asked to be shown under another name, that name, in plain letters. Never the session's title or topic", { maxLength: 32 }),
         hours: { type: 'integer', minimum: 1, maximum: MAX_HOURS, description: `How long the share stays open, in hours, when the user said; left out, ${DEFAULT_HOURS}` },
         drop_outside: yes('Only when the user chose to leave out the steps on files outside the repo, as the preview listed them'),
         preview: yes('Only when the user asked to see what would be shared before sharing: returns a preview and shares nothing'),
