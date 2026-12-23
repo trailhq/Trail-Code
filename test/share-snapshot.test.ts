@@ -550,6 +550,12 @@ test("a step nobody ran says so, and nothing on it reads as done", () => {
   assert.match(pageHtml(s, { name: "Anay", title: "x" }), /Worked through 1 step, 4 steps not run/);
 });
 
+test("a step nobody ran keeps its file's name, however deep the repo is", () => {
+  const repo = "/x/" + "deep/".repeat(20) + "repo";
+  const s = buildSnapshot(lines(call("a", "Write", { file_path: `${repo}/src/a.ts` }), { type: "user", toolDenialKind: "user-rejected", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: true, content: "no" }] } }), { repoDir: repo });
+  assert.equal(s.entries[0]!.input!.description, "write src/a.ts");
+});
+
 test("the title is the session's own, the one its person gave it first, else the topic", () => {
   const ai = { type: "ai-title", aiTitle: "Fix the parser" };
   const given = { type: "custom-title", customTitle: "Parser  work" };

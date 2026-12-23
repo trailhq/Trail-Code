@@ -174,6 +174,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // Steps waiting for what came back, by the call's id.
   const waiting = new Map<string, Entry>();
   let lastResult: string | null = null;
+  const local = shortener(repoDir, home);
   // Each artifact is a1, a2 … by its first publish, the same whenever the
   // transcript is read, and each publish of it the next version.
   const publishing = new Map<string, { entry: number | null; call: PublishCall; askedAt: number }>();
@@ -203,7 +204,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       const what = input.description ?? (input.file_path ?? input.notebook_path ? `${entry.tool === 'Read' ? 'read' : entry.tool === 'Write' ? 'write' : 'edit'} ${input.file_path ?? input.notebook_path}` : null) ?? input.command?.split('\n')[0] ?? entry.tool!.split('__').pop()!.replace(/_/g, ' ');
       const why = WHY_NOT.exec(outputOf(b.content) ?? '')?.[1];
       // What it was going to do, and why not: the page says it wasn't allowed. Nothing is left that reads as done.
-      entry.input = { description: `${what.slice(0, 60)}${why ? `. ${why[0]!.toUpperCase()}${why.slice(1)}` : ''}` };
+      entry.input = { description: `${local(what).slice(0, 60)}${why ? `. ${why[0]!.toUpperCase()}${why.slice(1)}` : ''}` };
       entry.refused = true;
       return;
     }
@@ -278,7 +279,6 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
   }
 
-  const local = shortener(repoDir, home);
   const own = [given, aiTitle].map((t) => local(blank(t ?? '').text).replace(/\s+/g, ' ').trim().slice(0, 120)).find(Boolean);
   const snapshot: Snapshot = {
     version: 1,
