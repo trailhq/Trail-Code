@@ -19,6 +19,7 @@ import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
 import { shortener } from './paths.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Share, type Way } from './records.js';
+import { needsOf, type Need } from './needs.js';
 import { openRoom } from './room.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf, type Turn } from './turns.js';
@@ -65,6 +66,8 @@ export interface ListedShare {
   visitors: { name: string; way: Way | null; canDrive: boolean }[];
   /** The Claude Code session it was shared from. */
   session: string;
+  /** What waits on the person there, for the inbox. */
+  needs: Need[];
 }
 
 export type SharePlugin = ReturnType<typeof sharePlugin>;
@@ -111,7 +114,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     /** This visitor's turn waits for the person to say whether they may make changes: its share is told. */
     noteAsk(session: string): boolean {
       const turn = turnOf(home, session);
-      return Boolean(turn?.room) && noteAsk(home, turn!.room!, turn!.from);
+      return Boolean(turn?.room) && noteAsk(home, turn!.room!, turn!.from, turn!.seq);
     },
     /** A visitor's turn waits for the person to allow `step`, like "Bash: npm publish": its share is told. */
     noteWait(session: string, step: string): boolean {
@@ -134,6 +137,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
         sessionOpen: sessionOpen(home, s.room),
         waiting: openRoom(s.folder).open(s.name).filter((m) => openRoom(s.folder).claimed(m.seq) !== 'drive').length,
         visitors: wroteIn(s).map((v) => ({ ...v, way: visitorWay(s, v.name) })),
+        needs: needsOf(home, s),
       })),
     /** Closes one, as close_share does. Asks the relay; rejects when it can't be reached, and nothing changed then. */
     async closeShare(room: string): Promise<'closed' | 'gone' | 'unsupported'> {

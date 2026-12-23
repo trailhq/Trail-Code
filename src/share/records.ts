@@ -62,8 +62,8 @@ export interface Share {
   /** The questions whose visitors were told the session is closed, and when they were last told of the limit. */
   told?: number[];
   limitToldAt?: number;
-  /** A visitor's turn waiting for the person to allow a step. */
-  wait?: { text: string; at: number };
+  /** A visitor's turn waiting for the person to allow a step. lets: the message whose turn waits for them to say whether that visitor may make changes. */
+  wait?: { text: string; at: number; lets?: number };
 }
 
 /** Runs `fn` under the file's lock; throws when another process keeps it. */

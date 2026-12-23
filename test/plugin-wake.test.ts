@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { claudeCode, pluginDir } from "./plugin-engine.js";
+import { claudeCode } from "./plugin-engine.js";
 
 async function shared(more: any = {}) {
   const cc = claudeCode(more);
@@ -98,14 +98,15 @@ test("after /clear the new session doesn't answer, and says once how to", async 
   assert.equal(cc.submitted.length, 1, "resumed, it answers");
 });
 
-test("nothing opens beside the session, and nothing says it does", async () => {
-  // This stand-in has no pane to open and no command to add: reaching for one would throw.
+test("nothing opens beside a shared session by itself: the inbox waits to be asked for", async () => {
   const { cc, share } = await shared();
   share.says("hi");
   await cc.tick();
   await cc.tick();
   assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash"']);
-  for (const f of fs.readdirSync(path.join(pluginDir, "hooks"))) assert.doesNotMatch(fs.readFileSync(path.join(pluginDir, "hooks", f), "utf8"), /trail-shares|ui\.open|command\.register|Pane/, f);
+  assert.deepEqual(cc.panes, []);
+  await cc.raise("command.run", { command: "inbox" });
+  assert.deepEqual(cc.panes, ["inbox"]);
 });
 
 test("what a shared session publishes is copied at once, and the publish is left as it was", async () => {

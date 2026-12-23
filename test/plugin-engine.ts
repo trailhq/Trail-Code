@@ -19,15 +19,20 @@ export const SESSION = "s-anay";
 const PID = 4242;
 
 const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")), "register.mjs");
-buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.ts")], bundle: true, format: "esm", outfile: built, external: ["claude-code"], tsconfigRaw: "{}" });
+buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.ts")], bundle: true, format: "esm", outfile: built, external: ["claude-code"], tsconfigRaw: "{}", jsxFactory: "h" });
+/** What the plugin draws, as plain data. */
+export interface Drawn { type: string; props: any; children: (Drawn | string)[] }
+(globalThis as any).h = (type: string, props: any, ...children: any[]): Drawn => ({ type, props: props ?? {}, children: children.flat(9).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (typeof c === "object" ? c : String(c))) });
+export const wordsOf = (d: Drawn | string): string => (typeof d === "string" ? d : [d.props.label ?? "", ...d.children.map(wordsOf)].filter(Boolean).join("\n"));
+export const buttonsOf = (d: Drawn | string): Drawn[] => (typeof d === "string" ? [] : [...(d.type === "Button" ? [d] : []), ...d.children.flatMap(buttonsOf)]);
 const { register } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
 
 /** `rules`: what the session's own permission settings say of a tool. */
-export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION }: { rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
-  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
+export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {} }: { root?: string; env?: Record<string, string>;  rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
+  const root = shared ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
   const home = path.join(root, "live-shares");
   const cc = {
     root, home, mode: mode as string | undefined, id, box: "", rules,
@@ -35,7 +40,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Script calls that fail, and what else fails. */
     broken: new Set<string>(), checkFails: false, drop: null as string | null,
     /** What the person was asked, and what they answer: a label, or null to put the question away. */
-    asked: [] as { question: string; options: string[] }[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
+    asked: [] as { question: string; options: string[] }[], state: undefined as { status: string } | undefined, opened: [] as string[][], copied: [] as string[], panes: [] as string[], commands: [] as string[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
   const timers: { ms: number; fn: () => any }[] = [];
@@ -46,12 +51,16 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   }, {});
   const $ = {
     plugin: { root: pluginDir },
-    env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root })[n] },
-    fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8") },
-    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: path.join(root, "s.jsonl") }), surfaces: async () => surfaces },
+    env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root, ...env } as Record<string, string>)[n] },
+    fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8"),
+      write: async (p: string, text: string) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, text)),
+      remove: async (p: string) => fs.rmSync(p),
+      list: async (p: string) => fs.readdirSync(p, { withFileTypes: true }).map((f) => ({ name: f.name, kind: f.isFile() ? "file" : "dir" })) },
+    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: path.join(root, "s.jsonl"), platform: "macos", state: cc.state }), surfaces: async () => surfaces },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: String(PID) }),
       run: async (argv: string[], init: any) => {
+        if (argv[0] === "open") return cc.opened.push(argv), { exitCode: 0, stdout: "", stderr: "" };
         const call = argv.at(-1)!;
         cc.scripts.push(call);
         cc.onScript(call);
@@ -72,7 +81,12 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       read: async () => ({ text: cc.box, cursor: 0 }),
       submit: async ({ text }: any) => (cc.drop ? { drop: cc.drop } : (cc.submitted.push(text), { text })),
     },
+    command: { register: async ({ name }: any) => (cc.commands.push(name), { command: name }) },
     ui: {
+      invalidate: () => {},
+      open: async ({ id }: any) => (cc.panes.push(id), { isPlaced: true }),
+      copy: async ({ text }: any) => (cc.copied.push(text), { isCopied: true }),
+      resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }),
       toast: (t: string) => cc.toasts.push(t), log: (t: string) => cc.logs.push(t), 
       ask: async (question: string, { options }: any) => {
         cc.asked.push({ question, options });
@@ -112,7 +126,10 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     /** The visitor's prompt the plugin submitted, as Claude Code starts it. */
     visitorTurn: () => api.prompt(cc.submitted.shift()!, { kind: "plugin", name: "trail" }),
-    end: () => raise("turn.complete", { reason: "answer", text: "", turnId: "t" }),
+    end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
+    /** The inbox pane, or the line above the prompt; null when the plugin draws none. */
+    draw: (component: "Pane" | "AbovePrompt" = "Pane"): Promise<Drawn | null> =>
+      raise("ui.render", { component, surface: surfaces[0], ...(component === "Pane" && { requestId: "inbox" }), props: { hasSurvey: false } }, () => null),
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };

@@ -1,5 +1,7 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
+import { engine, links } from './engine'
+import { callBegan, callEnded, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import {
   ASKING_MODES,
   askWords,
@@ -77,37 +79,13 @@ const fresh = (): State => ({
 // One session a process, so one state a module.
 const s: State = fresh()
 
-// ---- The engine, through its script ----
-
-async function engine<T>($: EngineInterface, call: string, args: unknown[], timeoutMs = 8_000): Promise<T> {
-  const argv = [`${$.plugin.root}/server/hook.mjs`, call]
-  const init = { stdin: JSON.stringify(args), timeoutMs }
-  let ran
-  try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...argv], init)
-  } catch (err) {
-    // No sh on this computer (Windows without Git Bash).
-    if (!/ENOENT/.test(String(err))) throw err
-    ran = await $.process.run(['node', ...argv], init)
-  }
-  if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `${call} exited ${ran.exitCode}`)
-  return JSON.parse(ran.stdout) as T
-}
+// ---- The session ----
 
 const session = async ($: EngineInterface): Promise<string> => String(await $.session.id())
 
 async function pid($: EngineInterface): Promise<number | null> {
   const said = (await $.process.hookEnv().catch(() => null))?.CLAUDE_PID
   return typeof said === 'string' && /^\d+$/.test(said) ? Number(said) : null
-}
-
-type Links = { links?: { session: string; pid: number | null }[]; turns?: Record<string, { running?: boolean }[]>; ended?: { session: string; told?: boolean }[] }
-// The engine's own file, read without starting Node: most sessions share
-// nothing, and pay one small read. Null when there is none.
-async function links($: EngineInterface): Promise<Links | null> {
-  const home = (await $.env.get('TRAIL_HOME')) || `${(await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))}/.trail`
-  const file = `${home}/live-shares/links.json`
-  return (await $.fs.exists(file)) ? (JSON.parse(await $.fs.read(file)) as Links) : null
 }
 
 async function liveMode($: EngineInterface): Promise<string | null> {
@@ -302,6 +280,12 @@ async function poll($: EngineInterface): Promise<void> {
   $.ui.toast(`Trail couldn't start a turn for your shared session: ${sent.drop}`, { timeoutMs: 8_000 })
 }
 
+// What the inbox (inbox.tsx) asks of this module.
+const shell: Shell = {
+  visitor: () => s.visitor?.from ?? null,
+  attended: () => s.attended,
+}
+
 export const register: Register = on => {
   Object.assign(s, fresh())
 
@@ -325,6 +309,7 @@ export const register: Register = on => {
     s.known = true
     s.visitor = null
     s.typed = person
+    if (person) personTyped(e.text)
     if (was) await started($, e.text).catch(() => null)
     return next(e)
   })
@@ -334,6 +319,7 @@ export const register: Register = on => {
       s.busy = true
       s.unanswered.clear()
       s.previewed = false
+      turnBegan()
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
         s.pendingAt = 0
@@ -351,6 +337,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     const theirs = s.visitor !== null || !s.known
+    turnOver(shell, e)
     s.busy = false
     s.typed = false
     s.known = true
@@ -361,7 +348,15 @@ export const register: Register = on => {
 
   // ---- What runs in it ----
 
-  on('tool.call', async ($, e, next) => {
+  on('tool.call', async ($, e, below) => {
+    const next: Next = async x => {
+      callBegan(shell, x)
+      try {
+        return await below(x)
+      } finally {
+        callEnded(x)
+      }
+    }
     if (e.agentId !== undefined) {
       const whose = s.agents.get(e.agentId) ?? (s.visitor ? 'visitor' : undefined)
       if (whose) s.agents.set(e.agentId, whose)
@@ -392,6 +387,7 @@ export const register: Register = on => {
     // visitor's turn does. One a program runs (claude -p, the SDK) doesn't.
     s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
     if (!s.attended) return done
+    await startInbox($)
     $.clock.every(POLL_MS, async () => {
       if (s.polling) return
       s.polling = true
@@ -407,4 +403,6 @@ export const register: Register = on => {
     })
     return done
   })
+
+  inbox(on, shell)
 }
