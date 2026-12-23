@@ -19,6 +19,12 @@
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
   folder, and every session there shows it. It needs no account, network or
   model. Anyone with a list from another tool keeps that one.
+- **Todos has Follow up, for sessions that finished on a question.** When
+  Claude ends its turn by asking you something, nothing is stopped, so it is
+  first in Todos and no longer in Decisions. It opens back to that session,
+  or gives you the command that resumes one you closed. Decisions, and the
+  line above the prompt that says another session waits, keep to what is
+  stopped until you answer: a permission, a question with choices, a plan.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

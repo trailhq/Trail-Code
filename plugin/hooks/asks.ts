@@ -75,6 +75,12 @@ export type Item = {
   dismiss?: { session: string; id: string }
 }
 
+/**
+ * Whether anything stands still until the person answers. A turn that ended on
+ * a question is over: it is theirs to come back to, not something they hold up.
+ */
+export const holdsUp = (i: Pick<Item, 'kind'>): boolean => i.kind !== 'asked'
+
 /** A running session writes its file this often; past OPEN_MS it is closed. */
 export const BEAT_MS = 30_000
 export const OPEN_MS = 90_000

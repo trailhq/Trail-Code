@@ -3868,3 +3868,33 @@ for (const surface of ['desktop', 'terminal'] as const)
     expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('start'))).toBe(true)
     await ui.unmount()
   })
+
+// A session that finished on a question holds nothing up: it is a todo, with
+// no list set up and Activity and Rooms on too.
+for (const surface of ['desktop', 'terminal'] as const)
+  for (const allTabs of [true, false])
+    test(`a session that finished on a question is under Follow up in Todos, and Hide takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+      const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
+      const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await pressKeyed(ui, 'tab-decisions')
+      expect(await texts(ui)).toContain('Nothing is waiting on you.')
+      expect(await texts(ui)).not.toContain('Should the old entries go?')
+      await pressKeyed(ui, 'tab-todos')
+      expect((await texts(ui)).join(' ')).toMatch(/follow up/i)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
+      expect((await texts(ui)).some(x => x.includes('Your Claude finished on this question'))).toBe(true)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-hide'))!)
+      expect(await texts(ui)).not.toContain('Should the old entries go?')
+      expect(toasts).toContain('Hidden until that session asks again.')
+      expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
+      await ui.unmount()
+    })
+
+for (const [kind, says] of [['asked', false], ['question', true]] as const)
+  test(`the line above the prompt ${says ? 'says' : 'doesn’t say'} another session waits when it ${says ? 'is stopped at a question' : 'finished on one'}`, async ($, on) => {
+    await house($, on, 'terminal', true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind, message: 'Should the old entries go?' }] } as unknown as Status)
+    const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } } as never)
+    expect((await texts(ui)).includes('Waiting on you elsewhere:')).toBe(says)
+    await ui.unmount()
+  })

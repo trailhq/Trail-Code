@@ -4,6 +4,7 @@ import type { EngineInterface, RenderElement, RenderInput, RenderNode, SessionSt
 
 import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
+import { holdsUp } from '../../hooks/asks'
 import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
 import type { SendCheck } from './one-yes'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
@@ -426,7 +427,7 @@ const READS: Record<string, string> = { Read: 'file_path', Grep: 'path', Glob: '
 function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried: boolean; row: RenderElement } | null {
   const { Box, Button, Text } = $.ui.resolve(e)
   const buried = buriedHere()
-  const others = beside.on ? [] : waiting().filter(i => !i.here)
+  const others = beside.on ? [] : waiting().filter(i => !i.here && holdsUp(i))
   if (!buried && !others.length) return null
   const putAway = async () => {
     await dismissHere($, buried!.id)

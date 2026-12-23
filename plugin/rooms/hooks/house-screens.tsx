@@ -653,9 +653,11 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onTodos = screen.kind === 'todos'
     const toDecide = decisionsModel(c, act).count
     // Todos shows beside Decisions always, and beside all four when a feed
-    // has a list; its count is how many are on it.
-    const showTodos = !all || Boolean(view.feed?.sources.length)
-    const todoCount = showTodos ? todosModel(c, act).groups.reduce((n, g) => n + g.rows.length, 0) : 0
+    // has a list or a session is to be followed up; its count is how many
+    // are on it.
+    const groups = todosModel(c, act).groups
+    const showTodos = !all || Boolean(view.feed?.sources.length) || groups.some(g => g.state === 'follow')
+    const todoCount = showTodos ? groups.reduce((n, g) => n + g.rows.length, 0) : 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions and Todos the keyboard starts on their own tab: 1 to 4

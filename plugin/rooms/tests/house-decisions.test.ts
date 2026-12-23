@@ -1090,11 +1090,14 @@ test('a nudge after your review was posted puts it back in front of you, and doe
   expect(collect(contextOf(data(s)), recorder().act)).toHaveLength(1)
 })
 
+const SESSION_9 = { where: 'web', at: Date.now() - 60_000, blocked: false, here: false, session: 'sess-9' }
+const FOLLOW = { ...SESSION_9, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', detail: 'Both are written.', options: ['Short', 'Long'], you: 'draft the copy', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
+const QUIET = { ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' } } as unknown as Status
+
 test('someone in a session you shared stands with teammates, and a closed session gives the command back to it', () => {
   const { did, act } = recorder()
-  const base = { where: 'web', at: Date.now() - 60_000, blocked: false, here: false, session: 'sess-9' }
-  const visitor = { ...base, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
-  const closed = { ...base, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
+  const visitor = { ...SESSION_9, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
+  const closed = { ...SESSION_9, key: 'sess-9-now', kind: 'question' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false }
   const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed, visitor], decFocus })), act)
   expect(listed(at(null)).slice(-2)).toEqual(['Rename the export button', 'Which copy goes first?'])
   const theirs = at(hiddenItem(visitor)).focused!
@@ -1105,4 +1108,43 @@ test('someone in a session you shared stands with teammates, and a closed sessio
   expect(did.at(-1)).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
   mine.links.find(l => l.id === 'dec-hide')!.run()
   expect(did.at(-1)).toEqual(['decHide', closed])
+})
+
+test('a session that finished on a question is a todo to follow up, first in the list, and never a decision', () => {
+  const { act } = recorder()
+  const kinds = (['permission', 'question', 'plan'] as const).map(kind => ({ ...SESSION_9, key: `s-${kind}`, session: `s-${kind}`, kind, ask: `A ${kind}`, blocked: true, open: true }))
+  const newer = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', at: FOLLOW.at + 30_000 }
+  const c = contextOf(data({ ...QUIET, feed: { version: 1, sources: [{ id: 'board', name: 'Board', at: 1, ago: '1m', updatedAt: 1, todos: 1 }], todos: [{ key: 'board:1', source: 'Board', title: 'Ship it', status: 'review', mine: true }], decisions: [] } } as unknown as Status, { items: [FOLLOW, ...kinds, newer] }))
+  expect(collect(c, act).filter(x => x.lane === 'agent').map(x => x.title)).toEqual(['A permission', 'A question', 'A plan'])
+  const groups = todosModel(c, act).groups
+  expect(groups.map(g => g.title)).toEqual(['Follow up', 'Needs your review'])
+  expect(groups[0]!.rows.map(r => r.title)).toEqual(['Merge it?', 'Which copy goes first?'])
+})
+
+test('a follow-up needs no list set up, and Decisions says where it went', () => {
+  const at = (items: HouseData['items']) => contextOf(data(QUIET, { items }))
+  const m = decisionsModel(at([FOLLOW]), recorder().act)
+  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session finished on a question: see Follow up in Todos.'])
+  const todos = todosModel(at([FOLLOW]), recorder().act)
+  expect([todos.empty, todos.groups.length]).toEqual([null, 1])
+  expect(decisionsModel(at([]), recorder().act).empty?.line).toContain('Your agents are all working')
+})
+
+test('a follow-up opens back to its session, or gives the command to one that is closed, and can be hidden', () => {
+  const { did, act } = recorder()
+  const row = (item: NonNullable<HouseData['items']>[number], over: Partial<HouseData> = {}) => todosModel(contextOf(data(QUIET, { items: [item], todoOpen: hiddenItem(item), ...over })), act).groups[0]?.rows[0]
+  const press = (item: NonNullable<HouseData['items']>[number], name: string) => (row(item)!.acts.find(a => a.name === name)!.run(), did.at(-1))
+  const closed = row(FOLLOW)!
+  expect(closed.acts.map(a => a.name)).toEqual(['Copy the command', 'Hide'])
+  expect(closed.take.map(l => l.text)).toEqual(['Both are written.', 'Its choices: Short · Long', 'You last wrote there: “draft the copy”', 'That session is closed: ~/code/web. The command takes you back to it.'])
+  expect(press(FOLLOW, 'Copy the command')).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
+  expect(press(FOLLOW, 'Hide')).toEqual(['decHide', FOLLOW])
+  const inApp = { ...FOLLOW, chat: 'local_9', open: true }
+  expect(row(inApp)!.acts.map(a => a.name)).toEqual(['Open the session', 'Hide'])
+  expect(press(inApp, 'Open the session')).toEqual(['openChat', 'local_9'])
+  const here = row({ ...inApp, here: true })!
+  expect([here.acts.map(a => a.name), here.take.at(-1)!.text]).toEqual([['Hide'], 'Answer it in this chat, beside the pane.'])
+  // It is no todo of a list: nothing on it to move, tick off or mark done.
+  expect([closed.moves, closed.subs, closed.addSub]).toEqual([[], [], null])
+  expect(row(FOLLOW, { decHidden: [hiddenItem(FOLLOW)] })).toBe(undefined)
 })

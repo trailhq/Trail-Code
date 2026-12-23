@@ -103,13 +103,15 @@ export function fromSvg(from: keyof typeof FROM_WORDS): string {
 }
 // Where a todo stands, as a ring that fills: empty to do, half full under
 // way, nearly full in review, and dashed while it waits on others.
-export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting') => {
+export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting' | 'follow') => {
   const pie = (colour: string, end: string, large: 0 | 1) => `<circle cx="8" cy="8" r="6.25" fill="none" stroke="${colour}" stroke-width="1.5"/><path d="M8 8V4.25A3.75 3.75 0 ${large} 1 ${end}Z" fill="${colour}"/>`
   const drawn = {
     todo: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/>',
     doing: pie('#D29922', '8 11.75', 0),
     review: pie('#2EA043', '4.25 8', 1),
     waiting: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5" stroke-dasharray="2.2 1.73"/>',
+    // An arrow back: to the session that asked.
+    follow: '<path d="M6.5 3 3 6.5 6.5 10M3 6.5h6a4 4 0 0 1 4 4V13" fill="none" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn[state]}</svg>`
 }
