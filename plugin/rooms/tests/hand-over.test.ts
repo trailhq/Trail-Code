@@ -1,9 +1,10 @@
 import { expect, test } from 'claude-code/testing'
+import { trailOwn } from './trail-own'
 
 import { ACCEPT_REASON, CANCEL_REASON, DECLINE_REASON, HAND_OVER_ANSWER_TOOL, HAND_OVER_DENIED, HAND_OVER_TOOL, OFFER_REASON, SUBAGENT_HAND_OVER, noteHandOverPress, takeHandOverPress } from '../hooks/hand-over'
 
-const OFFER = 'mcp__plugin_coffeehouse_coffeehouse__hand_over'
-const ANSWER = 'mcp__plugin_coffeehouse_coffeehouse__hand_over_answer'
+const OFFER = 'mcp__plugin_trail_coffeehouse__hand_over'
+const ANSWER = 'mcp__plugin_trail_coffeehouse__hand_over_answer'
 
 // The engine beneath the plugin, with every Coffeehouse tool allowed
 // outright, as a person who allowed them all has it.
@@ -58,7 +59,7 @@ test("the agent's answer always gets Claude Code's prompt, even when every tool 
 // only.
 async function housePane($: Kit[0], on: Kit[1], status: object) {
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-  on('process.run', (_, e) => ran(JSON.stringify(e.argv.includes('history') ? { messages: [] } : status)))
+  on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(e.argv.includes('history') ? { messages: [] } : status)))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
   on('session.surfaces', () => ({ value: ['terminal'] }))

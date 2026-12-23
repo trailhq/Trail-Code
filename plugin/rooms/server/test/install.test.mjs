@@ -196,7 +196,7 @@ test("an agent starting up tells no relay anything about its install, counts on 
     const counted = await startServer({ home, cwd, env: { COFFEEHOUSE_RELAY_URL: url, COFFEEHOUSE_NO_COUNT: "0" }, client: { name: "claude-code", version: "2.1.30" } });
     await new Promise((r) => setTimeout(r, 1000));
     await counted.client.close();
-    assert.ok(fs.existsSync(path.join(home, ".coffeehouse", INSTALL_FILE)), "the install is made on the first run");
+    assert.ok(fs.existsSync(path.join(home, ".trail", "rooms", INSTALL_FILE)), "the install is made on the first run");
     assert.deepEqual(got, [], "and no relay is told");
   } finally {
     relay.close();

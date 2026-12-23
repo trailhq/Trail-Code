@@ -5,7 +5,7 @@ import { engine, links } from './engine'
 import { askWords, callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
-// computer and every session they share. The pane (pane.tsx) shows it under
+// computer and every session they share. The pane (../rooms/hooks/house.tsx) shows it under
 // Decisions.
 //
 // Each session writes what it asks the person in a file of its own,

@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { trailOwn, trailQuiet } from './trail-own'
 
 import { MAX_PR_MINUTES, makesPr, minutesSince, openedPr } from '../hooks/pr-time'
 
@@ -40,12 +41,15 @@ function engine(on: any, printed: { text: string; isError?: boolean }) {
   const runs: { argv: string[]; env: unknown }[] = []
   on('tool.call', () => ({ result: printed.text, text: printed.text, ...(printed.isError && { isError: true }) }))
   on('process.run', (_: unknown, e: { argv: readonly string[]; init?: { env?: unknown } }) => {
+    const own = trailOwn(e)
+    if (own) return own
     if (e.argv.some(a => a.endsWith('/hooks/report-pr.mjs'))) runs.push({ argv: [...e.argv], env: e.init?.env })
     return { value: { exitCode: 0, stdout: JSON.stringify({ inRoom: false }), stderr: '' } }
   })
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('prompt.read', () => ({ value: { text: '', cursor: 0 } }))
+  trailQuiet(on)
   on('clock.every', () => ({ deny: 'test over' }))
   on('ui.toast', () => ({ value: undefined }))
   on('session.cwd', () => ({ value: '/work' }))

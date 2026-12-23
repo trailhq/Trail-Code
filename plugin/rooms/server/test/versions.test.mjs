@@ -15,7 +15,7 @@ import { newKey } from "../src/crypto.mjs";
 import { queueGuideEvent, takeGuideEvents } from "../src/guide-events.mjs";
 import { installParams } from "../src/install.mjs";
 import { RelayConnection } from "../src/relay-client.mjs";
-import { Store, agentSessionDir, agentSessionPluginVersion, bindAgentSession, bindSession, boundPluginRoot, boundPluginVersion, boundProjectDir, pluginVersion } from "../src/store.mjs";
+import { Store, agentSessionDir, agentSessionPluginVersion, bindAgentSession, bindSession, boundPluginRoot, boundPluginVersion, boundProjectDir, packageVersion } from "../src/store.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-versions-test-"));
@@ -97,7 +97,7 @@ test("someone who opted out sends no plugin version, on the connection or any fr
   assert.equal(frames.some((f) => "plugin_version" in f), false);
 });
 
-test("the hooks write their plugin's version for their session, and stamp it on a guide moment they queue", () => {
+test("the hooks write the rooms' version for their session, and stamp it on a guide moment they queue", () => {
   const home = tmpHome();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-versions-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
@@ -106,7 +106,7 @@ test("the hooks write their plugin's version for their session, and stamp it on 
   execFileSync(process.execPath, [script, "session"], { env, input: JSON.stringify({ cwd: project, session_id: "s1", source: "startup" }), encoding: "utf8" });
   // The pane's guide step, run by those same hooks' files.
   execFileSync(process.execPath, [script, "guide", "guide_open", "button"], { env, encoding: "utf8" });
-  const mine = pluginVersion(path.join(here, "../.."));
+  const mine = packageVersion(path.join(here, ".."));
   assert.match(mine, /^\d+\.\d+\.\d+/);
   assert.equal(boundPluginVersion(home, 4242), mine);
   assert.deepEqual(new Store(home, project).hookState().guideEvents.map((e) => e.pluginVersion), [mine]);

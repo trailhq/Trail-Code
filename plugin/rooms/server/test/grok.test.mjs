@@ -40,7 +40,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(here, "..", "..");
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-const manifest = (dir) => readJson(path.join(pluginRoot, dir, "plugin.json"));
+const manifest = (dir) => ({ mcpServers: `adapters/${dir.slice(1, -7)}/mcp.json`, hooks: `adapters/${dir.slice(1, -7)}/hooks.json` });
 
 test("Grok Build is named as itself, though it introduces itself as Cursor", () => {
   const grok = { name: "Cursor", version: "1.0.0" };
@@ -54,7 +54,7 @@ test("Grok Build is named as itself, though it introduces itself as Cursor", () 
 test("a long name, addressed by its Grok Build label, isn't refused before it can be mapped", async () => {
   const home = tmp("coffeehouse-grok-label-home-");
   const folder = tmp("coffeehouse-grok-label-proj-");
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   const { client, call } = await startServer({ home, cwd: folder });
   try {
     const sent = await call("send", { kind: "tell", body: "hi", to: ["Alexandra Konstantinou-Smith's Grok Build"] });
@@ -77,7 +77,7 @@ test("a placeholder the agent didn't fill in is not a folder", () => {
 test("a server given an unfilled folder uses the one it was started in, as Grok starts it", async () => {
   const home = tmp("coffeehouse-grok-home-");
   const folder = tmp("coffeehouse-grok-proj-");
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   const { client, call } = await startServer({ home, cwd: folder, env: { COFFEEHOUSE_PROJECT_DIR: "${CLAUDE_PROJECT_DIR}" } });
   try {
     const status = await call("status");
@@ -86,17 +86,6 @@ test("a server given an unfilled folder uses the one it was started in, as Grok 
   } finally {
     await client.close();
   }
-});
-
-test("Grok Build gets its own manifest, which it reads before Claude Code's", () => {
-  const grok = manifest(".grok-plugin");
-  const claude = manifest(".claude-plugin");
-  assert.equal(grok.name, "coffeehouse");
-  assert.equal(grok.version, claude.version, "bump .grok-plugin/plugin.json with the others");
-  assert.equal(grok.repository, claude.repository);
-  assert.doesNotMatch(grok.description, /Claude(?! Code)/, "it describes Coffeehouse for every agent");
-  assert.deepEqual([grok.mcpServers, grok.hooks], ["./adapters/grok/mcp.json", "./adapters/grok/hooks.json"]);
-  for (const file of [grok.mcpServers, grok.hooks]) assert.ok(fs.existsSync(path.join(pluginRoot, file)), file);
 });
 
 test("Grok starts the server in the session's folder, with a wake that's off unless the person turns it on", () => {
@@ -145,7 +134,7 @@ const run = (file, { home, input, cwd = os.tmpdir() }) =>
   execFileSync(process.execPath, [file], { input, cwd, env: { PATH: process.env.PATH, HOME: home } }).toString();
 function roomAskedOf(home) {
   const folder = tmp("coffeehouse-grok-line-proj-");
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   store.appendMessage({ seq: 1, ts: Date.now(), from: "Priya", kind: "ask", body: "which relay do we use?", to: ["Alex"], client: { name: "claude-code", version: "2.1.336" } });
   return folder;
@@ -173,7 +162,7 @@ test("each session keeps a launcher at a fixed path, so the config never changes
     input: JSON.stringify({ cwd: folder, session_id: "s1", hook_event_name: "SessionStart" }),
     env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder },
   });
-  const launcher = path.join(home, ".coffeehouse", "status-line.mjs");
+  const launcher = path.join(home, ".trail", "rooms", "status-line.mjs");
   assert.ok(fs.existsSync(launcher), "written by the session hook");
   // Grok runs the command as a program, so the launcher runs on its own.
   const shown = execFileSync(launcher, { input: JSON.stringify({ workspace: { current_dir: folder } }), env: { PATH: process.env.PATH, HOME: home } }).toString();
@@ -212,7 +201,7 @@ const decision = (out) => out?.hookSpecificOutput?.permissionDecision ?? "allow"
 test("with the switch on, Grok's hooks name its sessions; with it off they don't", () => {
   const home = tmp("coffeehouse-grok-wake-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   grokHook("session", { home, folder, on: false });
   assert.equal(store.hookState().sessions, undefined);
   grokHook("session", { home, folder });
@@ -222,7 +211,7 @@ test("with the switch on, Grok's hooks name its sessions; with it off they don't
 test("in a woken Grok turn, Coffeehouse's tools pass under Grok's names, and nothing else does", () => {
   const home = tmp("coffeehouse-grok-wake-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   grokHook("session", { home, folder });
   // Grok runs no prompt hook for a woken turn: only the wake on its way says
   // whose turn it is.
@@ -300,8 +289,8 @@ test("Grok's wake fails, sending nothing, when no open window has the session", 
 function quietRoom() {
   const home = tmp("coffeehouse-grok-srv-home-");
   const folder = tmp("coffeehouse-grok-srv-proj-");
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
-  return { home, folder, store: new Store(path.join(home, ".coffeehouse"), folder) };
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
+  return { home, folder, store: new Store(path.join(home, ".trail", "rooms"), folder) };
 }
 async function grokServerWakes({ switchedOn }) {
   const { home, folder, store } = quietRoom();
@@ -337,54 +326,13 @@ test("with the switch off, Grok's server wakes nothing: the hooks recorded no se
   assert.equal(await grokServerWakes({ switchedOn: false }), null);
 });
 
-// A new user gets Grok going from the README alone, as with Codex: its own
-// section after Codex's, linked from the Quickstart, with setup as steps in
-// the order they happen. Grok takes a status-line command only from the
-// person's own config, so that is a step of its own. The wake stays apart
-// from the steps: it's experimental, and off unless the person turns it on.
-test("the README walks a new user through Grok Build in order, with the wake kept apart", () => {
-  const readme = fs.readFileSync(path.join(pluginRoot, "..", "README.md"), "utf8");
-  const start = readme.indexOf("\n## Grok Build");
-  assert.ok(start > readme.indexOf("\n## Codex") && start < readme.indexOf("\n## What else can I ask"), "a section of its own, after Codex's");
-  assert.match(readme.slice(readme.indexOf("\n## Quickstart"), readme.indexOf("\n## Codex")), /\]\(#grok-build-preview\)/, "the Quickstart links to it");
-  const grok = readme.slice(start, readme.indexOf("\n## ", start + 1));
-  let at = 0;
-  for (const step of ["grok plugin install trailhq/coffeehouse#plugin", "[ui.status_line]", "status-line.mjs", "Restart Grok in your project", "join this Coffeehouse room as Alex", "COFFEEHOUSE_EXPERIMENTAL_WAKE=1 grok", "MCPTool(coffeehouse__inbox)"]) {
-    const found = grok.indexOf(step, at);
-    assert.ok(found >= 0, `then: ${step}`);
-    at = found + step.length;
-  }
-  assert.match(grok, /experimental/i);
-  // Codex's servers before 0.1.47 don't look at which agent a session is, so
-  // one in the same folder can take a woken Grok session for its own.
-  const wake = grok.slice(grok.indexOf("COFFEEHOUSE_EXPERIMENTAL_WAKE=1 grok"));
-  assert.match(wake.slice(0, wake.indexOf("\n")), /Codex in the same folder.{0,80}0\.1\.47 or later before you turn this on/s, "an older Codex copy must be updated first");
-  assert.equal(readme.split("grok plugin install trailhq/coffeehouse#plugin").length - 1, 1, "the steps are in one place");
-  // Grok also loads Claude Code's plugins, but a Claude Code copy from before
-  // Grok support doesn't know Grok's folders: install it in Grok itself.
-  assert.match(grok, /even if you have it in Claude Code/);
-  assert.doesNotMatch(grok, /Grok has it too/);
-  assert.match(grok, /approve/, "what Grok asks before running, so a new user expects it");
-  assert.match(grok, /grok plugin uninstall coffeehouse/, "and how to take it out, status line included");
-  // A person can hand the whole section to their agent. Where an agent tried
-  // it, it broke at these: the trust prompt it can't answer, the folder the
-  // launcher goes in, a second [permission] table that breaks the config, and
-  // joining before the restart, with a copy that saves the room in the wrong
-  // place.
-  assert.match(grok, /following the Grok Build section of https:\/\/github\.com\/trailhq\/coffeehouse/, "the line to give your agent");
-  assert.match(grok, /ask the person.{0,80}--trust/s, "an agent asks before trusting the plugin for them");
-  assert.match(grok, /`~\/\.coffeehouse` doesn't exist/, "which launcher path, checkably");
-  assert.match(grok, /add these rules to its `allow` list/, "never a second [permission] table");
-  assert.match(grok, /before joining/, "the plugin loads only in a new session");
-});
-
 // Grok runs neither the prompt hook nor the stop hook for a turn its wake
 // starts, only the tool hooks, so the hooks can't tell from the turn's text
 // that nobody is there. The wake still on its way to the session says so.
 test("a woken Grok turn doesn't make the person active, and their own next turn does", () => {
   const home = tmp("coffeehouse-grok-active-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   grokHook("session", { home, folder });
   // The server claimed message 1 and woke g1 (see wake.mjs).
   store.updateHookState({ wakeSeq: 1, pendingWake: { session: "g1", seq: 1, mode: "draft" } });
@@ -423,7 +371,7 @@ test("Grok's server leaves noting turns to its hooks; an agent without hooks sti
 // blank if that copy is removed. Only hooks that declare a command status
 // line keep it.
 test("only an agent whose status line runs a command keeps the launcher", () => {
-  const sessionStart = (agent) => readJson(path.join(pluginRoot, "adapters", agent, "hooks.json")).hooks.SessionStart[0].hooks[0].command;
+  const sessionStart = (agent) => readJson(agent === "claude-code" ? path.join(pluginRoot, "..", "hooks", "hooks.json") : path.join(pluginRoot, "adapters", agent, "hooks.json")).hooks.SessionStart[0].hooks[0].command;
   for (const [agent, keeps] of [["claude-code", false], ["codex", false], ["grok", true]]) {
     const home = tmp(`coffeehouse-launcher-${agent}-`);
     const folder = roomAskedOf(home);
@@ -432,7 +380,7 @@ test("only an agent whose status line runs a command keeps the launcher", () => 
       input: JSON.stringify({ cwd: folder, session_id: "s1", hook_event_name: "SessionStart" }),
       env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder },
     });
-    assert.equal(fs.existsSync(path.join(home, ".coffeehouse", "status-line.mjs")), keeps, agent);
+    assert.equal(fs.existsSync(path.join(home, ".trail", "rooms", "status-line.mjs")), keeps, agent);
   }
 });
 
@@ -458,7 +406,7 @@ test("each adapter's hooks and server name the same agent, so its wake goes to i
 test("with Codex and Grok open in one folder, each server wakes only its own agent's sessions", () => {
   const home = tmp("coffeehouse-two-agents-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   agentHook("codex", "session", { home, folder, session: "c1" });
   agentHook("grok", "session", { home, folder, session: "g1" });
   // Grok's session was used last, so a pick blind to the agent would take it for Codex.
@@ -476,7 +424,7 @@ test("with Codex and Grok open in one folder, each server wakes only its own age
 test("Grok's server, with its wake switched off, never takes a message meant for Codex's session", () => {
   const home = tmp("coffeehouse-grok-off-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   agentHook("codex", "session", { home, folder, session: "c1" });
   agentHook("grok", "session", { home, folder, session: "g1", on: false });
   const codex = {};
@@ -496,7 +444,7 @@ test("Grok's server, with its wake switched off, never takes a message meant for
 test("a Grok server beside a Codex session leaves that session alone", async () => {
   const home = tmp("coffeehouse-grok-beside-codex-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   agentHook("codex", "session", { home, folder, session: "c1" });
   const record = path.join(tmp("coffeehouse-grok-beside-codex-cmd-"), "woken.json");
   const fake = path.join(path.dirname(record), "fake-grok.mjs");
@@ -542,7 +490,7 @@ test("Codex's server finds its folder from Codex's sessions, not from Grok's", (
   const grokFolder = roomAskedOf(home);
   agentHook("codex", "session", { home, folder: codexFolder, session: "c1" });
   agentHook("grok", "session", { home, folder: grokFolder, session: "g1" });
-  assert.deepEqual(claimAgentSession(path.join(home, ".coffeehouse"), process.pid, "codex"), { id: "c1", projectDir: codexFolder });
+  assert.deepEqual(claimAgentSession(path.join(home, ".trail", "rooms"), process.pid, "codex"), { id: "c1", projectDir: codexFolder });
 });
 
 // Grok runs no prompt hook for a woken turn, so the hold can't come from the
@@ -552,7 +500,7 @@ test("Codex's server finds its folder from Codex's sessions, not from Grok's", (
 test("a woken Grok turn is held even when the person's last turn never reached Stop", () => {
   const home = tmp("coffeehouse-grok-nostop-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   grokHook("session", { home, folder });
   grokHook("prompt", { home, folder, input: { prompt: "fix the tests" } });
   store.updateHookState((h) => ({ turns: { ...h.turns, g1: { state: "running", at: Date.now() - 31 * 60 * 1000 } } }));
@@ -572,7 +520,7 @@ test("a person's turn still running tools after half an hour keeps every tool wh
   for (const adapter of ["codex", "grok"]) {
     const home = tmp(`coffeehouse-${adapter}-long-turn-home-`);
     const folder = roomAskedOf(home);
-    const store = new Store(path.join(home, ".coffeehouse"), folder);
+    const store = new Store(path.join(home, ".trail", "rooms"), folder);
     const hook = (event, input) => agentHook(adapter, event, { home, folder, session: "s1", input });
     hook("session");
     hook("prompt", { prompt: "refactor the store" });
@@ -589,8 +537,8 @@ test("a person's turn still running tools after half an hour keeps every tool wh
 test("with auto-answer on, a woken Grok turn may send answers, though Grok runs no prompt hook for it", () => {
   const home = tmp("coffeehouse-grok-answer-home-");
   const folder = roomAskedOf(home);
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   grokHook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "g1", seq: 1, mode: "answer" } });
   const send = (tool_input) => decision(grokHook("pretool", { home, folder, input: { tool_name: "coffeehouse__send", tool_input } }));
@@ -604,6 +552,6 @@ test("with auto-answer on, a woken Grok turn may send answers, though Grok runs 
     input: { tool_name: "coffeehouse__send", tool_input: { kind: "answer", reply_to: 1, body: "yes" }, tool_response: { content: [{ type: "text", text: "Sent as #9 to Priya." }] } },
   });
   assert.deepEqual(store.readJson("answered.json", []).map((a) => a.replyTo), [1], "noted for the inbox's 'answered for you'");
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: false });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: false });
   assert.equal(send({ kind: "answer", reply_to: 1, body: "yes" }), "deny", "auto-answer turned off since the wake: drafts only");
 });

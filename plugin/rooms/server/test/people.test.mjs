@@ -28,7 +28,7 @@ const HERE = "http://127.0.0.1:9#r1";
 // only kind of session tools run for anyone in.
 function room({ published = false, agent = false } = {}) {
   const userHome = tmp("coffeehouse-people-home-");
-  const home = agent ? path.join(userHome, ".coffeehouse-agents", "review") : path.join(userHome, ".coffeehouse");
+  const home = agent ? path.join(userHome, ".coffeehouse-agents", "review") : path.join(userHome, ".trail", "rooms");
   const folder = tmp("coffeehouse-people-proj-");
   const store = new Store(home, folder);
   const creds = { relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey() };

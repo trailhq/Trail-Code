@@ -10,6 +10,8 @@
 //   pretool  -> before a tool call, in an agent the server wakes (Codex):
 //               hold a woken turn to Coffeehouse's own tools
 //   end      -> the session ended (Codex): stop waking it
+//   beside   -> print whether Coffeehouse's own plugin is on here too: then
+//               this one's rooms stay off (server/src/beside.mjs)
 //   status   -> print the room's state as JSON, for the status line mod
 //   person NAME -> print what NAME last told the room as JSON, for the room
 //               pane's view of their table

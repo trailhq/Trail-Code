@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { trailOwn } from './trail-own'
 
 import { ONCE, DONT } from '../hooks/one-yes'
 import { ALWAYS_SHARE } from '../hooks/links'
@@ -8,7 +9,7 @@ declare function setTimeout(callback: (value?: unknown) => void, ms: number): un
 // A message to a session someone shared (message_session): when it goes with
 // no question, when the person is asked, and when it is refused.
 
-const TOOL = 'mcp__plugin_coffeehouse_coffeehouse__message_session'
+const TOOL = 'mcp__plugin_trail_coffeehouse__message_session'
 const VISIT = { room: 'r1', host: 'Anay', topic: 'the crash' }
 const CALL = { tool: TOOL, message: 'Which fix did you pick?' }
 
@@ -40,6 +41,8 @@ function engine(on: any, o: Options = {}) {
     return { result: 'Sent.' }
   })
   on('process.run', (_: unknown, e: { argv: readonly string[] }) => {
+    const own = trailOwn(e)
+    if (own) return own
     const say = (out: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(out), stderr: '' } })
     const at = e.argv.findIndex(a => a.endsWith('check-inbox.mjs'))
     const args = e.argv.slice(at + 1).filter(a => !a.startsWith('--'))

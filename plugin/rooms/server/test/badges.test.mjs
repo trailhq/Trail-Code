@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { AGENT_LABEL, AGENT_WORDS, agentName } from "../src/agent.mjs";
 import { PALETTE, badgeOf, colourOf, initialsOf, nameSkeleton } from "../src/badge.mjs";
 import { nameOffers, refusedNameAnswer } from "../src/names.mjs";
-import { nameSkeleton as relaySkeleton } from "../../../relay/src/protocol.js";
+import { nameSkeleton as relaySkeleton } from "../../../../relay/src/protocol.js";
 
 // WCAG relative luminance and contrast against white.
 function contrastWithWhite(hex) {

@@ -175,7 +175,7 @@ test("on a relay that keeps no rooms, nothing can be sent to one or started", as
 // The hook script, as the status line, the room pane and a session run it.
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
 function hook(store, args, input = {}) {
-  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
+  const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: JSON.stringify(input) }).toString() || "{}");
 }
 
@@ -225,7 +225,7 @@ test("after the pane switches room, the next prompt tells the agent the room it'
   const ctx = () => hook(store, ["prompt"], { prompt: "hi" }).hookSpecificOutput?.additionalContext ?? "";
   assert.doesNotMatch(ctx(), /You're in/, "the first prompt only records the room");
   assert.deepEqual(hook(store, ["switch", "pricing"]), { ok: true });
-  assert.match(ctx(), /trail: You're in "pricing" now \(the room changed since your last turn\)/);
+  assert.match(ctx(), /coffeehouse: You're in "pricing" now \(the room changed since your last turn\)/);
   assert.doesNotMatch(ctx(), /You're in "pricing" now/, "said once");
   hook(store, ["switch", "main"]);
   assert.match(ctx(), /You're in "main" now/);
@@ -242,7 +242,7 @@ test("a room archived by someone else: the status says so until the pane moves t
   const st = hook(store, ["status"]);
   assert.equal(st.room, "main");
   assert.equal(st.archivedFrom, "old-idea");
-  assert.match(ctx(), /trail: The room "old-idea" was archived, so you're in main now/);
+  assert.match(ctx(), /coffeehouse: The room "old-idea" was archived, so you're in main now/);
   assert.doesNotMatch(ctx(), /archived/, "said once");
   assert.deepEqual(hook(store, ["switch", "main"]), { ok: true });
   assert.equal(hook(store, ["status"]).archivedFrom, null, "the pane said it and moved the folder");
@@ -254,7 +254,7 @@ test("a room joined with the room tool, then archived: the next prompt still say
   const ctx = () => hook(store, ["prompt"], { prompt: "hi" }).hookSpecificOutput?.additionalContext ?? "";
   ctx(); // told main
   store.setCurrentRoom(RID); // the room tool joins it in the same turn
-  hook(store, ["tool"], { tool_name: "mcp__plugin_coffeehouse_coffeehouse__room" });
+  hook(store, ["tool"], { tool_name: "mcp__plugin_trail_coffeehouse__room" });
   store.saveRooms([], [{ id: RID, name: "launch" }]);
   hook(store, ["switch", "main"]); // the pane said so and moved the folder
   assert.match(ctx(), /The room "launch" was archived, so you're in main now/);
@@ -314,7 +314,7 @@ test("a session's start says which room the folder is in, and where messages go"
 // it. The test harness answers command.register itself, so only this catches it.
 test("no skill has the name of a command that opens the pane", () => {
   const plugin = path.join(path.dirname(HOOK), "..");
-  const skills = fs.readdirSync(path.join(plugin, "skills"));
+  const skills = fs.readdirSync(path.join(plugin, "..", "skills"));
   const source = fs.readFileSync(path.join(plugin, "hooks", "room.tsx"), "utf8");
   const registered = [...source.matchAll(/\$\.command\.register\(\{\s*name:\s*'([^']+)'/g)].map((m) => m[1]);
   assert.deepEqual(registered, ["house"]);

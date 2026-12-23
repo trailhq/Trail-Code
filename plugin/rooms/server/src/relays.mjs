@@ -1,5 +1,5 @@
 // Our hosted relay: where new rooms go unless the person or the repo names another.
-export const BUILT_IN_RELAY = "https://coffeehouse.trailhq.workers.dev";
+export { RELAY as BUILT_IN_RELAY } from "./addresses.mjs";
 
 // Every relay, back to when Coffeehouse was called unpair, answers a route it
 // doesn't have with this. An answer without it came from something else at

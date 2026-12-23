@@ -1,8 +1,10 @@
 // Todos and things that wait on the person from outside Coffeehouse, for the
 // room pane's Todos tab and Decisions: any tool, script or scheduled agent
-// of the person's writes them as JSON files in the feed folder of
-// Coffeehouse's home (~/.coffeehouse/feed/*.json), and the pane reads them.
-// Coffeehouse writes nothing there, fetches nothing and sends nothing for
+// of the person's writes them as JSON files in the feed folder of the rooms'
+// home (~/.trail/rooms/feed/*.json), or of the one Coffeehouse had
+// (~/.coffeehouse/feed), and the pane reads them. That second one is only
+// read: todos read back from a list's database are kept beside, in the first.
+// Nothing here fetches or sends anything for
 // them, but for a list that says where it is kept (`db`, below): what fills the folder is the person's own choice (a todo board, a
 // mail or chat digest), and any number of sources can.
 //
@@ -50,8 +52,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { oldHome } from "./old-home.mjs";
 
 export const FEED_DIR = "feed";
+const NAME = /^[A-Za-z0-9._-]{1,80}\.json$/;
 const MAX_FILES = 8;
 const MAX_BYTES = 512 * 1024;
 const MAX_TODOS = 200;
@@ -190,17 +194,18 @@ function todosFromDocs(docs, me, before) {
 
 // Whether it was written. `at` is when the documents were read. A file that
 // is a link stays one: what it points at is written, whole or not at all.
-export function writeFeedTodos(home, id, docs, at) {
+export function writeFeedTodos(home, id, docs, at, from = oldHome()) {
   if (!/^[A-Za-z0-9._-]{1,80}$/.test(id) || !Array.isArray(docs) || !Number.isFinite(at)) return false;
-  let file;
-  let got;
+  const was = one(home, from, `${id}.json`);
+  if (!was) return false;
+  const { got } = was;
+  let file = path.join(home, FEED_DIR, `${id}.json`);
   try {
-    file = fs.realpathSync(path.join(home, FEED_DIR, `${id}.json`));
-    got = JSON.parse(fs.readFileSync(file, "utf8"));
+    file = fs.realpathSync(file);
   } catch {
-    return false;
+    fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   }
-  const db = dbOf(got?.db);
+  const db = dbOf(got.db);
   // Written since by someone who read the list later.
   if (!db || Math.max(when(got.updatedAt) ?? 0, when(got.todosAt) ?? 0) > at) return false;
   const tmp = `${file}.${process.pid}.tmp`;
@@ -218,16 +223,41 @@ function stamps(got, mtime, decides) {
   return { updatedAt: todos, ...(decides && whole !== null && { decisionsAt: whole }) };
 }
 
-// Every source in the feed folder, by its file's name. Absent or unreadable
-// files are left out; a file that isn't one is not an error.
-export function readFeed(home) {
-  const dir = path.join(home, FEED_DIR);
-  let names;
+function read(dir, name) {
+  const file = path.join(dir, FEED_DIR, name);
   try {
-    names = fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9._-]{1,80}\.json$/.test(n)).sort().slice(0, MAX_FILES * 4);
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size > MAX_BYTES) return null;
+    const got = JSON.parse(fs.readFileSync(file, "utf8"));
+    return got && typeof got === "object" ? { file, got, mtime: st.mtimeMs } : null;
   } catch {
     return null;
   }
+}
+
+// A source as it stands: Coffeehouse's file where there is one, with the todos
+// read back from the list's database since.
+function one(home, from, name) {
+  const own = read(home, name);
+  const old = from && path.resolve(from) !== path.resolve(home) ? read(from, name) : null;
+  if (!old || !own) return old ?? own;
+  const todosAt = when(own.got.todosAt) ?? 0;
+  if (todosAt <= Math.max(when(old.got.updatedAt) ?? old.mtime, when(old.got.todosAt) ?? 0)) return old;
+  return { ...old, got: { ...old.got, todos: own.got.todos, todosAt: own.got.todosAt } };
+}
+
+const namesIn = (dir) => {
+  try {
+    return fs.readdirSync(path.join(dir, FEED_DIR)).filter((n) => NAME.test(n));
+  } catch {
+    return [];
+  }
+};
+
+// Every source, by its file's name. Absent or unreadable files are left out;
+// a file that isn't one is not an error.
+export function readFeed(home, from = oldHome()) {
+  const names = [...new Set([...namesIn(home), ...(from ? namesIn(from) : [])])].sort().slice(0, MAX_FILES * 4);
   const sources = [];
   const todos = [];
   const decisions = [];
@@ -235,23 +265,17 @@ export function readFeed(home) {
   const seenDecisions = new Set();
   for (const name of names) {
     if (sources.length >= MAX_FILES) break;
-    const file = path.join(dir, name);
-    let got;
-    let mtime;
-    try {
-      const st = fs.statSync(file);
-      if (!st.isFile() || st.size > MAX_BYTES) continue;
-      mtime = st.mtimeMs;
-      got = JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch {
-      continue;
-    }
-    if (!got || typeof got !== "object") continue;
+    const was = one(home, from, name);
+    if (!was) continue;
+    const { file, got, mtime } = was;
     const id = name.replace(/\.json$/, "");
     const source = line(got.source, 40) || id;
     const t = (Array.isArray(got.todos) ? got.todos : []).slice(0, MAX_TODOS).map((x) => todoOf(id, source, x)).filter(Boolean);
     const d = (Array.isArray(got.decisions) ? got.decisions : []).slice(0, MAX_DECISIONS).map((x) => decisionOf(id, source, x)).filter(Boolean);
-    sources.push({ id, name: source, ...(https(got.link) && { link: https(got.link) }), ...(Array.isArray(got.todos) && { list: true }), ...(dbOf(got.db) && { db: dbOf(got.db) }), ...stamps(got, mtime, d.length > 0), todos: t.length, decisions: d.length });
+    // Coffeehouse's file is only read, so nothing is told to write a list's
+    // todos there when they are read back from its database.
+    const mine = !dbOf(got.db) || path.dirname(file) === path.join(home, FEED_DIR);
+    sources.push({ id, ...(mine && { file }), name: source, ...(https(got.link) && { link: https(got.link) }), ...(Array.isArray(got.todos) && { list: true }), ...(dbOf(got.db) && { db: dbOf(got.db) }), ...stamps(got, mtime, d.length > 0), todos: t.length, decisions: d.length });
     // An item listed twice is one item.
     todos.push(...t.filter((x) => !seenTodos.has(x.key) && seenTodos.add(x.key)));
     decisions.push(...d.filter((x) => !seenDecisions.has(x.key) && seenDecisions.add(x.key)));

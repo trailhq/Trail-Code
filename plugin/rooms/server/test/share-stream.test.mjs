@@ -121,7 +121,7 @@ function sharing(transcript) {
 }
 
 test("the shared session's transcript is read, cleaned, sent, and the page brought up to date", async () => {
-  const s = sharing(said("user", "before") + said("user", "run it") + call("a", "Bash", { command: "npm test", description: "Run the tests" }) + result("a", "ok 3 tests") + call("b", "mcp__plugin_coffeehouse_coffeehouse__send", { body: "x" }) + said("assistant", "all pass") + turnEnd);
+  const s = sharing(said("user", "before") + said("user", "run it") + call("a", "Bash", { command: "npm test", description: "Run the tests" }) + result("a", "ok 3 tests") + call("b", "mcp__plugin_trail_coffeehouse__send", { body: "x" }) + said("assistant", "all pass") + turnEnd);
   const sent = [];
   let page = null;
   await streamShare({ home: s.home, share: s.share(), store: s.store, send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: T });

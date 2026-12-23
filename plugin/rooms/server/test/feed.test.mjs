@@ -44,7 +44,7 @@ test("each file is a source: its todos and decisions, keyed by the file and the 
     decisions: [{ id: "m-1", title: "Pick a date", text: "Thursday or Monday?", from: "Alex", where: "chat #launch", link: "https://example.com/m/1", at: "2026-12-21T09:12:00Z", todo: "#61", due: "2026-12-22" }],
   });
   const f = readFeed(home);
-  assert.deepEqual(f.sources, [{ id: "board", name: "Todo board", link: "https://example.com/board", list: true, updatedAt: Date.parse("2026-12-21T22:00:00Z"), todos: 2, decisions: 1 }]);
+  assert.deepEqual(f.sources, [{ id: "board", name: "Todo board", link: "https://example.com/board", list: true, updatedAt: Date.parse("2026-12-21T22:00:00Z"), todos: 2, decisions: 1, file: path.join(home, "feed", "board.json") }]);
   assert.deepEqual(f.todos[0], { key: "board:61", source: "Todo board", num: "61", title: "Ship the pane", note: "after review", due: "2026-12-22", priority: 1, status: "review", link: "https://example.com/61", owners: ["Sam"], mine: true, steps: { done: 2, total: 5 }, next: "Try it on a phone", left: ["Try it on a phone", "Ship it"] });
   assert.deepEqual(f.todos[1], { key: "board:No id, keyed by its title", source: "Todo board", title: "No id, keyed by its title", status: "todo", mine: true });
   assert.deepEqual(f.decisions, [{ key: "board:m-1", source: "Todo board", title: "Pick a date", text: "Thursday or Monday?", from: "Alex", where: "chat #launch", link: "https://example.com/m/1", at: Date.parse("2026-12-21T09:12:00Z"), todo: "61", due: "2026-12-22" }]);
@@ -167,7 +167,7 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   fs.mkdirSync(folder, { recursive: true });
   new Store(home, folder).saveRoom({ relayUrl: "https://relay.example", room: "r1", token: "t", key: newKey(), name: "Me", member: "m" });
   const status = () => {
-    const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1" };
+    const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1" };
     return JSON.parse(execFileSync(process.execPath, [HOOK, "status", "--pane"], { env, input: "{}" }).toString());
   };
   assert.equal(status().feed, undefined);

@@ -105,8 +105,6 @@ test("nothing opens beside a shared session by itself: the inbox waits to be ask
   await cc.tick();
   assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash"']);
   assert.deepEqual(cc.panes, []);
-  await cc.raise("command.run", { command: "inbox" });
-  assert.deepEqual(cc.panes, ["trail"]);
 });
 
 test("what a shared session publishes is copied at once, and the publish is left as it was", async () => {

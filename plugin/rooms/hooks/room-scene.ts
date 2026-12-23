@@ -450,11 +450,21 @@ export function sharedSessions(s: Pick<Status, 'sessions'>): SharedSessions | nu
   return shared.length || visiting.length ? { shared, visiting } : null
 }
 
+// The person's lists and what their sessions wait on them for: theirs in any folder.
+function waitsOf(s: Status) {
+  const feed = feedOf(s)
+  return {
+    ...(Array.isArray(s.agentsWaiting) ? { agentsWaiting: agentsWaitingOf(s) } : {}),
+    ...(Array.isArray(s.sessionQuestions) ? { sessionQuestions: sessionQuestionsOf(s) } : {}),
+    ...(feed ? { feed } : {}),
+  }
+}
+
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
   if (!s.inRoom) {
     const houses = otherHouses(s)
-    return { kind: 'outside', ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}) }
+    return { kind: 'outside', ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}), ...waitsOf(s) }
   }
   const [share] = sharedOf(s.share)
   const [visit] = visitOf(s.visit)
@@ -550,9 +560,7 @@ export function roomView(s: Status): RoomView {
     handedOver: handedOverIn(s),
     ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
     ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
-    ...(Array.isArray(s.agentsWaiting) ? { agentsWaiting: agentsWaitingOf(s) } : {}),
-    ...(Array.isArray(s.sessionQuestions) ? { sessionQuestions: sessionQuestionsOf(s) } : {}),
-    ...((f => (f ? { feed: f } : {}))(feedOf(s))),
+    ...waitsOf(s),
     ...(s.rules ? { rules: rulesOf(s) } : {}),
   }
 }

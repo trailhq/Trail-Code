@@ -271,7 +271,7 @@ test("the pane's look step keeps the pick in settings, and the badge draws it", 
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-rapl-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
   const env = { ...process.env, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project };
-  for (const name of ["CLAUDE_PLUGIN_DATA", "CLAUDE_PID", "CLAUDE_CONFIG_DIR", "COFFEEHOUSE_PROJECT_DIR", "UNPAIR_HOME"]) delete env[name];
+  for (const name of ["CLAUDE_PLUGIN_DATA", "CLAUDE_PID", "COFFEEHOUSE_PROJECT_DIR", "UNPAIR_HOME"]) delete env[name];
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { env, encoding: "utf8" }));
   assert.deepEqual(run("look", JSON.stringify(BUN)), { ok: true });
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8")).look, BUN);

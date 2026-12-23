@@ -22,7 +22,7 @@ const DAY = 24 * 60 * 60 * 1000;
 
 function room({ published = false, repo = published, saved = {} } = {}) {
   const userHome = tmp("coffeehouse-mode-home-");
-  const home = path.join(userHome, ".coffeehouse");
+  const home = path.join(userHome, ".trail", "rooms");
   const folder = tmp("coffeehouse-mode-proj-");
   const store = new Store(home, folder);
   const creds = { relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey() };
@@ -418,7 +418,7 @@ test("Clear takes a review of my pull request off For you and its counts, sends 
 });
 
 test("a live share is answered whatever the mode, a visit never is", () => {
-  const home = path.join(tmp("coffeehouse-mode-home-"), ".coffeehouse");
+  const home = path.join(tmp("coffeehouse-mode-home-"), ".trail", "rooms");
   const open = (under, id) => {
     const folder = path.join(home, under, id);
     fs.mkdirSync(folder, { recursive: true });

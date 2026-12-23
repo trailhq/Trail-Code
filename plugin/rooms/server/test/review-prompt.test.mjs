@@ -39,7 +39,7 @@ test("Coffeehouse's own review skill is named last, and is one Claude can start"
   assert.equal(order.length, 3, text);
   assert.equal(order.at(-1), "3. else trail:review-pr.");
   // The skill it names ships with the plugin, and the session can call it.
-  const file = new URL("../../skills/review-pr/SKILL.md", import.meta.url);
+  const file = new URL("../../../skills/review-pr/SKILL.md", import.meta.url);
   const front = fs.readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/)[1];
   assert.match(front, /^name: review-pr$/m);
   assert.doesNotMatch(front, /disable-model-invocation/);

@@ -152,25 +152,21 @@ test("Codex and Grok start their server and each hook through the launcher, neve
   }
 });
 
-// Claude Code's plugin directory refuses a command it can't follow, and it
-// follows a shell script only when the script has no variable of its own and
-// no command substitution; the launcher needs both to find Node. So Claude
-// Code starts node itself. There the hooks module runs the launcher instead
-// (runNode), and the line above the prompt says when there is no Node; the
-// start skill has the steps.
-test("Claude Code starts its server and each hook with node itself, which its plugin directory can follow", () => {
-  const server = readJson(path.join(pluginRoot, "adapters", "claude-code", "mcp.json")).mcpServers.coffeehouse;
-  assert.equal(server.command, "node");
+// Claude Code starts the server and each hook through the launcher, as Trail's
+// own share server is started; the start skill has the steps where there is
+// no Node.
+test("Claude Code starts the server and each hook through the launcher", () => {
+  const trail = path.join(pluginRoot, "..");
+  const server = readJson(path.join(trail, ".claude-plugin", "plugin.json")).mcpServers.coffeehouse;
   // The supervisor, which runs server/dist/server.mjs behind it and moves it
   // to a newer version mid-session (swap.test.mjs).
-  assert.deepEqual(server.args, ["${CLAUDE_PLUGIN_ROOT}/server/dist/supervisor.mjs"]);
-  const hooks = readJson(path.join(pluginRoot, "adapters", "claude-code", "hooks.json")).hooks;
-  for (const [event, groups] of Object.entries(hooks)) {
+  assert.deepEqual([server.command, ...server.args], ["sh", "${CLAUDE_PLUGIN_ROOT}/rooms/scripts/node.sh", "${CLAUDE_PLUGIN_ROOT}/rooms/server/dist/supervisor.mjs"]);
+  for (const [event, groups] of Object.entries(readJson(path.join(trail, "hooks", "hooks.json")).hooks)) {
     for (const hook of groups.flatMap((g) => g.hooks)) {
-      assert.match(hook.command, /^node "\$\{CLAUDE_PLUGIN_ROOT\}\/hooks\/check-inbox\.mjs" \w+ /, event);
+      assert.match(hook.command, /^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/rooms\/scripts\/node\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}\/rooms\/hooks\/check-inbox\.mjs" \w+ /, event);
     }
   }
-  const skill = fs.readFileSync(path.join(pluginRoot, "skills", "start", "SKILL.md"), "utf8");
+  const skill = fs.readFileSync(path.join(pluginRoot, "..", "skills", "start", "SKILL.md"), "utf8");
   assert.match(skill, /If Coffeehouse.s `start` tool is missing/, "the line above the prompt sends a person with no Node here");
   assert.match(skill, /Node 18 or later/);
 });

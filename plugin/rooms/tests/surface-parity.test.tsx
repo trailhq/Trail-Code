@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { trailInbox, trailOwn } from './trail-own'
 
 import type { Status } from '../hooks/room-scene'
 import type { Heard } from '../types'
@@ -172,14 +173,17 @@ const OUTSIDE_SESSIONS = { ...SETUP, sessions: { shared: [SHARE_HERE], visiting:
 async function house($: Kit[0], on: Kit[1], surface: Surface, status: Status, command: string, requestId: string, props: { bodyColumns?: number; placement?: string; scroll?: { offset: number; bodyRows: number } } = {}) {
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
+    const own = trailOwn(e)
+    if (own) return own
     if (e.argv.includes('rooms')) return ran(JSON.stringify((status as { __rooms?: object }).__rooms ?? status))
     if (e.argv.includes('history')) return ran(JSON.stringify({ messages: HISTORY }))
     if (e.argv.some(a => a.startsWith('--house='))) return ran(JSON.stringify({ ...status, ...(status as { __there?: object }).__there, lookingAt: e.argv.find(a => a.startsWith('--house='))!.slice('--house='.length), houses: [{ house: 'work', forMe: 0, ask: null, home: true }] }))
     if (['look', 'switch', 'guide'].some(w => e.argv.includes(w))) return ran(JSON.stringify({ ok: true }))
     return ran(JSON.stringify(status))
   })
+  trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting)
   on('prompt.fill', () => ({ isFilled: true }))
-  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer'].map(n => ({ name: `mcp__plugin_coffeehouse_coffeehouse__${n}` })).concat([{ name: 'mcp__ccd_session_mgmt__list_sessions' }]) }))
+  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer'].map(n => ({ name: `mcp__plugin_trail_coffeehouse__${n}` })).concat([{ name: 'mcp__ccd_session_mgmt__list_sessions' }]) }))
   on('mcp.call', (_, e) => ({ value: { content: [{ type: 'text', text: JSON.stringify(e).includes('list_sessions') ? JSON.stringify([{ sessionId: 'local_s', state: 'working' }, { sessionId: 'local_t', state: 'needs_input' }]) : 'Sent.' }], isError: false } }))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
@@ -284,7 +288,7 @@ const PANES: Pane[] = [
       { screen: 'activity, a reply', status: REPLY, path: [] },
       { screen: 'activity, a reply, original opened', status: REPLY, path: ['original-207'] },
       { screen: 'decisions', status: DECIDING, path: ['tab-decisions'] },
-      { screen: 'decisions, your session open', status: DECIDING, path: ['tab-decisions', 'dc-ag-sess-1-q'] },
+      { screen: 'decisions, your session open', status: DECIDING, path: ['tab-decisions', 'dc-ag-sess-1-now-q'] },
       { screen: 'decisions, changing the draft', status: DECIDING, path: ['tab-decisions', 'dc-seq_207_Prats-q', 'dec-o2'] },
       { screen: 'rules', status: DECIDING, path: ['tab-decisions', 'dec-rules'] },
       { screen: 'answered today', status: DECIDING, path: ['tab-decisions', 'dec-answered'] },

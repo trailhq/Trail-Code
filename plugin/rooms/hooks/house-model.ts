@@ -7,12 +7,13 @@
 // surface; a renderer chooses only its look and where it sits (AGENTS.md,
 // principle 7).
 
-import type { Elements, UiPressArgument } from 'claude-code'
-import type { AgentWaiting, CharacterLook, FaceStyle, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
+import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
+import type { CharacterLook, FaceStyle, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
 import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
 import type { Abilities } from './surface'
+import type { Item } from '../../hooks/asks'
 
 // How long a one-time invite lasts (the relay's policy; the invite's own
 // words say the same).
@@ -169,8 +170,10 @@ export type Actions = {
   decEditDraft: (text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
   decUndo: () => void
-  // Hide one of your own sessions' waits, until it asks again.
-  decHide: (w: AgentWaiting) => void
+  // Hide what one of your own sessions waits on, until it asks again.
+  decHide: (i: Item) => void
+  // A command to paste in a terminal, copied.
+  copyCommand: (text: string) => void
   // Done on a feed's decision, or Hide on its todo (server/src/feed.mjs):
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
@@ -295,6 +298,11 @@ export type HouseData = {
   todoParts?: string[]
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
+  // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
+  items?: Item[]
+  // In a folder in no room, the ways into one: drawn under Rooms, beside
+  // Todos and Decisions.
+  start?: RenderElement
   sessionInfo?: SessionInfo
   notStarted?: Record<string, string>
   boardReads?: BoardReads

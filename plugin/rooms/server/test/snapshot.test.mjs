@@ -216,11 +216,11 @@ test("Coffeehouse's own steps aren't shared: what the room said, and the person'
   const s = buildSnapshot(
     lines(
       { type: "user", message: { content: "fix the parser" } },
-      call("a", "mcp__plugin_coffeehouse_coffeehouse__inbox", { house: "team" }),
+      call("a", "mcp__plugin_trail_coffeehouse__inbox", { house: "team" }),
       result("a", "#12 TELL from Prats: the launch slips to Friday"),
       call("b", "mcp__coffeehouse__history", {}),
       result("b", "#13 ASK from Shrish: can you look at billing?"),
-      call("c", "ToolSearch", { query: "select:mcp__plugin_coffeehouse_coffeehouse__send" }),
+      call("c", "ToolSearch", { query: "select:mcp__plugin_trail_coffeehouse__send" }),
       result("c", "loaded"),
       call("d", "Bash", { command: "cat ~/.coffeehouse/houses/team/room.json" }),
       result("d", '{"room":"abc","token":"t"}'),
@@ -405,7 +405,7 @@ test("the turn that asked to share is left out, unless it also did work", () => 
   const user = (text) => ({ type: "user", message: { content: [{ type: "text", text }] } });
   const said = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
   const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
-  const share = call("s", "mcp__plugin_coffeehouse_coffeehouse__share_session", { topic: "t" });
+  const share = call("s", "mcp__plugin_trail_coffeehouse__share_session", { topic: "t" });
   const asked = buildSnapshot(lines(user("fix it"), said("fixed"), end, user("share this session"), said("Sharing it."), share), { repoDir: "/x/repo" });
   assert.equal(beforeShareTurn(asked), 2);
   assert.deepEqual(firstEntries(asked, beforeShareTurn(asked)).entries.map((e) => e.text), ["fix it", "fixed"]);

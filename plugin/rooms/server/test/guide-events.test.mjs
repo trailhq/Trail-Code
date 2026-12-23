@@ -16,7 +16,7 @@ import { newKey } from "../src/crypto.mjs";
 import { GUIDE_EVENTS, MAX_QUEUED, guideEvent, queueGuideEvent, takeGuideEvents } from "../src/guide-events.mjs";
 import { RelayConnection } from "../src/relay-client.mjs";
 import { Store } from "../src/store.mjs";
-import { GUIDE_EVENTS as RELAY_GUIDE_EVENTS } from "../../../relay/src/protocol.js";
+import { GUIDE_EVENTS as RELAY_GUIDE_EVENTS } from "../../../../relay/src/protocol.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-guide-test-"));
@@ -118,7 +118,7 @@ test("the pane's guide step queues a moment in this folder's state, and refuses 
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-guide-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
   const env = { ...process.env, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project };
-  for (const name of ["CLAUDE_PLUGIN_DATA", "CLAUDE_PID", "CLAUDE_CONFIG_DIR", "COFFEEHOUSE_PROJECT_DIR", "UNPAIR_HOME"]) delete env[name];
+  for (const name of ["CLAUDE_PLUGIN_DATA", "CLAUDE_PID", "COFFEEHOUSE_PROJECT_DIR", "UNPAIR_HOME"]) delete env[name];
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { env, encoding: "utf8" }));
   assert.deepEqual(run("guide", "guide_open", "button"), { ok: true });
   assert.deepEqual(run("guide", "guide_nudge_click", "reviews"), { ok: true });
