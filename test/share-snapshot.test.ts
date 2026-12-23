@@ -531,20 +531,23 @@ test("a step nobody ran says so, and nothing on it reads as done", () => {
       refused("c", "no", "user-rejected"),
       call("d", "Bash", { command: "npm test" }),
       refused("d", "2 tests failed"),
+      call("e", "Read", { file_path: "/x/repo/.env" }),
+      refused("e", "no", "user-rejected"),
     ),
     { repoDir: "/x/repo" },
   );
   assert.deepEqual(s.entries.map((e) => [e.refused, e.input?.description ?? e.input?.command]), [
-    [true, "Not run: Push the branch"],
-    [true, "Not run: Write src/a.ts. This session now makes changes without asking its owner, so visitors can't make any"],
-    [true, "Not run: publish files"],
+    [true, "Push the branch"],
+    [true, "write src/a.ts. This session now makes changes without asking its owner, so visitors can't make any"],
+    [true, "publish files"],
     [undefined, "npm test"],
+    [true, "read .env"],
   ]);
   for (const e of s.entries.slice(0, 3)) assert.deepEqual([Object.keys(e.input!), e.result, e.artifact], [["description"], undefined, undefined]);
   assert.equal(s.entries[3]!.error, true, "one that ran and failed still did run");
   const [turn] = story(s.entries);
-  assert.deepEqual((turn!.parts[0] as any).rows.map((r: any) => [r.step.slice(0, 8), r.refused, r.command]), [["Not run:", true, undefined], ["Not run:", true, undefined], ["Not run:", true, undefined], ["Ran npm ", undefined, "npm test"]]);
-  assert.match(pageHtml(s, { name: "Anay", title: "x" }), /Worked through 1 step, 3 steps not run/);
+  assert.deepEqual((turn!.parts[0] as any).rows.map((r: any) => [r.step.slice(0, 8), r.refused, r.command]), [["Not run:", true, undefined], ["Not run:", true, undefined], ["Not run:", true, undefined], ["Ran npm ", undefined, "npm test"], ["Not run:", true, undefined]]);
+  assert.match(pageHtml(s, { name: "Anay", title: "x" }), /Worked through 1 step, 4 steps not run/);
 });
 
 test("the title is the session's own, the one its person gave it first, else the topic", () => {

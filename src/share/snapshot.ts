@@ -200,10 +200,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     waiting.delete(b.tool_use_id);
     if (entry && wasRefused(o, b)) {
       const input = entry.input ?? {};
-      const what = input.description ?? (input.file_path ?? input.notebook_path ? `${entry.tool} ${input.file_path ?? input.notebook_path}` : null) ?? input.command?.split('\n')[0] ?? entry.tool!.split('__').pop()!.replace(/_/g, ' ');
+      const what = input.description ?? (input.file_path ?? input.notebook_path ? `${entry.tool === 'Read' ? 'read' : entry.tool === 'Write' ? 'write' : 'edit'} ${input.file_path ?? input.notebook_path}` : null) ?? input.command?.split('\n')[0] ?? entry.tool!.split('__').pop()!.replace(/_/g, ' ');
       const why = WHY_NOT.exec(outputOf(b.content) ?? '')?.[1];
-      // Said in its description, which any page shows, with nothing left that reads as done.
-      entry.input = { description: `Not run: ${what.slice(0, 60)}${why ? `. ${why[0]!.toUpperCase()}${why.slice(1)}` : ''}` };
+      // What it was going to do, and why not: the page says it wasn't allowed. Nothing is left that reads as done.
+      entry.input = { description: `${what.slice(0, 60)}${why ? `. ${why[0]!.toUpperCase()}${why.slice(1)}` : ''}` };
       entry.refused = true;
       return;
     }

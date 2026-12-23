@@ -88,6 +88,7 @@ export function stepName(e: Entry): string {
     const v = e.input?.[k];
     return typeof v === "string" && v.trim() ? v.trim().split("\n")[0].slice(0, 160) : null;
   };
+  if (e.refused) return `Not run: ${given("description") ?? tool}`;
   const skill = given("skill");
   const file = given("file_path") ?? given("notebook_path");
   if (file && DID[tool]) return `${DID[tool]} ${file}`;

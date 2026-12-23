@@ -171,7 +171,7 @@ export function lineUnsent(home: string, room: string, { to, body }: Line): void
 /** A visitor's turn waits for the person to say whether they may make changes: what the share is told. */
 export function noteAsk(home: string, room: string, from: string, now = Date.now()): boolean {
   if (!shareOf(home, room)) return false;
-  updateShare(home, room, (s) => ({ ...s, wait: { text: `Waiting for ${s.name} to say whether ${from} can make changes.`, at: now } }));
+  updateShare(home, room, (s) => ({ ...s, wait: { text: `Waiting for ${s.name} to let ${from} make changes`, at: now } }));
   return true;
 }
 

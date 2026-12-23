@@ -150,7 +150,7 @@ const [NO, YES] = QUESTION.options as [string, string];
 
 test("the first tool a visitor's turn needs asks the person once, and a yes lasts for the share", async () => {
   const { cc, share } = await visited({ way: "undecided", rules: { Read: "allow", Edit: "ask" } });
-  cc.answer = () => (assert.equal(share.record().wait?.text, "Waiting for Anay to say whether Bea can make changes."), YES);
+  cc.answer = () => (assert.equal(share.record().wait?.text, "Waiting for Anay to let Bea make changes"), YES);
   assert.equal((await cc.call("Read", { file_path: "a.ts" })).result, "ok");
   assert.equal((await cc.call("Edit", { file_path: "a.ts" })).result, "ok");
   await cc.end();
