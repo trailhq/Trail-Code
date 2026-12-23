@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { codeLookup, newCode, openInvite, parseCode, sealInvite } from "../src/codes.mjs";
+import { inviteIn } from "../src/invite.mjs";
 
 const FORMAT = /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/;
 const INVITE = { relayUrl: "https://relay.example.com", room: "a".repeat(24), token: "t".repeat(43), key: "k".repeat(43) };
@@ -77,6 +78,26 @@ test("a join link's fragment names the relay when it isn't the built-in one", ()
   assert.deepEqual(parseCode("localhost:53157/K7QM-4XPA-9RTW-HD3F"), { code: "K7QM-4XPA-9RTW-HD3F", relayUrl: "http://localhost:53157" });
   assert.deepEqual(parseCode("127.0.0.1:8787/K7QM-4XPA-9RTW-HD3F"), { code: "K7QM-4XPA-9RTW-HD3F", relayUrl: "http://127.0.0.1:8787" });
   assert.deepEqual(parseCode("relay.example.com/K7QM-4XPA-9RTW-HD3F"), { code: "K7QM-4XPA-9RTW-HD3F", relayUrl: "https://relay.example.com" });
+});
+
+test("parseCode takes an invite however it was sent: Trail's command, Coffeehouse's from before, either's slash command, a link in its message", () => {
+  const code = "K7QM-4XPA-9RTW-HD3F";
+  for (const said of [
+    `npx @trailhq/trail-code join ${code}`,
+    `npx -y @trailhq/trail-code@latest join ${code}`,
+    `trail join ${code}`,
+    `Join Infra team so our Claude Code sessions can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join ${code}`,
+    `npx @trailhq/coffeehouse join ${code}`,
+    `Join my coffeehouse so our agents can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join ${code}`,
+    `/trail:join ${code} Sam`,
+    `/coffeehouse:join ${code} Your Name`,
+    `\`npx @trailhq/coffeehouse join ${code}\``,
+    `Join my coffeehouse so our Claude Code sessions can share notes as we work. Open this link to take your seat.\nhttps://coffeehouse.trailhq.com/join#${code}\nIt's just for you: it works once, within 12 hours.`,
+  ]) assert.deepEqual(parseCode(said), { code, relayUrl: null }, said);
+  assert.deepEqual(parseCode(`npx @trailhq/trail-code join http://localhost:8787/${code}`), { code, relayUrl: "http://localhost:8787" });
+  for (const said of ["npx @trailhq/trail-code join up1.abc_-9", "In Claude Code, run /coffeehouse:join followed by this invite:\nup1.abc_-9"]) assert.equal(inviteIn(said), "up1.abc_-9");
+  assert.equal(parseCode("npx @trailhq/trail-code join our-room"), null);
+  assert.equal(parseCode(`npx some-other-package join ${code}`), null);
 });
 
 test("opening with another code throws", async () => {

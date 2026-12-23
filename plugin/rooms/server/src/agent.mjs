@@ -176,8 +176,8 @@ export function installText(repository) {
 // they started, then the invite (and, with no invite link, the install
 // command a teammate without Coffeehouse needs).
 export function startedReply(youreIn, message, { isPrivate, install = null }) {
-  // A link, or the npx join, which installs Coffeehouse itself: the whole
-  // message to paste, with no install command to go with it.
+  // A link, or the npx join, which installs Trail itself: the whole message
+  // to paste, with no install command to go with it.
   const isLink = isWholeInvite(message);
   return [
     "The coffeehouse is started. Show the user only what is below, as it is, each command or invite in its own code block. Nothing added: no other rooms or coffeehouses, no messages waiting.",
@@ -196,33 +196,19 @@ export function startedReply(youreIn, message, { isPrivate, install = null }) {
 }
 
 // The tool reply around an invite, short enough to scan: what was done, the
-// join command in a code block (the desktop app gives it a copy button, a
-// terminal sets it apart), the install command in another for a teammate
-// who doesn't have Coffeehouse, and one line of caveat. The commands are the
-// last line of each message; neither has backticks, so a fence can't break.
+// invite whole in a code block (the desktop app gives it a copy button, a
+// terminal sets it apart), and one line of caveat. It has no backticks, so a
+// fence can't break. A full invite, from a relay that keeps no codes, is
+// handed here as a /trail:join line, which is no use to someone without
+// Trail: it goes out as the join command too, which installs Trail itself.
+// So `install`, which invitation.mjs still gives, has nothing to add.
 export function inviteReply(lead, install, message, caveat = "Send it by DM: anyone with it can read the coffeehouse.") {
-  const last = (text) => String(text).trim().split("\n").filter((l) => !/^It's just for you/.test(l)).at(-1);
-  // An npx join goes as the whole message, ready to paste: it installs
-  // Coffeehouse itself, so no install command.
-  if (isWholeInvite(message)) {
-    return [
-      `${lead} Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.`,
-      "",
-      "```text",
-      String(message).trim(),
-      "```",
-      caveat,
-    ].join("\n");
-  }
+  const full = /^\/trail:join (up1\.\S+)/.exec(String(message).trim())?.[1];
   return [
-    `${lead} Show the user only what is below, as it is: the join command in a code block, the install command in a code block under its label, and the one line after. No paragraphs, nothing added.`,
+    `${lead} Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.`,
     "",
     "```text",
-    last(message),
-    "```",
-    "If they don't have Coffeehouse:",
-    "```text",
-    last(install),
+    full ? inviteText(full) : String(message).trim(),
     "```",
     caveat,
   ].join("\n");
@@ -243,15 +229,14 @@ export function placeholderNameAnswer(name) {
   return `"${String(name).trim()}" is the placeholder from the invite text, not a name, so nothing was joined or started. Ask the user "What name do you want to join with?", then call this again with it.`;
 }
 
-// The command that installs Coffeehouse where it's missing and joins, in one
-// step: what an invite with a code carries.
-export const JOIN_COMMAND = "npx @trailhq/coffeehouse join";
+// The command that installs Trail where it's missing and joins, in one step:
+// what every invite carries (src/join.ts runs it).
+export const JOIN_COMMAND = "npx @trailhq/trail-code join";
 
-// Whether an invite is the whole message to paste (an npx join, or a link to
-// the site's /join page from plugins before it), with no install command to
-// go with it.
+// Whether an invite is the whole message to paste: the join command, or from
+// before rooms came to Trail, Coffeehouse's or a link to its /join page.
 export function isWholeInvite(message) {
-  return /^(https?:\/\/\S+|npx @trailhq\/coffeehouse join \S+)$/m.test(String(message));
+  return /^(https?:\/\/\S+|npx @trailhq\/(?:trail-code|coffeehouse) join \S+)$/m.test(String(message));
 }
 
 // Whose an invite says will talk: the sender's own agent where the room has
@@ -265,24 +250,17 @@ function invitedToTalk(agent) {
   return `${agent === "Claude" ? "Claude Code" : agent} sessions`;
 }
 
-// With a code, the invite is the npx join: a teammate pastes it into any
-// agent, with or without Coffeehouse, or runs it in a terminal, and it
-// installs Coffeehouse if it's missing, then joins. A link (`link`) is no
-// longer sent: an agent without Coffeehouse can't read the code after its #.
-// It names the coffeehouse where it has a name (`house`, already cleaned by
-// the caller) and the agent it is sent from (`agent`, see invitedToTalk),
-// and is two lines: what to do, and the command. That a one-time invite
-// works once, within 12 hours, is said to the person who sends it (the
-// caveat under the invite), not in the message.
+// The invite a teammate is sent: what to do, and the join command, which
+// they paste into Claude Code or run in a terminal, with or without Trail. It
+// carries the short code, else the full invite. A link is no longer sent: an
+// agent without Trail can't read the code after its #. It names the room
+// where it has a name (`house`, already cleaned by the caller; the room pane
+// knows "my Trail room" is none) and the agent it is sent from (`agent`, see
+// invitedToTalk). That a one-time invite works once, within 12 hours, is said
+// to the person who sends it (the caveat under the invite), not in the message.
 export function inviteText(invite, { code = null, house = "", agent = null } = {}) {
-  if (code) {
-    return [
-      `Join ${String(house).trim() || "my coffeehouse"} so our ${invitedToTalk(agent)} can talk. Paste this into Claude Code or Codex, or run it in a terminal:`,
-      `${JOIN_COMMAND} ${code}`,
-    ].join("\n");
-  }
   return [
-    "Join my coffeehouse so our Claude Code sessions can share notes as we work. In Claude Code, run /trail:join followed by this invite:",
-    invite,
+    `Join ${String(house).trim() || "my Trail room"} so our ${invitedToTalk(agent)} can talk. Paste this into Claude Code, or run it in a terminal:`,
+    `${JOIN_COMMAND} ${code ?? invite}`,
   ].join("\n");
 }

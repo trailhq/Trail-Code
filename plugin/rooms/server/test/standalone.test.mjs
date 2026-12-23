@@ -55,15 +55,13 @@ test("a sender's client is kept only as plain short text", () => {
   assert.equal(plainClient(null), null);
 });
 
-test("the invite a teammate receives works for any agent, and leaves the install steps to their own message", () => {
-  const invite = "up1.abcdefghijklmnopqrstuvwxyz";
-  const plain = inviteText(invite, { repository: null });
-  assert.ok(plain.includes(invite));
-  assert.doesNotMatch(plain, /Claudes|Load the Coffeehouse plugin/);
-  assert.match(plain, /Claude Code/);
-  assert.match(plain, /\/trail:join/);
-  for (const text of [plain, inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" })]) assert.doesNotMatch(text, /coding agent|another agent/i, "the invite names Claude Code, not agents in general");
-  assert.doesNotMatch(plain, /Install|#quickstart/, "installing is the other message");
+test("a full invite goes in the same command as a code, and names Trail, not Coffeehouse", () => {
+  const plain = inviteText("up1.abcdefghijklmnopqrstuvwxyz");
+  assert.equal(plain, "Join my Trail room so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join up1.abcdefghijklmnopqrstuvwxyz");
+  for (const text of [plain, inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" })]) {
+    assert.doesNotMatch(text, /coding agent|another agent/i, "the invite names Claude Code, not agents in general");
+    assert.doesNotMatch(text, /coffeehouse|Install|#quickstart/i, "installing is the command's to do");
+  }
 });
 
 test("the install message gives Claude Code's two commands and says to reload, not restart, from the package's own repository", async () => {
@@ -233,44 +231,38 @@ test("inviteText with a code shows the code and no up1", () => {
   assert.match(text, /K7QM-4XPA-9RTW-HD3F/);
   assert.doesNotMatch(text, /up1\./);
   // The command a teammate runs is a line of its own, ready to paste: the npx
-  // join, which installs Coffeehouse where it's missing.
-  assert.ok(text.split("\n").includes("npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F"), text);
+  // join, which installs Trail where it's missing.
+  assert.ok(text.split("\n").includes("npx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F"), text);
   assert.doesNotMatch(text, /or later/);
 });
 
-test("inviteReply is short enough to scan: the npx join sent whole, one caveat; a long invite with the install command under its label", async () => {
-  const { inviteReply, installText } = await import("../src/agent.mjs");
-  const install = installText("https://github.com/acme/coffeehouse");
-  const message = inviteText(null, { repository: null, code: "K7QM-4XPA-9RTW-HD3F", oneTime: true });
-  const reply = inviteReply("Coffeehouse started.", install, message);
+test("inviteReply is short enough to scan: the join command sent whole, one caveat, and the same for a full invite", async () => {
+  const { inviteReply, isWholeInvite } = await import("../src/agent.mjs");
+  const message = inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" });
+  const reply = inviteReply("Coffeehouse started.", "", message);
   const [lead, blank, ...shown] = reply.split("\n");
   assert.match(lead, /^Coffeehouse started\. Show the user only what is below/);
   assert.equal(blank, "");
-  // The npx join installs Coffeehouse itself, so it goes whole, with no
-  // install command beside it.
+  // The npx join installs Trail itself, so it goes whole, with no install
+  // command beside it.
   assert.deepEqual(shown, ["```text", ...message.split("\n"), "```", "Send it by DM: anyone with it can read the coffeehouse."]);
-  assert.match(inviteReply("x", install, message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
-  // A long invite (a relay without short codes) still needs the plugin, so
-  // its install command goes under it.
-  const long = inviteReply("x", install, "/trail:join up1.abc Your Name").split("\n").slice(2);
-  assert.deepEqual(long, [
-    "```text",
-    "/trail:join up1.abc Your Name",
-    "```",
-    "If they don't have Coffeehouse:",
-    "```text",
-    "claude plugin marketplace add acme/coffeehouse && claude plugin install coffeehouse@coffeehouse",
-    "```",
-    "Send it by DM: anyone with it can read the coffeehouse.",
-  ]);
+  assert.match(inviteReply("x", "", message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
+  // A relay without short codes: the full invite, which invitation() gives as
+  // a /trail:join line, goes in the same command, for a teammate without Trail.
+  const long = inviteReply("x", "", "/trail:join up1.abc Your Name").split("\n").slice(3, -2);
+  assert.deepEqual(long, inviteText("up1.abc").split("\n"));
+  assert.equal(long.at(-1), "npx @trailhq/trail-code join up1.abc");
+  assert.equal(isWholeInvite(long.join("\n")), true);
+  // Invites sent before rooms came to Trail are still whole ones.
+  for (const old of ["npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F", "https://coffeehouse.trailhq.com/join#K7QM-4XPA-9RTW-HD3F"]) assert.equal(isWholeInvite(old), true, old);
 });
 
 test("an invite names the coffeehouse where it has a name, and is two lines", () => {
   const text = inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F", house: "Infra team" });
-  assert.equal(text, "Join Infra team so our agents can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F");
+  assert.equal(text, "Join Infra team so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F");
   // That it works once is said to the sender, under the invite, not in it.
   assert.doesNotMatch(text, /works once/);
-  assert.match(inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" }), /^Join my coffeehouse so our agents can talk\./);
+  assert.match(inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" }), /^Join my Trail room so our agents can talk\./);
 });
 
 test("an invite names the agent it is sent from, and says agents where that agent has no name", () => {
@@ -289,7 +281,7 @@ test("an invite names the agent it is sent from, and says agents where that agen
   // there too.
   assert.equal(
     inviteText(null, { code, house: "Infra team", agent: "Codex" }),
-    "Join Infra team so our Codex sessions can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F",
+    "Join Infra team so our Codex sessions can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F",
   );
 });
 
@@ -416,7 +408,7 @@ test("an invite is the npx join, sent whole; on a team's own relay its code name
   assert.equal(relayPrefix(builtIn, builtIn), "");
   assert.equal(relayPrefix("https://relay.example.com/", builtIn), "relay.example.com/");
   assert.equal(relayPrefix("http://localhost:8787", builtIn), "http://localhost:8787/");
-  assert.match(inviteText(null, { code: `relay.example.com/${code}` }), /\nnpx @trailhq\/coffeehouse join relay\.example\.com\/K7QM-4XPA-9RTW-HD3F\n?/);
+  assert.match(inviteText(null, { code: `relay.example.com/${code}` }), /\nnpx @trailhq\/trail-code join relay\.example\.com\/K7QM-4XPA-9RTW-HD3F\n?/);
   // The invite is the npx join, sent whole in one code block, which is also
   // what the room pane's Copy invite copies (plugin/tests/room.test.tsx).
   const text = inviteText(null, { code });
@@ -428,7 +420,7 @@ test("an invite is the npx join, sent whole; on a team's own relay its code name
   // The room pane's tests (plugin/tests/room.test.tsx, NPX_INVITE and
   // npxSaid) copy these two strings, since they can't import this code.
   // Change them there too.
-  assert.equal(text, "Join my coffeehouse so our agents can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F");
+  assert.equal(text, "Join my Trail room so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F");
   assert.equal(
     inviteReply("Here is the invite for a teammate.", install, text),
     "Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n```text\n" + text + "\n```\nSend it by DM: anyone with it can read the coffeehouse.",
