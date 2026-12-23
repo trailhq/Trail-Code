@@ -5,13 +5,15 @@
 //
 // What's sent is { minutes, inRoom } and nothing else: no room, name, repo,
 // branch, link or title, and no credential. A person who opted out of the
-// usage counts (COFFEEHOUSE_NO_COUNT=1, or "usageCounts": false) sends
-// nothing. It goes to the relay of the room this folder is in. Outside a
+// usage counts (see countsOff) sends nothing. It goes to the relay of the room this folder is in. Outside a
 // room, only to a relay the person already uses: COFFEEHOUSE_RELAY_URL, else
 // the relay of a room they saved in another folder (the latest saved), else
 // nowhere. Never to the built-in relay they didn't choose, and never to a
 // relay a repo's file names.
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { relayUrlOrNull } from "./invite.mjs";
 import { savedRelays, settings } from "./store.mjs";
 
@@ -20,14 +22,28 @@ import { savedRelays, settings } from "./store.mjs";
 // session open longer reports a week.
 export const MAX_PR_MINUTES = 7 * 24 * 60;
 
-// Whether the person opted out of the relay's usage counts.
-export function countsOff(home, env = process.env) {
+// Whether the person opted out of the relay's usage counts: here
+// (COFFEEHOUSE_NO_COUNT=1, or "usageCounts": false), or of any (DO_NOT_TRACK),
+// or of Trail's own (`trail telemetry disable`, or its box in `trail init`),
+// which src/telemetry/ reads the same way.
+export function countsOff(home, env = process.env, userHome = os.homedir()) {
   if (env.COFFEEHOUSE_NO_COUNT === "1") return true;
+  if (env.DO_NOT_TRACK && env.DO_NOT_TRACK !== "0") return true;
+  if (trailTelemetryOff(userHome)) return true;
   try {
     return settings(home).usageCounts === false;
   } catch {
     // A settings file that can't be read can't say yes: count nothing.
     return true;
+  }
+}
+
+function trailTelemetryOff(userHome) {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(userHome, ".graft", "telemetry.json"), "utf8"))?.enabled === false;
+  } catch {
+    // Never chosen.
+    return false;
   }
 }
 

@@ -11,6 +11,25 @@ const home = (settings) => {
   return dir;
 };
 
+// Trail's telemetry setting is read from the home folder: not this machine's.
+process.env.HOME = process.env.USERPROFILE = home();
+
+test("DO_NOT_TRACK opts out, and so does turning off Trail's telemetry", () => {
+  const user = home();
+  const says = (state) => {
+    fs.mkdirSync(path.join(user, ".graft"), { recursive: true });
+    fs.writeFileSync(path.join(user, ".graft", "telemetry.json"), state);
+    return countsOff(home(), {}, user);
+  };
+  assert.equal(countsOff(home(), { DO_NOT_TRACK: "1" }, user), true);
+  assert.equal(countsOff(home(), { DO_NOT_TRACK: "0" }, user), false);
+  assert.equal(countsOff(home(), { DO_NOT_TRACK: "" }, user), false);
+  assert.equal(says('{"installId":"x"}'), false);
+  assert.equal(says('{"installId":"x","enabled":true}'), false);
+  assert.equal(says('{"installId":"x","enabled":false}'), true);
+  assert.equal(prReport({ minutes: 5, room: { relayUrl: "https://relay.example" }, home: home(), env: { DO_NOT_TRACK: "1" } }), null);
+});
+
 test("an opted-out person sends nothing, by setting or environment, and an unreadable setting counts as out", () => {
   assert.equal(countsOff(home(), {}), false);
   assert.equal(countsOff(home({ usageCounts: false }), {}), true);
