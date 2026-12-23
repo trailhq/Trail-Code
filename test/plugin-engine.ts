@@ -19,9 +19,7 @@ export const SESSION = "s-anay";
 const PID = 4242;
 
 const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")), "register.mjs");
-buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.tsx")], bundle: true, format: "esm", outfile: built, jsxFactory: "h", jsxFragment: "Fragment", external: ["claude-code"], tsconfigRaw: "{}" });
-type El = { type: string; props: Record<string, any>; children: any[] };
-(globalThis as any).h = (type: string, props: any, ...children: any[]): El => ({ type, props: props ?? {}, children: children.flat(9).filter((c) => c || c === 0) });
+buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.ts")], bundle: true, format: "esm", outfile: built, external: ["claude-code"], tsconfigRaw: "{}" });
 const { register } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
@@ -33,13 +31,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   const home = path.join(root, "live-shares");
   const cc = {
     root, home, mode: mode as string | undefined, id, box: "", rules,
-    ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], copied: [] as string[], logs: [] as string[],
+    ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], logs: [] as string[],
     /** Script calls that fail, and what else fails. */
-    broken: new Set<string>(), checkFails: false, drop: null as string | null, onScript: (_: string) => {},
+    broken: new Set<string>(), checkFails: false, drop: null as string | null,
+    /** What the person was asked, and what they answer: a label, or null to put the question away. */
+    asked: [] as { question: string; options: string[] }[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
   const timers: { ms: number; fn: () => any }[] = [];
-  const panes: any[] = [];
   register((event: string, a: any, b?: any) => {
     const entry: Entry = b ? { event, match: a, hook: b } : { event, match: {}, hook: a };
     entries.push(entry);
@@ -62,7 +61,9 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     state: { get: async () => ({ value: cc.mode, version: 1 }) },
     tool: {
+      register: async (spec: any) => (cc.tools.push(spec), { tool: `mcp__trail__${spec.name}` }),
       check: async ({ tool }: any) => {
+        cc.checked.push(tool);
         if (cc.checkFails) throw new Error("no answer");
         return { decision: cc.rules[tool] ?? "ask" };
       },
@@ -72,12 +73,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       submit: async ({ text }: any) => (cc.drop ? { drop: cc.drop } : (cc.submitted.push(text), { text })),
     },
     ui: {
-      toast: (t: string) => cc.toasts.push(t), log: (t: string) => cc.logs.push(t), invalidate: () => {},
-      open: async (p: any) => (panes.push(p), { isPlaced: true }), panes: async () => panes,
-      copy: async ({ text }: any) => (cc.copied.push(text), { isCopied: true }),
-      resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }),
+      toast: (t: string) => cc.toasts.push(t), log: (t: string) => cc.logs.push(t), 
+      ask: async (question: string, { options }: any) => {
+        cc.asked.push({ question, options });
+        const said = await cc.answer(question);
+        if (said === null) throw new Error("dismissed");
+        return said;
+      },
     },
-    command: { register: async () => ({}) },
     clock: { every: (ms: number, fn: () => any) => timers.push({ ms, fn }) },
   };
   /** Raises an event; `beneath` is Claude Code's own answer. */
@@ -119,14 +122,6 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     async tick() {
       for (const t of timers) await t.fn();
     },
-    async pane(): Promise<El> {
-      return raise("ui.render", { component: "Pane", requestId: "trail-shares", surface: "terminal" });
-    },
-    async press(label: string, nth = 0) {
-      const all = find(await api.pane(), "Button").filter((b) => b.props.label === label);
-      if (!all[nth]) throw new Error(`no button ${label}`);
-      await all[nth].props.onPress({ surface: "terminal" });
-    },
     /** A share of this session, with a visitor who can write. */
     share({ session = SESSION, topic = "the crash", ...more }: any = {}) {
       const folder = path.join(home, "share-the-crash-abc123");
@@ -143,9 +138,3 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   });
   return api;
 }
-
-export function find(at: any, type: string): El[] {
-  if (!at || typeof at !== "object") return [];
-  return [...(at.type === type ? [at] : []), ...(at.children ?? []).flatMap((c: any) => find(c, type))];
-}
-export const words = (at: any): string => (typeof at === "object" ? (at.props?.label ? `[${at.props.label}]` : (at.children ?? []).map(words).join(" ")) : String(at ?? ""));

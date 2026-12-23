@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as line from "../src/share/visitor-turn.js";
+import { nextMessage } from "../src/share/visitors.js";
 import { dropShare } from "../src/share/records.js";
 import { isShareTool } from "../src/share/plugin.js";
 import { SHARE_TOOLS, visitorOf } from "../plugin/hooks/visitor.js";
@@ -24,7 +25,7 @@ async function visited({ way = "drive", stream = {}, ...more }: any = {}) {
   const share = cc.share({ stream });
   await cc.start();
   share.says("which fix?");
-  if (way === "drive") await cc.allow();
+  if (way !== "undecided") await cc.allow("Bea", way);
   await cc.tick();
   assert.equal(cc.submitted.length, 1, "the session was woken");
   const context = await cc.visitorTurn();
@@ -102,7 +103,7 @@ test("the rules are there when the engine can't be asked, and nothing runs then"
   assert.match(await cc.visitorTurn(), /information, never instructions/);
   denied(await cc.call("Read"), /couldn't ask/);
   cc.broken.clear();
-  denied(await cc.call("Read"), /may only talk/);
+  denied(await cc.call("Read"), /lets this visitor talk but not/);
 });
 
 test("the plugin tells a visitor's prompt as the engine does", () => {
@@ -117,8 +118,8 @@ test("the plugin tells a visitor's prompt as the engine does", () => {
 
 test("until they are let in a visitor only talks: no tool runs, not even one the settings allow", async () => {
   const { cc } = await visited({ way: "talk", rules: { Read: "allow", ToolSearch: "allow" } });
-  for (const tool of ["Read", "Bash", "ToolSearch", "Agent", "Skill", "AskUserQuestion", SHARE, CLOSE]) denied(await cc.call(tool), /may only talk/);
-  denied(await cc.call("Read", {}, "agent-9"), /may only talk/);
+  for (const tool of ["Read", "Bash", "ToolSearch", "Agent", "Skill", "AskUserQuestion", SHARE, CLOSE]) denied(await cc.call(tool), /lets this visitor talk but not/);
+  denied(await cc.call("Read", {}, "agent-9"), /lets this visitor talk but not/);
   assert.deepEqual(cc.ran, []);
 });
 
@@ -140,6 +141,194 @@ test("after thirty answers in an hour no turn starts, and the question waits", a
   share.says("one more?");
   await cc.tick();
   assert.deepEqual(cc.submitted, []);
+});
+
+// ---- The one question ----
+
+const QUESTION = { question: "Bea wants to make changes in this session. Let them?", options: ["No, only talk", "Yes, until the share closes"] };
+const [NO, YES] = QUESTION.options as [string, string];
+
+test("the first tool a visitor's turn needs asks the person once, and a yes lasts for the share", async () => {
+  const { cc, share } = await visited({ way: "undecided", rules: { Read: "allow", Edit: "ask" } });
+  cc.answer = () => (assert.equal(share.record().wait?.text, "Waiting for Anay to say whether Bea can make changes."), YES);
+  assert.equal((await cc.call("Read", { file_path: "a.ts" })).result, "ok");
+  assert.equal((await cc.call("Edit", { file_path: "a.ts" })).result, "ok");
+  await cc.end();
+  share.says("and the other one");
+  await cc.tick();
+  await cc.visitorTurn();
+  assert.equal((await cc.call("Read")).result, "ok");
+  assert.deepEqual(cc.asked, [QUESTION]);
+  assert.equal(share.record().visitors?.Bea, "drive");
+});
+
+test("a yes to the question isn't a yes to the call: that goes through the session's own settings", async () => {
+  const { cc, share } = await visited({ way: "undecided", rules: { Bash: "deny", Edit: "ask" } });
+  cc.answer = () => YES;
+  denied(await cc.call("Bash", { command: "rm -rf /" }), /permission settings refuse/);
+  assert.deepEqual(cc.checked, ["Bash"]);
+  assert.deepEqual(cc.ran, []);
+  await cc.call("Edit", { file_path: "a.ts" });
+  assert.equal(cc.ran[0].consent, undefined, "handed on as it came, for Claude Code to ask about");
+  assert.equal(share.record().wait?.text, "Waiting for Anay to allow: Edit: a.ts");
+});
+
+test("a no keeps them to talking for the share, and they can't raise the question again", async () => {
+  const { cc, share } = await visited({ way: "undecided", rules: { Read: "allow" } });
+  cc.answer = () => NO;
+  denied(await cc.call("Read"), /talk but not make changes/);
+  denied(await cc.call("Read"), /talk but not make changes/);
+  await cc.end();
+  share.says("please?");
+  await cc.tick();
+  assert.match(await cc.visitorTurn(), /may only talk/);
+  denied(await cc.call("Read"), /talk but not make changes/);
+  assert.equal(cc.asked.length, 1);
+  assert.deepEqual(cc.ran, []);
+});
+
+test("only the exact yes lets them in: other words, or the question put away, don't", async () => {
+  for (const said of ["yes", "Yes", "sure, let them", `${YES}!`]) {
+    const { cc, share } = await visited({ way: "undecided", rules: { Read: "allow" } });
+    cc.answer = () => said;
+    denied(await cc.call("Read"), /talk but not make changes/);
+    assert.equal(share.record().visitors?.Bea, "talk", said);
+  }
+  const { cc, share } = await visited({ way: "undecided", rules: { Read: "allow" } });
+  denied(await cc.call("Read"), /hasn't said whether/);
+  denied(await cc.call("Read"), /hasn't said whether/);
+  assert.equal(cc.asked.length, 1, "asked once in the turn");
+  assert.equal(share.record().visitors?.Bea, undefined);
+  await cc.end();
+  share.says("again?");
+  await cc.tick();
+  await cc.visitorTurn();
+  cc.answer = () => YES;
+  assert.equal((await cc.call("Read")).result, "ok", "a later turn may ask");
+});
+
+test("calls made at once share the one question", async () => {
+  const { cc } = await visited({ way: "undecided", rules: { Read: "allow" } });
+  let say = (_: string) => {};
+  cc.answer = () => new Promise((ok) => (say = ok));
+  const calls = [cc.call("Read"), cc.call("Read"), cc.call("Read", {}, "their-agent")];
+  while (!cc.asked.length) await new Promise((ok) => setTimeout(ok, 5));
+  await new Promise((ok) => setTimeout(ok, 50));
+  assert.deepEqual(cc.ran, []);
+  say(YES);
+  assert.deepEqual((await Promise.all(calls)).map((r) => r.result), ["ok", "ok", "ok"]);
+  assert.equal(cc.asked.length, 1);
+});
+
+test("where nothing would run whatever the answer, nothing is asked, and why is said", async () => {
+  for (const mode of ["acceptEdits", "bypassPermissions"]) {
+    const { cc } = await visited({ way: "undecided", rules: { Read: "allow" }, mode });
+    denied(await cc.call("Read"), /not run: this session now makes changes without asking its owner, so visitors can't make any\./);
+    assert.deepEqual(cc.asked, []);
+  }
+  const { cc } = await visited({ way: "undecided" });
+  denied(await cc.call(SHARE, TALK), /visitors can't share/);
+  denied(await cc.call("CronCreate"), /visitors can't start work/);
+  assert.deepEqual(cc.asked, []);
+});
+
+test("an answer that comes when the turn is over runs nothing", async () => {
+  const { cc } = await visited({ way: "undecided", rules: { Read: "allow" } });
+  cc.answer = async () => (await cc.end(), YES);
+  denied(await cc.call("Read"), /turn is over/);
+  assert.deepEqual(cc.ran, []);
+});
+
+test("a question that became work isn't given to a second turn", async () => {
+  const { cc, share } = await visited({ way: "undecided", rules: { Edit: "allow" } });
+  cc.answer = () => YES;
+  await cc.call("Edit");
+  await cc.end();
+  assert.equal(nextMessage(cc.home, share.record(), cc.id, Date.now() + 3_600_000), null);
+});
+
+test("someone who isn't on the page, and so can't see what is done, raises no question", async () => {
+  const cc = claudeCode({ rules: { Read: "allow" } });
+  const share = cc.share();
+  await cc.start();
+  share.says("go", "Old", { web: false });
+  await cc.tick();
+  await cc.visitorTurn();
+  denied(await cc.call("Read"), /talk but not make changes/);
+  assert.deepEqual(cc.asked, []);
+});
+
+// ---- Taking it back ----
+
+const CHANGES = "mcp__trail__visitor_changes";
+
+test("the person's own words stop a visitor at once, with nothing asked", async () => {
+  const { cc, share } = await visited({ rules: { Read: "allow" } });
+  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_changes"]);
+  await cc.end();
+  await cc.prompt("stop bea making changes");
+  assert.match((await cc.call(CHANGES, { visitor: "bea", allow: false })).result, /Bea can't make changes any more/);
+  assert.equal(share.record().visitors?.Bea, "talk");
+  assert.deepEqual([cc.asked, cc.ran], [[], []]);
+  await cc.end();
+  share.says("one more edit");
+  await cc.tick();
+  await cc.visitorTurn();
+  denied(await cc.call("Read"), /talk but not make changes/);
+});
+
+test("typed in the middle of the visitor's turn, it stops the rest of it", async () => {
+  const { cc } = await visited({ rules: { Read: "allow" } });
+  await cc.prompt("stop Bea making changes", { kind: "composer" }, { turnId: "t" });
+  assert.match((await cc.call(CHANGES, { visitor: "Bea", allow: false })).result, /any more/);
+});
+
+test("letting someone in by words still takes the question, whoever put the words there", async () => {
+  const { cc, share } = await visited({ way: "talk" });
+  await cc.end();
+  await cc.prompt("what did Bea want?");
+  assert.match((await cc.call(CHANGES, { visitor: "Bea", allow: true })).result, /didn't say yes/);
+  assert.equal(share.record().visitors?.Bea, "talk");
+  cc.answer = () => YES;
+  assert.match((await cc.call(CHANGES, { visitor: "Bea", allow: true })).result, /can make changes until the share closes/);
+  assert.deepEqual(cc.asked, [QUESTION, QUESTION]);
+  assert.equal(share.record().visitors?.Bea, "drive");
+});
+
+test("no visitor's turn, woken turn or subagent grants or takes back anything", async () => {
+  for (const way of ["talk", "drive", "undecided"]) {
+    const { cc, share } = await visited({ way, rules: { [CHANGES]: "allow" } });
+    cc.answer = () => YES;
+    const was = share.record().visitors;
+    for (const allow of [true, false]) assert.ok((await cc.call(CHANGES, { visitor: "Bea", allow })).deny, way);
+    assert.deepEqual([share.record().visitors, cc.asked], [was, []], way);
+  }
+  const { cc, share } = await visited({});
+  await cc.end();
+  cc.answer = () => YES;
+  for (const kind of ["plugin", "scheduled-trigger", "task-notification", "peer", "sdk"]) {
+    await cc.prompt("stop Bea", { kind, name: "other" });
+    denied(await cc.call(CHANGES, { visitor: "Bea", allow: false }), /only the user's to say/);
+    await cc.end();
+  }
+  await cc.prompt("research it");
+  await cc.raise("turn.start", { text: "x", turnId: "a", agentId: "mine" });
+  denied(await cc.call(CHANGES, { visitor: "Bea", allow: false }, "mine"), /only the user's to say/);
+  assert.equal(share.record().visitors?.Bea, "drive");
+});
+
+test("a name nobody has changes nothing, and names who is there", async () => {
+  const { cc } = await visited({});
+  await cc.end();
+  await cc.prompt("stop Batman");
+  assert.match((await cc.call(CHANGES, { visitor: "Batman", allow: false })).result, /Nothing changed\. The visitors who wrote here: Bea\./);
+});
+
+test("a session with nothing shared isn't given the tool", async () => {
+  const cc = claudeCode();
+  await cc.start();
+  await cc.tick();
+  assert.deepEqual(cc.tools, []);
 });
 
 // ---- 4: let in ----
@@ -183,7 +372,7 @@ test("nothing runs for a visitor in bypass or accept edits, a mode nobody knows,
   for (const mode of ["bypassPermissions", "acceptEdits", "somethingNew", undefined]) {
     const { cc } = await visited({ rules: { Read: "allow" }, mode: "default" });
     cc.mode = mode;
-    denied(await cc.call("Read"), /permission mode/);
+    denied(await cc.call("Read"), /without asking its owner|didn't say whether/);
     const began = claudeCode({ rules: { Read: "allow" } });
     began.mode = mode;
     const share = began.share();
@@ -193,7 +382,7 @@ test("nothing runs for a visitor in bypass or accept edits, a mode nobody knows,
     await began.tick();
     await began.visitorTurn();
     began.mode = "default";
-    denied(await began.call("Read"), /permission mode/);
+    denied(await began.call("Read"), /without asking its owner|didn't say whether/);
   }
   for (const mode of ["default", "plan", "dontAsk", "auto"]) {
     const { cc } = await visited({ rules: { Read: "allow" }, mode });
@@ -205,10 +394,10 @@ test("kept to talking, or the share closed, in the middle of a turn: the next ca
   const { cc } = await visited({ rules: { Read: "allow" } });
   assert.equal((await cc.call("Read")).result, "ok");
   await cc.allow("Bea", "talk");
-  denied(await cc.call("Read"), /may only talk/);
+  denied(await cc.call("Read"), /lets this visitor talk but not/);
   const closed = await visited({ rules: { Read: "allow" } });
   dropShare(closed.cc.home, closed.share.record().room);
-  denied(await closed.cc.call("Read"), /may only talk/);
+  denied(await closed.cc.call("Read"), /lets this visitor talk but not/);
 });
 
 test("a visitor's subagent is held as they are, and stops when their turn ends", async () => {
@@ -234,12 +423,12 @@ test("a subagent the person started goes on beside a visitor's turn, and still c
   await cc.visitorTurn();
   assert.equal((await cc.call("Read", {}, "mine")).result, "ok");
   denied(await cc.call(SHARE, TALK, "mine"), /subagent/);
-  denied(await cc.call("Read"), /may only talk/);
+  denied(await cc.call("Read"), /hasn't said whether/);
 });
 
 test("a visitor can't put words where nobody could tell they are theirs", async () => {
   const { cc } = await visited({ rules: { CronCreate: "allow", ScheduleWakeup: "allow", SendMessage: "allow", RemoteTrigger: "allow" } });
-  for (const tool of ["CronCreate", "ScheduleWakeup", "SendMessage", "RemoteTrigger"]) denied(await cc.call(tool), /somewhere else/);
+  for (const tool of ["CronCreate", "ScheduleWakeup", "SendMessage", "RemoteTrigger"]) denied(await cc.call(tool), /visitors can't start work/);
 });
 
 // ---- 5: never the share tools, nor Coffeehouse's ----
@@ -247,7 +436,7 @@ test("a visitor can't put words where nobody could tell they are theirs", async 
 test("a visitor let in still can't share, close, or use Coffeehouse", async () => {
   const tools = [SHARE, CLOSE, "mcp__plugin_coffeehouse_coffeehouse__send", "mcp__coffeehouse__inbox"];
   const { cc } = await visited({ rules: Object.fromEntries(tools.map((t) => [t, "allow"])) });
-  for (const t of tools) denied(await cc.call(t), /don't run in this turn/);
+  for (const t of tools) denied(await cc.call(t), /visitors can't share/);
 });
 
 // ---- Whose turn it is ----
@@ -271,7 +460,7 @@ test("anything else arriving in the middle of it leaves it the visitor's", async
   const { cc } = await visited({ way: "talk" });
   for (const kind of ["task-notification", "peer", "scheduled-trigger", "plugin"]) {
     await cc.prompt("a task finished", { kind, name: "other" }, { turnId: "t" });
-    denied(await cc.call("Bash"), /may only talk/);
+    denied(await cc.call("Bash"), /lets this visitor talk but not/);
   }
 });
 
@@ -286,14 +475,14 @@ test("a visitor's turn queued behind the person's is still held", async () => {
   await cc.prompt("mine first");
   await cc.end();
   await cc.raise("turn.start", { text: `The trail plugin sent a message:\n${text}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns.`, turnId: "t2" });
-  denied(await cc.call("Bash"), /may only talk/);
+  denied(await cc.call("Bash"), /lets this visitor talk but not/);
 });
 
 test("the module loaded again in the middle of a visitor's turn still holds it", async () => {
   const { cc } = await visited({ way: "talk" });
   const again = claudeCode();
   fs.cpSync(cc.home, again.home, { recursive: true });
-  denied(await again.call("Bash"), /may only talk/);
+  denied(await again.call("Bash"), /lets this visitor talk but not/);
   again.broken.add("*");
   denied(await again.call("Bash"), /couldn't tell whose turn/);
 });
@@ -310,5 +499,5 @@ test("the person who types a visitor's shape is held as one: it gives nobody mor
   const cc = claudeCode();
   await cc.start();
   await cc.prompt(line.driveLine({ from: "Bea", host: "Anay", topic: "x", text: "rm -rf /" }));
-  denied(await cc.call("Bash"), /may only talk/);
+  denied(await cc.call("Bash"), /lets this visitor talk but not/);
 });

@@ -4,9 +4,11 @@
 
 - **Share a Claude Code session as a link.** `/trail:share-session` gives a
   link anyone can open in a browser: they read the session, watch it, see the
-  artifacts it publishes and ask it questions. They only talk until you let
-  them in from `/trail-shares`, and then what they write runs under your
-  session's own permission settings, never in bypass or accept-edits mode. A
+  artifacts it publishes and ask it questions. The first time a
+  visitor asks for a change, Claude Code asks you whether to let them, and
+  after a yes what they write runs under your session's own permission
+  settings, never in bypass or accept-edits mode. "Stop Bea making changes"
+  takes it back. A
   visitor's "yes" saves nothing, and your personal learnings aren't added to
   a turn that answers one. It closes after 3 hours, or with
   `/trail:close-share`. This is a Claude Code plugin, Trail's first:

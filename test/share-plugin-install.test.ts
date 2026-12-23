@@ -57,7 +57,7 @@ test("a yes copies the plugin whole, at the CLI's version, and adds it to Claude
   const home = pluginHome(c.env);
   const { folder } = currentCopy(c.env)!;
   assert.equal(JSON.parse(readFileSync(join(home, folder, ".claude-plugin", "plugin.json"), "utf8")).version, "0.32.0");
-  for (const f of ["hooks/register.tsx", "scripts/node.sh", "server/share.mjs", "skills/share-session/SKILL.md"]) assert.ok(existsSync(join(home, folder, f)), f);
+  for (const f of ["hooks/register.ts", "scripts/node.sh", "server/share.mjs", "skills/share-session/SKILL.md"]) assert.ok(existsSync(join(home, folder, f)), f);
   assert.deepEqual(c.asked(), [`plugin marketplace add ${home}`, "plugin install trail@trail-code"]);
   assert.match(p.said(), /\/trail:share-session/);
 });

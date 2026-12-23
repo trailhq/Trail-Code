@@ -1,9 +1,11 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
-import { drawShares, type PanelActions } from './panel'
 import {
   ASKING_MODES,
+  askWords,
   callInput,
+  CHANGES_SPEC,
+  CHANGES_TOOL,
   LATER_TOOLS,
   type Listed,
   type Look,
@@ -16,19 +18,16 @@ import {
   unwrap,
   visitorOf,
   waitStep,
-  type Way,
 } from './visitor'
 
 // Trail's plugin: it wakes a shared session when a visitor writes, holds that
-// visitor's turn to what the person lets them do, and draws the panel. What
-// is shared, who wrote and who was let in, the share engine knows (src/share,
-// built into server/hook.mjs); this module asks it.
+// visitor's turn to what the person lets them do, and asks the person, once a
+// visitor, whether they may make changes. What is shared, who wrote and who was
+// let in, the share engine knows (src/share, built into server/hook.mjs); this
+// module asks it.
 
 const POLL_MS = 3_000
-const PANEL_MS = 2_000
 const PENDING_MS = 60_000
-const PANE = 'trail-shares'
-const COMMAND = 'trail-shares'
 const PUBLISHES = /(^|__)(Artifact|publish_files)$/
 // What the copy needs of a publish: where the files are, never the rest.
 const PUBLISH_FIELDS = ['action', 'file_path', 'files', 'root', 'type_url', 'remove', 'mode', 'base_version', 'title']
@@ -50,7 +49,11 @@ type State = {
   elsewhere: string | null
   polling: boolean
   said: Set<string>
-  panel: { list: Listed[] | null; note: string | null; closing: string | null; open: boolean }
+  /** The question about a visitor that is up now, by share and name: calls that come meanwhile wait for its answer. */
+  asking: Map<string, Promise<void>>
+  /** Visitors whose question the person put away without an answer, in this turn. */
+  unanswered: Set<string>
+  changesTool: boolean
 }
 
 const isPerson = (e: PromptSubmitInput): boolean => (e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.isMeta
@@ -67,7 +70,9 @@ const fresh = (): State => ({
   elsewhere: null,
   polling: false,
   said: new Set(),
-  panel: { list: null, note: null, closing: null, open: false },
+  asking: new Map(),
+  unanswered: new Set(),
+  changesTool: false,
 })
 // One session a process, so one state a module.
 const s: State = fresh()
@@ -125,7 +130,7 @@ async function turnNow($: EngineInterface): Promise<Turn | null> {
   if (turn) return turn
   // This module saw a visitor's prompt start the turn: with nothing on
   // record for it, they may only talk.
-  return s.visitor ? { room: null, seq: null, from: s.visitor.from, way: 'talk', rules: '', mode: null } : null
+  return s.visitor ? { room: null, seq: null, from: s.visitor.from, way: 'talk', undecided: false, rules: '', mode: null } : null
 }
 
 // Tells the engine a prompt is here: which visitor's turn it starts, if any.
@@ -138,19 +143,88 @@ async function started($: EngineInterface, text: string): Promise<Turn | null> {
 
 type Next = (e: ToolCallInput) => Promise<ToolCallResult>
 
-async function visitorCall($: EngineInterface, e: ToolCallInput, next: Next, turn: Turn): Promise<ToolCallResult> {
-  if (turn.way !== 'drive') return { deny: SAYS.talk }
-  if (SHARE_TOOLS.test(e.tool)) return { deny: SAYS.shareTools }
+// Asks the person whether this visitor may make changes, in Claude Code's own
+// question. It is about the visitor, never about the call that raised it. Only
+// the exact yes lets them in; put away with no answer, it is asked again in a
+// later turn.
+async function askPerson($: EngineInterface, turn: Turn): Promise<void> {
+  const key = `${turn.room} ${turn.from}`
+  if (s.unanswered.has(key)) return
+  let up = s.asking.get(key)
+  if (!up) {
+    up = (async () => {
+      await engine($, 'noteAsk', [await session($)]).catch(() => undefined)
+      const { question, header, yes, no } = askWords(turn.from)
+      // The no stands first, where a stray Enter lands.
+      const said = await $.ui.ask(question, { options: [no, yes], header }).catch(() => null)
+      if (said === null) return void s.unanswered.add(key)
+      await engine($, 'allowVisitor', [{ room: turn.room, name: turn.from, way: said === yes ? 'drive' : 'talk' }])
+    })().finally(() => s.asking.delete(key))
+    s.asking.set(key, up)
+  }
+  await up
+}
+
+async function visitorCall($: EngineInterface, e: ToolCallInput, next: Next, began: Turn): Promise<ToolCallResult> {
+  if (began.way !== 'drive' && !began.undecided) return { deny: SAYS.talk }
+  if (SHARE_TOOLS.test(e.tool) || CHANGES_TOOL.test(e.tool)) return { deny: SAYS.shareTools }
   if (LATER_TOOLS.test(e.tool)) return { deny: SAYS.later }
-  // The mode now, and the one the turn began in: the person can change it
-  // while the turn runs.
-  const mode = await liveMode($).catch(() => null)
-  if (!mode || !ASKING_MODES.includes(mode) || !turn.mode || !ASKING_MODES.includes(turn.mode)) return { deny: SAYS.mode }
+  let turn = began
+  if (turn.undecided) {
+    // With nothing to run whatever they say, there is nothing to ask.
+    const why = await modeRefuses($, turn)
+    if (why) return { deny: why }
+    await askPerson($, turn)
+    const now = await engine<Turn | null>($, 'turnOf', [await session($)])
+    if (!now || now.room !== turn.room || now.seq !== turn.seq) return { deny: SAYS.over }
+    if (now.way !== 'drive') return { deny: now.undecided ? SAYS.unanswered : SAYS.talk }
+    turn = now
+  }
+  const why = await modeRefuses($, turn)
+  if (why) return { deny: why }
   const own = await $.tool.check({ tool: e.tool, input: callInput(e) }).catch(() => null)
   if (!own) return { deny: SAYS.check }
   if (own.decision !== 'allow' && own.decision !== 'ask') return { deny: own.reason ?? SAYS.refused }
   if (own.decision === 'ask') await engine($, 'noteWait', [await session($), waitStep(e)]).catch(() => undefined)
   return PUBLISHES.test(e.tool) ? published($, e, next) : next(e)
+}
+
+// The mode now, and the one the turn began in: the person can change it while
+// the turn runs.
+async function modeRefuses($: EngineInterface, turn: Turn): Promise<string | null> {
+  const modes = [await liveMode($).catch(() => null), turn.mode]
+  if (modes.every(m => m && ASKING_MODES.includes(m))) return null
+  return modes.some(m => m && !ASKING_MODES.includes(m)) ? SAYS.mode : SAYS.noMode
+}
+
+// The person said, in their own words, that a visitor may or may no longer make
+// changes. Stopping them is done at once. Letting them in is asked in the same
+// question as ever: an agent that read a visitor's words may be saying theirs.
+async function changesCall($: EngineInterface, e: ToolCallInput): Promise<ToolCallResult> {
+  const { visitor, allow } = callInput(e)
+  if (e.agentId !== undefined || !s.typed) return { deny: SAYS.notTheirs }
+  const id = await session($)
+  const mine = (await engine<Listed[]>($, 'listShares', [])).filter(x => x.session === id)
+  const want = String(visitor ?? '').trim().toLowerCase()
+  const hits = mine.flatMap(x => x.visitors.filter(v => v.name.toLowerCase() === want).map(v => ({ room: x.room, ...v })))
+  if (!hits.length || typeof allow !== 'boolean') {
+    const names = [...new Set(mine.flatMap(x => x.visitors.map(v => v.name)))]
+    return { result: `Nothing changed. ${names.length ? `The visitors who wrote here: ${names.join(', ')}.` : 'No visitor has written in this session.'}` }
+  }
+  const done: string[] = []
+  for (const v of hits) {
+    if (!allow) {
+      if (await engine<boolean>($, 'allowVisitor', [{ room: v.room, name: v.name, way: 'talk' }])) done.push(`${v.name} can't make changes any more, only talk.`)
+    } else if (!v.canDrive) done.push(`${v.name} isn't on the page, so they can only talk.`)
+    else if (v.way === 'drive') done.push(`${v.name} can already make changes.`)
+    else {
+      const { question, header, yes, no } = askWords(v.name)
+      const said = await $.ui.ask(question, { options: [no, yes], header }).catch(() => null)
+      const ok = said === yes && s.typed && (await engine<boolean>($, 'allowVisitor', [{ room: v.room, name: v.name, way: 'drive' }]))
+      done.push(ok ? `${v.name} can make changes until the share closes. Each step still goes through this session's own permissions.` : `Nothing changed for ${v.name}: the user didn't say yes to the question.`)
+    }
+  }
+  return { result: done.join('\n') || 'Nothing changed.' }
 }
 
 // Asking to share is the person's yes, so a share is made only in a turn
@@ -191,19 +265,6 @@ async function published($: EngineInterface, e: ToolCallInput, next: Next): Prom
   return done
 }
 
-// ---- The panel ----
-
-async function refresh($: EngineInterface): Promise<void> {
-  const before = JSON.stringify([s.panel.list, s.panel.note])
-  try {
-    s.panel.list = await engine<Listed[]>($, 'listShares', [])
-  } catch (err) {
-    s.panel.note = err instanceof Error ? err.message : String(err)
-  }
-  if (s.panel.closing && !s.panel.list?.some(x => x.room === s.panel.closing)) s.panel.closing = null
-  if (JSON.stringify([s.panel.list, s.panel.note]) !== before) $.ui.invalidate('ui.render')
-}
-
 // ---- Waking for a visitor ----
 
 const idle = () => s.attended && !s.busy && Date.now() - s.pendingAt >= PENDING_MS
@@ -216,6 +277,14 @@ async function poll($: EngineInterface): Promise<void> {
   const mine = await pid($)
   const about = known.links?.some(l => l.session === id || (mine !== null && l.pid === mine)) || known.ended?.some(x => x.session === id && !x.told)
   if (!about) return
+  // Only a session with a share has a visitor to say it of.
+  if (!s.changesTool) {
+    s.changesTool = true
+    await $.tool.register(CHANGES_SPEC).catch(err => {
+      s.changesTool = false
+      throw err
+    })
+  }
   const now = await engine<Look>($, 'look', [{ session: id, pid: mine }])
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
   const due = now.shares.find(x => x.next)
@@ -263,6 +332,7 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       s.busy = true
+      s.unanswered.clear()
       s.previewed = false
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
@@ -298,17 +368,18 @@ export const register: Register = on => {
       // One a visitor's turn started ends with it.
       if (whose === 'visitor' && !s.visitor) return { deny: SAYS.over }
       // One the person started goes on with its work beside a visitor's turn.
-      if (whose === 'person') return SHARE_TOOL.test(e.tool) ? { deny: SAYS.subagent } : next(e)
+      if (whose === 'person') return SHARE_TOOL.test(e.tool) ? { deny: SAYS.subagent } : CHANGES_TOOL.test(e.tool) ? { deny: SAYS.notTheirs } : next(e)
     }
     const turn = await turnNow($)
     if (turn) return visitorCall($, e, next, turn)
+    if (CHANGES_TOOL.test(e.tool)) return changesCall($, e)
     if (SHARE_TOOL.test(e.tool)) return shareCall($, e, next)
     if (!PUBLISHES.test(e.tool)) return next(e)
     return published($, e, next)
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // Whose turn it is couldn't be asked. The person's own is known without asking.
-    if (s.known && !s.visitor) return SHARE_TOOL.test(e.tool) ? { deny: SAYS.unnoted } : next(e)
+    if (s.known && !s.visitor) return SHARE_TOOL.test(e.tool) ? { deny: SAYS.unnoted } : CHANGES_TOOL.test(e.tool) ? { deny: SAYS.unchanged } : next(e)
     return { deny: s.visitor ? SAYS.check : SAYS.unsure }
   })
 
@@ -320,7 +391,6 @@ export const register: Register = on => {
     // A session in a terminal or the desktop app has someone to see what a
     // visitor's turn does. One a program runs (claude -p, the SDK) doesn't.
     s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
-    await $.command.register({ name: COMMAND, description: 'Your shared sessions: who is there, what they may do, the link, and Close', immediate: true }).catch(err => $.ui.log(`/${COMMAND} isn't available: ${String(err)}`))
     if (!s.attended) return done
     $.clock.every(POLL_MS, async () => {
       if (s.polling) return
@@ -335,50 +405,6 @@ export const register: Register = on => {
         s.polling = false
       }
     })
-    $.clock.every(PANEL_MS, async () => {
-      if (!s.panel.open) return
-      s.panel.open = (await $.ui.panes().catch(() => [])).some(p => p.id === PANE)
-      if (s.panel.open) await refresh($)
-    })
     return done
-  })
-
-  on('command.run', { command: COMMAND }, async $ => {
-    s.panel = { list: null, note: null, closing: null, open: true }
-    await refresh($)
-    const opened = await $.ui.open({ id: PANE, title: 'Shared sessions', focus: true, closeOnEscape: true })
-    if (opened.isPlaced) return {}
-    const list = s.panel.list ?? []
-    return { text: list.length ? list.map(x => `${x.topic}: ${x.link}`).join('\n') : (s.panel.note ?? 'No shared session is open.') }
-  })
-
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
-    const say = (note: string | null) => {
-      s.panel.note = note
-      $.ui.invalidate('ui.render')
-    }
-    const act: PanelActions = {
-      allow: async (room, name, way: Way) => {
-        const ok = await engine<boolean>($, 'allowVisitor', [{ room, name, way }]).catch(() => false)
-        say(ok ? (way === 'drive' ? `${name} can use it now. What they send runs with this session's own permissions.` : `${name} can only talk.`) : `Couldn't change what ${name} may do. Nothing changed.`)
-        await refresh($)
-      },
-      copy: async (link, press) => {
-        const did = await $.ui.copy({ text: link, surface: press.surface })
-        say(did.isCopied ? 'Link copied.' : "Couldn't copy it. Select the link above instead.")
-      },
-      askClose: room => {
-        s.panel.closing = room
-        say(null)
-      },
-      close: async room => {
-        s.panel.closing = null
-        say('Closing…')
-        const how = await engine<'closed' | 'gone' | 'unsupported'>($, 'closeShare', [room], 30_000).catch(() => null)
-        say(how === null ? "Couldn't reach the relay, so it is still open. Try again." : how === 'unsupported' ? "This relay can't close a share. It ends by itself." : 'Closed. Its page no longer shows the session.')
-        await refresh($)
-      },
-    }
-    return drawShares($.ui.resolve(e), s.panel, act, Date.now())
   })
 }

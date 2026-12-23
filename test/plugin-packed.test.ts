@@ -33,7 +33,7 @@ function unpacked(): string {
 test("the packed file holds the whole plugin, and its server and hook script run on their own", async () => {
   const pkg = unpacked();
   const plugin = join(pkg, "plugin");
-  for (const f of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.tsx", "hooks/panel.tsx", "hooks/visitor.ts", "scripts/node.sh", "server/share.mjs", "server/hook.mjs", "skills/share-session/SKILL.md", "skills/close-share/SKILL.md"]) {
+  for (const f of [".claude-plugin/plugin.json", "hooks/hooks.json", "hooks/register.ts", "hooks/visitor.ts", "scripts/node.sh", "server/share.mjs", "server/hook.mjs", "skills/share-session/SKILL.md", "skills/close-share/SKILL.md"]) {
     assert.ok(existsSync(join(plugin, f)), f);
   }
   assert.equal(existsSync(join(plugin, ".claude-plugin", "types")), false);

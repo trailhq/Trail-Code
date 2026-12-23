@@ -311,20 +311,19 @@ Coming soon: a Trail workspace, for your team's view across repos. A team page w
 
 ## Share a session
 
-Send someone a link to the Claude Code session you're in. They open it in a browser, with nothing to install: they read what the session did, watch it go on, see the artifacts it publishes, and ask it questions. Once you let them, they can work in it with you.
+Send someone a link to the Claude Code session you're in. They open it in a browser, with nothing to install: they read what the session did, watch it go on, see the artifacts it publishes, and ask it questions. Once you let them, they can make changes in it with you, to files and artifacts alike.
 
 It's a plugin for Claude Code. `trail init` offers it once at a terminal, and so does `trail upgrade` if you already use Trail; a yes adds it for all your projects. Then, in Claude Code:
 
 ```
 /trail:share-session           share this session; Claude gives you the link
-/trail-shares                  who is there, what each may do, the link, and Close
 /trail:close-share             close it now
 ```
 
 - **Asking is your yes.** A session is shared only in a turn you typed. To see the page first, ask for a preview. A share closes by itself after 3 hours, or the time you name, from 1 to 24.
-- **A visitor starts by talking.** Your session answers their questions in words, up to 30 an hour, while it's open and you aren't typing. No tool runs for them.
-- **Let them use it** in `/trail-shares`, one visitor at a time, and what they write runs in your session as a turn of its own, under your session's own permission settings. Anything those ask about waits at your permission prompt, and nothing runs for a visitor in bypass or accept-edits mode. **Talk only** takes it back, in the middle of a turn too. Let in only people you'd hand your keyboard to.
-- **Their words are never yours.** A visitor's "yes" saves no learning or skill, and Trail adds none of your personal learnings to a turn that answers them. Your session still knows what it knew before, and it is told to keep that to itself; that is an instruction, not a wall. Share a session you'd be willing to have asked about.
+- **A visitor can ask.** Your session answers their questions in words, up to 30 an hour, while it's open and you aren't typing.
+- **You decide who makes changes.** The first time a visitor asks for something that needs a tool, Claude Code asks you: "Bea wants to make changes in this session. Let them?" Yes lasts until the share closes; no keeps them to talking. After a yes, each step still goes through your session's own permission settings, so anything those ask about waits at your permission prompt, and nothing runs for a visitor in bypass or accept-edits mode. To stop someone, say so: "stop Bea making changes". Let in only people you'd hand your keyboard to.
+- **Their words are never yours.** A visitor can't answer that question. Their "yes" saves no learning or skill, and Trail adds none of your personal learnings to a turn that answers them. Your session still knows what it knew before, and it is told to keep that to itself; that is an instruction, not a wall. Share a session you'd be willing to have asked about.
 - **It's sealed on your computer.** The key is the part of the link after `#`, which browsers don't send, so the relay in between keeps only what it can't read. Most keys and passwords are taken out before anything goes; an unusual one can slip through. Artifacts are shown as you published them. Anyone with the link can open the page, so send it like the session itself.
 
 Needs Claude Code and Node 20 or later. `trail uninstall` takes the plugin out. Without a `claude` command (the desktop app alone), `trail init` prints the two lines to type in Claude Code.

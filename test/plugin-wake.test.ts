@@ -1,9 +1,9 @@
-/** Trail's Claude Code plugin around a visitor's turn: waking the session, the panel, and keeping what is published. */
+/** Trail's Claude Code plugin around a visitor's turn: waking the session, and keeping what is published. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { claudeCode, find, words } from "./plugin-engine.js";
+import { claudeCode, pluginDir } from "./plugin-engine.js";
 
 async function shared(more: any = {}) {
   const cc = claudeCode(more);
@@ -98,43 +98,14 @@ test("after /clear the new session doesn't answer, and says once how to", async 
   assert.equal(cc.submitted.length, 1, "resumed, it answers");
 });
 
-test("who wrote and wants in is said once, with where to choose", async () => {
+test("nothing opens beside the session, and nothing says it does", async () => {
+  // This stand-in has no pane to open and no command to add: reaching for one would throw.
   const { cc, share } = await shared();
   share.says("hi");
   await cc.tick();
   await cc.tick();
-  assert.equal(cc.toasts.filter((t) => /Bea.*\/trail-shares lets them/.test(t)).length, 1);
-});
-
-test("the panel shows the time left, the link and each visitor, and every action is a button", async () => {
-  const { cc, share } = await shared();
-  share.says("hi");
-  share.says("hi", "Old", { web: false });
-  assert.deepEqual(await cc.raise("command.run", { command: "trail-shares", args: "" }), {});
-  const text = words(await cc.pane());
-  for (const has of ["the crash", /2 h 59 min|3 h 0 min/, "https://team.trailhq.com/s#K7QM", "2 waiting", "Bea can only talk", "[Let them use it]", "[Talk only]", "[Copy link]", "[Close]"]) assert.ok(typeof has === "string" ? text.includes(has) : has.test(text), `${has} in ${text}`);
-  const buttons = find(await cc.pane(), "Button");
-  assert.equal(new Set(buttons.map((b) => b.props.key)).size, buttons.length, "each has its own key");
-  assert.equal(buttons.filter((b) => b.props.label === "Let them use it").length, 1, "someone who can't see what a turn does can't be let in");
-  await cc.press("Let them use it");
-  assert.equal(share.record().visitors?.Bea, "drive");
-  assert.match(words(await cc.pane()), /Bea can use it/);
-  await cc.press("Talk only");
-  assert.equal(share.record().visitors?.Bea, "talk");
-  await cc.press("Copy link");
-  assert.deepEqual(cc.copied, ["https://team.trailhq.com/s#K7QM"]);
-});
-
-test("Close asks once more, and says so when the relay can't be reached", async () => {
-  const { cc } = await shared();
-  await cc.raise("command.run", { command: "trail-shares", args: "" });
-  await cc.press("Close");
-  assert.ok(!cc.scripts.includes("closeShare"));
-  await cc.press("Keep it open");
-  await cc.press("Close");
-  cc.broken.add("closeShare");
-  await cc.press("Yes, close");
-  assert.match(words(await cc.pane()), /still open/);
+  assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash"']);
+  for (const f of fs.readdirSync(path.join(pluginDir, "hooks"))) assert.doesNotMatch(fs.readFileSync(path.join(pluginDir, "hooks", f), "utf8"), /trail-shares|ui\.open|command\.register|Pane/, f);
 });
 
 test("what a shared session publishes is copied at once, and the publish is left as it was", async () => {
