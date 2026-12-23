@@ -452,7 +452,26 @@ async function poll($: EngineInterface): Promise<void> {
   $.ui.toast(`Trail couldn't start a turn for your shared session: ${sent.drop}`, { timeoutMs: 8_000 })
 }
 
-// What the inbox (inbox.tsx) asks of this module.
+// Someone is there to see what the plugin shows and asks.
+async function attend($: EngineInterface): Promise<void> {
+  await startInbox($)
+  await startPane($)
+  $.clock.every(POLL_MS, async () => {
+    if (s.polling) return
+    s.polling = true
+    try {
+      await poll($)
+      s.said.delete('trouble')
+    } catch (err) {
+      if (!s.said.has('trouble')) $.ui.toast(err instanceof Error ? err.message.split('\n')[0]! : String(err), { timeoutMs: 8_000 })
+      s.said.add('trouble')
+    } finally {
+      s.polling = false
+    }
+  })
+}
+
+// What the inbox (inbox.ts) and the pane ask of this module.
 const shell: Shell = {
   visitor: () => s.visitor?.from ?? null,
   attended: () => s.attended,
@@ -559,22 +578,17 @@ export const register: Register = on => {
     // A session in a terminal or the desktop app has someone to see what a
     // visitor's turn does. One a program runs (claude -p, the SDK) doesn't.
     s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
-    if (!s.attended) return done
-    await startInbox($)
-    await startPane($)
-    $.clock.every(POLL_MS, async () => {
-      if (s.polling) return
-      s.polling = true
-      try {
-        await poll($)
-        s.said.delete('trouble')
-      } catch (err) {
-        if (!s.said.has('trouble')) $.ui.toast(err instanceof Error ? err.message.split('\n')[0]! : String(err), { timeoutMs: 8_000 })
-        s.said.add('trouble')
-      } finally {
-        s.polling = false
-      }
-    })
+    if (s.attended) await attend($)
+    return done
+  })
+
+  // The app can start a session before a window shows it.
+  on('session.attach', async ($, e, next) => {
+    const done = await next(e)
+    if (!s.attended && e.surface === 'desktop') {
+      s.attended = true
+      await attend($)
+    }
     return done
   })
 

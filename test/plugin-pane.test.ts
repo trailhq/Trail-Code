@@ -180,3 +180,12 @@ test("the steps a session marks for its todo go on it as subtasks", async () => 
   await settled();
   assert.deepEqual(board.docs[0]!.data.subtasks.map((s: any) => [s.title, s.addedBy]), [["You approve the amount", "local_me"], ["Send it", "local_me"]]);
 });
+
+test("a session the app starts before a window shows it has the pane once one does", async () => {
+  const cc = claudeCode({ interactive: false, surfaces: [] });
+  await cc.start();
+  assert.deepEqual(cc.commands, []);
+  await cc.raise("session.attach", { surface: "desktop", clientId: "desktop:default" });
+  await cc.raise("session.attach", { surface: "desktop", clientId: "desktop:2" });
+  assert.deepEqual(cc.commands, ["inbox"]);
+});
