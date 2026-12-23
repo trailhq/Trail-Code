@@ -1,6 +1,7 @@
 /**
  * Trail's Claude Code plugin on a person's computer: offered once, put in
  * Claude Code only on a yes, kept at the CLI's version, and taken out whole.
+ * It isn't offered yet: the offer's own tests turn it on.
  * `claude` here is a stand-in that notes what it was asked.
  */
 import { test } from "node:test";
@@ -11,7 +12,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
-import { compareReleases, currentCopy, installPlugin, keepPluginCurrent, offerPlugin, pluginAnswer, pluginHome, pluginThere, refreshCopy, removePlugin } from "../src/claude/share-plugin.js";
+import { addPlugin, compareReleases, currentCopy, installPlugin, keepPluginCurrent, offerPlugin, OFFER_SESSION_SHARING, pluginAnswer, pluginHome, pluginThere, refreshCopy, removePlugin } from "../src/claude/share-plugin.js";
 
 const source = fileURLToPath(new URL("../plugin", import.meta.url));
 
@@ -53,7 +54,7 @@ function person(answer: string | null) {
 test("a yes copies the plugin whole, at the CLI's version, and adds it to Claude Code", async () => {
   const c = computer();
   const p = person("y");
-  assert.equal(await offerPlugin({ env: c.env, tty: true, io: p.io, from: packaged("0.32.0") }), "yes");
+  assert.equal(await offerPlugin({ offered: true, env: c.env, tty: true, io: p.io, from: packaged("0.32.0") }), "yes");
   const home = pluginHome(c.env);
   const { folder } = currentCopy(c.env)!;
   assert.equal(JSON.parse(readFileSync(join(home, folder, ".claude-plugin", "plugin.json"), "utf8")).version, "0.32.0");
@@ -62,12 +63,56 @@ test("a yes copies the plugin whole, at the CLI's version, and adds it to Claude
   assert.match(p.said(), /\/trail:share-session/);
 });
 
+test("until it is announced nobody is asked or told, and someone who has it still gets the new version", async () => {
+  assert.equal(OFFER_SESSION_SHARING, false);
+  const c = computer();
+  const p = person("y");
+  assert.equal(await offerPlugin({ env: c.env, tty: true, io: p.io, from: packaged("0.32.0") }), null);
+  assert.deepEqual([p.said(), c.asked(), pluginThere(c.env)], ["", [], false]);
+  addPlugin({ env: c.env, from: packaged("0.32.0") });
+  const asked = c.asked().length;
+  assert.equal(await offerPlugin({ env: c.env, tty: true, io: p.io, from: packaged("0.33.0") }), "yes");
+  assert.equal(currentCopy(c.env)!.version, "0.33.0");
+  assert.deepEqual([p.said(), c.asked().length], ["", asked]);
+});
+
+test("asked for by name it is added with no question, even after a no, and removed again", async () => {
+  const c = computer();
+  await offerPlugin({ offered: true, env: c.env, tty: true, io: person("n").io, from: packaged("0.32.0") });
+  assert.equal(addPlugin({ env: c.env, from: packaged("0.32.0") }).ok, true);
+  assert.equal(pluginAnswer(c.env), "yes");
+  assert.deepEqual(c.asked(), [`plugin marketplace add ${pluginHome(c.env)}`, "plugin install trail@trail-code"]);
+  assert.equal(removePlugin(c.env).ok, true);
+  assert.equal(pluginThere(c.env), false);
+});
+
+test("trail init --session-sharing adds it; plain init and init's help never name it", () => {
+  const c = computer();
+  const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+  const init = (...more: string[]) => {
+    const repo = mkdtempSync(join(tmpdir(), "trail-repo-"));
+    spawnSync("git", ["init", "-q"], { cwd: repo });
+    const env = { ...process.env, ...c.env, USERPROFILE: c.env.HOME, CLAUDE_CONFIG_DIR: join(c.env.HOME!, ".claude"), PATH: [c.env.PATH, process.env.PATH].join(delimiter), TRAIL_NO_LOOK_BACK: "1", DO_NOT_TRACK: "1" };
+    const r = spawnSync(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "init", repo, ...more], { cwd: repo, env, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout + r.stderr;
+  };
+  const named = /session.sharing|share-session|claude-plugin/i;
+  assert.doesNotMatch(init("--help"), named);
+  assert.doesNotMatch(init("--no-agents", "--no-build"), named);
+  assert.match(init("--no-agents", "--no-build", "--no-global", "--session-sharing"), /not added.*--no-global/);
+  assert.equal(pluginThere(c.env), false);
+  assert.match(init("--no-agents", "--no-build", "--session-sharing"), /Session sharing added/);
+  assert.ok(currentCopy(c.env));
+  assert.ok(c.asked().includes("plugin install trail@trail-code"));
+});
+
 test("a no, or just enter, installs nothing and isn't asked again", async () => {
   for (const typed of ["n", "", "later"]) {
     const c = computer();
-    assert.equal(await offerPlugin({ env: c.env, tty: true, io: person(typed).io, from: packaged("0.32.0") }), "no");
+    assert.equal(await offerPlugin({ offered: true, env: c.env, tty: true, io: person(typed).io, from: packaged("0.32.0") }), "no");
     const again = person("y");
-    assert.equal(await offerPlugin({ env: c.env, tty: true, io: again.io, from: packaged("0.33.0") }), "no");
+    assert.equal(await offerPlugin({ offered: true, env: c.env, tty: true, io: again.io, from: packaged("0.33.0") }), "no");
     assert.equal(again.said(), "");
     assert.equal(existsSync(pluginHome(c.env)), false);
     assert.deepEqual(c.asked(), []);
@@ -79,11 +124,11 @@ test("with nobody to answer nothing is installed or decided: no terminal, CI, or
   for (const more of [{ tty: false }, { tty: true, ci: true }, { tty: true, answer: null }]) {
     const c = computer();
     const p = person("answer" in more ? null : "y");
-    assert.equal(await offerPlugin({ env: { ...c.env, ...("ci" in more && { CI: "1" }) }, tty: more.tty, io: p.io, from }), null);
+    assert.equal(await offerPlugin({ offered: true, env: { ...c.env, ...("ci" in more && { CI: "1" }) }, tty: more.tty, io: p.io, from }), null);
     assert.equal(pluginThere(c.env), false);
   }
   const graft = computer();
-  assert.equal(await offerPlugin({ env: { ...graft.env, TRAIL_INVOKED_AS: "graft" }, tty: true, io: person("y").io, from }), null, "graft doesn't offer it");
+  assert.equal(await offerPlugin({ offered: true, env: { ...graft.env, TRAIL_INVOKED_AS: "graft" }, tty: true, io: person("y").io, from }), null, "graft doesn't offer it");
 });
 
 test("with no claude command, or one that refuses, it says what to type in Claude Code", () => {
@@ -107,7 +152,7 @@ test("where an organization's settings block it, it says so, leaves nothing, and
   const from = packaged("0.32.0");
   const offer = async () => {
     const p = person("y");
-    await offerPlugin({ env: c.env, tty: true, io: p.io, from });
+    await offerPlugin({ offered: true, env: c.env, tty: true, io: p.io, from });
     return p.said();
   };
   const first = await offer();
@@ -177,7 +222,7 @@ test("a folder no version names is dropped a month later", () => {
 
 test("removing takes out the plugin, its marketplace, the copy and the answer, so init asks again", async () => {
   const c = computer();
-  await offerPlugin({ env: c.env, tty: true, io: person("yes").io, from: packaged("0.32.0") });
+  await offerPlugin({ offered: true, env: c.env, tty: true, io: person("yes").io, from: packaged("0.32.0") });
   assert.equal(removePlugin(c.env).ok, true);
   assert.deepEqual(c.asked().slice(2, 4), ["plugin uninstall trail@trail-code -y", "plugin marketplace remove trail-code"]);
   assert.equal(pluginThere(c.env), false);

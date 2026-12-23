@@ -15,6 +15,8 @@
  * open keeps running from the folder it started with.
  *
  *   ~/.trail/claude-plugin.json   what the person answered, so it is asked once
+ *
+ * Not offered yet (OFFER_SESSION_SHARING): only `trail init --session-sharing` adds it.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -24,6 +26,9 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { brand, commandOnPath } from '../brand.js';
 import { readJsonSafe, trailPath, withLock, writePrivate } from '../util/private-fs.js';
+
+/** Whether `trail init` and `trail upgrade` offer session sharing. Off, they say nothing about it. */
+export const OFFER_SESSION_SHARING: boolean = false;
 
 const MARKETPLACE = 'trail-code';
 export const PLUGIN_ID = `trail@${MARKETPLACE}`;
@@ -162,7 +167,7 @@ export function installPlugin(from: { dir: string; version: string }, env: Env =
   if (!done.ok && /\bpolicy\b/i.test(done.said)) {
     if (added.ok) claude(['marketplace', 'remove', MARKETPLACE], env);
     rmSync(pluginHome(env), { recursive: true, force: true });
-    return { ok: false, blocked: true, lines: ["· Not added: your organization's Claude Code settings don't allow this plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, `trail init` adds it.'] };
+    return { ok: false, blocked: true, lines: ["· Not added: your organization's Claude Code settings don't allow this plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, run `trail init --session-sharing`.'] };
   }
   if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take the plugin: ${whyNot(done.said)}`, '  To add it yourself, run these two in Claude Code:', ...byHand(env)] };
   return { ok: true, lines: ['✓ Session sharing added to Claude Code. In a new session, /trail:share-session gives you a link.'] };
@@ -206,13 +211,26 @@ export interface OfferIO {
   output: NodeJS.WritableStream;
 }
 
+/** `trail init --session-sharing`: the person asked for it by name, so it is added with no question, whatever they answered before. */
+export function addPlugin({ env = process.env, from = packagedPlugin() }: { env?: Env; from?: { dir: string; version: string } | null } = {}): { ok: boolean; lines: string[] } {
+  if (!from) return { ok: false, lines: ["✗ Session sharing isn't in this build of trail."] };
+  const did = installPlugin(from, env);
+  keepAnswer(env, { answer: 'yes', ...(did.blocked && { blocked: true }) });
+  return did;
+}
+
 /**
  * Asks once whether to add session sharing to Claude Code, and adds it on a
  * yes. Only someone at a terminal is asked; with nobody there nothing is
- * installed, and the next run at a terminal asks.
+ * installed, and the next run at a terminal asks. While it isn't `offered`,
+ * all this does is bring a copy that is there up to date.
  */
-export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY === true && process.stderr.isTTY === true, io = { input: process.stdin, output: process.stderr }, from = packagedPlugin() }: { env?: Env; tty?: boolean; io?: OfferIO; from?: { dir: string; version: string } | null } = {}): Promise<Answer | null> {
+export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY === true && process.stderr.isTTY === true, io = { input: process.stdin, output: process.stderr }, from = packagedPlugin(), offered = OFFER_SESSION_SHARING }: { env?: Env; tty?: boolean; io?: OfferIO; from?: { dir: string; version: string } | null; offered?: boolean } = {}): Promise<Answer | null> {
   if (brand(env) !== 'trail' || !from) return null;
+  if (!offered) {
+    if (currentCopy(env)) refreshCopy(from, { env, same: true });
+    return pluginAnswer(env);
+  }
   const before = pluginAnswer(env);
   if (before) {
     if (answered(env).blocked) {
@@ -233,12 +251,11 @@ export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY
   // Closed without an answer: not a no, so it is asked another time.
   if (answer === null) return null;
   const typed: Answer = /^y(?:es)?$/i.test(answer) ? 'yes' : 'no';
-  keepAnswer(env, { answer: typed });
-  if (typed === 'no') say("· Not added, and trail won't ask again. `trail uninstall` and a new `trail init` bring the question back.");
-  else {
-    const did = installPlugin(from, env);
-    if (did.blocked) keepAnswer(env, { answer: typed, blocked: true });
-    for (const l of did.lines) say(l);
+  if (typed === 'no') {
+    keepAnswer(env, { answer: typed });
+    say("· Not added, and trail won't ask again. `trail uninstall` and a new `trail init` bring the question back.");
+  } else {
+    for (const l of addPlugin({ env, from }).lines) say(l);
   }
   return typed;
 }

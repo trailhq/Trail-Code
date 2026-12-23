@@ -10,7 +10,7 @@
  */
 import { spawnSync } from "node:child_process";
 import "dotenv/config";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -129,7 +129,7 @@ import {
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
 import { visitorHere } from "./share/visitor-here.js";
-import { offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { addPlugin, offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -475,7 +475,7 @@ grouped(program.command("upgrade"), GROUP.setup)
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
-    // Someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
+    // Once it is offered, someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
     if (result.ran && commandOnPath("claude")) await offerPlugin();
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
@@ -1329,6 +1329,8 @@ grouped(program.command("init"), GROUP.setup)
     "--claude-memory <file>",
     "a memory export from Claude.ai (ask it to write out your memories, save its answer; - reads stdin): init offers the parts about code, just for you",
   )
+  // For testers until it is announced (OFFER_SESSION_SHARING), so help doesn't name it.
+  .addOption(new Option("--session-sharing", "add session sharing to Claude Code, without asking").hideHelp())
   .action(async (dir: string, opts: InitOptions) => {
     if (opts.connect !== undefined && opts.pair !== undefined) {
       console.error("✗ --connect and --pair are two ways in: use the one your Trail page gave you");
@@ -1562,7 +1564,7 @@ function printLines(lines: string[]): void {
 }
 
 /** `graft init`'s flags, as commander hands them over. */
-interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
+interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string; sessionSharing?: boolean }
 
 /** What `init --connect` and `--pair` hear from a run of init, as it happens: the stages the web page ticks off. */
 interface InitProgress {
@@ -2148,7 +2150,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       { repo },
     );
     // Last, once the repo is set up: it is about Claude Code everywhere, and asked once a laptop.
-    if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
+    if (opts.sessionSharing) {
+      const lines = opts.global === false ? ["· Session sharing not added: it goes in Claude Code for all your projects, which --no-global leaves alone."] : addPlugin().lines;
+      for (const l of lines) console.error(l);
+    } else if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
     return { ids, laptop: laptop ?? ids };
 }
 
