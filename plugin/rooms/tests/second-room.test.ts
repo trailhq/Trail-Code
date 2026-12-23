@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-const START = 'mcp__plugin_coffeehouse_coffeehouse__start'
+const START = 'mcp__plugin_trail_coffeehouse__start'
 
 // The engine beneath the plugin, with start allowed outright, as a
 // person who allowed every Coffeehouse tool has it.

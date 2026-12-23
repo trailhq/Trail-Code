@@ -86,7 +86,7 @@ const SLACK = [['#36C5F0', 0], ['#2EB67D', 90], ['#ECB22E', 180], ['#E01E5A', 27
   .join('')
 // Where a decision came from. Slack's four colours, GitHub's cat and the
 // coffeehouse's cup are their own; mail, a todo and the rest are strokes.
-export const FROM_WORDS = { slack: 'From Slack', mail: 'From email', github: 'From GitHub', todo: 'From a todo', coffeehouse: 'From a coffeehouse', claude: 'From your Claude', other: 'From your feed' } as const
+export const FROM_WORDS = { slack: 'From Slack', mail: 'From email', github: 'From GitHub', todo: 'From a todo', coffeehouse: 'From a coffeehouse', share: 'From a shared session', claude: 'From your Claude', other: 'From your feed' } as const
 export function fromSvg(from: keyof typeof FROM_WORDS): string {
   if (from === 'coffeehouse') return LOGO_SVG
   if (from === 'github') return toolSvg('github')
@@ -96,6 +96,7 @@ export function fromSvg(from: keyof typeof FROM_WORDS): string {
     slack: SLACK,
     mail: stroke('<rect x="1.75" y="3.25" width="12.5" height="9.5" rx="1.75"/><path d="m2.25 4.5 5.75 4.5 5.75-4.5"/>'),
     todo: stroke('<rect x="2.25" y="2.25" width="11.5" height="11.5" rx="2.5"/><path d="M5.2 8.2 7.2 10.2 10.9 6.1"/>'),
+    share: stroke('<path d="M6.75 9.25a2.75 2.75 0 0 0 3.9 0l2.3-2.3a2.75 2.75 0 0 0-3.9-3.9l-.9.9"/><path d="M9.25 6.75a2.75 2.75 0 0 0-3.9 0l-2.3 2.3a2.75 2.75 0 0 0 3.9 3.9l.9-.9"/>'),
     other: stroke('<path d="M2 9.5h3.25l1 1.75h3.5l1-1.75H14"/><path d="M2 9.5 4 3.5h8l2 6v3H2Z"/>'),
   }[from]
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn}</svg>`

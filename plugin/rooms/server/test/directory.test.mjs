@@ -18,30 +18,17 @@ test("no hook answers a permission check with allow", () => {
   for (const file of files) assert.doesNotMatch(source(file), /decision:\s*['"]allow['"]/, file);
 });
 
-// The directory wants a permission hook written in the file that registers
-// it, as on(event, hook), with its answer a fixed 'deny' in the return.
+// Trail hears each verdict too, to list a session that waits for a permission,
+// and a module may register tool.check once: so the checks are a function of
+// their own in that file, with fixed answers in its returns, and the hook gives
+// back what it said, unchanged.
 test("the check on sends is registered in register.ts, and only refuses", () => {
   const register = source("register.ts");
-  const check = /on\('tool\.check', async \(\$, e, next\) => \{([\s\S]*?)\n {2}\}\)/.exec(register);
+  const check = /async function check\([^\n]*\{\n([\s\S]*?)\n\}\n/.exec(register);
   assert.ok(check, "register.ts registers the send check itself");
   assert.match(check[1], /SEND_TOOL\.test\(e\.tool\)/);
   assert.match(check[1], /return \{ decision: 'deny', reason: NOBODY_TYPED \}/);
   assert.doesNotMatch(source("one-yes.ts"), /tool\.check/, "one-yes.ts registers no permission hook of its own");
-});
-
-// The guide says how sending works now: what the person asks for is sent
-// through their own settings, "always allow" skips Claude Code's prompt, and
-// a send nobody typed for is refused.
-test("the guide describes what always allow does and what is refused", () => {
-  const guide = fs.readFileSync(path.join(hooks, "..", "..", "docs", "guide.md"), "utf8");
-  const start = guide.indexOf("### Your yes before sending");
-  assert.ok(start >= 0, "the section has its new name");
-  const section = guide.slice(start, guide.indexOf("\n### ", start + 1));
-  assert.match(section, /always allow/i);
-  assert.match(section, /refuses a send that isn't made in a turn you typed/);
-  assert.match(section, /haven't seen always get Claude Code's prompt/);
-  assert.match(section, /auto mode and bypass mode/);
-  assert.doesNotMatch(section, /No second prompt/);
 });
 
 // Every permission hook, as the directory wants it: registered in
@@ -137,19 +124,15 @@ test("the permission-hook rule catches each way a hook can break it", () => {
   for (const [what, [file, src]] of Object.entries(broken)) assert.notDeepEqual(permissionHookProblems(file, src), [], what);
 });
 
-// The directory's validator checks this for every permission hook, so a
-// later change can't bring back what one-yes and the second-room prompt each
-// had once. register.ts holds one hook, since the engine allows only one
-// tool.check without a matcher, and both checks live in it.
-test("every permission hook is in register.ts and answers only next(e) or a fixed deny or ask", () => {
-  assert.deepEqual(files.flatMap((f) => permissionHookProblems(f, source(f))), []);
+test("one permission hook, in register.ts, that answers only next(e) or a fixed deny or ask", () => {
+  for (const f of files) assert.equal((source(f).match(/\bon\(\s*['"`]tool\.check/g) ?? []).length, f === "register.ts" ? 1 : 0, f);
   const register = source("register.ts");
-  const opens = [...register.matchAll(/on\(\s*['"`]tool\.check['"`][^)]*?\)\s*=>\s*\{/g)];
-  assert.equal(opens.length, (register.match(/\bon\(\s*['"`]tool\.check/g) ?? []).length, "every tool.check in register.ts is a hook with a block body");
-  assert.equal(opens.length, 1, "register.ts has one permission hook");
-  const hook = block(register, opens[0].index + opens[0][0].length);
-  assert.match(hook, /SEND_TOOL\.test\(e\.tool\)/, "it holds the send check");
-  assert.match(hook, /START_TOOL\.test\(e\.tool\)/, "it holds the second-room check");
+  assert.match(register, /const verdict = await check\(\$, e, next\)\n\s+heard\(e, verdict\)\n\s+return verdict\n/, "what it said goes back as it is");
+  // The same rule for the checks themselves, read as the hook they were.
+  const check = /async function check\([^\n]*\{\n([\s\S]*?)\n\}\n/.exec(register)[1];
+  assert.deepEqual(permissionHookProblems("register.ts", `on('tool.check', async ($, e, next) => {\n${check}\n})`), []);
+  assert.match(check, /SEND_TOOL\.test\(e\.tool\)/, "it holds the send check");
+  assert.match(check, /START_TOOL\.test\(e\.tool\)/, "it holds the second-room check");
 });
 
 // The directory notes any hook that can run on a permission check, and asks

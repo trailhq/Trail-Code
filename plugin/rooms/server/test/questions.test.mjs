@@ -56,7 +56,7 @@ test("a session woken with nothing asked before it says so, until the person wri
 test("the hooks keep it in the desktop app, in a folder in no coffeehouse too, and the pane's status has it", () => {
   const home = tmp();
   const folder = tmp();
-  const hook = (args, input, env = {}) => execFileSync(process.execPath, [HOOK, ...args, "--features=commands,wake"], { env: { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env }, input: JSON.stringify(input) }).toString();
+  const hook = (args, input, env = {}) => execFileSync(process.execPath, [HOOK, ...args, "--features=commands,wake"], { env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env }, input: JSON.stringify(input) }).toString();
   const box = { session_id: "s1", tool_name: WRAP_UP, tool_input: { ask: "Ship it?", recap: "It is built." } };
   hook(["tool"], box);
   hook(["tool"], { ...box, agent_id: "a1" }, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });

@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { itemsFrom } from './waits'
 import type { RenderNode } from 'claude-code'
 
 import type { Actions, El, HouseData } from '../hooks/house-model'
@@ -6,7 +7,7 @@ import { contextOf, homeModel, openedModel, roomModel, roomsModel } from '../hoo
 import { kitOf } from '../hooks/house-kit'
 import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms } from '../hooks/house-terminal'
 import { appDecisions, appHome, appMessage, appRoom, appRooms } from '../hooks/house-app'
-import { answeredModel, decisionsModel, hiddenAgent, rulesModel } from '../hooks/house-decisions'
+import { answeredModel, decisionsModel, hiddenItem, rulesModel } from '../hooks/house-decisions'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
 import { roomView } from '../hooks/room-scene'
@@ -83,6 +84,7 @@ const STATUS = {
 // desktop app), one teammate always allowed and another who could be.
 const PR41 = { url: 'https://github.com/acme/app/pull/41', number: 41, repo: 'app', title: 'Fix the build', state: 'open' }
 const WAITS = [{ session: 'sess-1', kind: 'permission', message: 'Claude needs your permission to use Bash', folder: 'web', path: '~/code/web', chat: 'local_def-456', at: 5, ago: '5m ago', minutes: 5 }]
+const ITEMS = itemsFrom(WAITS as never)
 const DRAFTED = 'dc-seq_207_Prats#207'
 const DECIDING = {
   ...STATUS,
@@ -95,7 +97,7 @@ const DECIDING = {
 const NOTHING = { ...STATUS, moves: { ...MOVES, yours: [] }, agentsWaiting: [], rules: { people: [], nameable: [], published: false } } as unknown as Status
 const deciding = (status: Status, over: Partial<HouseData> = {}): Partial<HouseData> => {
   const view = roomView(status) as InRoom
-  return { view, people: peopleOf(view, HISTORY), nav: [{ kind: 'room' }, { kind: 'decisions' }] as Screen[], ...over }
+  return { view, people: peopleOf(view, HISTORY), nav: [{ kind: 'room' }, { kind: 'decisions' }] as Screen[], items: status === NOTHING ? [] : ITEMS, ...over }
 }
 
 const EL = { Box: 'Box', Text: 'Text', Button: 'Button', Markdown: 'Markdown', Input: 'Input' } as unknown as El
@@ -211,7 +213,7 @@ const SCREENS: Screen_[] = [
     { name: 'decisions, none open', over: deciding(DECIDING) },
     { name: 'decisions, a question with a draft open', over: deciding(DECIDING, { decFocus: DRAFTED }) },
     { name: 'decisions, a review open', over: deciding(DECIDING, { decFocus: 'dc-github_com_acme_app_41_Prats#215' }) },
-    { name: 'decisions, your session open', over: deciding(DECIDING, { decFocus: hiddenAgent(WAITS[0] as never) }) },
+    { name: 'decisions, your session open', over: deciding(DECIDING, { decFocus: hiddenItem(ITEMS[0]!) }) },
     { name: 'decisions, changing the draft', over: deciding(DECIDING, { decFocus: DRAFTED, decDrawn: 'Yes, it is up on staging.', decHas: true }) },
     { name: 'decisions, nothing waits', over: deciding(NOTHING) },
   ].map(x => ({

@@ -25,7 +25,7 @@ function joined(home, folder, { relayUrl = "https://relay.example", id = "r1", n
 }
 
 function hook(store, args) {
-  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
+  const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: "{}" }).toString() || "{}");
 }
 

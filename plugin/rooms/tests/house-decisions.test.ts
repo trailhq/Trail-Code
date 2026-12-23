@@ -1,8 +1,9 @@
 import { expect, test } from 'claude-code/testing'
+import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenAgent, minutesOf, ringAfter, rulesModel, rulesOn, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecKeys, DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-board'
 import { peopleOf } from '../hooks/house-scene'
@@ -82,6 +83,7 @@ function data(status: Status = STATUS, over: Partial<HouseData> = {}): HouseData
     roomPrivate: false,
     addName: '',
     cafe: false,
+    items: itemsFrom(view.agentsWaiting),
     ...over,
   }
 }
@@ -163,22 +165,22 @@ test("Work on it starts a review with only the pull request's link and names, ne
 
 test('your own session says where it is and that it is answered there, offers its chat, and is hidden by session and time', () => {
   const { did, act } = recorder()
-  const w = WAITS[0] as never
-  const m = decisionsModel(contextOf(data(STATUS, { decFocus: hiddenAgent(w) })), act)
+  const w = itemsFrom(WAITS as never)[0]!
+  const m = decisionsModel(contextOf(data(STATUS, { decFocus: hiddenItem(w), items: [w] })), act)
   const x = m.focused!
   expect(x.mine).toBe(true)
   expect(x.options).toEqual([])
   expect(x.own).toBe(null)
-  expect(x.stub).toBe('Answer it in that session: ~/code/web.')
+  expect(x.stub).toBe(null)
   expect(x.chat?.id).toBe('dec-chat')
   x.links[0]!.run()
   expect(did.at(-1)).toEqual(['decHide', w])
   // This chat's own wait says so, and offers no link to itself.
-  const here = decisionsModel(contextOf(data(STATUS, { decFocus: hiddenAgent(w), mySession: 'sess-1' })), act).focused!
+  const here = decisionsModel(contextOf(data(STATUS, { decFocus: hiddenItem(w), items: [{ ...w, here: true }] })), act).focused!
   expect(here.who).toBe('This chat')
   expect(here.chat).toBe(null)
   // Hidden: gone, until that session asks again (a new time).
-  const hidden = decisionsModel(contextOf(data(STATUS, { decHidden: [hiddenAgent(w)] })), act)
+  const hidden = decisionsModel(contextOf(data(STATUS, { decHidden: [hiddenItem(w)], items: [w, itemsFrom(WAITS as never)[1]!] })), act)
   expect(listed(hidden).slice(2)).toEqual(['Claude is waiting for your input'])
 })
 
@@ -331,7 +333,7 @@ const FED = { ...STATUS, feed: FEED } as unknown as Status
 test('one inbox from everywhere: due now first, then teammates, your sessions, what is on your todos, then the rest', () => {
   const tied = { key: 'chat:c', source: 'Chat', title: 'Which copy?', from: 'Sam', todo: '1', at: 1, ago: '1m ago', minutes: 1 }
   const status = { ...FED, feed: { ...FEED, decisions: [...FEED.decisions, tied] } } as unknown as Status
-  const all = collect(contextOf(data(status)), recorder().act, NOW)
+  const all = collect(contextOf(data(status, { items: itemsFrom(WAITS as never, NOW) })), recorder().act, NOW)
   expect(all.map(x => x.title)).toEqual([
     // A todo of yours in review, due today.
     'Review the plan',
@@ -1048,7 +1050,7 @@ test('the line under Todos says how old they are, reads them again on a press, a
   const s = { ...FED, feed: { ...FEED, sources: [{ ...FEED.sources[0]!, db, decisionsAgo: '3h ago' }] } } as unknown as Status
   const key = `${db.artifact}/todos`
   const { did, act } = recorder()
-  const see = (over: Partial<HouseData>) => todosModel(contextOf(data(s, { boardsOk: { [key]: true }, ...over })), act, NOW)
+  const see = (over: Partial<HouseData>) => todosModel(contextOf(data(s, { boardsOk: { [key]: true }, boardsHere: true, ...over })), act, NOW)
   const m = see({})
   expect(m.sources).toBe('From Todo board, 5m ago (what it says waits on you, 3h ago)')
   expect([m.refresh!.act!.name, m.refresh!.reading, m.refresh!.failed]).toEqual(['Refresh', false, null])
@@ -1057,7 +1059,8 @@ test('the line under Todos says how old they are, reads them again on a press, a
   expect(see({ boardReads: { [key]: { reading: true } } }).refresh!.reading).toBe(true)
   expect(see({ boardReads: { [key]: { failed: 'it didn’t answer' } } }).refresh!.failed).toBe('Couldn’t read Todo board: it didn’t answer. These are its todos as of 5m ago.')
   // Not said yes to: nothing to read.
-  expect(see({ boardsOk: {} }).refresh).toBe(null)
+  expect(see({ boardsOk: {} }).refresh).toMatchObject({ act: null, failed: expect.stringContaining('doesn’t have your permission to read') })
+  expect(see({ boardsHere: false }).refresh).toMatchObject({ act: null, failed: expect.stringContaining('can’t reach') })
 })
 
 test('what your Claude reviewed is on the todo about that pull request alone, by its link or a subtask’s, and goes once it is settled', () => {
@@ -1085,4 +1088,21 @@ test('a nudge after your review was posted puts it back in front of you, and doe
   expect([r.state, r.agent!.words, r.said]).toEqual(['review', 'Asked again since', 'Your review is on the pull request, and Rushabh wrote again since, in #204.'])
   expect(r.acts.map(a => a.name)).toEqual(['Open the session', 'Open in GitHub', 'Open the thread', 'Done'])
   expect(collect(contextOf(data(s)), recorder().act)).toHaveLength(1)
+})
+
+test('someone in a session you shared stands with teammates, and a closed session gives the command back to it', () => {
+  const { did, act } = recorder()
+  const base = { where: 'web', at: Date.now() - 60_000, blocked: false, here: false, session: 'sess-9' }
+  const visitor = { ...base, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
+  const closed = { ...base, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
+  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed, visitor], decFocus })), act)
+  expect(listed(at(null)).slice(-2)).toEqual(['Rename the export button', 'Which copy goes first?'])
+  const theirs = at(hiddenItem(visitor)).focused!
+  expect([theirs.from, theirs.who, theirs.context[0]]).toEqual(['share', 'Priya', visitor.share.says])
+  const mine = at(hiddenItem(closed)).focused!
+  expect(mine.stub).toContain('That session is closed')
+  mine.links.find(l => l.id === 'dec-copy')!.run()
+  expect(did.at(-1)).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
+  mine.links.find(l => l.id === 'dec-hide')!.run()
+  expect(did.at(-1)).toEqual(['decHide', closed])
 })

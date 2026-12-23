@@ -39,7 +39,8 @@ function onInside() {
 function onSkill() {
   // Outside a room there is no review, so no skill is loaded for one.
   const projectDir = projectDirFrom(process.env, process.cwd());
-  const pluginDir = path.dirname(path.dirname(SCRIPT));
+  // Trail's, which these rooms are a folder of.
+  const pluginDir = path.dirname(path.dirname(path.dirname(SCRIPT)));
   let own;
   try {
     own = { name: JSON.parse(fs.readFileSync(path.join(pluginDir, ".claude-plugin", "plugin.json"), "utf8")).name, dir: pluginDir };

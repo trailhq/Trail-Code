@@ -170,7 +170,9 @@ export type SharedSessions = { shared: SharedHere[]; visiting: VisitHere[] }
 export type RoomView =
   // Outside a coffeehouse: the person's coffeehouses, this folder's repos'
   // first, to move this session to one. Absent when there is none.
-  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions }
+  // `feed`, `agentsWaiting`, `sessionQuestions`: as in a room, for Todos and
+  // Decisions, which need none.
+  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[] }
   | { kind: 'error'; why: string }
   | {
       kind: 'room'

@@ -89,7 +89,7 @@ async function relay({ over = null, answer: replies = null } = {}) {
 
 function person({ url, used = "Maint" } = {}) {
   const userHome = tmp();
-  const home = path.join(userHome, ".coffeehouse");
+  const home = path.join(userHome, ".trail", "rooms");
   const folder = tmp("ch-visit-proj-");
   if (used) new Store(home, folder).saveRoom({ relayUrl: url, room: "c".repeat(24), token: "t", key: newKey(), name: used, member: "m-team" });
   return { userHome, home, folder };

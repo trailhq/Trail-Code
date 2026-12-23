@@ -25,7 +25,7 @@ function joined(home, folder, { id = "r1", name = "Me" } = {}) {
   return store;
 }
 function hook(home, folder, args, input = {}, env = {}) {
-  const all = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env };
+  const all = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env };
   const out = execFileSync(process.execPath, [HOOK, ...args], { env: all, input: JSON.stringify(input) }).toString();
   try {
     return JSON.parse(out || "{}");

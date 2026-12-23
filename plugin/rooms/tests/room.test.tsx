@@ -1,5 +1,6 @@
 import { inviteMessages, invitePrompt, inviteToPaste, isInviteLink, OLD_ENGINE_TEXT, pastedInvite } from '../hooks/room'
 import { expect, mock, test } from 'claude-code/testing'
+import { trailInbox, trailOwn } from './trail-own'
 
 import { CLIP_ROWS, NO_BADGE, agentWord, badgeColour, clip, heardHow, hidesRoomText, historyText, HISTORY_TEXT_MAX, letters, preview, roomText, roomView, rowsOf } from '../hooks/room-scene'
 
@@ -139,6 +140,8 @@ async function roomSession($: Kit[0], on: Kit[1], said: { status: () => object; 
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const filled: string[] = []
   on('process.run', (_, e) => {
+    const own = trailOwn(e)
+    if (own) return own
     const stepped = said.step?.(e.argv)
     if (stepped) return ran(JSON.stringify(stepped))
     if (e.argv.includes('history')) return ran(JSON.stringify(said.history?.() ?? { messages: [] }))
@@ -226,7 +229,7 @@ const PRATS = {
 // says that room.
 test("/house from a phone reads the folder the hooks keep the room for, not the worktree the session moved into", async ($, on) => {
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-  on('process.run', (_, e) => ran(JSON.stringify(e.init?.env?.CLAUDE_PROJECT_DIR === '/work' ? STATUS : { inRoom: false })))
+  on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(e.init?.env?.CLAUDE_PROJECT_DIR === '/work' ? STATUS : { inRoom: false })))
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work', CLAUDE_PID: '4242' } }))
   on('session.cwd', () => ({ value: '/work/.claude/worktrees/fix' }))
   on('session.root', () => ({ value: '/work/.claude/worktrees/fix' }))
@@ -248,7 +251,7 @@ test("/house from a phone reads the folder the hooks keep the room for, not the 
 // falls back to the session's root.
 test('an unfilled CLAUDE_PROJECT_DIR falls back to the session root', async ($, on) => {
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
-  on('process.run', (_, e) => ran(JSON.stringify(e.init?.env?.CLAUDE_PROJECT_DIR === '/work' ? STATUS : { inRoom: false })))
+  on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(e.init?.env?.CLAUDE_PROJECT_DIR === '/work' ? STATUS : { inRoom: false })))
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '${CLAUDE_PROJECT_DIR}' } }))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
@@ -273,7 +276,7 @@ test('closed by the person, the pane stays shut next session until /house, which
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const opened: string[] = []
   const kept = new Map<string, unknown>([['roomClosed', true]])
-  on('process.run', () => ran(JSON.stringify(STATUS)))
+  on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(STATUS)))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -357,7 +360,7 @@ const ROOMS = {
 }
 
 test('outside a room, /house lists your rooms and the ones your repos publish, and Join joins with one press', async ($, on) => {
-  const JOIN = 'mcp__plugin_coffeehouse_coffeehouse__join'
+  const JOIN = 'mcp__plugin_trail_coffeehouse__join'
   let status: object = { inRoom: false }
   const calls: object[] = []
   const toasts: string[] = []
@@ -418,7 +421,7 @@ test('outside a room, /house lists your rooms and the ones your repos publish, a
   await ui.input({ key: 'join-name', text: 'Ani', kind: 'change' })
   expect((await ui.find({ type: 'Button', key: 'join-confirm' }))?.props.label).toBe('Join as Ani')
   await ui.press({ key: 'join-confirm' })
-  expect(calls.at(-1)).toMatchObject({ server: 'plugin_coffeehouse_coffeehouse', tool: 'join', args: { invite: 'up1.abc', name: 'Ani' } })
+  expect(calls.at(-1)).toMatchObject({ server: 'plugin_trail_coffeehouse', tool: 'join', args: { invite: 'up1.abc', name: 'Ani' } })
   expect(toasts.at(-1)).toBe('Joined infra as Ani')
   // In a coffeehouse now: the room pane takes the setup's place, one tab.
   expect(up).toEqual(['house-next'])
@@ -446,7 +449,7 @@ test('outside a room, the pane reads the rooms from the folder the session moved
   let root = '/work'
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const roomsFrom = (dir: string) => ({ ...ROOMS, here: { ...ROOMS.here, path: dir, published: false }, joined: [{ label: `seen from ${dir}`, path: '/code/coffeehouse', shown: '~/code/coffeehouse' }], open: [] })
-  on('process.run', (_, e) => ran(JSON.stringify(e.argv.includes('rooms') ? roomsFrom(String(e.init?.env?.CLAUDE_PROJECT_DIR)) : { inRoom: false })))
+  on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(e.argv.includes('rooms') ? roomsFrom(String(e.init?.env?.CLAUDE_PROJECT_DIR)) : { inRoom: false })))
   on('session.cwd', () => ({ value: root }))
   on('session.root', () => ({ value: root }))
   on('session.surfaces', () => ({ value: ['desktop'] }))
@@ -455,6 +458,7 @@ test('outside a room, the pane reads the rooms from the folder the session moved
   on('store.get', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   on('clock.every', () => ({ value: undefined }))
+  trailInbox(on)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // The engine beneath: a turn's answer, and /cd's output.
   on('turn.complete', () => ({ text: '' }))
@@ -501,6 +505,8 @@ async function inRoom($: Kit[0], on: Kit[1], said: { reads?: (readonly string[])
   })
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
+    const own = trailOwn(e)
+    if (own) return own
     said.reads?.push(e.argv)
     if (said.historyFails && e.argv.includes('history')) return { value: { exitCode: 1, stdout: '', stderr: 'history is unreadable', isStdoutTruncated: false, isStderrTruncated: false } }
     return ran(JSON.stringify(e.argv.includes('history') ? HISTORY : e.argv.includes('person') ? PRATS : STATUS))
@@ -629,15 +635,15 @@ test("the room's text is drawn on the phone only: the computer, with the pane op
   // The engine's own row, which a hook that passes the row on leaves drawn.
   const engines = (tree: string) => JSON.parse(tree).type === 'engine'
   // As the terminal hands it over, with the plugin's name in front, and bare.
-  for (const [surface, text] of [['terminal', `coffeehouse: ${card}`], ['terminal', card], ['desktop', `coffeehouse: ${card}`]] as const) {
+  for (const [surface, text] of [['terminal', `trail: ${card}`], ['terminal', card], ['desktop', `trail: ${card}`]] as const) {
     const tree = await drawn(surface, text)
     expect(engines(tree)).toBe(false)
     expect(tree).not.toContain('Coffeehouse')
   }
   expect(engines(await drawn('mobile', card))).toBe(true)
   // A client this code doesn't know keeps the text: it may have no pane.
-  expect(hidesRoomText('web', 'house', card, 'coffeehouse')).toBe(false)
-  expect(hidesRoomText('vscode', 'house', `coffeehouse: ${card}`, 'coffeehouse')).toBe(true)
+  expect(hidesRoomText('web', 'house', card, 'trail')).toBe(false)
+  expect(hidesRoomText('vscode', 'house', `trail: ${card}`, 'trail')).toBe(true)
   // Rows that aren't the room's text are left as they are.
   expect(engines(await drawn('terminal', 'Coffeehouse opened.'))).toBe(true)
   expect(engines(await drawn('terminal', card, 'other'))).toBe(true)
@@ -786,7 +792,7 @@ test('a pasted invite is read whichever agent it was sent from, named or not', (
 // A repo that already has a coffeehouse, found when Start was pressed: the
 // pane offers it, with how many are in it and whom to ask, instead of Start.
 test('a coffeehouse the relay lists for this repo is offered in place of Start, with its size and whom to ask', async ($, on) => {
-  const JOIN = 'mcp__plugin_coffeehouse_coffeehouse__join'
+  const JOIN = 'mcp__plugin_trail_coffeehouse__join'
   const calls: { tool: string; args: object }[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: JOIN }] }))
   on('mcp.call', (_, e) => {
@@ -818,7 +824,7 @@ test('a coffeehouse the relay lists for this repo is offered in place of Start, 
 // No coffeehouse here: Start a coffeehouse opens Set up, and Open
 // coffeehouse makes one, private and named for its repo.
 test('with no coffeehouse, Start a coffeehouse opens Set up, and Open coffeehouse makes a private one named for the repo, then shows the invite', async ($, on) => {
-  const START = 'mcp__plugin_coffeehouse_coffeehouse__start'
+  const START = 'mcp__plugin_trail_coffeehouse__start'
   let status: object = { inRoom: false }
   const calls: { tool: string; args: object }[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: START }] }))
@@ -903,7 +909,7 @@ test('with a name already known, Set up has it filled in, and Back goes to the s
 
 
 test("when Start can't reach the server, the toast says so plainly and names no room", async ($, on) => {
-  const START = 'mcp__plugin_coffeehouse_coffeehouse__start'
+  const START = 'mcp__plugin_trail_coffeehouse__start'
   const toasts: string[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: START }] }))
   on('mcp.call', () => ({ value: { content: [{ type: 'text', text: "Coffeehouse couldn't reach its server, so nothing was started. Check your connection and try again." }], isError: true } }))
@@ -984,7 +990,7 @@ for (const isInteractive of [true, false, undefined]) {
     const registered: string[] = []
     const opened: string[] = []
     on('session.version', () => ({ value: { version: '2.1.340', base: '2.1.340' } }))
-    on('process.run', () => ({ value: { exitCode: 0, stdout: JSON.stringify(STATUS), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+    on('process.run', (_, e) => trailOwn(e) ?? ({ value: { exitCode: 0, stdout: JSON.stringify(STATUS), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
     on('session.cwd', () => ({ value: '/work' }))
     on('session.root', () => ({ value: '/work' }))
     on('session.surfaces', () => ({ value: ['desktop'] }))

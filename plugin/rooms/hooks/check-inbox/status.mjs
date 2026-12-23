@@ -12,7 +12,7 @@ import { reviewLines } from "../../server/src/review-runs.mjs";
 import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
-import { FEED_DIR, readFeed } from "../../server/src/feed.mjs";
+import { readFeed } from "../../server/src/feed.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
 import { wakeSince } from "./checks.mjs";
@@ -118,7 +118,7 @@ function feedFor(now = Date.now()) {
     const since = (t) => ({ ago: ago(Math.max(0, now - t)), minutes: Math.max(0, Math.round((now - t) / 60000)) });
     return {
       feed: {
-        sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}), file: path.join(homeDir(), FEED_DIR, `${s.id}.json`) })),
+        sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}) })),
         todos: f.todos,
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
       },
@@ -141,6 +141,12 @@ function reviewsFor(roomId) {
   return lines.length ? { reviews: lines } : {};
 }
 
+// What waits on the person from outside any room: said in every folder.
+function waitsNow() {
+  const waiting = agentsWaiting();
+  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...feedFor() };
+}
+
 function printStatus() {
   const sessions = sharedSessions(homeDir());
   if (!room) {
@@ -151,7 +157,7 @@ function printStatus() {
     // folder of repos with no coffeehouse of its own too).
     const news = otherHousesNews();
     const all = allOtherHouses();
-    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }) });
+    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }), ...waitsNow() });
     return;
   }
   const s = store.state();
@@ -219,12 +225,7 @@ function printStatus() {
     // The person's own sessions on this computer that wait on them for a
     // permission or a choice (server/src/waiting.mjs), longest first, for
     // the pane's Decisions. Absent when none does, and from an older script.
-    ...(() => {
-      const waiting = agentsWaiting();
-      return waiting.length ? { agentsWaiting: waiting } : {};
-    })(),
-    ...questionsAsked(),
-    ...feedFor(),
+    ...waitsNow(),
     // What answers for the person here, for the pane's Rules: the people
     // always allowed who count here (people.mjs), the teammates who could be
     // named, and whether a repo publishes this coffeehouse (where answering

@@ -1,8 +1,9 @@
 import { expect, test } from 'claude-code/testing'
+import { trailQuiet } from './trail-own'
 
 import { ANSWERS_WAIT, NOBODY_ANSWERS, answeredPassed, askedToSend, firstSend, forgetSaid, judge, laterTopic, namesIn, namesNearly, notePress, offeredReaction, placeIn, seen, shownIn, takeHere, takePress, typedBy, words, ALSO_EVERYONE, ALSO_NAMED, ALWAYS, DONT, ONCE, THEN_CLAUDE_CODE, alwaysFor, choicesFor, firstLater, namesPeople, noteHere, opensUp, PEOPLE_AND_MODE_REASON, PEOPLE_REASON, ACT_ALONE, ACT_REASON, actsPeople } from '../hooks/one-yes'
 
-const SEND = 'mcp__plugin_coffeehouse_coffeehouse__send'
+const SEND = 'mcp__plugin_trail_coffeehouse__send'
 
 test('words are compared without case, punctuation or markdown, and an emoji is a word', () => {
   expect(words('**Hi**, Vidushi!')).toEqual(['hi', 'vidushi'])
@@ -76,6 +77,7 @@ function settings(on: any, decision: 'ask' | 'allow' | 'deny') {
   on('prompt.submit', (_: unknown, e: { text: string }) => ({ text: e.text }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
+  trailQuiet(on)
 }
 
 async function typed($: any, text: string, origin: object = { kind: 'composer' }, extra: object = {}) {
@@ -243,7 +245,7 @@ test("another tool, and another server's send, are left to the person's settings
 // Reactions from the chat, by the same rule as sends: nobody typing, refused;
 // one Claude proposed (naming the message as #N and the reaction) and the
 // person answered, on to their settings; anything else, Claude Code's prompt.
-const REACT = 'mcp__plugin_coffeehouse_coffeehouse__react'
+const REACT = 'mcp__plugin_trail_coffeehouse__react'
 async function reactCheck($: any, input: object, agentId?: string) {
   return $.tool.check({ tool: REACT, input, tool_use_id: 'tu9', ...(agentId ? { agentId } : {}) })
 }
@@ -589,8 +591,8 @@ test("a question from someone they always allow is answered from what the agent 
   expect(judge({ mode: null, answers: false, open: true, asker: 'Sam' }, answer, false, unasked)).toEqual({ held: true })
 })
 
-const MODE = 'mcp__plugin_coffeehouse_coffeehouse__mode'
-const LATER = 'mcp__plugin_coffeehouse_coffeehouse__send_later'
+const MODE = 'mcp__plugin_trail_coffeehouse__mode'
+const LATER = 'mcp__plugin_trail_coffeehouse__send_later'
 test('only the person turns auto on, or lets a message go later', async ($, on) => {
   settings(on, 'allow')
   const check2 = (tool: string, input: object) => $.tool.check({ tool, input, tool_use_id: 'tu2' } as any)

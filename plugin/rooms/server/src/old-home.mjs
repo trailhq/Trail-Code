@@ -23,6 +23,8 @@ const NOT_BROUGHT = new Set(["reviews", "listener.json"]);
 export function oldHome(env = process.env, userHome = os.homedir()) {
   const chosen = env.COFFEEHOUSE_HOME || env.UNPAIR_HOME;
   if (chosen) return chosen;
+  // A home named for this run (a review's session, a test) is that one alone.
+  if (env.TRAIL_ROOMS_HOME) return null;
   return [".coffeehouse", ".unpair"].map((d) => path.join(userHome, d)).find((d) => fs.existsSync(d)) ?? null;
 }
 

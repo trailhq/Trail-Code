@@ -83,11 +83,9 @@ test("the install message gives Claude Code's two commands and says to reload, n
   assert.doesNotMatch(installText("javascript:alert(1)"), /javascript:/);
 });
 
-test("the server takes its version from its own package, which the plugin's manifest matches", () => {
+test("the server takes its version from its own package", () => {
   const version = packageVersion(serverRoot);
   assert.match(version, /^\d+\.\d+\.\d+$/);
-  const plugin = JSON.parse(fs.readFileSync(path.join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
-  assert.equal(version, plugin.version, "bump plugin.json and plugin/server/package.json together");
   assert.equal(packageVersion(tmp("coffeehouse-nopkg-")), null);
 });
 
@@ -125,9 +123,8 @@ test("each message carries the client that sent it, and a teammate's is kept whe
 });
 
 test("the Claude Code plugin tells its server that Claude Code has slash commands and can wake a session", () => {
-  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, ".claude-plugin", "plugin.json"), "utf8"));
-  const mcp = JSON.parse(fs.readFileSync(path.join(pluginRoot, manifest.mcpServers), "utf8"));
-  assert.deepEqual(clientFeatures(mcp.mcpServers.coffeehouse.env), { commands: true, wake: true, serverWake: false }, "Claude Code wakes itself");
+  const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, "..", ".claude-plugin", "plugin.json"), "utf8"));
+  assert.deepEqual(clientFeatures(manifest.mcpServers.coffeehouse.env), { commands: true, wake: true, serverWake: false }, "Claude Code wakes itself");
 });
 
 test("a repo can publish its room at its root, where any agent finds it, and the files under .claude/ still work", () => {
@@ -181,7 +178,7 @@ test("with no Claude Code environment, the server runs, knows its version, and w
 test("Claude Code and another agent in one folder share that folder's room, and only Claude Code is offered what needs a wake", async () => {
   const home = tmp("coffeehouse-shared-home-");
   const folder = fs.realpathSync(tmp("coffeehouse-shared-proj-"));
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
 
   const codex = await plainSession({ home, cwd: folder });
   const claude = await plainSession({ home, cwd: folder, env: { COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" }, client: { name: "claude-code", version: "2.1.332" } });
@@ -191,7 +188,7 @@ test("Claude Code and another agent in one folder share that folder's room, and 
     const refused = await codex.call("auto_answer", { on: true });
     assert.equal(refused.isError, true);
     assert.match(refused.text, /can't (start a turn|wake)/);
-    const settingsFile = path.join(home, ".coffeehouse", "settings.json");
+    const settingsFile = path.join(home, ".trail", "rooms", "settings.json");
     const autoAnswer = () => (fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")).autoAnswer : undefined);
     assert.notEqual(autoAnswer(), true, "nothing changed");
     assert.equal((await codex.call("auto_answer", { on: false })).isError, false, "turning it off is always allowed");
@@ -211,7 +208,7 @@ test("Claude Code and another agent in one folder share that folder's room, and 
 test("status says not connected when this session can't reach the relay, even if another session's state says connected", async () => {
   const home = tmp("coffeehouse-own-conn-home-");
   const folder = fs.realpathSync(tmp("coffeehouse-own-conn-proj-"));
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   // What another session, still connected, last wrote.
   store.updateState({ connected: true, members: ["Alex", "Sam"], presenceKnown: true, owner: "another-session" });
@@ -302,7 +299,7 @@ test("the tools are named for what they do in a room, with no pair_ prefix left 
   const s = await plainSession({ home, cwd: tmp("coffeehouse-names-proj-") });
   try {
     const tools = (await s.client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ["auto_answer", "away", "badge", "close_share", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "make_private", "message_session", "mode", "react", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "share_session", "start", "stats", "status", "verify"]);
+    assert.deepEqual(tools, ["auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "make_private", "message_session", "mode", "react", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "start", "stats", "status", "verify"]);
   } finally {
     await s.client.close();
   }
@@ -311,10 +308,10 @@ test("the tools are named for what they do in a room, with no pair_ prefix left 
 // What people and agents read names the tools as they are now.
 test("the skills, READMEs and docs name no pair_ tool", () => {
   const files = [
-    ...fs.readdirSync(path.join(pluginRoot, "skills"), { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => path.join(pluginRoot, "skills", f)),
-    path.join(pluginRoot, "..", "README.md"),
+    ...fs.readdirSync(path.join(pluginRoot, "..", "skills"), { recursive: true }).filter((f) => f.endsWith(".md")).map((f) => path.join(pluginRoot, "..", "skills", f)),
+    path.join(pluginRoot, "..", "..", "README.md"),
     path.join(pluginRoot, "README.md"),
-    ...fs.readdirSync(path.join(pluginRoot, "..", "docs")).filter((f) => f.endsWith(".md")).map((f) => path.join(pluginRoot, "..", "docs", f)),
+    ...fs.readdirSync(path.join(pluginRoot, "..", "..", "docs")).filter((f) => f.endsWith(".md")).map((f) => path.join(pluginRoot, "..", "..", "docs", f)),
   ];
   for (const file of files) assert.doesNotMatch(fs.readFileSync(file, "utf8"), /\bpair_[a-z]/, path.relative(path.join(pluginRoot, ".."), file));
 });
@@ -341,7 +338,7 @@ const until = async (check, ms = 8000) => {
 test("a worktree's session is in its clone's room; start and join say so, and leave takes out only that worktree", async () => {
   const home = tmp("coffeehouse-wt-home-");
   const { main, one, two } = cloneWithWorktrees();
-  const coffeehouse = path.join(home, ".coffeehouse");
+  const coffeehouse = path.join(home, ".trail", "rooms");
   new Store(coffeehouse, main).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   const s = await plainSession({ home, cwd: one });
   const other = await plainSession({ home, cwd: two });
@@ -374,7 +371,7 @@ test("a worktree's session is in its clone's room; start and join say so, and le
 test("a running worktree session follows its clone into a room, and out of it", async () => {
   const home = tmp("coffeehouse-wt-home-");
   const { main, one } = cloneWithWorktrees();
-  const coffeehouse = path.join(home, ".coffeehouse");
+  const coffeehouse = path.join(home, ".trail", "rooms");
   const s = await plainSession({ home, cwd: one });
   try {
     assert.match((await s.call("status")).text, /Not in a room/);

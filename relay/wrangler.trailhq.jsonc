@@ -1,0 +1,71 @@
+// Our own relay (trailhq): wrangler.jsonc plus our sign-in, admins and usage
+// counts. Deploy with `npm run deploy:trailhq` (live) or
+// `npm run deploy:trailhq:staging`. Everyone else uses wrangler.jsonc.
+//
+// Wrangler has no config inheritance, so the parts shared with wrangler.jsonc
+// (main, compatibility_date, durable_objects, migrations, ratelimits) are
+// repeated here. test/config.test.js fails if they drift; change both files.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The live relay, at https://coffeehouse.trailhq.workers.dev once the
+  // account's workers.dev subdomain is trailhq (until then
+  // coffeehouse.unpair-relay.workers.dev). It took over the rooms of the
+  // Worker that came before it, unpair-relay: see "migrations" below.
+  "name": "coffeehouse",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  // GitHub sign-in (see src/github.js); the "unpair" OAuth app in trailhq.
+  // GITHUB_CHECK_TOKEN, needed for GITHUB_ALLOWED_REPOS, is a secret:
+  // npx wrangler secret put GITHUB_CHECK_TOKEN --config wrangler.trailhq.jsonc
+  "vars": {
+    "GITHUB_CLIENT_ID": "Ov23li3ef8YVyzMtNKAp",
+    "GITHUB_ALLOWED_ORGS": "trailhq,NanoNets",
+    "GITHUB_ALLOWED_REPOS": "trailhq/coffeehouse",
+    "RELAY_ADMINS": "pjnanonets",
+    // The public key passes into shares are checked with (src/passes.js), as
+    // https://team.trailhq.com/api/share/keys gives it. It isn't secret.
+    "SHARE_PASS_KEYS": "trail-61416d95:5sxHuD6EVpL5DlkGaZErJ0CLDPSiFCFw6MhgEcpTghE"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "DIRECTORY", "class_name": "Directory" }]
+  },
+  // The template creates Room. Ours took Room, every room's Durable Object
+  // with its data, over from the old Worker, unpair-relay, which still
+  // reaches the same rooms until it is deleted. Never deploy unpair-relay
+  // again: its config created Room, and it no longer owns it.
+  "migrations": [{ "tag": "v1", "transferred_classes": [{ "from": "Room", "from_script": "unpair-relay", "to": "Room" }] }, { "tag": "v2", "new_sqlite_classes": ["Directory"] }],
+  // Usage counts (src/metrics.js); GET /metrics reads them with the secret
+  // METRICS_TOKEN.
+  "d1_databases": [
+    { "binding": "METRICS", "database_name": "coffeehouse-metrics", "database_id": "d8e237f2-d8fc-42b1-8f4d-67128de98884", "migrations_dir": "migrations" }
+  ],
+  "ratelimits": [
+    { "name": "LIMIT_ROOMS", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LIMIT_CONNECTS", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "LIMIT_SENDS", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
+    { "name": "LIMIT_PRS", "namespace_id": "1004", "simple": { "limit": 10, "period": 60 } }
+  ],
+  // Staging: `npm run deploy:trailhq:staging` deploys a separate Worker,
+  // coffeehouse-staging (it took over unpair-relay-staging's rooms), with its own Durable Objects, so a branch can be
+  // tried by real people without touching the live relay or its rooms.
+  // Bindings and vars aren't inherited by an environment: repeat them here.
+  // Its vars are empty, so sign-in is off there, as in the template.
+  "env": {
+    "staging": {
+      "vars": {},
+      "durable_objects": {
+        "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "DIRECTORY", "class_name": "Directory" }]
+      },
+      "migrations": [{ "tag": "v1", "transferred_classes": [{ "from": "Room", "from_script": "unpair-relay-staging", "to": "Room" }] }, { "tag": "v2", "new_sqlite_classes": ["Directory"] }],
+      "ratelimits": [
+        { "name": "LIMIT_ROOMS", "namespace_id": "2001", "simple": { "limit": 30, "period": 60 } },
+        { "name": "LIMIT_CONNECTS", "namespace_id": "2002", "simple": { "limit": 600, "period": 60 } },
+        { "name": "LIMIT_SENDS", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } },
+        { "name": "LIMIT_PRS", "namespace_id": "2004", "simple": { "limit": 10, "period": 60 } }
+      ],
+      "d1_databases": [
+        { "binding": "METRICS", "database_name": "coffeehouse-metrics-staging", "database_id": "a414bc83-b065-4772-8409-18450411f6dc", "migrations_dir": "migrations" }
+      ]
+    }
+  }
+}

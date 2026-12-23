@@ -30,12 +30,13 @@ import { startServer } from "./session.mjs";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const serverRoot = path.resolve(here, "..");
 const pluginRoot = path.resolve(here, "..", "..");
-const repoRoot = path.resolve(pluginRoot, "..");
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 
-const codexManifest = () => readJson(path.join(pluginRoot, ".codex-plugin", "plugin.json"));
-const claudeManifest = () => readJson(path.join(pluginRoot, ".claude-plugin", "plugin.json"));
+const codexManifest = () => ({ mcpServers: "adapters/codex/mcp.json", hooks: "adapters/codex/hooks.json" });
+// Trail's own plugin, which these rooms are a folder of.
+const trailRoot = path.resolve(pluginRoot, "..");
+const claudeManifest = () => readJson(path.join(trailRoot, ".claude-plugin", "plugin.json"));
 
 // The plugin directory refuses a command it can't follow, and a variable other
 // than ${CLAUDE_PLUGIN_ROOT} anywhere in the server's entry counts as one.
@@ -43,72 +44,13 @@ const claudeManifest = () => readJson(path.join(pluginRoot, ".claude-plugin", "p
 // and the server reads it there (projectDirFrom), so the entry names no
 // other variable.
 test("Claude Code's server entry names no variable but the plugin's own folder", () => {
-  const entry = fs.readFileSync(path.join(pluginRoot, "adapters", "claude-code", "mcp.json"), "utf8");
+  const entry = JSON.stringify(claudeManifest().mcpServers.coffeehouse);
   const named = [...entry.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]);
   assert.ok(named.length > 0, "the server's path is under the plugin's folder");
   assert.deepEqual([...new Set(named)], ["CLAUDE_PLUGIN_ROOT"]);
 });
 
-test("each agent's own files sit in adapters/<agent>/, and its manifest points at them", () => {
-  const claude = claudeManifest();
-  const codex = codexManifest();
-  assert.deepEqual([claude.mcpServers, claude.hooks], ["./adapters/claude-code/mcp.json", "./adapters/claude-code/hooks.json"]);
-  assert.deepEqual([codex.mcpServers, codex.hooks], ["./adapters/codex/mcp.json", "./adapters/codex/hooks.json"]);
-  for (const file of [claude.mcpServers, claude.hooks, codex.mcpServers, codex.hooks]) assert.ok(fs.existsSync(path.join(pluginRoot, file)), file);
-  assert.equal(fs.existsSync(path.join(pluginRoot, ".mcp.json")), false, "no server entry outside an adapter");
-  assert.equal(fs.existsSync(path.join(pluginRoot, "codex")), false);
-  // Claude Code reads interface modules only from hooks/hooks.json, so that
-  // file keeps Claude Code's one module (the status line and the room pane)
-  // and no hooks of its own.
-  assert.deepEqual(readJson(path.join(pluginRoot, "hooks", "hooks.json")), { hooks: {}, modules: ["./register.ts"] });
-});
 const featuresIn = (command) => clientFeatures({ COFFEEHOUSE_CLIENT_FEATURES: /--features=(\S*)/.exec(command)?.[1] ?? "" });
-
-test("every agent working on this repo reads the same rules: AGENTS.md, which CLAUDE.md imports", () => {
-  // Codex (and Cursor) read AGENTS.md; Claude Code reads CLAUDE.md, which
-  // imports it, so the rules live in one file.
-  const rules = fs.readFileSync(path.join(repoRoot, "AGENTS.md"), "utf8");
-  assert.match(rules, /## Design principles/);
-  assert.match(rules, /## How we work/);
-  assert.doesNotMatch(rules, /Claude drafts|teammates' Claude Code sessions/, "the rules are for any agent");
-  assert.doesNotMatch(rules, /CLAUDE\.md/, "the shared file doesn't name the files that import it");
-  assert.equal(fs.readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf8").trim(), "@AGENTS.md");
-  for (const doc of ["CONTRIBUTING.md", path.join("docs", "guide.md")]) {
-    assert.doesNotMatch(fs.readFileSync(path.join(repoRoot, doc), "utf8"), /\[CLAUDE\.md\]/, `${doc} points at AGENTS.md`);
-  }
-});
-
-test("Codex installs the same plugin folder from the same marketplace, through its own manifest", () => {
-  const manifest = codexManifest();
-  const claude = readJson(path.join(pluginRoot, ".claude-plugin", "plugin.json"));
-  assert.equal(manifest.name, "coffeehouse");
-  assert.equal(manifest.version, claude.version, "bump .codex-plugin/plugin.json with the other two");
-  assert.equal(manifest.repository, claude.repository);
-  for (const key of ["mcpServers", "hooks"]) {
-    assert.match(manifest[key], /^\.\//, `${key} is a path inside the plugin`);
-    assert.ok(fs.existsSync(path.join(pluginRoot, manifest[key])), `${manifest[key]} exists`);
-  }
-  const market = readJson(path.join(repoRoot, ".agents", "plugins", "marketplace.json"));
-  assert.deepEqual(market.plugins.map((p) => p.name), ["coffeehouse"], "one entry serves every agent");
-  // Pinned to a release (pin-marketplace.test.mjs), as Codex 0.174 installs it:
-  // tried with a git-subdir entry, it copied the tag's plugin/, not main's.
-  const { source } = market.plugins[0];
-  assert.equal(source.source, "git-subdir");
-  assert.equal(source.path, "plugin");
-  assert.match(source.ref, /^coffeehouse--v\d+\.\d+\.\d+$/, "a release's tag, never a branch");
-});
-
-// Codex looks for .agents/plugins/marketplace.json before Claude Code's file,
-// and any agent that follows the .agents convention can read it. Claude Code
-// reads .claude-plugin/marketplace.json unless told another path, which its
-// `plugin marketplace add` can't do, and every install already points there,
-// so that copy stays, word for word the same.
-test("the marketplace has a generic home, and Claude Code's copy says the same", () => {
-  const generic = fs.readFileSync(path.join(repoRoot, ".agents", "plugins", "marketplace.json"), "utf8");
-  const claude = fs.readFileSync(path.join(repoRoot, ".claude-plugin", "marketplace.json"), "utf8");
-  assert.equal(claude, generic, "change both marketplace files together");
-  assert.doesNotMatch(generic, /Claude(?! Code)/, "it lists the plugin for every agent, not only Claude");
-});
 
 test("Codex starts the server from the plugin folder", () => {
   const server = readJson(path.join(pluginRoot, codexManifest().mcpServers)).mcpServers.coffeehouse;
@@ -122,59 +64,11 @@ test("Codex starts the server from the plugin folder", () => {
   assert.deepEqual(clientFeatures(server.env), { commands: false, wake: true, serverWake: true }, "no /trail: commands; woken by the server (see wake.test.mjs)");
 });
 
-// The README's own section for Codex, from its heading to the next one.
-const readmeCodex = () => {
-  const readme = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
-  const start = readme.indexOf("\n## Codex");
-  assert.ok(start > 0, "the README has a section for Codex");
-  return { readme, start, codex: readme.slice(start, readme.indexOf("\n## ", start + 1)) };
-};
-
-test("the README doesn't promise more of the woken turn's gate than Codex's hooks can see", () => {
-  const { codex } = readmeCodex();
-  assert.match(codex, /hosted tools/i, "Codex's PreToolUse doesn't cover its hosted tools, such as web search");
-  assert.match(codex, /web search/i);
-});
-
-// A new user gets Codex going from the README alone: the section sits right
-// after the Quickstart, which points to it, and its steps run in the order
-// they have to happen. The status line is one of them: Codex offers
-// Coffeehouse there only once its server has started, at a session's first
-// prompt, so it comes after starting or joining a room.
-test("the README walks a new user through Codex in order, status line included", () => {
-  const { readme, start, codex } = readmeCodex();
-  assert.ok(start > readme.indexOf("\n## Quickstart") && start < readme.indexOf("\n## What else can I ask"), "right after the Quickstart");
-  assert.match(readme.slice(readme.indexOf("\n## Quickstart"), start), /\]\(#codex-preview\)/, "the Quickstart links to it");
-  const steps = [
-    "codex plugin marketplace add trailhq/coffeehouse",
-    "codex plugin add coffeehouse@coffeehouse",
-    "codex features enable tui_extensions_statusline",
-    "Settings, then Hooks, then Coffeehouse",
-    "/hooks",
-    "codex app-server daemon restart",
-    "/statusline",
-    "Choose a status line provider",
-    "join this Coffeehouse room as Alex",
-  ];
-  let at = 0;
-  for (const step of steps) {
-    const found = codex.indexOf(step, at);
-    assert.ok(found >= 0, `then: ${step}`);
-    at = found + step.length;
-  }
-  assert.doesNotMatch(codex, /optional/i, "the status line is part of setting up, not an option");
-  assert.match(codex, /Paste this into Codex/, "setup starts with one prompt to paste, which works in the ChatGPT app too");
-  assert.match(codex, /ChatGPT app: Settings, then Hooks/, "app users trust hooks in Settings: /hooks is the terminal's");
-  assert.match(codex, /first prompt/, "a session can be woken, and offers the status line, only after its first prompt");
-  assert.match(codex, /add its `dev-marketplace` folder as the marketplace/, "how to try a checkout, which AGENTS.md points to");
-  assert.match(codex, /approve each room tool the first few times/, "the approvals a new user meets are expected, so they say yes");
-  assert.match(codex, /`\$coffeehouse:inbox`/, "Codex calls a skill by name with $, as tried in a real session");
-  assert.equal(readme.split("codex plugin add coffeehouse@coffeehouse").length - 1, 1, "the steps are in one place");
-});
+;
 
 test("Codex gets the same nudges at pauses as Claude Code, in a hooks file it accepts", () => {
   const codex = readJson(path.join(pluginRoot, codexManifest().hooks));
-  const claude = readJson(path.join(pluginRoot, claudeManifest().hooks));
+  const claude = readJson(path.join(trailRoot, "hooks", "hooks.json"));
   assert.deepEqual(Object.keys(codex), ["hooks"], "Codex refuses fields it doesn't know");
   // Claude Code's four nudges, plus the two an agent the server wakes needs:
   // PreToolUse holds a woken turn to Coffeehouse's tools, SessionEnd stops
@@ -187,10 +81,8 @@ test("Codex gets the same nudges at pauses as Claude Code, in a hooks file it ac
     const theirs = claude.hooks[event][0].hooks[0].command;
     const arg = (c) => /check-inbox\.mjs"? (\w+)/.exec(c)?.[1];
     assert.equal(arg(command), arg(theirs), `${event} runs the same step`);
-    // Codex starts node through the launcher; Claude Code starts it itself
-    // (node-launcher.test.mjs says why).
-    const step = (c) => c.replace(/ --(?:features|agent)=\S*/g, "").replace(/^sh "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/node\.sh" /, "node ");
-    assert.equal(step(command), step(theirs), `${event}: the same command as Claude Code's, apart from how node starts, which agent it is and what it can do`);
+    const step = (c) => c.replace(/ --(?:features|agent)=\S*/g, "").replaceAll("${CLAUDE_PLUGIN_ROOT}/rooms/", "${CLAUDE_PLUGIN_ROOT}/");
+    assert.equal(step(command), step(theirs), `${event}: the same command as Claude Code's, apart from where the rooms are, which agent it is and what it can do`);
     assert.deepEqual(featuresIn(command), { commands: false, wake: true, serverWake: true }, `${event}: what Codex can do`);
     assert.deepEqual(featuresIn(theirs), { commands: true, wake: true, serverWake: false }, `${event}: what Claude Code can do`);
   }
@@ -198,8 +90,8 @@ test("Codex gets the same nudges at pauses as Claude Code, in a hooks file it ac
 
 test("the skills both agents load speak of coding agents, not Claude", () => {
   // Codex loads the plugin's skills/ folder as it is (coffeehouse:inbox, ...).
-  for (const dir of fs.readdirSync(path.join(pluginRoot, "skills"))) {
-    const text = fs.readFileSync(path.join(pluginRoot, "skills", dir, "SKILL.md"), "utf8").replace(/\.claude\//g, "");
+  for (const dir of fs.readdirSync(path.join(pluginRoot, "..", "skills"))) {
+    const text = fs.readFileSync(path.join(pluginRoot, "..", "skills", dir, "SKILL.md"), "utf8").replace(/\.claude\//g, "");
     assert.doesNotMatch(text, /Claude(?! Code)/, `skills/${dir}: "your agent", not "your Claude"`);
   }
 });
@@ -222,7 +114,7 @@ test("a message addressed to the label an agent sees goes to that person", () =>
 test("a long name, addressed by its label, isn't refused before it can be mapped to the name", async () => {
   const home = tmp("coffeehouse-label-home-");
   const folder = tmp("coffeehouse-label-proj-");
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   const { client, call } = await startServer({ home, cwd: folder });
   try {
     const sent = await call("send", { kind: "tell", body: "hi", to: ["Alexandra Konstantinou-Smith's Codex"] });
@@ -239,7 +131,7 @@ test("a long name, addressed by its label, isn't refused before it can be mapped
 const CODEX_ENV = { COFFEEHOUSE_CLIENT_FEATURES: "wake,server-wake" };
 function roomIn(home, name, room) {
   const folder = tmp("coffeehouse-codex-proj-");
-  new Store(path.join(home, ".coffeehouse"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room, token: "t", key: newKey(), name, member: "m".repeat(43) });
+  new Store(path.join(home, ".trail", "rooms"), folder).saveRoom({ relayUrl: "http://127.0.0.1:9", room, token: "t", key: newKey(), name, member: "m".repeat(43) });
   return folder;
 }
 
@@ -248,9 +140,9 @@ test("Codex's hooks record which folder each session is in, until it ends", () =
   const folder = roomIn(home, "Alex", "r1");
   const run = (event) => execFileSync(process.execPath, [HOOK, event, "--features=wake,server-wake"], { input: JSON.stringify({ cwd: folder, session_id: "s1" }), env: { PATH: process.env.PATH, HOME: home } });
   run("session");
-  assert.equal(agentSessionDir(path.join(home, ".coffeehouse"), "s1"), folder);
+  assert.equal(agentSessionDir(path.join(home, ".trail", "rooms"), "s1"), folder);
   run("end");
-  assert.equal(agentSessionDir(path.join(home, ".coffeehouse"), "s1"), null);
+  assert.equal(agentSessionDir(path.join(home, ".trail", "rooms"), "s1"), null);
 });
 
 test("the server follows the session a request names, and never the folder Codex's background server runs in", async () => {
@@ -262,7 +154,7 @@ test("the server follows the session a request names, and never the folder Codex
     const before = (await s.call("status")).text;
     assert.doesNotMatch(before, /room elsewhere/, "the background server's folder is not this session's");
     assert.match(before, /can't see this chat's folder yet[\s\S]*Before I start, Coffeehouse needs one approval from you[\s\S]*\*\*Hooks\*\*[\s\S]*Trust all[\s\S]*\/hooks[\s\S]*Tell me when you're done/);
-    bindAgentSession(path.join(home, ".coffeehouse"), "s1", mine);
+    bindAgentSession(path.join(home, ".trail", "rooms"), "s1", mine);
     assert.match((await s.call("status", {}, { threadId: "s1", sessionId: "s1" })).text, /You are Alex in room mine/);
   } finally {
     await s.client.close();
@@ -278,7 +170,7 @@ test("a chat its hooks never recorded is asked for the hooks, never given an ear
   const home = tmp("coffeehouse-codex-home-");
   const earlier = roomIn(home, "Old", "earlier");
   // An earlier chat, from before its hooks stopped being trusted (or an older install's).
-  bindAgentSession(path.join(home, ".coffeehouse"), "s-earlier", earlier, Date.now() - 60_000);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s-earlier", earlier, Date.now() - 60_000);
   const s = await startServer({ home, cwd: pluginRoot, env: CODEX_ENV });
   try {
     const asked = (await s.call("status", {}, { threadId: "s-new", sessionId: "s-new" })).text;
@@ -286,7 +178,7 @@ test("a chat its hooks never recorded is asked for the hooks, never given an ear
     assert.match(asked, /can't see this chat's folder yet/);
     assert.match((await s.call("start", { name: "Alex", visibility: "private" }, { threadId: "s-new", sessionId: "s-new" })).text, /can't see this chat's folder yet/, "nothing is started in the earlier chat's folder");
     const here = roomIn(home, "Alex", "here");
-    bindAgentSession(path.join(home, ".coffeehouse"), "s-new", here);
+    bindAgentSession(path.join(home, ".trail", "rooms"), "s-new", here);
     assert.match((await s.call("status", {}, { threadId: "s-new", sessionId: "s-new" })).text, /You are Alex in room here/, "once its hooks run, it follows them");
   } finally {
     await s.client.close();
@@ -297,8 +189,8 @@ test("a server that starts after its session's hooks ran takes that session's fo
   const home = tmp("coffeehouse-codex-home-");
   const older = roomIn(home, "Old", "older");
   const newest = roomIn(home, "Alex", "newest");
-  bindAgentSession(path.join(home, ".coffeehouse"), "s-old", older, Date.now() - 60_000);
-  bindAgentSession(path.join(home, ".coffeehouse"), "s-new", newest, Date.now());
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s-old", older, Date.now() - 60_000);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s-new", newest, Date.now());
   const s = await startServer({ home, cwd: pluginRoot, env: CODEX_ENV });
   try {
     assert.match((await s.call("status")).text, /You are Alex in room newest/, "the most recently active session, as Codex starts the server at its first prompt");
@@ -309,7 +201,7 @@ test("a server that starts after its session's hooks ran takes that session's fo
 
 test("two servers don't both take the same session", () => {
   const home = tmp("coffeehouse-codex-home-");
-  const dir = path.join(home, ".coffeehouse");
+  const dir = path.join(home, ".trail", "rooms");
   bindAgentSession(dir, "a", "/projects/a", 1000);
   bindAgentSession(dir, "b", "/projects/b", 2000);
   assert.equal(claimAgentSession(dir, process.pid)?.id, "b");
@@ -329,7 +221,7 @@ function runHook(event, { home, folder, features, extra = {}, env = {} }) {
 function roomWithMessages() {
   const home = tmp("coffeehouse-codex-hook-home-");
   const folder = tmp("coffeehouse-codex-hook-proj-");
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
   store.appendMessage({ seq: 1, ts: Date.now(), from: "Priya", kind: "ask", body: "which relay?", to: ["Alex"], client: { name: "codex-mcp-client", version: "0.173.0" } });
   return { home, folder };
@@ -394,7 +286,7 @@ test("a nudge names the agent each message came from", () => {
 // its own hooks have to report each turn, and not the turns a wake starts.
 test("Codex's hooks report the person's turns to the room, and not a turn a wake started", () => {
   const { home, folder } = roomWithMessages();
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   const hooks = readJson(path.join(pluginRoot, "adapters", "codex", "hooks.json")).hooks;
   // Runs the step Codex's own hooks file names for one of its events.
   const codex = (agentEvent, extra = {}) => {

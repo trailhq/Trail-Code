@@ -1,9 +1,10 @@
 import { beside } from './beside'
 import { atom, update } from 'claude-code'
-import type { EngineInterface, RenderElement, RenderNode, SessionStartInput, ToolCallInput, ToolCallResult } from 'claude-code'
+import type { EngineInterface, RenderElement, RenderInput, RenderNode, SessionStartInput, ToolCallInput, ToolCallResult } from 'claude-code'
 
 import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
+import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
 import type { SendCheck } from './one-yes'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
 import { repliesIn } from './background'
@@ -418,6 +419,29 @@ function wokenFeedback(e: { tool: string }): boolean {
 }
 // The engine's own tools that only read, and the input that says where.
 const READS: Record<string, string> = { Read: 'file_path', Grep: 'path', Glob: 'path' }
+
+// What waits on the person outside the rooms (../../hooks/inbox.ts): this
+// session's own question, when it went on without them and the question
+// scrolled away, or else what waits in their other sessions.
+function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried: boolean; row: RenderElement } | null {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const buried = buriedHere()
+  const others = beside.on ? [] : waiting().filter(i => !i.here)
+  if (!buried && !others.length) return null
+  const putAway = async () => {
+    await dismissHere($, buried!.id)
+    $.ui.invalidate('ui.render')
+  }
+  const open = () => void roomActions.open().catch(() => undefined)
+  const row = h(
+    Box,
+    { flexDirection: 'row', gap: 1, alignItems: 'center' },
+    h(Text, buried ? { color: 'suggestion' } : { dimColor: true }, buried ? 'Still waiting on you:' : 'Waiting on you elsewhere:'),
+    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, buried ? buried.ask : others.length === 1 ? others[0]!.ask : `${others.length} sessions`)),
+    buried ? h(Button, { key: 'dismiss-here', label: 'Dismiss', plain: true, dimColor: true, onPress: putAway }) : h(Button, { key: 'open-waiting', label: 'Open', onPress: open }),
+  ) as RenderElement
+  return { buried: Boolean(buried), row }
+}
 
 // A woken review turn may load one of the person's own skills, so the review
 // is done the way they review. A skill adds words, never tools: every call a
@@ -1847,7 +1871,12 @@ export const headlineHooks: Hooks = on => {
     // A newer engine gives each plugin a row of its own and names whose this
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.
     const owner = (e as { plugin?: string }).plugin
-    if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey || !headline) return next(e)
+    if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
+    const waits = waitingRow($, e)
+    // A question of this session's that scrolled away comes before the rooms;
+    // what waits elsewhere, only where the rooms have nothing to say.
+    if (waits && (waits.buried || !headline || headline.outside !== undefined)) return waits.row
+    if (!headline) return next(e)
     // Hidden for this folder by the person: nothing is drawn outside a room.
     if (headline.outside !== undefined && hidden.has(headline.outside)) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)

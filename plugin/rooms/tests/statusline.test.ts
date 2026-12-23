@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { trailOwn, trailQuiet, trailTimer } from './trail-own'
 import { ALSO_EVERYONE, ALSO_NAMED, ALWAYS, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered } from '../hooks/one-yes'
 import { WOKEN_HOUSE_REFUSAL, layout, lineText, attendanceNote, WOKEN_REVIEW_REFUSAL, namesHouse, freshSeen, headline, isWakeTurn, wakeFor, wakeLine, wakeRules, welcomePrompt, NOT_THEIR_PERSON, answersSomeone, peopleOnly, ACTS_MODE, ACTS_WAITS, RULE_MODES, actsRules } from '../hooks/statusline'
 
@@ -54,7 +55,7 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
   let poll = 0
   let period = 0
   on('session.cwd', () => ({ value: '/work/app' }))
-  on('session.id', () => ({ value: 's1' }))
+  trailQuiet(on)
   if (opts.pane) {
     on('command.register', () => ({ value: { command: 'house' } }))
     on('session.surfaces', () => ({ value: ['terminal'] }))
@@ -100,6 +101,8 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
     return h(Box, {})
   })
   on('process.run', (_: unknown, e: { argv: readonly string[]; init?: { env?: unknown } }) => {
+    const own = trailOwn(e)
+    if (own) return own
     // The room pane's own reads: outside a room for these tests, and not
     // counted among the headline's.
     shown.ran.push([...e.argv])
@@ -217,7 +220,8 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
     const out = base && typeof base === 'object' ? { ...(opts.background ? {} : { startsTurns: true }), ...base, wakeRulesAt: rulesAt } : base
     return { value: { exitCode, stdout: exitCode === 0 ? JSON.stringify(out) : '', stderr: exitCode === 0 ? '' : 'node: command not found' } }
   })
-  on('clock.every', async () => {
+  on('clock.every', async (_: unknown, e: unknown) => {
+    if (trailTimer(e)) return { value: undefined }
     // Lets a test do something between the first look and the next.
     await opts.gate
     return period++ < ticks ? { value: undefined } : { deny: 'test over' }
@@ -943,8 +947,8 @@ test('the script is told the session folder', async ($, on) => {
   expect(shown.envs).toEqual(Array(3).fill({ CLAUDE_PROJECT_DIR: '/work/app' }))
 })
 
-const SEND = 'mcp__plugin_coffeehouse_coffeehouse__send'
-const INBOX = 'mcp__plugin_coffeehouse_coffeehouse__inbox'
+const SEND = 'mcp__plugin_trail_coffeehouse__send'
+const INBOX = 'mcp__plugin_trail_coffeehouse__inbox'
 const QUESTION = { ...NOTE, latest: { seq: 1, from: 'Rushabh', kind: 'ask' } }
 
 // Runs the turn a wake started, with the calls Claude tries in it: sends by
@@ -1114,19 +1118,19 @@ for (const autoAnswer of [false, true]) {
     const shown = engine(on, [{ ...NONE, autoAnswer }, { ...QUESTION, autoAnswer }], 1)
     const results = await wokenTurn($, on, [
       BASH,
-      { tool: 'mcp__plugin_coffeehouse_coffeehouse__auto_answer', on: true },
-      { tool: 'mcp__plugin_coffeehouse_coffeehouse__feedback', title: 'Join hangs', body: 'It hung.' },
-      { tool: 'mcp__plugin_coffeehouse_coffeehouse__inbox' },
-      { tool: 'ToolSearch', query: 'select:mcp__plugin_coffeehouse_coffeehouse__inbox' },
+      { tool: 'mcp__plugin_trail_coffeehouse__auto_answer', on: true },
+      { tool: 'mcp__plugin_trail_coffeehouse__feedback', title: 'Join hangs', body: 'It hung.' },
+      { tool: 'mcp__plugin_trail_coffeehouse__inbox' },
+      { tool: 'ToolSearch', query: 'select:mcp__plugin_trail_coffeehouse__inbox' },
       // A reaction is the person's press or yes, never a woken turn's.
-      { tool: 'mcp__plugin_coffeehouse_coffeehouse__react', seq: 1, what: 'done' },
+      { tool: 'mcp__plugin_trail_coffeehouse__react', seq: 1, what: 'done' },
     ])
 
     expect(results[0].deny).toContain('only reading and replying through Coffeehouse')
     expect(results[1].deny).toContain('only reading and replying through Coffeehouse')
     expect(results[2].deny).toContain('only reading and replying through Coffeehouse')
     expect(results[5].deny).toContain('only reading and replying through Coffeehouse')
-    expect(shown.sends).toEqual(['mcp__plugin_coffeehouse_coffeehouse__inbox', 'ToolSearch'])
+    expect(shown.sends).toEqual(['mcp__plugin_trail_coffeehouse__inbox', 'ToolSearch'])
   })
 }
 
@@ -1245,7 +1249,7 @@ test('says when a newer Coffeehouse is out', async ($, on) => {
   expect(await band($)).toBe('☕️ ● Online: Rushabh · all caught up · ⬆ update to 0.1.29')
 })
 
-const FEEDBACK = 'mcp__plugin_coffeehouse_coffeehouse__feedback' as const
+const FEEDBACK = 'mcp__plugin_trail_coffeehouse__feedback' as const
 const DRAFT = { tool: FEEDBACK, title: 'Join hangs', body: 'Ran join and it never came back.' }
 const FILE = { tool: FEEDBACK, file: true }
 
@@ -1302,7 +1306,7 @@ test('a report redrafted after the yes has to be shown again before it is filed'
 
 // --- A turn woken by a request to review a pull request ---
 
-const REVIEW_TOOL = 'mcp__plugin_coffeehouse_coffeehouse__review' as const
+const REVIEW_TOOL = 'mcp__plugin_trail_coffeehouse__review' as const
 const REVIEW_ASK = { ...QUESTION, reviewAsks: 1, reviewAsk: { seq: 1, from: 'Rushabh' } }
 const COPY = '/home/me/.coffeehouse/projects/abc/reviews/a1b2c3d4e5f60000'
 // Stands in for check-inbox's `inside`, which resolves the path and follows
@@ -1439,7 +1443,7 @@ test("a turn woken for a review may review it: the review tool's reading actions
     { tool: 'WebFetch', url: 'https://example.com' },
     { tool: 'Agent', prompt: 'review it' },
     { tool: 'Skill', skill: 'code-review' },
-    { tool: 'mcp__plugin_coffeehouse_coffeehouse__auto_answer', on: true },
+    { tool: 'mcp__plugin_trail_coffeehouse__auto_answer', on: true },
     { tool: 'mcp__evil_coffeehouse_x__review_all', action: 'checkout' },
     // With auto-answer off, a message with a review field waits for a yes: a
     // card in the room holds a plain reply, and would lose the field.
@@ -2045,7 +2049,7 @@ test('a wake says nothing of whether the person is there, and nor does a note fe
   expect(attendanceNote({ origin: { kind: 'sdk' } }, 'typed')).toBe(null)
 })
 
-const SHARE = 'mcp__plugin_coffeehouse_coffeehouse__share_session' as const
+const SHARE = 'mcp__plugin_trail_coffeehouse__share_session' as const
 const SHARE_NOW = { tool: SHARE, topic: 'the parser crash', summary: 'Found it; three ways to fix it.' }
 const PREVIEW = { ...SHARE_NOW, preview: true }
 const CONFIRM = { ...SHARE_NOW, confirm: true }
@@ -2130,7 +2134,7 @@ test("a visitor's message in a shared session never wakes this session: a fresh 
 
 // --- Tools run for people the person let have them (server/src/people.mjs) ---
 
-const HISTORY = 'mcp__plugin_coffeehouse_coffeehouse__history'
+const HISTORY = 'mcp__plugin_trail_coffeehouse__history'
 const ACTING = { autoAnswer: false, answerFor: ['Rushabh'], actsFor: ['Rushabh'], acts: true }
 const HELD = "only reading and replying through Coffeehouse can run in it"
 // A woken turn in which the agent calls `calls`, in a session whose own
@@ -2242,10 +2246,10 @@ test('in any other woken turn the history is as it was', async ($, on) => {
 
 test("Coffeehouse's own tools stay held in such a turn: a message can't change the mode or who is marked", async ($, on) => {
   const shown = engine(on, [{ ...NONE, ...ACTING }, { ...QUESTION, ...ACTING }], 1, { acts: true })
-  const MODE = 'mcp__plugin_coffeehouse_coffeehouse__mode'
+  const MODE = 'mcp__plugin_trail_coffeehouse__mode'
   const [mode, room, start] = await actingTurn($, on, [
     { tool: MODE, act_for: ['Sam'] },
-    { tool: 'mcp__plugin_coffeehouse_coffeehouse__room', name: 'x' },
+    { tool: 'mcp__plugin_trail_coffeehouse__room', name: 'x' },
     { tool: 'mcp__coffeehouse__start' },
   ])
   for (const r of [mode, room, start]) expect(r.deny).toContain(HELD)
@@ -2461,7 +2465,7 @@ async function answering($: any, on: any, said: object, opts: Partial<Options> &
 test('a question is answered in the background: sent as an answer, listed under Sent for you, with nothing in the conversation', async ($, on) => {
   const { shown, forks, calls } = await answering($, on, ANSWERED)
   expect(forks).toEqual(['the question, quoted'])
-  expect(calls).toEqual([{ server: 'plugin_coffeehouse_coffeehouse', tool: 'send', args: { kind: 'answer', reply_to: 1, body: 'Branch main.' } }])
+  expect(calls).toEqual([{ server: 'plugin_trail_coffeehouse', tool: 'send', args: { kind: 'answer', reply_to: 1, body: 'Branch main.' } }])
   expect(shown.marks).toEqual(['sent 9'])
   expect(shown.notes).toEqual(['answered 1'])
 })

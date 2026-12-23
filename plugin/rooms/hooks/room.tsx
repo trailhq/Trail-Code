@@ -355,6 +355,8 @@ export function inviteToPaste(made: { install: string; join: string }): string {
 // typed as /house), or null where it wasn't taken: the line above the prompt
 // offers it by that name, and only where it works.
 let command: string | null = null
+// The same pane, by the name Trail-Code's own inbox had.
+const INBOX = 'inbox'
 export function roomCommand(): string | null {
   return command
 }
@@ -390,6 +392,7 @@ async function startRoom($: EngineInterface): Promise<void> {
   roomActions.cafeHere = () => cafeHere($)
   const registered = await $.command.register({ name: 'house', description: 'Show your coffeehouse in a pane beside the chat: the room you are in, the other rooms, and who is here (as text over Remote Control)' })
   command = registered.command
+  await $.command.register({ name: INBOX, description: 'Show what waits on you: your todos, your Claude sessions, the sessions you share, and your teammates' }).catch(() => undefined)
   // The line above the prompt drew before this: let it add its button.
   $.ui.invalidate('ui.render')
 }
@@ -477,6 +480,12 @@ export const roomHooks: Hooks = on => {
     const refused = (done as { isError?: unknown })?.isError === true || /^No (coffeehouse|room) was started/.test(said.trim())
     await roomActions.houseChanged(said, !refused && ENTERING.test(e.tool) && e.agentId === undefined, !refused && JOINING.test(e.tool)).catch(() => undefined)
     return done
+  })
+
+  on('command.run', { command: INBOX }, async ($, e, next) => {
+    if (beside.on) return next(e)
+    await roomActions.open()
+    return { text: 'Inbox opened.' }
   })
 
   // /cd moves the session: the pane follows as the command finishes. Only

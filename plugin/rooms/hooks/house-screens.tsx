@@ -674,7 +674,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {showTodos ? tab('tab-todos', 'Todos', todoCount, onTodos, () => act.tab('todos')) : null}
           {tab('tab-decisions', 'Decisions', toDecide, onDecisions, () => act.tab('decisions'))}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
-          {all ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
+          {all || d.start ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
       </Box>
     )
@@ -1731,6 +1731,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       {keysHint}
     </Box>
   ) : (foot ?? keysHint)
+
+  if (d.start)
+    return (
+      <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
+        {keep([onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
+      </Box>
+    )
 
   if (visit)
     return (

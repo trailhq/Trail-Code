@@ -75,7 +75,7 @@ export function rooms(on: On, heard: (e: ToolCheckInput, verdict: ToolCheckResul
 }
 
 async function askBeside($: EngineInterface): Promise<boolean> {
-  const args = [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, 'status', '--features=commands,wake']
+  const args = [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, 'beside']
   const init = { env: { CLAUDE_PROJECT_DIR: await $.session.cwd() }, timeoutMs: 5000 }
   const ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...args], init)
   return (JSON.parse(ran.stdout) as { beside?: boolean }).beside === true

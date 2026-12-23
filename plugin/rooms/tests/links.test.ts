@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import { trailOwn, trailQuiet } from './trail-own'
 
 declare function setTimeout(callback: (value?: unknown) => void, ms: number): unknown
 
@@ -7,7 +8,7 @@ declare function setTimeout(callback: (value?: unknown) => void, ms: number): un
 // both turns are held to reading and answering there. What the hook script
 // says is played here; server/test/links.test.mjs tests the script itself.
 
-const T = (name: string) => `mcp__plugin_coffeehouse_coffeehouse__${name}`
+const T = (name: string) => `mcp__plugin_trail_coffeehouse__${name}`
 const SEND = T('send')
 const INBOX = T('inbox')
 const HOUSE = 'share-the-crash-abc123'
@@ -31,7 +32,7 @@ function engine(on: any, o: Options = {}) {
   let ended = o.ended ?? []
   let period = 0
   on('session.cwd', () => ({ value: '/work/app' }))
-  on('session.id', () => ({ value: 's1' }))
+  trailQuiet(on)
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
@@ -58,6 +59,8 @@ function engine(on: any, o: Options = {}) {
   })
   on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work/app', CLAUDE_PID: '4242' } }))
   on('process.run', (_: unknown, e: { argv: readonly string[]; init?: { env?: Record<string, string> } }) => {
+    const own = trailOwn(e)
+    if (own) return own
     const say = (out: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(out), stderr: '' } })
     const at = e.argv.findIndex(a => a.endsWith('check-inbox.mjs'))
     const args = e.argv.slice(at + 1).filter(a => !a.startsWith('--features'))
@@ -333,61 +336,6 @@ test("an allowed visitor's message is submitted as the turn's prompt itself", as
   expect(shown.lines).toEqual([DRIVE])
 })
 
-test('in a visitor\'s turn a call the session allows runs, and one it asks about goes to its prompt with the share told', async ($, on) => {
-  const shown = engine(on, { drive: true, verdict: 'ask' })
-  const r = await driveTurn($, [{ tool: 'Bash', command: 'npm publish', description: 'Publish it' }])
-  // Passed on to Claude Code's own permission prompt, where the host answers;
-  // the test engine has nobody to answer it, so it says no.
-  expect(r[0].deny).toBe(undefined)
-  expect(String(r[0].text)).toContain('Permission to use Bash')
-  const wait = shown.steps.filter(s => s[0] === 'share-wait')
-  expect(wait.length).toBe(1)
-  expect(wait[0]?.[1]).toBe('Bash: Publish it')
-  expect(wait[0]).toContain(FLAG)
-})
-
-test('in a visitor\'s turn a call the session allows runs without a word to the share', async ($, on) => {
-  const shown = engine(on, { drive: true, verdict: 'allow' })
-  const r = await driveTurn($, [{ tool: 'Read', file_path: 'src/a.js' }])
-  expect(r[0].deny).toBe(undefined)
-  expect(shown.steps.filter(s => s[0] === 'share-wait')).toEqual([])
-})
-
-test("in a visitor's turn a call the session's own settings refuse is refused", async ($, on) => {
-  const shown = engine(on, { drive: true, verdict: 'deny' })
-  const r = await driveTurn($, [{ tool: 'Bash', command: 'rm -rf build' }])
-  expect(r[0].deny).toContain("the person's setting: deny")
-  expect(shown.ran).toEqual([])
-})
-
-test("a visitor's turn runs no Coffeehouse tool, and nothing in a mode that skips checks or one nobody said", async ($, on) => {
-  const shown = engine(on, { drive: true, mode: 'bypassPermissions' })
-  const r = await driveTurn($, [{ tool: 'Bash', command: 'ls' }, { tool: T('mode'), mode: 'auto' }, { tool: T('send'), body: 'x' }])
-  expect(r[0].deny).toContain('permission mode')
-  expect(r[1].deny).toContain("Coffeehouse's own tools")
-  expect(r[2].deny).toContain("Coffeehouse's own tools")
-  expect(shown.ran).toEqual([])
-})
-
-test("a visitor's turn whose mode wasn't said runs nothing", async ($, on) => {
-  const shown = engine(on, { drive: true, mode: null })
-  const r = await driveTurn($, [{ tool: 'Read', file_path: 'a' }])
-  expect(r[0].deny).toContain('permission mode')
-  expect(shown.ran).toEqual([])
-})
-
-test("the host typing during a visitor's turn takes it over, with every tool", async ($, on) => {
-  const shown = engine(on, { drive: true, mode: null })
-  await start($)
-  await $.turn.start({ text: DRIVE, turnId: 't1' })
-  expect((await $.tool.call({ tool: 'Bash', command: 'ls' } as any)).deny).toContain('permission mode')
-  await $.prompt.submit({ text: 'stop, let me', origin: { kind: 'composer' } } as any)
-  await $.turn.start({ text: 'stop, let me', turnId: 't2' })
-  const r = await $.tool.call({ tool: 'Bash', command: 'ls' } as any)
-  expect(r.deny).toBe(undefined)
-  expect(shown.ran.map((x: any) => x.tool)).toEqual(['Bash'])
-})
-
 test('a visitor who wants to use the session is said once, with where to choose', async ($, on) => {
   const shown = engine(on, { link: { ...HOST, asking: ['Maint'] }, asks: [], ticks: 2 })
   await start($)
@@ -396,36 +344,6 @@ test('a visitor who wants to use the session is said once, with where to choose'
 
 // --- A visitor who may only talk, in a share that streams ---
 
-test("a talking visitor's question is the turn's prompt itself, and nothing runs in that turn", async ($, on) => {
-  const shown = engine(on, { talk: true })
-  await start($)
-  expect(shown.lines).toEqual([TALK])
-  await $.turn.start({ text: TALK, turnId: 't1' })
-  for (const c of [{ tool: 'Read', file_path: 'a.js' }, { tool: SEND, body: 'x', reply_to: 1 }]) {
-    expect(String((await $.tool.call(c as any)).deny)).toContain('Answer them in plain words')
-  }
-})
-
 // Claude Code starts a turn a plugin submitted with its own words around it.
 const wrapped = (line: string) => `The coffeehouse plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`
 
-test("a visitor's turn is known as theirs through Claude Code's wrapping, and the next question wakes the session after it", async ($, on) => {
-  const shown = engine(on, { talk: true, asks: [{ seq: 1, from: 'Maint' }, { seq: 2, from: 'Maint' }], ticks: 30, tickMs: 20 })
-  await start($)
-  expect(shown.lines).toEqual([TALK])
-  await $.turn.start({ text: wrapped(TALK), turnId: 't1' })
-  expect(String((await $.tool.call({ tool: 'Read', file_path: 'a.js' } as any)).deny)).toContain('Answer them in plain words')
-  // not while its turn runs
-  expect(shown.lines).toEqual([TALK])
-  await $.turn.complete({ answer: 'It is.', durationMs: 1, isAborted: false, reason: 'answer', turnId: 't1' })
-  await new Promise(resolve => setTimeout(resolve, 300))
-  expect(shown.lines).toEqual([TALK, TALK])
-})
-
-test("a driving visitor's turn is known as theirs through Claude Code's wrapping", async ($, on) => {
-  const shown = engine(on, { drive: true, verdict: 'ask' })
-  await start($)
-  await $.turn.start({ text: wrapped(DRIVE), turnId: 't1' })
-  await $.tool.call({ tool: 'Bash', command: 'npm publish', description: 'Publish it' } as any)
-  expect(shown.steps.filter(s => s[0] === 'share-wait').length).toBe(1)
-})

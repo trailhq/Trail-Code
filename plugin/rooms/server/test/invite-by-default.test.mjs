@@ -102,7 +102,7 @@ test("the server tells every agent when to reach for Coffeehouse, and to bring t
   // Generic: no tool, channel or source is named for finding or reaching people.
   assert.doesNotMatch(text, /git |Slack|CODEOWNERS/);
   // The same for everyone: no setting changes them.
-  updateSettings(path.join(home, ".coffeehouse"), { inviteOffers: false });
+  updateSettings(path.join(home, ".trail", "rooms"), { inviteOffers: false });
   assert.equal(await instructionsFor(home, tmp("coffeehouse-proj-")), text);
 });
 
@@ -220,7 +220,7 @@ test("a member this computer has seen in the coffeehouse counts as in it, though
   const send = async (seen) => {
     const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-seen-home-")));
     const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-seen-proj-")));
-    const store = new Store(path.join(home, ".coffeehouse"), folder);
+    const store = new Store(path.join(home, ".trail", "rooms"), folder);
     store.saveRoom({ relayUrl, room: "r1", token: "t", key: newKey(), name: "Robin", member: "m".repeat(43) });
     if (seen) store.updateHookState(() => seen);
     const { client, call } = await startServer({ home, cwd: folder });
@@ -270,7 +270,7 @@ test("in a room of one, an @word found only in the text is offered with a hedge,
 // loads there.
 
 test("the coffeehouse skill says: a teammate in the coffeehouse gets a message, one who isn't gets an invite", () => {
-  const skill = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "skills", "coffeehouse", "SKILL.md"), "utf8");
+  const skill = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "skills", "coffeehouse", "SKILL.md"), "utf8");
   // Status names only who is online, so the skill doesn't promise more.
   assert.match(skill, /\*\*In the coffeehouse, or not yet\?\*\* Before you send something for a teammate, check whether they're in the coffeehouse: the status tool names who is online, and anyone who has written here is in it too\. If you can't tell, send it: the send's reply says when someone it names isn't in the coffeehouse\./);
   assert.doesNotMatch(skill, /the status tool names everyone/);

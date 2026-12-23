@@ -1,0 +1,56 @@
+// The relay as anyone can deploy it: `npm run deploy` works with this file as
+// it is. Sign-in and usage counts are off and rate limits are on. Each extra
+// below is optional and stands alone; the README's "Run your own relay" has
+// the exact commands.
+//
+// Our own deployment (trailhq) lives in wrangler.trailhq.jsonc. Wrangler can't
+// inherit one config from another, so that file repeats the parts shared with
+// this one; test/config.test.js fails when they drift apart.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "coffeehouse-relay",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  // GitHub sign-in (src/github.js) is off until you add vars here:
+  //   "vars": {
+  //     "GITHUB_CLIENT_ID": "<your OAuth app's client id, Device Flow on>",
+  //     "GITHUB_ALLOWED_ORGS": "your-org",
+  //     "GITHUB_ALLOWED_REPOS": "your-org/your-repo",  (needs the secret
+  //                                                    GITHUB_CHECK_TOKEN)
+  //     "RELAY_ADMINS": "github-login"                 (owns every room)
+  //   },
+  // Which rooms the relay allows (src/rooms-policy.js), also optional vars:
+  //     "ROOM_VISIBILITY": "private-only",  no public rooms; rooms made before
+  //                                         count as private
+  //     "INVITE_TTL_HOURS": "4",            a private invite's life, 1 to 12
+  //                                         (12 when unset)
+  //     "REPO_DIRECTORY": "off"             no lookup of a repo's rooms
+  // Whose passes open a share that needs them (src/passes.js), also an
+  // optional var: public Ed25519 keys, each under an id. Without one, no
+  // share can ask for passes:
+  //     "SHARE_PASS_KEYS": "<id>:<public key>,<id>:<public key>"
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "DIRECTORY", "class_name": "Directory" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Directory"] }],
+  // Usage counts (src/metrics.js) are off until a D1 database is bound as
+  // METRICS, then read with GET /metrics and the secret METRICS_TOKEN. Apply
+  // every file in migrations/ to it (wrangler d1 migrations apply):
+  //   "d1_databases": [
+  //     { "binding": "METRICS", "database_name": "coffeehouse-metrics",
+  //       "database_id": "<from wrangler d1 create>", "migrations_dir": "migrations" }
+  //   ],
+  //
+  // Rate limits (src/limits.js), per minute: new rooms and connections per
+  // address, messages per seat, and time-to-PR reports per address (only
+  // taken when METRICS is bound). They are far above what people do (a
+  // message goes out only after someone approves it) and are there so one
+  // client can't run up the bill of a relay anyone may use. Remove a limiter
+  // to turn that limit off; change the numbers to suit your deployment.
+  "ratelimits": [
+    { "name": "LIMIT_ROOMS", "namespace_id": "1001", "simple": { "limit": 30, "period": 60 } },
+    { "name": "LIMIT_CONNECTS", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "LIMIT_SENDS", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
+    { "name": "LIMIT_PRS", "namespace_id": "1004", "simple": { "limit": 10, "period": 60 } }
+  ]
+}

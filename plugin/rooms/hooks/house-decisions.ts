@@ -45,7 +45,9 @@
 // terminal says where that session is instead.
 
 import { boardKey } from './house-board'
-import type { AgentWaiting, Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
+import type { Item } from '../../hooks/asks'
+import { resumeCommand } from '../../hooks/asks'
+import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
 import { action, backAction, keyOf, mainActOf } from './house-model'
 import { initialsOf, seatOf } from './house-scene'
@@ -99,10 +101,10 @@ export type Decision = {
   // The control the terminal's ring goes to when it opens.
   first: string
   // Where it stands in line (rankOf), and what kind it is: a teammate's
-  // ask, a session of yours, an item of the feed's, a todo to review, or an
+  // ask, someone in a session you shared, a session of yours, an item of the feed's, a todo to review, or an
   // ask your Claude dealt with, to read.
   rank: number
-  lane: 'team' | 'agent' | 'feed' | 'review' | 'handled'
+  lane: 'team' | 'share' | 'agent' | 'feed' | 'review' | 'handled'
   // A teammate says it can't wait: before everything else.
   urgent?: boolean
   // The todo it belongs to, if the feed lists it or the item names one, and
@@ -115,7 +117,7 @@ export type Decision = {
 export type Shown = Omit<Decision, 'select'>
 // Where a decision came from, which the app draws as its icon: a chat or
 // mail outside, a todo, this coffeehouse, or a session of the person's.
-export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'claude' | 'other'
+export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'share' | 'claude' | 'other'
 // An item of the feed's, by where its source says it was asked, or else by
 // its link; one that is on a todo or from the list of them is a todo's.
 export function fromOf(f: FeedDecision, lists: ReadonlySet<string>): From {
@@ -210,8 +212,6 @@ const askedAll = (c: Ctx): Move[] => [...(c.moves?.yours ?? []), ...(c.moves?.el
 
 export const askedKey = (x: Move) => `dc-${keyOf(x.key)}${x.room ? `-${keyOf(x.room)}` : ''}${x.house ? `-in-${keyOf(x.house)}` : ''}`
 const hiddenAsked = (x: Move) => `${askedKey(x)}#${x.seq}`
-export const agentKey = (w: AgentWaiting) => `dc-ag-${keyOf(w.session).slice(0, 64)}`
-export const hiddenAgent = (w: AgentWaiting) => `ag|${w.session}|${w.at}`
 
 // What every decision starts without: `collect` puts it in line and says its
 // todo, once it has them all.
@@ -453,35 +453,59 @@ function workOn(c: Ctx, x: Move): { key: string; title: string; text: string; to
     : { key: workKey(x), told: true, title: `${from}'s ask, #${x.seq}`, text: `Work on what ${from} asked me: ${at}. ${read} ${about}` }
 }
 
-// One of your own sessions, waiting on you.
-function agentDecision(c: Ctx, act: Actions, w: AgentWaiting): Decision {
-  const k = agentKey(w)
-  const here = Boolean(c.d.mySession && c.d.mySession === w.session)
-  const where = w.path ?? w.folder ?? 'another folder'
-  const what = w.kind === 'permission' ? 'a permission' : 'a question'
+const agoOfMs = (ms: number): string => {
+  const m = Math.max(0, Math.floor(ms / 60_000))
+  return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
+}
+// The same thing asked again is a new row.
+export const itemKey = (i: Item) => `dc-ag-${keyOf(i.key).slice(0, 64)}`
+export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
+const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
+
+// One of your own sessions, or someone in a session you shared, waiting on
+// you (../../hooks/inbox.ts). It is answered in that session, and only there.
+function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
+  const k = itemKey(i)
+  const key = hiddenItem(i)
+  const s = i.share
+  const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
+  const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
+  const asks = s || i.kind === undefined ? null : i.kind === 'asked' ? 'That session stopped on this question.' : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
+  const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   return {
     k,
-    key: hiddenAgent(w),
-    mine: true,
-    from: 'claude',
-    face: null,
-    who: here ? 'This chat' : 'Your Claude',
-    wait: waited(w.ago),
+    key,
+    mine: !s,
+    from: s ? 'share' : 'claude',
+    face: s ? { name: s.from, initials: initialsOf(s.from) } : null,
+    who,
+    wait: waited(agoOfMs(now - i.at)),
     hot: false,
-    minutes: w.minutes,
-    title: w.message,
-    context: [`Claude Code asks for ${what} in that session, and only there.`],
+    minutes,
+    title: i.ask,
+    context: [
+      s ? s.says : null,
+      i.detail ?? null,
+      i.options?.length ? `Its choices: ${i.options.join(' · ')}` : null,
+      i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null,
+      i.visitor ? `It is for ${i.visitor}, in a session you shared.` : null,
+      i.you ? `You last wrote there: “${i.you}”` : null,
+      asks,
+    ].filter((x): x is string => Boolean(x)),
     draft: null,
     options: [],
     own: null,
     goesTo: null,
-    stub: here ? 'Answer it in this chat, beside the pane.' : `Answer it in that session: ${where}.`,
-    links: [action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(w))],
-    chat: w.chat && !here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(w.chat!)) : null,
-    select: action(`${k}-q`, `Your Claude: ${w.message}`, 'Open', undefined, () => act.decFocus(hiddenAgent(w), 'dec-hide')),
-    sub: `${here ? 'This chat' : 'Your Claude'} · ${w.folder ?? where}`,
+    stub: i.here ? 'Answer it in this chat, beside the pane.' : resume ? `That session is closed: ${i.folder}. The command takes you back to it.` : i.chat ? null : `Answer it in that session: ${i.folder ?? i.where}.`,
+    links: [
+      resume ? action('dec-copy', 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
+      action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
+    ].filter((a): a is Action => a !== null),
+    chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
+    select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, 'dec-hide')),
+    sub: s ? `${s.from} · your shared session “${s.topic}”` : `${who} · ${i.where}`,
     first: 'dec-hide',
-    lane: 'agent',
+    lane: s ? 'share' : 'agent',
     ...LOOSE,
   }
 }
@@ -741,7 +765,7 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
   for (const num of [...asked.map(x => x.todo?.num), ...feed.map(f => f.todo)]) if (num) count.set(num, (count.get(num) ?? 0) + 1)
   // A todo to review is one more, unless what it waits on is already here.
   const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !(t.num && count.has(t.num)) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`) && !hidden.has(hiddenTodo(t)))
-  const agents = (d.view.agentsWaiting ?? []).filter(w => !hidden.has(hiddenAgent(w)) && !(w.chat && said.has(w.chat))).map(w => agentDecision(c, act, w))
+  const agents = (d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat))).map(i => itemDecision(c, act, i, now))
   const all = [...asked, ...agents, ...feed.map(f => feedDecision(c, act, f, now, f.todo && count.get(f.todo) === 1 ? f.todo : undefined)), ...reviews.map(t => reviewDecision(c, act, t, now)), ...handledAsks(c).filter(x => !x.mine).map(x => handledDecision(c, act, x))]
   const due = new Map(feed.map(f => [hiddenFeed(f), dueOf(f.due, now)?.days]))
   const days = new Map<string, number>()
@@ -750,7 +774,7 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
     const todos = x.todo?.todo ? dueOf(x.todo.todo.due, now)?.days : undefined
     const at = Math.min(soon(own) ? own! : Infinity, todos !== undefined && todos <= 0 ? todos : Infinity)
     days.set(x.key, at)
-    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
+    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' || x.lane === 'share' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
     x.todoLine = todoLine(act, x, x.todo ? (count.get(x.todo.num) ?? 0) : 0, now, hidden)
     const todo = x.lane === 'team' && !x.todo ? asksOf(c).find(a => hiddenAsked(a) === x.key) : undefined
     if (todo) x.todoLine = { act: action('dec-todo', `Open it in Todos: ${x.title}`, 'In your todos', undefined, () => act.toTodo(askTodoKey(todo))), text: 'In your todos', tail: '' }
@@ -1339,7 +1363,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const names = (feed?.sources ?? []).map(s => `${s.name}, ${s.ago}${s.decisionsAgo ? ` (what it says waits on you, ${s.decisionsAgo})` : ''}`)
   // Read again with one press: only the todos kept on a board the person said
   // yes to. Nothing else in the feed is asked for again.
-  const live = (feed?.sources ?? []).filter(s => s.db && d.boardsOk?.[boardKey(s.db)] === true)
+  const live = (feed?.sources ?? []).filter(s => s.db && d.boardsHere && d.boardsOk?.[boardKey(s.db)] === true)
+  // One it can't read now is said, never shown as if it were up to date.
+  const unread = (feed?.sources ?? []).find(s => s.db && !live.includes(s))
   const reads = live.map(s => ({ s, r: d.boardReads?.[boardKey(s.db!)] }))
   const broken = reads.find(x => x.r?.failed)
   const board = boardOf(c)
@@ -1349,10 +1375,10 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     groups,
     empty: groups.length ? null : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything your feed lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Todos come from your own tools: anything that writes a list into Coffeehouse’s feed folder (see the guide).' },
     sources: names.length ? `From ${names.join(' · ')}` : '',
-    refresh: live.length ? {
-      act: action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos),
+    refresh: live.length || unread ? {
+      act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,
       reading: reads.some(x => x.r?.reading),
-      failed: broken ? `Couldn’t read ${broken.s.name}: ${broken.r!.failed}. These are its todos as of ${broken.s.ago}.` : null,
+      failed: broken ? `Couldn’t read ${broken.s.name}: ${broken.r!.failed}. These are its todos as of ${broken.s.ago}.` : unread ? `${d.boardsHere ? `This pane doesn’t have your permission to read ${unread.name}` : `This session can’t reach ${unread.name}`}. These are its todos as of ${unread.ago}.` : null,
     } : null,
     ...boardsOf(c, act),
   }

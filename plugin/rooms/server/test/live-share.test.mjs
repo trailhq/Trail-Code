@@ -155,59 +155,6 @@ test("a share from before live ones is left until its person closes it", () => {
   assert.equal(shares(home).length, 1);
 });
 
-// The tool itself, against a relay that answers /config and nothing else.
-test("asked to share, it shares; a preview asked for holds its yes to the hours it showed, and says what the relay can't do", async () => {
-  const home = tmp();
-  const config = tmp();
-  const transcript = path.join(config, "projects", "-w", "s.jsonl");
-  fs.mkdirSync(path.dirname(transcript), { recursive: true });
-  fs.copyFileSync(path.join(here, "fixtures", "transcript.jsonl"), transcript);
-  const rooms = { visibilities: ["public", "private"], shareHours: 24 };
-  const relay = http.createServer((req, res) => {
-    if (req.url === "/config") return res.end(JSON.stringify({ rooms }));
-    res.writeHead(404).end("no");
-  });
-  await new Promise((r) => relay.listen(0, "127.0.0.1", r));
-  const url = `http://127.0.0.1:${relay.address().port}`;
-  const client = new Client({ name: "claude-code", version: "2.1.345" });
-  await client.connect(
-    new StdioClientTransport({
-      command: process.execPath,
-      args: [path.join(here, "../src/server.mjs")],
-      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: tmp(), COFFEEHOUSE_RELAY_URL: url, CLAUDE_CONFIG_DIR: config, COFFEEHOUSE_NO_COUNT: "1" },
-      stderr: "ignore",
-    }),
-  );
-  const args = { topic: "the crash", summary: "Found it, three fixes.", name: "Anay" };
-  const call = async (more) => {
-    noteShareCall(home, shareCallKey(args), { transcript, session: "s-anay" });
-    const res = await client.callTool({ name: "share_session", arguments: { ...args, ...more } });
-    return { text: res.content[0].text, isError: res.isError === true };
-  };
-  try {
-    assert.match((await call({ preview: true })).text, /\b3 hours/, "3 hours, unless they choose");
-    const other = await call({ hours: 24, confirm: true });
-    assert.equal(other.isError, true);
-    assert.match(other.text, /\b3 hours.*[Pp]review again/s, "a yes to a preview is held to what it showed");
-    assert.equal((await call({ hours: 25, preview: true })).isError, true);
-    assert.match((await call({ hours: 24, preview: true })).text, /24 hours/, "the longest");
-    await call({ preview: true });
-    delete rooms.shareHours;
-    const changed = await call({ confirm: true });
-    assert.equal(changed.isError, true, "the preview promised an end this relay no longer keeps");
-    assert.match((await call({ preview: true })).text, /stays open until the user closes it/);
-    // Asked to share, it shares: no preview first. This relay makes no rooms,
-    // so it goes as far as asking for one.
-    const direct = await call({});
-    assert.doesNotMatch(direct.text, /Nothing is shared yet|confirm: true/, "no preview, no second call");
-    assert.match(direct.text, /refused to create a room/, "it went on to make the share, which this relay can't");
-    assert.deepEqual(shares(home), []);
-  } finally {
-    await client.close();
-    relay.close();
-  }
-});
-
 // --- What visitors are told by itself ---
 
 const asks = (store, seq, from = "Maint", more = {}) => store.appendMessage({ ts: T, kind: "ask", to: [], seq, from, body: "which fix?", ...more });

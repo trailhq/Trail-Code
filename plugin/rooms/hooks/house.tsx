@@ -11,10 +11,12 @@
 // reading and acting below are this file's own.
 
 import { beside } from './beside'
+import type { Item } from '../../hooks/asks'
+import { dismiss, waiting } from '../../hooks/inbox'
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, RenderSurface, UiPressArgument } from 'claude-code'
+import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
-import type { AgentWaiting, CharacterLook, FaceStyle, Feed, FeedSource, HandledAsk, Heard, HouseReply, ListedRoom, Move, Moves, OpenRoom, Place, RoomView, RoomsHere, SharedHere, VisitHere } from '../types'
+import type { CharacterLook, FaceStyle, Feed, FeedSource, HandledAsk, Heard, HouseReply, ListedRoom, Move, Moves, OpenRoom, Place, RoomView, RoomsHere, SharedHere, VisitHere } from '../types'
 import type { Status } from './room-scene'
 import { roomView } from './room-scene'
 import type { Hooks } from './register'
@@ -24,14 +26,14 @@ import { notePress } from './one-yes'
 import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
-import type { Screen, Seat } from './house-scene'
+import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, go, makeAgentPrompt, peopleOf, stopAgentPrompt } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, contextOf } from './house-model'
 import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenAgent, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -420,9 +422,17 @@ async function keepRing($: EngineInterface): Promise<void> {
   }
 }
 
+// Outside a room the pane has Todos and Decisions too, once there is anything
+// for them; with nothing it is the ways into a room alone.
+type Outside = Extract<RoomView, { kind: 'outside' }>
+const waitsOutside = (v: Outside): boolean => Boolean(v.feed?.sources.length || waiting().length)
+const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}) })
+
 // Where the ring goes on a screen with no control of its own to go back to.
 async function firstStop($: EngineInterface, s: Screen): Promise<string | null> {
-  if ((await read($, view))?.kind === 'outside') return firstField(await read($, setup), await read($, joining))
+  const seen = await read($, view)
+  if (seen?.kind === 'outside' && waitsOutside(seen) && s.kind !== 'rooms') return s.kind === 'todos' ? 'tab-todos' : 'tab-decisions'
+  if (seen?.kind === 'outside') return firstField(await read($, setup), await read($, joining))
   if (s.kind === 'room') {
     const v = await read($, view)
     if (v?.kind === 'room' && v.moves) return (await read($, roomOpen)) ? 'to-house' : (await read($, allTabs)) ? 'tab-activity' : 'tab-decisions'
@@ -1687,16 +1697,24 @@ async function decEditDraft($: EngineInterface, text: string): Promise<void> {
 
 // Hide: one of your own sessions' waits, until that session asks again.
 // Kept across sessions, a hundred at most.
-async function decHide($: EngineInterface, w: AgentWaiting): Promise<void> {
-  const id = hiddenAgent(w)
+// A question a session ended on is put away where it is kept too, so no other
+// session shows it.
+async function decHide($: EngineInterface, i: Item): Promise<void> {
+  const id = hiddenItem(i)
   const near = ringAfter(decKeys, id)
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
   await update($, decFocusAt, () => null)
+  if (i.dismiss) await dismiss($, i.dismiss).catch(() => undefined)
   $.ui.toast('Hidden until that session asks again.', { timeoutMs: 4000 })
   void focusFirst($, near)
+}
+
+async function copyCommand($: EngineInterface, text: string, surface: RenderSurface): Promise<void> {
+  const got = await $.ui.copy({ text, surface }).catch(() => null)
+  $.ui.toast(got?.isCopied ? 'Copied. Paste it in a terminal.' : text, { timeoutMs: got?.isCopied ? 4000 : 20_000 })
 }
 
 // Done on a feed's decision, or Hide on its todo: off the pane on this
@@ -2393,7 +2411,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // It opens on Todos where the person has a list; with none there is nothing
   // on that tab, so it stays on its first screen, as in a shared session.
   const at = await read($, view)
-  if (!joined && at?.kind === 'room' && at.feed?.sources.length) {
+  if (!joined && (at?.kind === 'room' || at?.kind === 'outside') && at.feed?.sources.length) {
     await update($, roomOpen, () => false)
     await update($, nav, () => [HOME, { kind: 'todos' }])
   }
@@ -2408,6 +2426,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   else await update($, joinedAt, () => null)
   const seated = outside && pasted !== null && (await read($, setup)) !== null
   if (seated) await update($, seat, () => pasted)
+  if (seated) await update($, nav, () => [HOME, { kind: 'rooms' }])
   open = true
   if (!ticking) {
     ticking = true
@@ -2718,11 +2737,11 @@ export const houseHooks: Hooks = on => {
         void $.ui.open({ id: PANE, title: TITLE, rows: want }).catch(() => undefined)
       }
     }
-    const v = await read($, view)
-    if (!v) return <Text dimColor>Reading the coffeehouse…</Text>
+    const seen = await read($, view)
+    if (!seen) return <Text dimColor>Reading the coffeehouse…</Text>
     // Home opens at its top, For you first; the room, opened before, at its
     // newest message, as it does from Rooms.
-    if (topPending && v.kind === 'room' && v.moves && !v.visit) {
+    if (topPending && seen.kind === 'room' && seen.moves && !seen.visit) {
       topPending = false
       if (!can.pageScroll) {
         if ((await read($, roomOpen)) && (await read($, nav)).length <= 1) toFoot($)
@@ -2737,12 +2756,12 @@ export const houseHooks: Hooks = on => {
     // narrower width.
     cafeColumns = steadyColumns(cafeColumns, can.columns)
     const steady = can.pictures && cafeColumns !== undefined ? { ...can, columns: cafeColumns } : can
-    if (v.kind === 'error') {
+    if (seen.kind === 'error') {
       return (
         <Box flexDirection="column" gap="sm">
           <Text weight="semibold">Couldn't read the coffeehouse</Text>
           <Text dimColor size="footnote" wrap="wrap">
-            {v.why}
+            {seen.why}
           </Text>
           <Box flexDirection="row">
             <Button key="retry" label="Try again" variant="secondary" onPress={() => void poll($)} />
@@ -2750,10 +2769,11 @@ export const houseHooks: Hooks = on => {
         </Box>
       )
     }
-    if (v.kind === 'outside') {
+    let start: RenderElement | undefined
+    if (seen.kind === 'outside') {
       const found = await read($, setup)
       const entry = await read($, joining)
-      return drawSetup(
+      start = drawSetup(
         { Box, Text, Button, Markdown, Input, ...pics },
         {
           can: steady,
@@ -2770,8 +2790,8 @@ export const houseHooks: Hooks = on => {
           pasting: await read($, pasting),
           allOthers: await read($, allOthers),
           seat: await read($, seat),
-          ...(v.sessions ? { sessions: v.sessions } : {}),
-          houses: v.houses ?? [],
+          ...(seen.sessions ? { sessions: seen.sessions } : {}),
+          houses: seen.houses ?? [],
         },
         {
           house: name => void showHouse($, name),
@@ -2808,7 +2828,9 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
         },
       )
+      if (!waitsOutside(seen)) return start
     }
+    const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
     const me = v.members.find(m => m.me)?.name ?? v.me?.who ?? null
     const showing = await read($, viewing)
@@ -2839,7 +2861,7 @@ export const houseHooks: Hooks = on => {
         replyTo: await read($, replyTo),
         sending: await read($, sending),
         forYouOnly: await read($, forYouOnly),
-        roomOpen: await read($, roomOpen),
+        roomOpen: !start && (await read($, roomOpen)),
         closedOpen: await read($, closedOpen),
         faces: await read($, faces),
         look: await read($, look),
@@ -2858,6 +2880,8 @@ export const houseHooks: Hooks = on => {
         undo: await read($, lastDone),
         originals: await read($, originals),
         decFocus: await read($, decFocusAt),
+        items: waiting(),
+        ...(start ? { start } : {}),
         decHidden: await read($, decHidden),
         decPending: pending && answering?.token === pending.token ? { key: pending.key, text: pending.text, ...(pending.done ? { done: true } : {}) } : null,
         decDrawn: await read($, decDrawn),
@@ -2866,12 +2890,12 @@ export const houseHooks: Hooks = on => {
         rulesOff: await read($, rulesOff),
         rulesNew: await read($, rulesNew),
         mySession: await sessionIdOf($),
-        allTabs: await read($, allTabs),
+        allTabs: !start && (await read($, allTabs)),
         todoOpen: await read($, todoOpen),
         workStarted: await read($, workStarted),
         errands: await read($, errands),
         newTodo: await read($, newTodo),
-        tabsSaid: await read($, tabsSaid),
+        tabsSaid: start ? undefined : await read($, tabsSaid),
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
@@ -3044,7 +3068,8 @@ export const houseHooks: Hooks = on => {
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
-        decHide: w => void decHide($, w),
+        decHide: i => void decHide($, i),
+        copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, what, last) => void feedHide($, key, what, last),
         toTodo: key => void toTodo($, key),
         toDecision: key => void toDecision($, key),

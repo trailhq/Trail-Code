@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { trailInbox, trailOwn, trailTimer } from './trail-own'
 
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
@@ -217,7 +218,7 @@ type Call = { tool: string; args: Record<string, unknown> }
 // `opts.steps`: what check-inbox answers other steps (rooms, publish, unlist), when it should.
 // `opts.clock`: the test's mock.clock answers the clock, so a wait (Undo's
 // few seconds) holds until the test moves it on.
-type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[]) => object | undefined; clock?: boolean }
+type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[]) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
 async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'desktop', isInteractive = true, status: Status = STATUS, kept: Record<string, unknown> = {}, history: Heard[] = HISTORY, pricing: Record<string, unknown> = {}, opts: HouseOpts = {}) {
   // These tests were written for the pane with Activity and Rooms beside
   // Decisions: they have it unless a test keeps a choice of its own.
@@ -237,7 +238,10 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   // Where the switcher moved this session (check-inbox focus): '' is back.
   const focuses: string[] = []
   let movedTo: string | null = null
+  trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting, opts.env, opts.id)
   on('process.run', (_, e) => {
+    const own = trailOwn(e)
+    if (own) return own
     const stepped = opts.steps?.(e.argv)
     if (stepped) return ran(JSON.stringify(stepped))
     if (e.argv.includes('guide')) {
@@ -274,7 +278,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
     filled.push(e.text)
     return { isFilled: true }
   })
-  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer', 'start', 'join', 'review'].map(n => ({ name: `mcp__plugin_coffeehouse_coffeehouse__${n}` })).concat(opts.appSessions ? [{ name: 'mcp__ccd_session__start_session' }] : []).concat(opts.appList ? [{ name: 'mcp__ccd_session_mgmt__list_sessions' }] : []).concat(opts.board ? [{ name: 'mcp__claude-artifacts__db_query' }, { name: 'mcp__claude-artifacts__db_write' }] : []) }))
+  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer', 'start', 'join', 'review'].map(n => ({ name: `mcp__plugin_trail_coffeehouse__${n}` })).concat(opts.appSessions ? [{ name: 'mcp__ccd_session__start_session' }] : []).concat(opts.appList ? [{ name: 'mcp__ccd_session_mgmt__list_sessions' }] : []).concat(opts.board ? [{ name: 'mcp__claude-artifacts__db_query' }, { name: 'mcp__claude-artifacts__db_write' }] : []) }))
   // What went as a tool call, with the consent it carried.
   const toolCalls: Record<string, unknown>[] = []
   on('tool.call', (_, e) => {
@@ -338,6 +342,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   const timers: number[] = []
   if (!opts.clock) {
     on('clock.every', (_, e) => {
+      if (trailTimer(e)) return { value: undefined }
       timers.push(Number((e as unknown as { ms?: number; periodMs?: number; intervalMs?: number }).ms ?? 0))
       return { value: undefined }
     })
@@ -2651,16 +2656,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { kept, toasts } = await house($, on, surface, true, DECIDING)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    await pressKeyed(ui, 'dc-ag-sess-1-q')
+    await pressKeyed(ui, 'dc-ag-sess-1-now-q')
     const t = await texts(ui)
-    expect(t).toContain('Answer it in that session: ~/code/web.')
+    expect(t.some(x => x.includes('Claude Code asks for a permission in that session'))).toBe(true)
     expect(Boolean(await ui.find({ type: 'Button', key: 'dec-chat' }))).toBe(surface === 'desktop')
     // No answers from here: Claude Code asks in that session alone.
     expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
     await pressKeyed(ui, 'dec-hide')
     expect(toasts).toContain('Hidden until that session asks again.')
     expect(await texts(ui)).not.toContain('Claude needs your permission to use Bash')
-    expect(kept.houseDecHidden).toEqual(['ag|sess-1|5'])
+    expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-1-now\|\d+$/)])
     await ui.unmount()
   })
 
@@ -2945,7 +2950,6 @@ const justJoined = (inner: (argv: readonly string[]) => object | undefined) => {
 const NEWCOMER = { inRoom: false, hasLinks: true, sessions: { shared: [], visiting: [VISITED] } } as unknown as Status
 
 test('a session just joined opens on its own in the app, also where this folder has no coffeehouse, and makes no invite', async ($, on) => {
-  on('session.id', () => ({ value: 's1' }) as never)
   const { auto, calls } = await house($, on, 'desktop', true, NEWCOMER, {}, [], {}, { steps: justJoined(argv => {
     const s = sessionSteps(VISITED, false)(argv)
     return s && !('messages' in s) ? { ...s, memberCount: 1 } : s
@@ -2955,7 +2959,6 @@ test('a session just joined opens on its own in the app, also where this folder 
 })
 
 test('in a terminal it waits for /house, which opens on it once', async ($, on) => {
-  on('session.id', () => ({ value: 's1' }) as never)
   // The harness types /house after the start.
   const { auto } = await house($, on, 'terminal', true, NEWCOMER, {}, [], {}, { steps: justJoined(sessionSteps(VISITED, false)) })
   expect(auto).toEqual([])
@@ -3522,10 +3525,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   test(`a session's marked steps go on the todo it is on, and no others (${surface})`, async ($, on) => {
     const HERE = 'local_ab-12'
-    ;(on as any)('env.get', (_: unknown, e: { name?: string }) => ({ value: JSON.stringify(e).includes('CLAUDE_CODE_HOST_SESSION_ID') ? HERE : undefined }))
     const on62 = { ...NOTES, data: { ...NOTES.data, agents: [{ sessionId: HERE, title: 'Notes' }], subtasks: [{ title: 'Ask Priya', done: false }] } }
     const docsNow = { list: [on62] as BoardDoc[] }
-    const { calls } = await house($, on, surface, true, BOARD, { ...FIRST_TIME }, HISTORY, {}, { board: true, server: c => boardOf(docsNow.list)(c) })
+    const { calls } = await house($, on, surface, true, BOARD, { ...FIRST_TIME }, HISTORY, {}, { board: true, env: { CLAUDE_CODE_HOST_SESSION_ID: HERE }, server: c => boardOf(docsNow.list)(c) })
     const plan = async (input: Record<string, unknown>) => {
       const got = await ($ as any).tool.call({ tool: 'mcp__ccd_turn__update_plan', ...input })
       for (let i = 0; i < 20; i++) await $.command.run({ command: 'nothing', args: '' } as unknown as Parameters<typeof $.command.run>[0]).catch(() => undefined)
@@ -3669,7 +3671,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 
   test(`what was changed and never sent before a quit is saved the next time, once (${surface})`, async ($, on) => {
-    ;(on as any)('session.id', () => ({ value: 's2' }))
     const old = Date.now() - 20 * 60_000
     const change = { kind: 'add', text: 'Add it', by: 's1' }
     const kept = { ...FIRST_TIME, houseErrands: [
@@ -3678,7 +3679,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       // Another session's, a moment ago: still its own to send.
       { ...change, title: 'Just now', at: Date.now() },
     ] }
-    const { calls, toasts } = await house($, on, surface, true, BOARD, kept, HISTORY, {}, { board: true, server: boardOf([NOTES]) })
+    const { calls, toasts } = await house($, on, surface, true, BOARD, kept, HISTORY, {}, { board: true, id: 's2', server: boardOf([NOTES]) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
     expect(writesOf(calls)).toHaveLength(1)
@@ -3851,3 +3852,19 @@ test('in a terminal the keyboard goes to the New todo box, to a subtask’s, and
   expect(calls).toEqual([])
   await ui.unmount()
 })
+
+// Todos and what your sessions ask need no coffeehouse: with either, a folder
+// in none has them, and the ways into one are under Rooms.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`in a folder in no room, Todos and Decisions show, and the ways into a room are under Rooms (${surface})`, async ($, on) => {
+    const outside = { inRoom: false, feed: FEED, agentsWaiting: WAITS } as unknown as Status
+    await house($, on, surface, true, outside)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await texts(ui)).toContain(FEED.todos[0]!.title)
+    await pressKeyed(ui, 'tab-decisions')
+    expect(await texts(ui)).toContain('Claude needs your permission to use Bash')
+    expect(await texts(ui)).not.toContain('+ Invite')
+    await pressKeyed(ui, 'tab-rooms')
+    expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('start'))).toBe(true)
+    await ui.unmount()
+  })

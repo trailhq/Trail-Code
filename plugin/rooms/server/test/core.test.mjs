@@ -12,7 +12,7 @@ import { badgeOf } from "../src/badge.mjs";
 import { answeredForMe, clearAnswered, firstWords, headlineItems, inboxSections, noteAnswered } from "../src/inbox.mjs";
 import { RelayConnection } from "../src/relay-client.mjs";
 import { plainReview, reviewLabel, reviewSendError } from "../src/review.mjs";
-import { Store, noteAutoJoin, membershipElsewhere, adoptRooms, bindSession, boundProjectDir, homeDir, isPlainName, isSpareFolder, oldHomes, projectDirFrom, pruneSessions, settings, updateSettings } from "../src/store.mjs";
+import { Store, noteAutoJoin, membershipElsewhere, bindSession, boundProjectDir, homeDir, isPlainName, isSpareFolder, projectDirFrom, pruneSessions, settings, updateSettings } from "../src/store.mjs";
 
 const tmpHome = () => fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-test-"));
 
@@ -215,22 +215,7 @@ test("folders of exited processes are pruned, live ones kept", () => {
   assert.equal(boundProjectDir(home, 2147483646), null);
 });
 
-test("rooms live in ~/.coffeehouse, not in the plugin data folder", () => {
-  const user = tmpHome();
-  assert.equal(homeDir({ CLAUDE_PLUGIN_DATA: "/plugin/data" }, user), path.join(user, ".coffeehouse"));
-  assert.equal(homeDir({ TRAIL_ROOMS_HOME: "/custom" }, user), "/custom");
-});
-
-test("someone who used it as unpair keeps their rooms, variables and repo invite", () => {
-  // ~/.unpair is used where it is, never moved, until there is a ~/.coffeehouse.
-  const user = tmpHome();
-  fs.mkdirSync(path.join(user, ".unpair"));
-  assert.equal(homeDir({}, user), path.join(user, ".unpair"));
-  fs.mkdirSync(path.join(user, ".coffeehouse"));
-  assert.equal(homeDir({}, user), path.join(user, ".coffeehouse"));
-  // The old environment variables still work; the new ones win.
-  assert.equal(homeDir({ UNPAIR_HOME: "/old" }, user), "/old");
-  assert.equal(homeDir({ UNPAIR_HOME: "/old", TRAIL_ROOMS_HOME: "/new" }, user), "/new");
+test("someone who used it as unpair keeps their variables and repo invite", () => {
   assert.equal(projectDirFrom({ UNPAIR_PROJECT_DIR: "/old/proj" }, "/cwd"), "/old/proj");
   assert.equal(projectDirFrom({ UNPAIR_PROJECT_DIR: "/old/proj", COFFEEHOUSE_PROJECT_DIR: "/new/proj" }, "/cwd"), "/new/proj");
   // A repo that published its room as .claude/unpair.json still offers it.
@@ -242,22 +227,6 @@ test("someone who used it as unpair keeps their rooms, variables and repo invite
   assert.equal(repoInvite(repo).file, path.join(".claude", "unpair.json"));
   fs.writeFileSync(path.join(repo, ".claude", "coffeehouse.json"), JSON.stringify({ invite }));
   assert.equal(repoInvite(repo).file, path.join(".claude", "coffeehouse.json"));
-});
-
-test("rooms kept in the old plugin data folder move to the new home once", () => {
-  const oldHome = tmpHome();
-  const home = tmpHome();
-  const old = new Store(oldHome, "/work/todos");
-  old.saveRoom({ name: "Rushabh", member: "secret" });
-  const kept = new Store(oldHome, "/work/other");
-  kept.saveRoom({ name: "Old" });
-  new Store(home, "/work/other").saveRoom({ name: "New" });
-
-  assert.deepEqual(adoptRooms(home, oldHome), [path.basename(old.dir)]);
-  assert.equal(new Store(home, "/work/todos").room().member, "secret");
-  assert.equal(new Store(home, "/work/other").room().name, "New", "a project already in the new home keeps its room");
-  assert.deepEqual(adoptRooms(home, oldHome), [], "nothing left to move");
-  assert.deepEqual(adoptRooms(home, undefined), []);
 });
 
 function roomWith(name = "Me") {
@@ -308,16 +277,6 @@ test("a read mark is remembered to resend on reconnect, and never goes back", ()
   conn.sendRead(4);
   conn.sendRead(2);
   assert.equal(store.state().receiptSeq, 4);
-});
-
-test("a TRAIL_ROOMS_HOME left over in a plugin data folder is ignored, and its rooms adopted", () => {
-  const stale = path.join(os.homedir(), ".claude", "plugins", "data", "coffeehouse-inline");
-  const user = tmpHome();
-  assert.equal(homeDir({ TRAIL_ROOMS_HOME: stale }, user), path.join(user, ".coffeehouse"));
-  assert.equal(homeDir({ UNPAIR_HOME: stale }, user), path.join(user, ".coffeehouse"));
-  const current = path.join(os.homedir(), ".claude", "plugins", "data", "coffeehouse-claudeai-organization-library");
-  assert.deepEqual(oldHomes({ TRAIL_ROOMS_HOME: stale, CLAUDE_PLUGIN_DATA: current }), [current, stale]);
-  assert.deepEqual(oldHomes({ TRAIL_ROOMS_HOME: "/custom" }), [], "a chosen home is not an old one");
 });
 
 test("spare folders are told apart from project folders", () => {
@@ -1662,16 +1621,6 @@ test("a relay rolled back to before headers is asked again, and gets the URL", a
     conn.close();
     relay.close();
   }
-});
-
-// Someone running their own relay reads the README, not the code: say that the
-// plugin refuses a relay that isn't on https.
-test("the README says a relay you run yourself has to be on https", () => {
-  const readme = fs.readFileSync(new URL("../../../README.md", import.meta.url), "utf8");
-  const start = readme.indexOf("\n## Run your own relay");
-  const section = readme.slice(start, readme.indexOf("\n## ", start + 1));
-  assert.match(section, /https/i);
-  assert.match(section, /plain http/i, "and that plain http is refused, apart from your own machine");
 });
 
 // A clone and a linked worktree of it, made with git itself.

@@ -44,7 +44,7 @@ export function reviewRoom({ me = "Sam", hook = false, link = false } = {}) {
   execFileSync("git", ["clone", "-q", origin, folder]);
   if (hook) sh(folder, "config", "core.hooksPath", ".hooks");
   const home = tmp("coffeehouse-review-home-");
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: me, member: "m".repeat(43) });
   const review = { pr: "https://github.com/acme/app/pull/12", commit, kind: "request", branch: "fix/greeting", base: "main" };
   store.appendMessage({ seq: 1, ts: Date.now(), from: "Rushabh", kind: "ask", body: "Please review PR 12", to: ["Sam"], review });
@@ -336,7 +336,7 @@ test("a review done here because it can't be in tmux says why; one that isn't co
     fs.writeFileSync(path.join(room.home, ".gitconfig"), `[url "${room.origin}"]\n\tinsteadOf = https://git.example.com/acme/app.git\n`);
     const asked = room.store.messages()[0];
     room.store.appendMessage({ ...asked, seq: 2, review: { ...room.review, pr: "https://git.example.com/acme/app/pull/12" } });
-    updateSettings(path.join(room.home, ".coffeehouse"), { mode, modeAt: 1, autoAnswer: mode === "auto" });
+    updateSettings(path.join(room.home, ".trail", "rooms"), { mode, modeAt: 1, autoAnswer: mode === "auto" });
     const s = await startServer({ home: room.home, cwd: room.folder, client: { name: "claude-code", version: "2.1.0" }, env: { PATH: `${bin}:${process.env.PATH}` } });
     try {
       const out = await s.call("review", { action: "checkout", seq: 2 });
@@ -377,7 +377,7 @@ test("only checks the person named in their own settings can run, in the copy", 
   assert.deepEqual(reviewChecks({ reviewChecks: ["npm test"] }), {}, "named, so a message can only pick one");
   assert.deepEqual(reviewChecks({ reviewChecks: { test: "npm test", "bad name!": "x", empty: " ", n: 3 } }), { test: "npm test" });
   const room = reviewRoom();
-  updateSettings(path.join(room.home, ".coffeehouse"), { reviewChecks: { files: "ls && pwd", broken: "exit 3" } });
+  updateSettings(path.join(room.home, ".trail", "rooms"), { reviewChecks: { files: "ls && pwd", broken: "exit 3" } });
   const s = await reviewer(room);
   try {
     const out = (await s.review({ action: "checkout", seq: 1 })).text;
@@ -471,7 +471,7 @@ test("a woken review turn loads a skill only when every file its name could mean
 });
 
 test("the author is asked to send a review request in one line, with the detail kept for the reviewer's agent", () => {
-  const skill = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "skills", "request-review", "SKILL.md"), "utf8");
+  const skill = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "..", "skills", "request-review", "SKILL.md"), "utf8");
   assert.match(skill, /In manual, ask the user for a yes in one line/);
   assert.match(skill, /In auto, the command is the yes/);
   assert.match(skill, /\n   Ask <reviewer> to review PR #<number>, "<title>"\?\n/);
@@ -487,7 +487,7 @@ test("through the server: a review request read earlier stays in the inbox until
   const room = unrelatedFolder();
   const away = tmp("coffeehouse-review-elsewhere-");
   fs.renameSync(room.app, path.join(away, "app"));
-  fs.writeFileSync(path.join(room.home, ".coffeehouse", "settings.json"), JSON.stringify({ reviewRepos: [away] }));
+  fs.writeFileSync(path.join(room.home, ".trail", "rooms", "settings.json"), JSON.stringify({ reviewRepos: [away] }));
   room.store.appendMessage({ seq: 1, ts: Date.now(), from: "Rushabh", kind: "ask", body: "Please review PR 12", to: ["Sam"], review: room.review });
   const s = await reviewer({ ...room, folder: room.todos });
   try {

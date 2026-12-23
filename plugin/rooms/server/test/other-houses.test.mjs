@@ -314,7 +314,7 @@ test("a listening connection is uncounted until it is used, then reconnects coun
 // The hook script, as the room pane runs it.
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
 function hook(store, args) {
-  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
+  const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: "{}" }).toString() || "{}");
 }
 
@@ -502,7 +502,7 @@ test("an unreadable kept name falls back to the folder's, never a temporary fold
 // The hook script for one Claude Code session (its CLAUDE_PID), as its pane
 // and its hooks run it.
 function sessionHook(home, pid, args, input = {}) {
-  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, CLAUDE_PID: pid };
+  const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: home, CLAUDE_PID: pid };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: JSON.stringify(input) }).toString() || "{}");
 }
 

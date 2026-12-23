@@ -500,7 +500,7 @@ test("the session gets the person's sign-in in a file of its own, and this plugi
   assert.equal(fs.existsSync(file), false);
   const [start] = newSessions(tmux);
   const plugin = start[start.indexOf("--plugin-dir") + 1];
-  assert.equal(fs.realpathSync(plugin), fs.realpathSync(fileURLToPath(new URL("../..", import.meta.url))));
+  assert.equal(fs.realpathSync(plugin), fs.realpathSync(fileURLToPath(new URL("../../..", import.meta.url))));
   assert.equal(start.at(-2), "--");
 });
 

@@ -31,12 +31,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const pluginRoot = path.resolve(here, "..", "..");
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
-const codexFile = (key) => readJson(path.join(pluginRoot, readJson(path.join(pluginRoot, ".codex-plugin", "plugin.json"))[key]));
+const codexFile = (key) => readJson(path.join(pluginRoot, "adapters", "codex", key === "hooks" ? "hooks.json" : "mcp.json"));
 
 function room({ name = "Alex" } = {}) {
   const home = tmp("coffeehouse-wake-home-");
   const folder = tmp("coffeehouse-wake-proj-");
-  const store = new Store(path.join(home, ".coffeehouse"), folder);
+  const store = new Store(path.join(home, ".trail", "rooms"), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name, member: "m".repeat(43) });
   return { home, folder, store };
 }
@@ -143,7 +143,7 @@ test("a woken turn may only read and draft, and anything else is denied", () => 
 test("with auto-answer on, a woken turn may send answers to questions and nothing else", () => {
   const { home, folder, store } = room();
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -164,7 +164,7 @@ test("with auto-answer on, a woken turn may send answers to questions and nothin
 test("a woken turn reads and answers only in the room and coffeehouse it was woken in", () => {
   const { home, folder, store } = room();
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -190,7 +190,7 @@ test("a woken turn reads and answers only in the room and coffeehouse it was wok
 test("an answer let out with nobody at the keyboard still goes when its note can't be written", () => {
   const { home, folder, store } = room();
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -227,7 +227,7 @@ test("the server runs the agent's wake command when a message for me arrives whi
   const fake = path.join(path.dirname(record), "fake-agent.mjs");
   fs.writeFileSync(fake, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`);
   store.updateHookState({ sessions: { s1: Date.now() } });
-  bindAgentSession(path.join(home, ".coffeehouse"), "s1", folder);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const { client } = await startServer({
     home,
     cwd: pluginRoot,
@@ -299,7 +299,7 @@ test("with two Codex sessions in the folder, the newest idle one is woken, and o
 test("a wake command that fails leaves no wake pending", async () => {
   const { home, folder, store } = room();
   store.updateHookState({ sessions: { s1: Date.now() } });
-  bindAgentSession(path.join(home, ".coffeehouse"), "s1", folder);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const { client } = await startServer({
     home,
     cwd: pluginRoot,
@@ -320,7 +320,7 @@ test("a wake command that fails leaves no wake pending", async () => {
 test("a wake command that fails once (Codex's control socket can refuse a connection) is tried again", async () => {
   const { home, folder, store } = room();
   store.updateHookState({ sessions: { s1: Date.now() } });
-  bindAgentSession(path.join(home, ".coffeehouse"), "s1", folder);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const dir = tmp("coffeehouse-wake-retry-");
   const tries = path.join(dir, "tries"), woken = path.join(dir, "woken");
   const flaky = path.join(dir, "flaky.mjs");
@@ -363,7 +363,7 @@ test("the session the person used last is the one woken, not the one that starte
 
 test("a session nobody has used for a day isn't woken, and the folders saved for such sessions are cleared away", () => {
   const { home, folder, store } = room();
-  const chHome = path.join(home, ".coffeehouse");
+  const chHome = path.join(home, ".trail", "rooms");
   const old = Date.now() - DAY - 60 * 1000;
   store.updateHookState({ sessions: { old }, turns: { old: { state: "idle", at: old } } });
   bindAgentSession(chHome, "old", folder, old);
@@ -392,7 +392,7 @@ test("a session that ends takes its wake on the way with it, and leaves another 
 
 test("a session a wake can't reach is dropped, so the next message wakes one that's there", async () => {
   const { home, folder, store } = room();
-  const chHome = path.join(home, ".coffeehouse");
+  const chHome = path.join(home, ".trail", "rooms");
   store.updateHookState({ sessions: { live: Date.now() - 1000, gone: Date.now() } });
   bindAgentSession(chHome, "live", folder);
   bindAgentSession(chHome, "gone", folder);
@@ -420,7 +420,7 @@ fs.appendFileSync(${JSON.stringify(woken)}, process.argv[2] + "\\n");
 test("a wake command that hangs is stopped and tried again, and leaves no wake pending", async () => {
   const { home, folder, store } = room();
   store.updateHookState({ sessions: { s1: Date.now() } });
-  bindAgentSession(path.join(home, ".coffeehouse"), "s1", folder);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const dir = tmp("coffeehouse-wake-hang-");
   const tries = path.join(dir, "tries");
   const agent = path.join(dir, "agent.mjs");
@@ -442,7 +442,7 @@ test("a wake command that hangs is stopped and tried again, and leaves no wake p
 test("a wake command stopped by a signal counts as a failure, and is tried again", async () => {
   const { home, folder, store } = room();
   store.updateHookState({ sessions: { s1: Date.now() } });
-  bindAgentSession(path.join(home, ".coffeehouse"), "s1", folder);
+  bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const dir = tmp("coffeehouse-wake-signal-");
   const tries = path.join(dir, "tries");
   const agent = path.join(dir, "agent.mjs");
@@ -485,7 +485,7 @@ test("the hook state changes under the folder's lock, from what it holds at that
 const store = new Store(process.argv[2], process.argv[3]);
 for (let i = 0; i < 50; i++) store.updateHookState((h) => ({ n: (h.n ?? 0) + 1 }));
 `);
-  const run = () => new Promise((resolve, reject) => spawn(process.execPath, [script, path.join(home, ".coffeehouse"), folder], { stdio: "inherit" }).on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`exited ${code}`)))));
+  const run = () => new Promise((resolve, reject) => spawn(process.execPath, [script, path.join(home, ".trail", "rooms"), folder], { stdio: "inherit" }).on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`exited ${code}`)))));
   await Promise.all([run(), run(), run(), run()]);
   assert.equal(store.hookState().n, 200);
 });
@@ -523,7 +523,7 @@ test("the woken turn's gate passes Coffeehouse's tools by their new names, and o
 // for you" only when Coffeehouse's own send delivered it.
 test("only Coffeehouse's own send notes an answer a woken turn delivered", () => {
   const { home, folder, store } = room();
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -643,7 +643,7 @@ test("a review request read during a running turn still wakes the session once t
   // The agent reads it, as told.
   store.markRead(1);
   assert.equal(store.unreadForMe().length, 0);
-  assert.equal(JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: path.join(home, ".coffeehouse"), COFFEEHOUSE_PROJECT_DIR: folder } }).toString()).reviewAsk?.seq, 1, "the status still names it for Claude Code's wake");
+  assert.equal(JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: path.join(home, ".trail", "rooms"), COFFEEHOUSE_PROJECT_DIR: folder } }).toString()).reviewAsk?.seq, 1, "the status still names it for Claude Code's wake");
   assert.equal(nextWake({ store, seen }), null, "still mid-turn");
   hook("stop", { home, folder, input: { stop_hook_active: true } });
   const wake = nextWake({ store, seen });
@@ -731,7 +731,7 @@ test("the person's own ✓ on a review request declines it: it is neither listed
 test("one person's sessions in two folders of the same room don't both wake for a review request", () => {
   const home = tmp("coffeehouse-wake-home-");
   const [a, b] = [tmp("coffeehouse-wake-proj-"), tmp("coffeehouse-wake-proj-")].map((folder) => {
-    const store = new Store(path.join(home, ".coffeehouse"), folder);
+    const store = new Store(path.join(home, ".trail", "rooms"), folder);
     store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Alex", member: "m".repeat(43) });
     hook("session", { home, folder });
     return { folder, store, seen: {} };
@@ -814,7 +814,7 @@ test("a review request is done once answered, declined or replaced by a later on
 
 function wokenFor(extra, { autoAnswer = false } = {}) {
   const r = room();
-  if (autoAnswer) updateSettings(path.join(r.home, ".coffeehouse"), { autoAnswer: true });
+  if (autoAnswer) updateSettings(path.join(r.home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", r);
   const seen = {};
   nextWake({ store: r.store, seen });
@@ -909,7 +909,7 @@ test("the module's check on a skill: the person's own, the project's and this pl
   assert.deepEqual(skill("my-review"), { ok: true });
   assert.deepEqual(skill("team-review"), { ok: true });
   // This plugin's own skill, found beside the hook however the plugin was loaded.
-  assert.deepEqual(skill("coffeehouse:coffeehouse"), { ok: true });
+  assert.deepEqual(skill("trail:coffeehouse"), { ok: true });
   assert.match(skill("loads").why, /runs a command as it loads/);
   assert.match(skill("code-review").why, /wasn't found/);
   // A pull request under review that carries its own skill of that name.
@@ -945,7 +945,7 @@ test("the prompt hook gives a one-line wake its rules, says that it did, and lea
   // A review request waiting, and answering without the person turned on:
   // the wake claimed for it (with no rules of the module's) is a review wake.
   store.appendMessage(ask(2, { review: REVIEW }));
-  fs.writeFileSync(path.join(home, ".coffeehouse", "settings.json"), JSON.stringify({ autoAnswer: true }));
+  fs.writeFileSync(path.join(home, ".trail", "rooms", "settings.json"), JSON.stringify({ autoAnswer: true }));
   assert.deepEqual(JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "2", "--features=commands,wake"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString()), { claimed: true, review: true });
   const review = context(line);
   assert.ok(review.startsWith(wakeRules({ autoAnswer: true, review: true })));
@@ -991,7 +991,7 @@ test("a woken answer only answers a question waiting on the person, back to whoe
   const { home, folder, store } = room();
   store.appendMessage(ask(2));
   store.appendMessage(ask(3, { to: ["Riley"] }));
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -1033,7 +1033,7 @@ test("the answerable step says whether a question is waiting on the person", () 
   // Each answer is checked against whoever asked (people.mjs): with nobody
   // answered without the person, none goes.
   assert.deepEqual(answerable(2), { ok: false, why: "person" });
-  updateSettings(path.join(home, ".coffeehouse"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   assert.deepEqual(answerable(2), { ok: true });
   assert.deepEqual(answerable(2, ["Priya"]), { ok: true }, "back to whoever asked");
   assert.deepEqual(answerable(2, ["Riley"]), { ok: false, why: "to" }, "to someone else");

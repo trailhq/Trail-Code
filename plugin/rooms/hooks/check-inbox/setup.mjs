@@ -63,9 +63,11 @@ export async function setUp() {
     if (fromMod) process.stdout.write(event === "status" ? '{"reviewSession":true}\n' : "{}\n");
     process.exit(0);
   }
-  // Nor does a session that has Coffeehouse's own plugin on (beside.mjs).
-  if (besideCoffeehouse()) {
-    if (fromMod) process.stdout.write(event === "status" ? '{"beside":true}\n' : "{}\n");
+  // Nor does a session that has Coffeehouse's own plugin on (beside.mjs). The
+  // module asks once, as its session starts.
+  const beside = besideCoffeehouse();
+  if (beside || event === "beside") {
+    if (fromMod || event === "beside") process.stdout.write(event === "beside" ? `${JSON.stringify({ beside })}\n` : "{}\n");
     process.exit(0);
   }
   input = fromMod ? {} : JSON.parse((await readStdin()) || "{}");

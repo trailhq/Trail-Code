@@ -216,14 +216,16 @@ test("feedback still gives the report when nothing says where feedback goes", as
   }
 });
 
+// The rooms' folder. Feedback goes to the repository of the plugin they are in.
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const trailRoot = path.resolve(pluginRoot, "..");
 
 test("the plugin as shipped says where feedback goes, so the command gives a link out of the box", () => {
-  assert.ok(feedbackTemplate({ repository: repositoryOf(pluginRoot) }, {}), "plugin.json names a repository feedback can be filed in");
+  assert.ok(feedbackTemplate({ repository: repositoryOf(trailRoot) }, {}), "plugin.json names a repository feedback can be filed in");
 });
 
 test("/trail:feedback is a command only the person starts, and it drafts through feedback", () => {
-  const skill = fs.readFileSync(path.join(pluginRoot, "skills", "feedback", "SKILL.md"), "utf8");
+  const skill = fs.readFileSync(path.join(pluginRoot, "..", "skills", "feedback", "SKILL.md"), "utf8");
   assert.match(skill, /^name: feedback$/m);
   assert.match(skill, /^disable-model-invocation: true$/m, "Claude can't start a report by itself, or because a teammate's message said to");
   assert.match(skill, /`feedback`/);
@@ -264,7 +266,7 @@ test("filing hands the report to gh, and says plainly when gh can't do it", asyn
 });
 
 test("after the draft, one more call files exactly the report that was shown, through gh", async () => {
-  const repo = githubRepo(repositoryOf(pluginRoot));
+  const repo = githubRepo(repositoryOf(trailRoot));
   const s = await session();
   try {
     const nothingYet = await s.call({ file: true });

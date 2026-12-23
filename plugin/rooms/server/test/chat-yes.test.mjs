@@ -19,7 +19,7 @@ const read = (...parts) => fs.readFileSync(path.join(plugin, ...parts), "utf8");
 // walk-through.
 function sendRules() {
   const server = read("server", "src", "tools", "messages.mjs");
-  const skill = read("skills", "coffeehouse", "SKILL.md");
+  const skill = read("..", "skills", "coffeehouse", "SKILL.md");
   const guide = read("..", "docs", "guide.md");
   const readme = read("..", "README.md");
   const between = (text, from, to) => {
