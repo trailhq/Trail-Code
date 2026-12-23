@@ -121,6 +121,14 @@ test("from a git folder with no remote, a private share works, and Trail is told
   assert.equal(made().length, 1);
 });
 
+test("a folder only the sharer can open has no team, even when Trail offers one, and its path isn't sent", async () => {
+  trail.options = { repo: { key: "local/Users-anay-shop", name: "shop" }, audiences: ["team", "private", "link"], default: "team" };
+  assert.match((await computer({ remote: false }).share({ audience: "team" })).text, /no team to share it with.*Nothing was shared/);
+  assert.deepEqual([made(), openRooms()], [[], []]);
+  assert.ok(!(await computer({ remote: false }).share(picked)).isError);
+  assert.ok(!("repo" in trail.requests.find((r) => r.path === "")!.body));
+});
+
 test("without a Trail account nothing is different: the same room is asked for, and Trail isn't", async () => {
   const c = computer({ signedIn: false });
   assert.match((await c.share()).text, /Anyone with the link can read/);

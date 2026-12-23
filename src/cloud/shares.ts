@@ -34,12 +34,15 @@ export interface Registered {
   people: Person[];
 }
 
+/** `local/…`: a folder on this computer, which nobody else can open in Trail. */
+export const onlyHere = (repo: string): boolean => repo.startsWith('local/');
+
 /** The connection a share from this folder is registered with, and the repo's key; null when signed out. */
 export function cloudAt(cwd: string, env: NodeJS.ProcessEnv): { cloud: Cloud; repo: string | null } | null {
   const all = readClouds(env);
   if (!all.length) return null;
   const repo = remoteKey(cwd)?.key ?? null;
-  return { cloud: (repo && cloudIn(all, repo)) || all[0]!, repo };
+  return { cloud: (repo && cloudIn(all, repo)) || all[0]!, repo: repo && !onlyHere(repo) ? repo : null };
 }
 
 type Fetch = typeof fetch;

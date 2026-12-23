@@ -84,8 +84,6 @@ export const SAYS = {
   untyped: "trail: not shared. The user didn't type in this turn, so nobody asked to share. Tell them it can be shared with /trail:share-session.",
   notPicked: "trail: not shared. The user put the question about who can open it away, or changed their mind. Tell them nothing was shared, and stop there.",
   noAccount: "trail: not shared. Sharing with only a team or certain people needs a Trail account signed in on this computer. Tell the user. Without one, /trail:share-session makes a link anyone who has it can open: do that only if the user says so.",
-  notYet: "trail: not shared. Sharing with only the user's team or certain people isn't available yet. Tell the user, and that a link anyone who has it can open is possible: do that only if the user says so.",
-  noTeam: "trail: not shared. This repo isn't in the user's Trail workspace, so there is no team to share it with. Tell the user they can choose certain people instead, or anyone with the link.",
   noPeople: "trail: not shared. There is nobody else in the user's Trail workspace to pick yet. Tell the user.",
   trailDown: "trail: not shared. Trail couldn't be reached to say who can open it, and it is never shared more widely instead. Tell the user, and that trying again may work.",
   notTheirPeople: "trail: nothing changed. Who can open the share is only the user's to say, in a message they type themselves.",

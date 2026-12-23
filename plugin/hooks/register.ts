@@ -1,6 +1,6 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
-import { audienceWords, changeWords, type Audience, type Choices, confirmWords, DOWN, find, label, NOBODY, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
+import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   ASKING_MODES,
   askWords,
@@ -261,16 +261,14 @@ async function chooseWho($: EngineInterface, asked: Asked): Promise<Who> {
   const home = (await $.env.get('TRAIL_HOME')) || `${(await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))}/.trail`
   if (!(await $.fs.exists(`${home}/cloud.json`))) return wants ? { deny: SAYS.noAccount } : {}
   const cwd = await $.session.cwd()
-  const can = await engine<Choices>($, 'shareChoices', [{ cwd }], TRAIL_MS).catch((): Choices => ({ state: 'unknown' }))
+  const can = await engine<Choices>($, 'shareChoices', [{ cwd }], TRAIL_MS).catch((): Choices => ({ state: 'link', why: 'trail-down' }))
   if (can.state === 'out') return wants ? { deny: SAYS.noAccount } : { audience: 'link' }
-  if (can.state === 'link') return wants ? { deny: SAYS.notYet } : { audience: 'link' }
-  if (can.state === 'unknown') {
-    if (wants) return { deny: SAYS.trailDown }
-    return (await askUser($, DOWN.question, [DOWN.no, DOWN.yes], DOWN.header)) === DOWN.yes ? { audience: 'link' } : { deny: SAYS.notPicked }
+  if (can.state === 'link') {
+    const { question, header, no, yes } = onlyLinkWords(can.why)
+    return (await askUser($, question, [no, yes], header)) === yes ? { audience: 'link' } : { deny: SAYS.notPicked }
   }
-  if (wants && !can.audiences.includes(wants)) return { deny: wants === 'team' ? SAYS.noTeam : SAYS.notYet }
   let names = named
-  if (wants !== 'private') {
+  if (wants !== 'private' || !can.audiences.includes('private')) {
     const { question, header, options, of } = audienceWords(can, wants)
     const said = await askUser($, question, options, header)
     if (said === null) return { deny: SAYS.notPicked }

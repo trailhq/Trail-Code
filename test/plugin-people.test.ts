@@ -122,22 +122,60 @@ test("changing who starts over, and a question put away at any point shares noth
   }
 });
 
-test("while it isn't available a signed-in person shares as today, and is told so when they asked for it", async () => {
-  relay.config = { visibilities: ["public"], shareHours: 24 };
-  const cc = await signedIn();
-  assert.deepEqual(await cc.call(SHARE, TALK), { result: "ok" });
-  assert.deepEqual([cc.asked, cc.chosen()!.audience], [[], "link"]);
-  refused(await cc.call(SHARE, { ...TALK, audience: "team" }), /isn't available yet/);
-  refused(await cc.call(SHARE, { ...TALK, people: ["Priya"] }), /isn't available yet/);
+const NO = "No, don't share";
+const OPEN = "Yes, anyone with the link";
+test("signed in where only an open link is possible, the question says so and why, and only that choice makes one", async () => {
+  const without = { visibilities: ["public"], shareHours: 24 };
+  const cases: [string, () => void, RegExp][] = [
+    ["a relay with no key", () => (relay.config = without), /relay that carries shares can't check who opens one yet/],
+    ["a relay Trail doesn't sign for", () => (trail.options = { relays: [] }), /can't check who opens one yet/],
+    ["a Trail from before shares", () => (trail.fail = { options: [404, {}] }), /your workspace's Trail can't do that yet/],
+    ["a sign-in Trail ended", () => (trail.fail = { options: [401, {}] }), /no longer accepts this computer's sign-in/],
+    ["Trail failing", () => (trail.fail = { options: [500, {}] }), /Trail can't be reached/],
+    ["Trail down", () => (trail.fail = { options: "hang up" }), /Trail can't be reached/],
+    ["nothing but a link offered", () => (trail.options = { audiences: ["link"], default: "link" }), /Trail doesn't offer it here/],
+  ];
+  for (const [what, set, why] of cases) {
+    Object.assign(trail, { fail: {}, options: {} });
+    relay.config = HAS;
+    set();
+    const cc = await signedIn([NO, null, OPEN]);
+    refused(await cc.call(SHARE, TALK), /not shared/);
+    refused(await cc.call(SHARE, TALK), /not shared/);
+    assert.deepEqual([cc.ran, cc.chosen()], [[], null], what);
+    assert.deepEqual(await cc.call(SHARE, TALK), { result: "ok" }, what);
+    assert.equal(cc.chosen()!.audience, "link", what);
+    assert.equal(cc.asked.length, 3, what);
+    assert.match(cc.asked[0]!.question, /can't be kept to your team or to certain people.*Anyone who has the link could open it/, what);
+    assert.match(cc.asked[0]!.question, why, what);
+    assert.deepEqual(cc.asked[0]!.options, [NO, OPEN], `${what}: a stray Enter shares nothing`);
+  }
 });
 
-test("with Trail down, an open link takes the person's own yes to one", async () => {
-  trail.fail = { options: "hang up" };
-  const cc = await signedIn(["No, don't share", "Yes, anyone with the link"]);
-  refused(await cc.call(SHARE, TALK), /not shared/);
-  assert.deepEqual(await cc.call(SHARE, TALK), { result: "ok" });
-  refused(await cc.call(SHARE, { ...TALK, audience: "private" }), /never shared more widely/);
-  assert.equal(cc.asked.length, 2);
+test("someone who asked for their team or a person is told the same, and isn't given an open link instead", async () => {
+  relay.config = { visibilities: ["public"], shareHours: 24 };
+  const cc = await signedIn([NO, NO, OPEN]);
+  refused(await cc.call(SHARE, { ...TALK, audience: "team" }), /not shared/);
+  refused(await cc.call(SHARE, { ...TALK, people: ["Priya"] }), /not shared/);
+  assert.equal(cc.ran.length, 0);
+  await cc.call(SHARE, { ...TALK, people: ["Priya"] });
+  assert.equal(cc.chosen()!.audience, "link");
+});
+
+test("the team isn't offered for a folder only the sharer can open, whatever Trail says, and the question says why", async () => {
+  trail.options = { repo: { key: "local/Users-anay-shop", name: "shop" }, audiences: ["team", "private", "link"], default: "team" };
+  const cc = await signedIn(["Specific people", P, YES, "Specific people", P, YES], { inRepo: false });
+  await cc.call(SHARE, TALK);
+  assert.deepEqual(cc.asked[0]!.options, ["Specific people", "Anyone with the link"]);
+  assert.match(cc.asked[0]!.question, /^Your team isn't offered: nobody else can open this folder in Trail\./);
+  assert.deepEqual(cc.chosen(), { audience: "private", people: ["p1"] });
+  await cc.call(SHARE, { ...TALK, audience: "team" });
+  assert.deepEqual(cc.asked[3]!.options, cc.asked[0]!.options, "asking for the team doesn't bring it back");
+
+  trail.options = { repo: null, audiences: ["private", "link"], default: "link" };
+  const other = await signedIn(["Anyone with the link"]);
+  await other.call(SHARE, TALK);
+  assert.match(other.asked[0]!.question, /^Your team isn't offered: this repo isn't in Acme\./);
 });
 
 test("a yes to a preview isn't asked again who", async () => {
