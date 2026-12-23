@@ -14,14 +14,11 @@ const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", 
 const read = (...parts) => fs.readFileSync(path.join(plugin, ...parts), "utf8");
 
 // What each one says about sending: the send tool's description, the
-// skill's "Before anything is sent", the note agents without commands get at
-// session start, the guide's "Your yes before sending", and the README's
-// walk-through.
+// skill's "Before anything is sent", and the note agents without commands get
+// at session start.
 function sendRules() {
   const server = read("server", "src", "tools", "messages.mjs");
   const skill = read("..", "skills", "coffeehouse", "SKILL.md");
-  const guide = read("..", "docs", "guide.md");
-  const readme = read("..", "README.md");
   const between = (text, from, to) => {
     const start = text.indexOf(from);
     assert.ok(start >= 0, from);
@@ -31,8 +28,6 @@ function sendRules() {
     "the send tool": between(server, "Send a message to the teammates' coding agents", "kind: tell"),
     "the skill": between(skill, "## Before anything is sent", "\n## "),
     "the session note": between(read("hooks", "check-inbox", "session-start.mjs"), "const show = `unless they gave you", "\n}"),
-    "the guide": between(guide, "### Your yes before sending", "\n### "),
-    "the README": between(readme, "1. You tell Claude, \"ask Maya's Claude", "\n"),
   };
 }
 

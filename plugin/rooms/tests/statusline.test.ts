@@ -373,7 +373,7 @@ test('when the repo has a room to join, the line says that instead', async ($, o
 
   const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ This repo has a room · Join it')
-  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /house')
+  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /inbox')
   await ui.unmount()
 })
 
@@ -488,7 +488,7 @@ test("when the repo's coffeehouse has a name, the line says whose it is and what
   await start($)
   const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe("☕️ infra is this repo's room · Join it")
-  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /house')
+  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /inbox')
   await ui.unmount()
 })
 
@@ -1734,7 +1734,7 @@ test('with no coffeehouse, the line is cut to one row beside its buttons', async
   const said = (await lineOf(ui)) ?? ''
   // 78 cells, less `[ Open /inbox ]` and `[ Hide ]` and a cell before each.
   expect([...said].length + 1).toBeLessThanOrEqual(78 - ('Open /inbox'.length + 5) - ('Hide'.length + 5))
-  expect(said.startsWith('☕️ Coffeehouse · Start a coffeehouse')).toBe(true)
+  expect(said.startsWith('☕️ Trail · Your todos and decisions')).toBe(true)
   expect(said.endsWith('…')).toBe(true)
   await ui.unmount()
 })
@@ -2400,8 +2400,8 @@ test('a session outside any coffeehouse says the reviews under way too', () => {
   const text = lineText(layout(h))
   expect(text).toContain('Reviewing app#1 for Maya')
   expect(text).toContain('Review of app#2 waits: trust the folder in tmux -L coffeehouse attach -t b')
-  expect(h.lead).toBe('Coffeehouse')
-  expect(h.action).toBe('Start')
+  expect(h.lead).toBe('Trail')
+  expect(h.action).toBe('Open')
   expect(lineText(layout(h, 90))).toContain('Review of app#2 needs you: trust its folder · Reviewing app#1')
   expect(headline({ inRoom: false, dir: '/w' } as never)!.notes).toEqual({})
 })
