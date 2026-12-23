@@ -44,6 +44,10 @@ export interface ConnectionOptions {
   seat: Seat;
   room: Room;
   log?: (line: string) => void;
+  /** What the share's owner asks from a browser: the relay's own frame. */
+  onOwner?: (frame: unknown) => void;
+  /** On every connect: who was removed from the share, by name. */
+  onRemoved?: (names: unknown) => void;
   heartbeatMs?: number;
   retryMs?: number;
 }
@@ -65,7 +69,7 @@ export class ShareConnection {
   private readonly opts: Required<ConnectionOptions>;
 
   constructor(opts: ConnectionOptions) {
-    this.opts = { log: () => {}, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
+    this.opts = { log: () => {}, onOwner: () => {}, onRemoved: () => {}, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
     this.retry = this.opts.retryMs;
   }
 
@@ -118,6 +122,23 @@ export class ShareConnection {
       this.waiting.set(id, w);
       if (this.open) this.write(w);
     });
+  }
+
+  /** Tells the relay who may make changes, once a connection and after each change. Its page only shows it. */
+  sayMayChange(names: string[]): void {
+    const said = JSON.stringify({ type: 'may_change', names });
+    if (!this.open || (this.saidOn === this.ws && this.saidChange === said)) return;
+    this.ws!.send(said);
+    [this.saidOn, this.saidChange] = [this.ws, said];
+  }
+  private saidOn: WebSocket | null = null;
+  private saidChange = '';
+
+  /** Tells the owner's browser what became of what it asked. False when it can't be now. */
+  answerOwner(answer: { id: string; ok: boolean; reason?: string }): boolean {
+    if (!this.open) return false;
+    this.ws!.send(JSON.stringify({ type: 'owner_answer', ...answer }));
+    return true;
   }
 
   /** Again after a cut is harmless: the relay keeps one message an id. */
@@ -205,11 +226,13 @@ export class ShareConnection {
       this.waiting.get(frame.id)?.reject(String(frame.error));
       return;
     }
+    if (frame.type === 'owner') return this.opts.onOwner(frame);
+    if (frame.type === 'room') return this.opts.onRemoved(frame.removed);
     if (frame.type !== 'msg' || !Number.isInteger(frame.seq) || frame.room !== undefined) return;
     const m = await this.opened(frame);
     if (m) room.append(m);
     else room.seen(frame.seq);
-    if (frame.from === seat.name) this.waiting.get(frame.id)?.resolve(frame.seq);
+    if (frame.from === seat.name && frame.owner !== true) this.waiting.get(frame.id)?.resolve(frame.seq);
   }
 
   /** The message, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
@@ -223,6 +246,6 @@ export class ShareConnection {
       return null;
     }
     if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from) || !KINDS.includes(b.kind)) return null;
-    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT };
+    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(frame.owner === true && { owner: true as const }) };
   }
 }

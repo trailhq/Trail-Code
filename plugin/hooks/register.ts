@@ -1,7 +1,8 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
 import { engine, links } from './engine'
-import { callBegan, callEnded, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
+import { callBegan, callEnded, inbox, personTyped, startInbox, turnBegan, turnOver, whileAsked, type Shell } from './inbox'
+import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   ASKING_MODES,
   askWords,
@@ -20,6 +21,7 @@ import {
   unwrap,
   visitorOf,
   waitStep,
+  webWords,
 } from './visitor'
 
 // Trail's plugin: it wakes a shared session when a visitor writes, holds that
@@ -56,6 +58,8 @@ type State = {
   /** Visitors whose question the person put away without an answer, in this turn. */
   unanswered: Set<string>
   changesTool: boolean
+  webAsking: boolean
+  peopleTool: boolean
 }
 
 const isPerson = (e: PromptSubmitInput): boolean => (e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.isMeta
@@ -75,6 +79,8 @@ const fresh = (): State => ({
   asking: new Map(),
   unanswered: new Set(),
   changesTool: false,
+  webAsking: false,
+  peopleTool: false,
 })
 // One session a process, so one state a module.
 const s: State = fresh()
@@ -144,6 +150,7 @@ async function askPerson($: EngineInterface, turn: Turn): Promise<void> {
 }
 
 async function visitorCall($: EngineInterface, e: ToolCallInput, next: Next, began: Turn): Promise<ToolCallResult> {
+  if (began.owner) return { deny: SAYS.ownerWeb }
   if (began.way !== 'drive' && !began.undecided) return { deny: SAYS.talk }
   if (SHARE_TOOLS.test(e.tool) || CHANGES_TOOL.test(e.tool)) return { deny: SAYS.shareTools }
   if (LATER_TOOLS.test(e.tool)) return { deny: SAYS.later }
@@ -179,8 +186,18 @@ async function modeRefuses($: EngineInterface, turn: Turn): Promise<string | nul
 // changes. Stopping them is done at once. Letting them in is asked in the same
 // question as ever: an agent that read a visitor's words may be saying theirs.
 async function changesCall($: EngineInterface, e: ToolCallInput): Promise<ToolCallResult> {
-  const { visitor, allow } = callInput(e)
+  const { visitor, web, allow } = callInput(e)
   if (e.agentId !== undefined || !s.typed) return { deny: SAYS.notTheirs }
+  if (web === true && typeof allow === 'boolean') {
+    if (!allow) {
+      await engine($, 'webDecided', [false])
+      return { result: "The web page can't let anyone make changes from this computer any more. Whoever was let in already stays so until the user stops them or the share closes." }
+    }
+    const { question, header, yes, no } = webWords()
+    const ok = (await $.ui.ask(question, { options: [no, yes], header }).catch(() => null)) === yes && s.typed
+    if (ok) await engine($, 'webDecided', [true])
+    return { result: ok ? "The web page can now decide who makes changes in sessions shared from this computer." : "Nothing changed: the user didn't say yes to the question." }
+  }
   const id = await session($)
   const mine = (await engine<Listed[]>($, 'listShares', [])).filter(x => x.session === id)
   const want = String(visitor ?? '').trim().toLowerCase()
@@ -205,20 +222,150 @@ async function changesCall($: EngineInterface, e: ToolCallInput): Promise<ToolCa
   return { result: done.join('\n') || 'Nothing changed.' }
 }
 
+type Asked = { topic?: unknown; summary?: unknown; preview?: unknown; confirm?: unknown; audience?: unknown; people?: unknown }
+type Who = { audience?: Audience; people?: Person[] } | { deny: string }
+const TRAIL_MS = 30_000
+
+const words = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
+const askUser = ($: EngineInterface, question: string, options: string[], header: string, multiSelect = false): Promise<string | null> =>
+  $.ui.ask(question, { options, header, ...(multiSelect && { multiSelect: true as const }) }).catch(() => null)
+
+// Who can open the share: the person's own answers, in Claude Code's question.
+// What the agent put in the call only leads the list, or names whom to look
+// up. Someone with no Trail account is asked nothing and sees nothing of it.
+async function chooseWho($: EngineInterface, asked: Asked): Promise<Who> {
+  const named = words(asked.people)
+  const wants = asked.audience === 'team' ? 'team' : asked.audience === 'private' || named.length ? 'private' : null
+  const home = (await $.env.get('TRAIL_HOME')) || `${(await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))}/.trail`
+  if (!(await $.fs.exists(`${home}/cloud.json`))) return wants ? { deny: SAYS.noAccount } : {}
+  const cwd = await $.session.cwd()
+  const can = await engine<Choices>($, 'shareChoices', [{ cwd }], TRAIL_MS).catch((): Choices => ({ state: 'link', why: 'trail-down' }))
+  if (can.state === 'out') return wants ? { deny: SAYS.noAccount } : { audience: 'link' }
+  if (can.state === 'link') {
+    const { question, header, no, yes } = onlyLinkWords(can.why)
+    return (await askUser($, question, [no, yes], header)) === yes ? { audience: 'link' } : { deny: SAYS.notPicked }
+  }
+  let names = named
+  if (wants !== 'private' || !can.audiences.includes('private')) {
+    const { question, header, options, of } = audienceWords(can, wants)
+    const said = await askUser($, question, options, header)
+    if (said === null) return { deny: SAYS.notPicked }
+    const audience = of(said)
+    if (audience === 'team' || audience === 'link') return { audience }
+    // Typed under Other: names, which are looked up and confirmed like any.
+    names = audience === null ? readAnswer(said, []).terms : []
+  }
+  const got = await engine<{ people: Person[] } | { error: string }>($, 'members', [{ cwd }], TRAIL_MS).catch(() => ({ error: '' }))
+  if ('error' in got) return { deny: SAYS.trailDown }
+  if (!got.people.length) return { deny: SAYS.noPeople }
+  const people = await pickPeople($, got.people, names)
+  return people ? { audience: 'private', people } : { deny: SAYS.notPicked }
+}
+
+// The members each name could mean. One name two people have is asked about.
+async function lookUp($: EngineInterface, all: Person[], names: string[]): Promise<{ picked: Person[]; missing: string[] } | null> {
+  const picked = new Map<string, Person>()
+  const missing: string[] = []
+  for (const name of names) {
+    const hits = find(all, name)
+    if (hits.length === 1) picked.set(hits[0]!.id, hits[0]!)
+    else if (!hits.length) missing.push(name)
+    else {
+      const some = hits.slice(0, 3)
+      const more = hits.length > some.length ? `${hits.length} people match; for one not listed, type their email. ` : ''
+      const said = await askUser($, `${more}Which "${name}" do you mean?`, [...some.map(label), NOBODY], 'People')
+      if (said === null) return null
+      const answer = readAnswer(said, some)
+      const them = answer.picked.length ? answer.picked : answer.terms.flatMap(t => (find(all, t).length === 1 ? find(all, t) : []))
+      for (const p of them) picked.set(p.id, p)
+    }
+  }
+  return { picked: [...picked.values()], missing }
+}
+
+// Ends only with a yes to the names and emails of everyone picked, or null.
+async function pickPeople($: EngineInterface, all: Person[], names: string[]): Promise<Person[] | null> {
+  let picked: Person[] = []
+  let terms = names
+  for (;;) {
+    const found = await lookUp($, all, terms)
+    if (!found) return null
+    for (const p of found.picked) if (!picked.includes(p)) picked.push(p)
+    if (picked.length && !found.missing.length) {
+      const { question, header, no, yes } = confirmWords(picked)
+      const said = await askUser($, question, [no, yes], header)
+      if (said === yes) return picked
+      if (said === null) return null
+      // More names typed under Other are looked up; "Change who" starts over.
+      terms = said === no ? [] : readAnswer(said, []).terms
+      if (said === no) picked = []
+      else if (terms.length) continue
+    }
+    const rest = all.filter(p => !picked.includes(p))
+    const some = rest.slice(0, 4)
+    const parts = [
+      found.missing.length && `Nobody in the workspace matches ${found.missing.join(', ')}.`,
+      picked.length && `Picked so far: ${picked.map(label).join(', ')}.`,
+      rest.length > some.length && `${rest.length} people are in the workspace: for one not listed, type names or emails, with commas between.`,
+    ]
+    // Claude Code fills up a question with fewer than two answers.
+    const options = some.length < 2 ? [...some.map(label), NOBODY, ...(some.length ? [] : ['Go on'])] : some.map(label)
+    const said = await askUser($, `${parts.filter(Boolean).join(' ')} ${picked.length ? 'Who else' : 'Who'} can open it?`.trim(), options, 'People', true)
+    if (said === null) return null
+    const answer = readAnswer(said, some)
+    picked = [...picked, ...answer.picked]
+    terms = answer.terms.filter(t => t !== 'Go on')
+    if (!picked.length && !terms.length) return null
+  }
+}
+
+// The person said, in their own words, who may or may no longer open the share.
+async function peopleCall($: EngineInterface, e: ToolCallInput): Promise<ToolCallResult> {
+  if (e.agentId !== undefined || !s.typed) return { deny: SAYS.notTheirPeople }
+  const { add, remove, share } = callInput(e)
+  const id = await session($)
+  const mine = (await engine<Listed[]>($, 'listShares', [])).filter(x => x.session === id && (x.audience === 'private' || x.audience === 'team'))
+  const want = typeof share === 'string' ? share.trim().toLowerCase() : ''
+  const hits = want ? mine.filter(x => x.topic.toLowerCase() === want) : mine
+  if (hits.length !== 1) return { result: mine.length ? `Nothing changed. Which share? ${mine.map(x => `"${x.topic}"`).join(', ')}` : 'Nothing changed. This session has no share for certain people or a team.' }
+  const { room, audience } = hits[0]!
+  const now = await engine<{ people: Person[]; members: Person[] } | { error: string }>($, 'sharePeople', [{ room, cwd: await $.session.cwd() }], TRAIL_MS)
+  if ('error' in now) return { result: `Nothing changed: ${now.error}.` }
+  const names = { add: words(add), remove: words(remove) }
+  const who = (people: Person[]) => people.map(label).join(', ') || 'nobody yet'
+  if (!names.add.length && !names.remove.length) return { result: audience === 'team' ? `The team can open it. Those who have: ${who(now.people)}.` : `Besides the user, these people can open it: ${who(now.people)}.` }
+  const adding = await lookUp($, now.members, names.add)
+  const removing = adding && (await lookUp($, [...now.people, ...(audience === 'team' ? now.members.filter(m => !now.people.some(p => p.id === m.id)) : [])], names.remove))
+  if (!adding || !removing) return { result: "Nothing changed: the user didn't say who." }
+  const missing = [...adding.missing, ...removing.missing]
+  if (missing.length) return { result: `Nothing changed. Nobody matches ${missing.join(', ')}. ${audience === 'private' ? `These can open it now: ${who(now.people)}.` : ''}`.trim() }
+  if (!adding.picked.length && !removing.picked.length) return { result: 'Nothing changed.' }
+  const { question, header, no, yes } = changeWords(adding.picked, removing.picked)
+  if ((await askUser($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing changed: the user didn't say yes to the question." }
+  const done = await engine<{ people: Person[] } | { error: string }>($, 'changePeople', [{ room, add: adding.picked.map(p => p.id), remove: removing.picked.map(p => p.id) }], TRAIL_MS)
+  if ('error' in done) return { result: `Trail didn't change it: ${done.error}.` }
+  return { result: [adding.picked.length && `Added: ${who(adding.picked)}. Trail tells nobody: the user sends them the link.`, removing.picked.length && `Removed: ${who(removing.picked)}. They can't make changes from now on, and are out within 10 minutes.`].filter(Boolean).join('\n') }
+}
+
 // Asking to share is the person's yes, so a share is made only in a turn
 // they typed. Which session it is, the engine is told here: the agent can't
 // name it, and the call is left as it is, since auto mode refuses one whose
 // input a hook changed.
 async function shareCall($: EngineInterface, e: ToolCallInput, next: Next): Promise<ToolCallResult> {
-  const asked = e as { topic?: unknown; summary?: unknown; preview?: unknown; confirm?: unknown }
+  const asked = e as Asked
   if (e.agentId !== undefined) return { deny: SAYS.subagent }
   if (!s.typed) return { deny: SAYS.untyped }
   if (asked.preview === true) s.previewed = true
   else if (asked.confirm === true && s.previewed) return { deny: SAYS.previewed }
+  // A yes to a preview shares with whom it said.
+  const who = asked.confirm === true && asked.preview !== true ? {} : await chooseWho($, asked)
+  if ('deny' in who) return who
+  // The person may have sent something else while the question was up.
+  if (!s.typed) return { deny: SAYS.untyped }
   try {
     const { transcriptPath } = await $.session.info()
     if (typeof transcriptPath !== 'string') return { deny: SAYS.unnoted }
-    await engine($, 'noteShareCall', [{ topic: asked.topic, summary: asked.summary, session: await session($), transcript: transcriptPath, cwd: await $.session.cwd() }])
+    await engine($, 'noteShareCall', [{ topic: asked.topic, summary: asked.summary, session: await session($), transcript: transcriptPath, cwd: await $.session.cwd(), ...who }])
   } catch (err) {
     return { deny: `${SAYS.unnoted} (${err instanceof Error ? err.message : String(err)})` }
   }
@@ -248,6 +395,22 @@ async function published($: EngineInterface, e: ToolCallInput, next: Next): Prom
 const idle = () => s.attended && !s.busy && Date.now() - s.pendingAt >= PENDING_MS
 const boxEmpty = async ($: EngineInterface) => (await $.prompt.read()).text.trim() === ''
 
+// The share's page asked to let someone make changes, and the person was never
+// asked whether it may. Asked while nothing runs and nothing is being typed, so
+// no key meant for something else answers it. The question stays up while the
+// polling waits; a visitor's message waits with it.
+async function askWeb($: EngineInterface, name: string): Promise<void> {
+  if (s.webAsking) return
+  s.webAsking = true
+  try {
+    const { question, header, yes, no } = webWords(name)
+    const said = await whileAsked(question, [no, yes], () => $.ui.ask(question, { options: [no, yes], header }).catch(() => null))
+    await engine($, 'webDecided', [said === null ? null : said === yes])
+  } finally {
+    s.webAsking = false
+  }
+}
+
 async function poll($: EngineInterface): Promise<void> {
   const id = await session($)
   const known = await links($)
@@ -264,7 +427,15 @@ async function poll($: EngineInterface): Promise<void> {
     })
   }
   const now = await engine<Look>($, 'look', [{ session: id, pid: mine }])
+  if (!s.peopleTool && now.shares.some(x => x.audience === 'private' || x.audience === 'team')) {
+    s.peopleTool = true
+    await $.tool.register(PEOPLE_SPEC).catch(err => {
+      s.peopleTool = false
+      throw err
+    })
+  }
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
+  if (now.webAsk && idle() && (await boxEmpty($))) return askWeb($, now.webAsk.name)
   const due = now.shares.find(x => x.next)
   if (!due || !idle() || !(await boxEmpty($))) return
   const claimed = await engine<{ seq: number; prompt: string } | null>($, 'claimNext', [{ session: id, room: due.room }])
@@ -363,18 +534,19 @@ export const register: Register = on => {
       // One a visitor's turn started ends with it.
       if (whose === 'visitor' && !s.visitor) return { deny: SAYS.over }
       // One the person started goes on with its work beside a visitor's turn.
-      if (whose === 'person') return SHARE_TOOL.test(e.tool) ? { deny: SAYS.subagent } : CHANGES_TOOL.test(e.tool) ? { deny: SAYS.notTheirs } : next(e)
+      if (whose === 'person') return SHARE_TOOL.test(e.tool) ? { deny: SAYS.subagent } : CHANGES_TOOL.test(e.tool) ? { deny: SAYS.notTheirs } : PEOPLE_TOOL.test(e.tool) ? { deny: SAYS.notTheirPeople } : next(e)
     }
     const turn = await turnNow($)
     if (turn) return visitorCall($, e, next, turn)
     if (CHANGES_TOOL.test(e.tool)) return changesCall($, e)
+    if (PEOPLE_TOOL.test(e.tool)) return peopleCall($, e)
     if (SHARE_TOOL.test(e.tool)) return shareCall($, e, next)
     if (!PUBLISHES.test(e.tool)) return next(e)
     return published($, e, next)
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // Whose turn it is couldn't be asked. The person's own is known without asking.
-    if (s.known && !s.visitor) return SHARE_TOOL.test(e.tool) ? { deny: SAYS.unnoted } : CHANGES_TOOL.test(e.tool) ? { deny: SAYS.unchanged } : next(e)
+    if (s.known && !s.visitor) return SHARE_TOOL.test(e.tool) ? { deny: SAYS.unnoted } : CHANGES_TOOL.test(e.tool) || PEOPLE_TOOL.test(e.tool) ? { deny: SAYS.unchanged } : next(e)
     return { deny: s.visitor ? SAYS.check : SAYS.unsure }
   })
 

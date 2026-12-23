@@ -43,6 +43,8 @@ export interface Turn {
   canDrive: boolean;
   /** Nobody has decided on them yet: the first tool their turn needs asks the person. */
   undecided: boolean;
+  /** Written by the person who shared, at a browser: not their typed word here, so it only gets an answer. */
+  owner?: true;
   /** What the agent is told in it. */
   rules: string;
   /** The session's permission mode as the turn began, as Claude Code said it. */
@@ -146,10 +148,11 @@ export function startTurn(home: string, session: string, prompt: string, mode: s
   return started;
 }
 /** What the visitor may do is what the person says of them now, whatever it was when the turn began. */
-function asOfNow(home: string, { room, seq, from, canDrive, rules, mode }: KeptTurn): Turn {
+function asOfNow(home: string, { room, seq, from, canDrive, owner, rules, mode }: KeptTurn): Turn {
   const share = room ? shareOf(home, room) : null;
-  const said = Object.hasOwn(share?.visitors ?? {}, from) ? share!.visitors![from] : undefined;
-  return { room, seq, from, way: canDrive && said === 'drive' ? 'drive' : 'talk', canDrive, undecided: Boolean(share) && canDrive && said === undefined, rules, mode };
+  const out = share?.removed?.includes(from);
+  const said = out ? 'talk' : Object.hasOwn(share?.visitors ?? {}, from) ? share!.visitors![from] : undefined;
+  return { room, seq, from, way: canDrive && said === 'drive' ? 'drive' : 'talk', canDrive, undecided: Boolean(share) && canDrive && said === undefined, ...(owner && { owner }), rules, mode };
 }
 
 export function endTurn(home: string, session: string): void {

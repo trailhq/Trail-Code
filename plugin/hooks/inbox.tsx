@@ -73,6 +73,10 @@ async function nameOf($: EngineInterface): Promise<string> {
   }
 }
 
+async function isShared($: EngineInterface, session: string): Promise<boolean> {
+  return Boolean((await links($).catch(() => null))?.links?.some(l => l.session === session))
+}
+
 async function keep($: EngineInterface, now: number): Promise<void> {
   const file = fileOf(await folder($), s.session)
   const there = s.wrote || s.asked.length ? ((await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null) : null
@@ -80,7 +84,8 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   if (s.wrote) s.asked = s.asked.filter(a => !s.written.has(a.id) || there?.asked.some(x => x.id === a.id))
   s.asked = s.asked.filter(a => now - a.at < KEPT_MS)
   const blocked = await waitsNow($, now)
-  if (!blocked && !s.asked.length) {
+  // One that is shared says where it is: what waits on the person there may be a visitor's.
+  if (!blocked && !s.asked.length && !(await isShared($, s.session))) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
     Object.assign(s, { wrote: '', written: new Set() })
     return
@@ -118,18 +123,19 @@ async function dismiss($: EngineInterface, { session, id }: { session: string; i
 
 async function look($: EngineInterface, now: number): Promise<void> {
   const dir = await folder($)
+  const shared = new Set((await links($).catch(() => null))?.links?.map(l => l.session))
   const kept: Kept[] = []
   for (const f of (await $.fs.exists(dir)) ? await $.fs.list(dir) : []) {
     if (f.kind !== 'file' || !f.name.endsWith('.json')) continue
     const k = await $.fs.read(`${dir}/${f.name}`).then(readKept, () => null)
     if (!k) continue
     // Nobody is left to take out what a session that crashed was asking.
-    if (now - k.seenAt >= OPEN_MS && !k.asked.some(a => now - a.at < KEPT_MS)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
+    if (now - k.seenAt >= OPEN_MS && !k.asked.some(a => now - a.at < KEPT_MS) && !shared.has(k.session)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
     else kept.push(k)
   }
   if (now - s.sharesAt >= SHARES_MS) {
     s.sharesAt = now
-    s.shares = (await links($))?.links?.length ? await engine<Shared[]>($, 'listShares', []).catch(() => s.shares) : []
+    s.shares = shared.size ? await engine<Shared[]>($, 'listShares', []).catch(() => s.shares) : []
   }
   s.view = inboxOf({ kept, shares: s.shares, session: s.session, home: await person($), now })
   // The minutes that pass are drawn too.
@@ -187,6 +193,16 @@ function pend(shell: Shell, id: string, tool: string, input: Record<string, unkn
   // Whether a visitor may make changes: the share says so itself, with their words.
   if (visitor && what.ask === askWords(visitor).question) return
   s.pending.set(id, { id, at: Date.now(), ...what, ...(visitor && { visitor }) })
+}
+
+/** A question the plugin puts to the person from its timer, not in a call: Claude Code doesn't tell the plugin of its own. */
+export async function whileAsked<T>(question: string, options: string[], ask: () => Promise<T>): Promise<T> {
+  s.pending.set(question, { id: 'own', at: Date.now(), ...askedByCall('AskUserQuestion', { questions: [{ question, options: options.map(label => ({ label })) }] }) })
+  try {
+    return await ask()
+  } finally {
+    s.pending.delete(question)
+  }
 }
 
 export async function startInbox($: EngineInterface): Promise<void> {
@@ -251,9 +267,10 @@ export function inbox(on: On, shell: Shell): void {
     const file = fileOf(await folder($), e.sessionId)
     const kept = s.wrote && (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
     if (kept) {
-      const over = e.reason === 'clear' || e.reason === 'prompt_input_exit' || !kept.asked.length
+      const asked = e.reason === 'clear' || e.reason === 'prompt_input_exit' ? [] : kept.asked
       const { blocked: _, ...rest } = kept
-      await (over ? $.fs.remove(file) : $.fs.write(file, JSON.stringify({ ...rest, seenAt: 0 }))).catch(() => undefined)
+      const stays = asked.length > 0 || (await isShared($, e.sessionId))
+      await (stays ? $.fs.write(file, JSON.stringify({ ...rest, asked, seenAt: 0 })) : $.fs.remove(file)).catch(() => undefined)
     }
     return next(e)
   })

@@ -22,13 +22,18 @@ export interface Need {
   text: string;
   /** When they wrote it. */
   at: number;
+  /** Written by the person themself, on the share's web page. */
+  owner?: true;
 }
+
+/** Those who wrote there: someone let in from the web page may not have. */
+export const writersOf = (share: Share): string[] => [...new Set(openRoom(share.folder).messages().map((m) => m.from))].filter((name) => name !== share.name);
 
 export function needsOf(home: string, share: Share, now = Date.now()): Need[] {
   const messages = openRoom(share.folder).messages();
   const need = (kind: Need['kind'], seq: number | null | undefined): Need[] => {
     const m = messages.find((x) => x.seq === seq);
-    return m ? [{ kind, seq: m.seq, from: m.from, text: m.body, at: m.ts }] : [];
+    return m ? [{ kind, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }) }] : [];
   };
   // Over once that turn ends or the person has answered, whichever comes first.
   const asked = sessionsOf(home, share.room)

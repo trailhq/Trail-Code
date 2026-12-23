@@ -9,7 +9,7 @@ import { isPlainName } from './names.js';
 import { shareOf, updateShare, type Share, type Way } from './records.js';
 import { openRoom, type Message } from './room.js';
 import { forgetTurn, noteTurn, roomsOf, sessionOpen, sessionsOf, turnOf } from './turns.js';
-import { askRules, driveLine, driveRules, talkLine, talkRules } from './visitor-turn.js';
+import { askRules, driveLine, driveRules, ownerRules, talkLine, talkRules } from './visitor-turn.js';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
@@ -29,6 +29,8 @@ export function visitorWay(share: Share, name: string): Way | null {
 export function wroteIn(share: Share): { name: string; canDrive: boolean }[] {
   const seen = new Map<string, boolean>();
   for (const m of openRoom(share.folder).messages()) if (m.from !== share.name) seen.set(m.from, seen.get(m.from) === true || m.web);
+  // Let in from the web, they may not have written yet.
+  for (const [name, way] of Object.entries(share.visitors ?? {})) if (way === 'drive' && !seen.has(name)) seen.set(name, true);
   return [...seen].map(([name, canDrive]) => ({ name, canDrive }));
 }
 /** Those the person hasn't decided on. */
@@ -38,8 +40,8 @@ export const askingVisitors = (share: Share) => wroteIn(share).filter((v) => vis
 export function allowVisitor(home: string, room: string, name: string, way: Way): boolean {
   const share = shareOf(home, room);
   const visitor = share && wroteIn(share).find((v) => v.name === name);
-  if (!visitor || !isPlainName(name) || (way !== 'drive' && way !== 'talk') || (way === 'drive' && !visitor.canDrive)) return false;
-  updateShare(home, room, (s) => ({ ...s, visitors: { ...s.visitors, [name]: way } }));
+  if (!visitor || share!.removed?.includes(name) || !isPlainName(name) || (way !== 'drive' && way !== 'talk') || (way === 'drive' && !visitor.canDrive)) return false;
+  updateShare(home, room, (s) => ({ ...s, visitors: { ...s.visitors, [name]: way }, webAsks: (s.webAsks ?? []).filter((a) => a.name !== name) }));
   // Let in while their question is being answered: that turn may change things, so it must not run again.
   if (way === 'drive') for (const session of sessionsOf(home, room)) {
     const turn = turnOf(home, session);
@@ -64,8 +66,8 @@ function waiting(share: Share): { message: Message; way: Way }[] {
   const room = openRoom(share.folder);
   return room
     .open(share.name)
-    .filter((m) => room.claimed(m.seq) !== 'drive')
-    .map((message) => ({ message, way: visitorWay(share, message.from) === 'drive' && message.web ? 'drive' : 'talk' }));
+    .filter((m) => room.claimed(m.seq) !== 'drive' && (m.owner || !share.removed?.includes(m.from)))
+    .map((message) => ({ message, way: visitorWay(share, message.from) === 'drive' && message.web && !message.owner ? 'drive' : 'talk' }));
 }
 
 /** The message this session should have a turn for now, or null. */
@@ -105,8 +107,8 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   if (tries?.at) store.release(m.seq);
   if (!store.claim(m.seq, way, now)) return null;
   const said = { from: m.from, text: m.body, topic: share.topic, host: share.name };
-  const rules = way === 'drive' ? driveRules(said) : m.web && visitorWay(share, m.from) === null ? askRules(said) : talkRules(said);
-  const turn = { seq: m.seq, from: m.from, way, canDrive: m.web === true, prompt: way === 'drive' ? driveLine(said) : talkLine(said), rules };
+  const rules = m.owner ? ownerRules(said) : way === 'drive' ? driveRules(said) : m.web && visitorWay(share, m.from) === null ? askRules(said) : talkRules(said);
+  const turn = { seq: m.seq, from: m.from, way, canDrive: m.web === true && !m.owner, ...(m.owner && { owner: true as const }), prompt: way === 'drive' ? driveLine(said) : talkLine(said), rules };
   noteTurn(home, session, { room, ...turn }, now);
   return turn;
 }

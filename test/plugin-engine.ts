@@ -31,7 +31,7 @@ type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
 
 /** `rules`: what the session's own permission settings say of a tool. */
-export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {} }: { root?: string; env?: Record<string, string>;  rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
+export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {} }: { root?: string; env?: Record<string, string>; rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
   const root = shared ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
   const home = path.join(root, "live-shares");
   const cc = {
@@ -40,7 +40,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Script calls that fail, and what else fails. */
     broken: new Set<string>(), checkFails: false, drop: null as string | null,
     /** What the person was asked, and what they answer: a label, or null to put the question away. */
-    asked: [] as { question: string; options: string[] }[], state: undefined as { status: string } | undefined, opened: [] as string[][], copied: [] as string[], panes: [] as string[], commands: [] as string[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
+    asked: [] as { question: string; options: string[] }[], state: undefined as { status: string } | undefined, opened: [] as string[][], copied: [] as string[], panes: [] as string[], commands: [] as string[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], env: { ...env } as Record<string, string>, checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
   const timers: { ms: number; fn: () => any }[] = [];
@@ -51,7 +51,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   }, {});
   const $ = {
     plugin: { root: pluginDir },
-    env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root, ...env } as Record<string, string>)[n] },
+    env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root, ...cc.env } as Record<string, string>)[n] },
     fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8"),
       write: async (p: string, text: string) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, text)),
       remove: async (p: string) => fs.rmSync(p),
@@ -65,7 +65,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         cc.scripts.push(call);
         cc.onScript(call);
         if (cc.broken.has(call) || cc.broken.has("*")) return { exitCode: 1, stdout: "", stderr: "broken" };
-        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root }), stderr: "" };
+        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root, ...cc.env }), stderr: "" };
       },
     },
     state: { get: async () => ({ value: cc.mode, version: 1 }) },

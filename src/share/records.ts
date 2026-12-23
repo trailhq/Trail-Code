@@ -14,6 +14,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonSafe, trailPath, withLock, writePrivate } from '../util/private-fs.js';
 import type { Seat } from './room.js';
+import type { Audience, Person } from '../cloud/shares.js';
 
 export const shareHome = (env: NodeJS.ProcessEnv = process.env): string => trailPath(env, 'live-shares');
 
@@ -62,6 +63,16 @@ export interface Share {
   /** The questions whose visitors were told the session is closed, and when they were last told of the limit. */
   told?: number[];
   limitToldAt?: number;
+  /** Who can open it. Absent when it was made with no Trail account. */
+  audience?: Audience;
+  /** Its registration with Trail: its id there, the Trail, and the workspace's id and name. */
+  cloud?: { id: string; url: string; workspace: string; name: string };
+  /** The key its owner's passes are signed with: without one, nobody manages it from the web. */
+  ownerKey?: string;
+  /** Removed from it, by name. They do nothing here until let back in. */
+  removed?: string[];
+  /** Whom the web asked to let make changes, waiting for the person to say whether it may. */
+  webAsks?: { name: string; at: number }[];
   /** A visitor's turn waiting for the person to allow a step. lets: the message whose turn waits for them to say whether that visitor may make changes. */
   wait?: { text: string; at: number; lets?: number };
 }
@@ -130,6 +141,12 @@ function keep<T extends object>(file: string, key: string, value: T, ms: number,
   });
 }
 
+/** Who the person said can open it, in Claude Code's own question. Never the agent's to say, so never read from its call. */
+export interface Chosen {
+  audience?: Audience;
+  people?: Pick<Person, 'id' | 'name' | 'email'>[];
+}
+const chosen = ({ audience, people }: Chosen): Chosen => ({ ...(audience && { audience }), ...(people && { people }) });
 export interface CallText {
   topic: unknown;
   summary: unknown;
@@ -146,13 +163,13 @@ export interface CallSession {
   cwd: string;
 }
 const callsFile = (home: string) => path.join(home, 'calls.json');
-export const noteCall = (home: string, { topic, summary, session, transcript, cwd }: CallText & CallSession, now = Date.now()): void =>
-  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd }, CALL_MS, now);
+export const noteCall = (home: string, { topic, summary, session, transcript, cwd, audience, people }: CallText & CallSession & Chosen, now = Date.now()): void =>
+  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, audience, people }, CALL_MS, now);
 
-export function sessionOfCall(home: string, call: CallText, now = Date.now()): CallSession | null {
-  const v = kept<CallSession>(callsFile(home))[callKey(call)];
+export function sessionOfCall(home: string, call: CallText, now = Date.now()): (CallSession & Chosen) | null {
+  const v = kept<CallSession & Chosen>(callsFile(home))[callKey(call)];
   if (!v || now - v.at >= CALL_MS || ![v.session, v.transcript, v.cwd].every((x) => typeof x === 'string' && x)) return null;
-  return { session: v.session, transcript: v.transcript, cwd: v.cwd };
+  return { session: v.session, transcript: v.transcript, cwd: v.cwd, ...chosen(v) };
 }
 
 /** Whether `file` is a Claude Code transcript: anything else is never read, so it can't be published. */
@@ -165,7 +182,7 @@ export function transcriptAllowed(file: unknown, { env = process.env, home = hom
 // ---- What a preview showed, so that its yes shares exactly that ----
 
 const PREVIEW_MS = 30 * 60_000;
-export interface Shown {
+export interface Shown extends Chosen {
   /** How many of the session's entries there were. */
   count: number;
   dropOutside: boolean;
@@ -176,7 +193,7 @@ const shownFile = (home: string) => path.join(home, 'shown.json');
 export const notePreview = (home: string, key: string, session: string, shown: Shown, now = Date.now()): void => keep(shownFile(home), `${session}:${key}`, shown, PREVIEW_MS, now);
 export function shownPreview(home: string, key: string, session: string, now = Date.now()): Shown | null {
   const v = kept<Shown>(shownFile(home))[`${session}:${key}`];
-  return v && Number.isInteger(v.count) && now - v.at < PREVIEW_MS ? { count: v.count, dropOutside: v.dropOutside === true, name: v.name, hours: v.hours } : null;
+  return v && Number.isInteger(v.count) && now - v.at < PREVIEW_MS ? { count: v.count, dropOutside: v.dropOutside === true, name: v.name, hours: v.hours, ...chosen(v) } : null;
 }
 
 /** What closing a share needs, from its record: it works with the share's folder gone. */

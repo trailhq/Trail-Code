@@ -37,7 +37,7 @@ export type Kept = {
   asked: Ask[]
 }
 
-export type Need = { kind: 'changes' | 'stuck'; seq: number; from: string; text: string; at: number }
+export type Need = { kind: 'changes' | 'stuck'; seq: number; from: string; text: string; at: number; owner?: true }
 export type Shared = {
   room: string
   session: string
@@ -45,7 +45,7 @@ export type Shared = {
   link: string
   expiresAt: number
   sessionOpen: boolean
-  visitors: { name: string }[]
+  writers: string[]
   needs: Need[]
 }
 
@@ -128,7 +128,8 @@ export function askedByCall(tool: string, input: Record<string, unknown>): Pick<
   if (tool === 'AskUserQuestion') {
     const all = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; options?: { label?: unknown }[] }[]
     const options = (Array.isArray(all[0]?.options) ? all[0].options : []).map((o) => cut(str(o?.label), 80)).filter(Boolean)
-    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 300), ...(options.length && { options }), ...(all.length > 1 && { more: all.length - 1 }) }
+    // Whole: what it asks may come last, after all it has to say first.
+    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 1_000), ...(options.length && { options }), ...(all.length > 1 && { more: all.length - 1 }) }
   }
   if (tool === 'ExitPlanMode') {
     const [title = '', ...rest] = str(input.plan).split('\n').filter((l) => l.trim())
@@ -183,9 +184,9 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
     for (const n of s.needs) {
       items.push({
         key: `${s.room}-${n.kind}-${n.seq}`,
-        label: n.kind === 'changes' ? `${n.from} wants to make changes` : `${n.from} got no answer`,
+        label: n.kind === 'changes' ? `${n.from} wants to make changes` : n.owner ? 'What you wrote on the web page got no answer' : `${n.from} got no answer`,
         ask: cut(line(n.text), 300),
-        detail: n.kind === 'changes' ? 'Say in that session whether they may.' : 'Claude tried and could not. Ask it there yourself, or answer in your own words.',
+        detail: n.kind === 'changes' ? 'Say in that session whether they may.' : n.owner ? 'Claude tried and could not. Ask it in that session.' : 'Claude tried and could not. Ask it there yourself, or answer in your own words.',
         where: `Shared session “${s.topic}”`, at: n.at, blocked: n.kind === 'changes', here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
       })
     }
@@ -194,7 +195,7 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
   items.sort((a, b) => Number(b.blocked) - Number(a.blocked) || a.at - b.at)
   return {
     items,
-    shares: shares.filter((s) => s.expiresAt > now).map((s) => ({ room: s.room, topic: s.topic, link: s.link, who: names(s.visitors.map((v) => v.name)), left: now + 60_000 > s.expiresAt ? 'under a minute' : ago(s.expiresAt - now), open: s.sessionOpen, here: s.session === session })),
+    shares: shares.filter((s) => s.expiresAt > now).map((s) => ({ room: s.room, topic: s.topic, link: s.link, who: names(s.writers), left: now + 60_000 > s.expiresAt ? 'under a minute' : ago(s.expiresAt - now), open: s.sessionOpen, here: s.session === session })),
   }
 }
 

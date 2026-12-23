@@ -5,10 +5,11 @@
  * turn they typed. A preview is made only when asked for, and a yes to it
  * shares exactly what it showed.
  */
-import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { readClouds } from '../cloud/workspace.js';
+import { CantShare, closeWithTrail, makeRoom } from './audience.js';
 import { relayUrl, shareLink } from './address.js';
 import { keepPublishes } from './artifact-keep.js';
 import { leftOff } from './artifact-publish.js';
@@ -17,8 +18,8 @@ import { forgetShare } from './ending.js';
 import { hostName, isPlainName } from './names.js';
 import { savePage } from './page.js';
 import { writePreviewPage } from './preview-page.js';
-import { callKey, closeSeat, notePreview, removeFolder, saveShare, sessionOfCall, shareFolderName, shares, shownPreview, transcriptAllowed, type Share } from './records.js';
-import { closeRoom, createShareRoom, keepsShares, relayConfig, relayTrouble, uploadCode, uploadSnapshot } from './relay.js';
+import { callKey, closeSeat, notePreview, removeFolder, saveShare, sessionOfCall, type CallSession, type Chosen, shareFolderName, shares, shownPreview, transcriptAllowed, type Share } from './records.js';
+import { closeRoom, keepsShares, relayConfig, relayTrouble, uploadCode, uploadSnapshot, type RelayConfig } from './relay.js';
 import { openRoom, type Seat } from './room.js';
 import type { ShareRunner } from './runner.js';
 import { newKey, sealSnapshot } from './seal.js';
@@ -50,7 +51,7 @@ const answered = async (run: () => Promise<string>, trouble: (err: unknown) => s
   try {
     return { text: await run() };
   } catch (err) {
-    return { text: err instanceof Refusal ? err.message : trouble(err), isError: true };
+    return { text: err instanceof Refusal ? err.message : err instanceof CantShare ? `${err.message} Nothing was shared.` : trouble(err), isError: true };
   }
 };
 
@@ -111,8 +112,10 @@ export function shareSession(desk: Desk, args: Record<string, unknown>): Promise
       if (relayHas.hours === null || !(await keepsShares(relay))) return refuse(`The relay at ${relay} doesn't keep live shares (it's older than them). Nothing was shared.`);
       if (!relayHas.open) return refuse(`The relay at ${relay} keeps private rooms only, and anyone with the link opens a share. Nothing was shared.`);
       if (asked.hours > relayHas.hours) return refuse(`Nothing was shared: the relay at ${relay} keeps a share open for ${relayHas.hours} hours at most.`);
+      // Asked in Claude Code's own question before this call; an agent's word for it is no answer.
+      if (!work.chosen.audience && readClouds(desk.env).length) return refuse('Nothing was shared: who can open it was never settled. Ask to share again.');
       if (asked.preview) return preview(desk, asked, call.session, name, work);
-      return await share(desk, asked, call, name, relay, work);
+      return await share(desk, asked, call, name, relay, relayHas, work);
     },
     (err) => `${relay ? relayTrouble(err, relay) : (err as Error).message} Nothing was shared.`,
   );
@@ -121,7 +124,7 @@ export function shareSession(desk: Desk, args: Record<string, unknown>): Promise
 type Work = Omit<ReturnType<typeof prepare>, 'name'>;
 
 /** The page to share, and where the stream starts. */
-function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: string; cwd: string }) {
+function prepare(desk: Desk, asked: Asked, call: CallSession & Chosen) {
   let jsonl = '';
   try {
     jsonl = readFileSync(call.transcript, 'utf8');
@@ -147,30 +150,31 @@ function prepare(desk: Desk, asked: Asked, call: { session: string; transcript: 
   const outside = asked.dropOutside ? page.outside.map((o) => o.index) : [];
   if (outside.length) page = dropEntries(page, outside);
   if (!page.entries.length) refuse('This session has nothing to share yet.');
-  return { name, key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
+  const chosen: Chosen = seen ? { audience: seen.audience, people: seen.people } : { audience: call.audience, people: call.people };
+  return { name, chosen, key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
 }
 
-function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: string, name: string, { key, page, count }: Work): string {
-  notePreview(desk.home, key, session, { count, dropOutside, name, hours });
+function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: string, name: string, { chosen, key, page, count }: Work): string {
+  notePreview(desk.home, key, session, { count, dropOutside, name, hours, ...chosen });
   let file: string | null = null;
   try {
     file = writePreviewPage(desk.home, key, page, { name, title: page.title ?? topic });
   } catch (err) {
     desk.log(`trail share: couldn't write the preview page: ${(err as Error).message}`);
   }
-  return previewText({ snapshot: page, name, topic, hours, page: file });
+  return previewText({ snapshot: page, name, topic, hours, page: file, who: chosen });
 }
 
-async function share(desk: Desk, { topic, summary, hours }: Asked, call: { session: string; transcript: string }, name: string, relay: string, work: Work): Promise<string> {
+async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSession, name: string, relay: string, has: RelayConfig, work: Work): Promise<string> {
   const { home, runner } = desk;
   const { page, publishes } = work;
-  // Proves to the relay who made the room; it is given only its hash until then.
-  const member = randomBytes(32).toString('base64url');
-  const made = await createShareRoom(relay, { creator: createHash('sha256').update(member).digest('base64url'), hours });
+  const { audience = 'link', people = [] } = work.chosen;
+  const made = await makeRoom({ env: desk.env, cwd: call.cwd, relay, has, hours, name, audience, people: people.map((p) => p.id) });
+  // Proves to the relay who made the room.
+  const { member, cloud, ownerKey } = made;
   const seat: Seat = { relayUrl: relay, room: made.room, token: made.token, key: newKey(), member, name };
   const folder = path.join(home, shareFolderName(topic, made.room));
   try {
-    if (!Number.isFinite(made.expiresAt)) throw new Refusal("The relay didn't say when the share ends.");
     // The files flagged for the person, and the summary, stay here.
     const { outside: _, ...shown } = page;
     const sealed = await sealSnapshot({ ...shown, by: name });
@@ -183,11 +187,13 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: { sessi
     await conn.ready();
     await conn.send({ kind: 'tell', body: firstMessage({ name, topic }) });
     const code = newCode();
-    const kept = await uploadCode(seat, { lookup: await codeLookup(code), sealed: await sealInvite(code, seat, { by: name, house: topic, snapshotKey: sealed.key, expiresAt: made.expiresAt }) });
+    // The relay gives this to anyone with the link, pass or none: only an open share's says whose it is and what about.
+    const kept = await uploadCode(seat, { lookup: await codeLookup(code), sealed: await sealInvite(code, seat, { ...(audience === 'link' && { by: name, house: topic }), snapshotKey: sealed.key, expiresAt: made.expiresAt }) });
     if (kept !== 'ok') throw new Refusal(`The relay didn't keep the share's code (${kept}).`);
     const record: Share = {
       room: made.room, relayUrl: relay, member, folder, session: call.session, name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
       createdAt: Date.now(), expiresAt: made.expiresAt, answered: [], pageKey: sealed.key,
+      ...(cloud && { audience, ownerKey, cloud }),
       // The rest of this turn (its reply with the link) isn't sent: the stream starts with the turn after it.
       stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: true, withheld: work.withheld },
     };
@@ -200,10 +206,11 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: { sessi
     } catch (err) {
       desk.log(`trail share: couldn't keep what "${topic}" published: ${(err as Error).message}`);
     }
-    return sharedText({ snapshot: page, link: record.link, name, hours });
+    return sharedText({ snapshot: page, link: record.link, name, hours, who: { ...work.chosen, workspace: cloud?.name } });
   } catch (err) {
     runner.leave(made.room);
     await closeRoom(seat).catch(() => null);
+    await closeWithTrail({ cloud }, desk.env);
     unlink(home, made.room, null);
     removeFolder(home, folder);
     throw err instanceof Refusal ? new Refusal(`${err.message} Nothing was shared.`) : err;
@@ -224,7 +231,7 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
         return refuse(`${want ? `No single share is called "${String(args.share)}".` : 'More than one session is shared.'} Ask the user which to close, then call again with share set to its topic:\n${list}`);
       }
       at = hits[0]!.relayUrl;
-      if ((await endShare(desk.home, hits[0]!)) === 'unsupported') return refuse(`The relay at ${at} can't close a share. Nothing changed.`);
+      if ((await endShare(desk.home, hits[0]!, desk.env)) === 'unsupported') return refuse(`The relay at ${at} can't close a share. Nothing changed.`);
       desk.runner.leave(hits[0]!.room);
       return 'Closed. The page now says the session was closed, and nobody can read or ask there again.';
     },
@@ -233,9 +240,10 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
 }
 
 /** Closes a share at its relay, then forgets it here. In that order: one the relay still has must stay closable. */
-export async function endShare(home: string, s: Share): Promise<'closed' | 'unsupported'> {
+export async function endShare(home: string, s: Share, env: NodeJS.ProcessEnv = process.env): Promise<'closed' | 'unsupported'> {
   if ((await closeRoom(closeSeat(s))) === 'unsupported') return 'unsupported';
   forgetShare(home, s, null);
+  await closeWithTrail(s, env);
   track('share_closed', {}, { host: 'claude-code' });
   return 'closed';
 }
