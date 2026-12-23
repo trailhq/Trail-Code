@@ -719,12 +719,9 @@ test("a session in a repo that publishes its room is offered it, and asked befor
   assert.match(out, /This repo has a coffeehouse/);
   assert.match(out, /don't join unless they say yes/);
   assert.match(out, /What name do you want to join with\?/);
-  // No room published: no offer to join; that Coffeehouse is installed, and
-  // to help invite teammates, is said in every session until there's a room
-  // (see invite-by-default.test.mjs).
+  // No room published: nothing is said (see invite-by-default.test.mjs).
   const bare = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-repo-"));
-  assert.doesNotMatch(sessionHook(home, bare), /This repo has a coffeehouse/);
-  assert.match(sessionHook(home, bare), /^\{"hookSpecificOutput".*Coffeehouse is installed, and this project has no coffeehouse yet/);
+  assert.equal(sessionHook(home, bare), "");
   // Already in a room: the usual line, no offer.
   new Store(home, repo).saveRoom({ relayUrl: "https://relay.example", room: "abc123", token: "t", key: "k", name: "Prats", member: "m" });
   assert.doesNotMatch(sessionHook(home, repo), /This repo has a coffeehouse/);

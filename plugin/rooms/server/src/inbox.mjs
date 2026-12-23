@@ -60,7 +60,10 @@ export function mentionsIn(body) {
 // a member's first name: what comes before the first space in their name
 // (@Jean-Luc is Jean-Luc Picard).
 // Nothing is invited or sent without the user's yes (principle 3).
-export function sendInviteNote({ me, known, recipients = [], body = "" }) {
+//
+// justMe: Trail is just for them in this repo, so it says who won't read it
+// and offers no invite.
+export function sendInviteNote({ me, known, recipients = [], body = "", justMe = false }) {
   const others = [...known].filter((n) => n !== me);
   const plain = (n) =>
     String(n)
@@ -76,6 +79,10 @@ export function sendInviteNote({ me, known, recipients = [], body = "" }) {
   const textMissing = [...new Set(mentionsIn(body).filter((n) => !isMember(n) && !toMissing.some((t) => plain(t) === plain(n))))];
   const names = (list) => (list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
   const draft = "get an invite with the invite tool, and draft a short message for your user to send with it, carrying what you just sent as the reason to join";
+  if (justMe) {
+    const unread = toMissing.length ? ` ${names(toMissing)} ${toMissing.length === 1 ? "isn't" : "aren't"} in this coffeehouse, so they won't see it.` : "";
+    return others.length ? { nobodyElse: false, note: unread } : { nobodyElse: true, note: " Nobody else is in this coffeehouse yet, so nobody will read it until someone joins. Say so plainly to your user." };
+  }
   if (!others.length) {
     const missing = [...toMissing, ...textMissing];
     const whom = missing.length ? names(missing) : "the teammates your user works with";

@@ -17,6 +17,7 @@ import { repositoryOf } from "./feedback.mjs";
 import { countsOff as countsOffIn } from "./pr-report.mjs";
 import { fetchCode } from "./relay-client.mjs";
 import { resolveInvite } from "./codes.mjs";
+import { isJustMe } from "./just-me.mjs";
 import { bringRooms } from "./old-home.mjs";
 import { installIdFor, readInstall } from "./install.mjs";
 import { Store, packageVersion, boundProjectDir, boundPluginVersion, agentSessionDir, agentSessionPluginVersion, claimAgentSession, isAgentSessionId, homeDir, processStartedAt, projectDirFrom, sessionFocus } from "./store.mjs";
@@ -72,6 +73,10 @@ export let autoJoining = null; // the folder's store auto-join is busy with, if 
 export const setStore = (s) => (store = s);
 export const setConnection = (c) => (connection = c);
 export const setAutoJoining = (s) => (autoJoining = s);
+
+// Whether Trail is just for the person where this session works, whichever
+// coffeehouse the pane moved it to.
+export const justMeHere = () => isJustMe(boundProjectDir(home, HOST_PID) ?? currentProjectDir());
 
 // The folder this session is in.
 // - An agent the server wakes (Codex) starts it from a background process
@@ -163,7 +168,8 @@ export const PEER_FRAME =
 
 // Its instructions reach the agent with the tools, whatever the install
 // message said: see serverInstructions.
-export const server = new McpServer({ name: "coffeehouse", version: VERSION ?? "0.0.0" }, { instructions: serverInstructions() });
+const instructions = serverInstructions({ inRoom: store.room() !== null, justMe: justMeHere() });
+export const server = new McpServer({ name: "coffeehouse", version: VERSION ?? "0.0.0" }, { instructions });
 
 // Another coffeehouse of the person's, for send, react, inbox and room.
 export const HOUSE = z

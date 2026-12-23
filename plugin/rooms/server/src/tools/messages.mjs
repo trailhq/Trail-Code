@@ -9,7 +9,7 @@ import { REVIEW_KINDS, reviewAsksOpen, reviewLabel, reviewOf, reviewSendError } 
 import { LIVE, runsByRequest } from "../review-runs.mjs";
 import { AGENT_LABEL, messageLabel, recipientName } from "../agent.mjs";
 import { KINDS, REACT, REACTIONS, isPlainName, settings } from "../store.mjs";
-import { MAX_BODY_CHARS, log, home, FEATURES, store, text, fail, PEER_FRAME, HOUSE } from "../context.mjs";
+import { MAX_BODY_CHARS, log, home, FEATURES, store, text, fail, PEER_FRAME, HOUSE, justMeHere } from "../context.mjs";
 import { houseReady, houseTarget, inHouseWords, otherHousesLine, requireRoom, roomStore, inRoomWords } from "../houses.mjs";
 
 // Peer messages are framed as information so the reading agent doesn't take
@@ -152,7 +152,7 @@ export function registerMessages(tool) {
         .join("");
       // Someone it's for who isn't in the coffeehouse reaches nobody: offer an
       // invite instead (sendInviteNote), which also covers a misspelled name.
-      const invite = sendInviteNote({ me, known, recipients, body });
+      const invite = sendInviteNote({ me, known, recipients, body, justMe: justMeHere() });
       const warn = invite.nobodyElse ? "" : invite.note || (unknown.length ? ` Note: ${unknown.join(", ")} hasn't been seen in this room; check the spelling with the status tool.` : "");
       // Someone it names who isn't in this room won't get it.
       const outside = view.rid ? recipients.filter((n) => !unknown.includes(n) && !view.followers().includes(n)) : [];

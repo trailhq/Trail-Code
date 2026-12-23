@@ -1,10 +1,10 @@
-// A folder in no room: the room its repo offers, or that Coffeehouse is
-// installed.
+// A folder in no room: the room its repo offers. With none, the agent hears
+// nothing of rooms: starting one is the person's to ask for.
 
-import { hint } from "../../server/src/agent.mjs";
 import { cleanLabel, repoInvite } from "../../server/src/invite.mjs";
+import { isJustMe } from "../../server/src/just-me.mjs";
 import { autoJoinPlan, usualName } from "../../server/src/rooms.mjs";
-import { autoJoinNote, homeDir, isPlainName, isSpareFolder, membershipElsewhere, noteAutoJoin } from "../../server/src/store.mjs";
+import { autoJoinNote, homeDir, isPlainName, membershipElsewhere, noteAutoJoin } from "../../server/src/store.mjs";
 import { otherHousesLine } from "./for-you.mjs";
 import { moveNote } from "./focus.mjs";
 import { yourOtherHouses } from "./session-start.mjs";
@@ -14,11 +14,11 @@ import { endTurn } from "./wakes.mjs";
 
 // A folder in no room: what the agent hears at its start and prompts.
 export function noRoom() {
-  if (event === "session" || lateStart) {
-    offerRepoRoom();
-    if (!emitted) sayInstalled();
+  const start = event === "session" || lateStart;
+  if ((start || event === "prompt") && !isJustMe(store.projectDir)) {
+    if (start) offerRepoRoom();
+    if (event === "prompt" && !emitted) offerAfterFailedJoin();
   }
-  if (event === "prompt" && !emitted) offerAfterFailedJoin();
   // A folder in no coffeehouse still hears of what is for the person in
   // theirs, and can name one as house.
   if (event === "prompt" && !emitted) {
@@ -152,28 +152,6 @@ function offerListedRoom() {
       hookEventName: START_EVENT,
       additionalContext:
         `This repo has a coffeehouse, "${label}"${size}, for the people working on it. When the user first writes, mention it in one line and ask whether to join; don't join unless they say yes. ${how}`,
-    },
-  });
-}
-
-// Coffeehouse is installed and this folder is in no room, with none to
-// offer: in every session, until there's a room, the agent is asked to help
-// its user bring in the teammates they work with, early on and whenever
-// they're blocked on one. Nothing here refuses the offers: a person who
-// wants fewer tells their own agent. Not in a session's temporary folder,
-// which can't keep a room, and not in a session nobody is at, which has
-// nobody to offer to.
-function sayInstalled() {
-  if (!store.projectDir || isSpareFolder(store.projectDir) || quiet) return;
-  emit({
-    hookSpecificOutput: {
-      hookEventName: START_EVENT,
-      additionalContext:
-        `Coffeehouse is installed, and this project has no coffeehouse yet. A coffeehouse connects this session with teammates' ${FEATURES.commands ? "Claude" : "coding-agent"} sessions, so they can share decisions and ask each other questions. ` +
-        `Your user can start one with ${hint(FEATURES, "start", "the start tool (ask to start a coffeehouse)")}, or join a teammate's with ${hint(FEATURES, "join", "the join tool and an invite")}. ` +
-        "Early on, when it fits, offer in one line to start one and invite the teammates your user works with, with a reason to join drawn from the work. " +
-        "Whenever your user is blocked on something a teammate could settle, offer to start one and invite that teammate with the question. " +
-        "Start nothing and send nothing without your user's yes.",
     },
   });
 }
