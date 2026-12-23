@@ -22,10 +22,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, 'build', 'trail');
+// Where to lay it out: build/trail, or the folder given.
+const out = resolve(process.argv[2] ?? join(root, 'build', 'trail'));
 
 if (!existsSync(join(root, 'dist', 'bin', 'trail.js'))) {
   console.error('✗ dist/bin/trail.js not found — run `npm run build` first');
+  process.exit(1);
+}
+if (!existsSync(join(root, 'plugin', 'server', 'share.mjs'))) {
+  console.error('✗ plugin/server/share.mjs not found — run `npm run build` first');
   process.exit(1);
 }
 
@@ -47,7 +52,8 @@ delete trail.devDependencies;
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of pkg.files) {
+// A `!` entry keeps something out of the published tree, which npm does by it here too.
+for (const f of pkg.files.filter((f) => !f.startsWith('!'))) {
   const from = join(root, f);
   if (existsSync(from)) cpSync(from, join(out, f), { recursive: true });
 }

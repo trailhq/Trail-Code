@@ -16,6 +16,7 @@ import { EVERY_REPO, liveLearnings, newLearningId, readLearningFields, type Lear
 import { parseNote, renderNote, type Note, type WriteNoteInput } from "./notes.js";
 import { ensurePrivateDir, trailPath, writePrivate } from "../util/private-fs.js";
 import { refuseLinkedIntoCheckout } from "./linked-learnings.js";
+import { visitorHere } from "../share/visitor-here.js";
 
 /** What a new every-repo learning is written from: phase 0's input plus 1b's fields. Its id, scope and status come from where it is written. */
 export type LearningInput = WriteNoteInput & Pick<LearningFields, "skill" | "check" | "enforce" | "wall">;
@@ -64,6 +65,7 @@ export function writeEveryRepo(input: LearningInput, fileName: string, env: Node
  * in one repo, a link, or anything that doesn't parse is left out.
  */
 export function everyRepoLearnings(env: NodeJS.ProcessEnv = process.env): Note[] {
+  if (visitorHere(env)) return [];
   const dir = everyRepoDir(env);
   let files: string[];
   try {

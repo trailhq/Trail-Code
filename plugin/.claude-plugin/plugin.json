@@ -1,0 +1,15 @@
+{
+  "name": "trail",
+  "displayName": "Trail",
+  "description": "Share a live Claude Code session as a link: whoever opens it reads the session, watches it go on and talks to it, and works in it once you let them.",
+  "author": { "name": "Trail", "url": "https://github.com/trailhq" },
+  "license": "MIT",
+  "homepage": "https://trailhq.com",
+  "repository": "https://github.com/trailhq/Trail-Code",
+  "mcpServers": {
+    "share": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/node.sh", "${CLAUDE_PLUGIN_ROOT}/server/share.mjs"]
+    }
+  }
+}

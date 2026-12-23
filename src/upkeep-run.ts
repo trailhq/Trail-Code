@@ -11,6 +11,7 @@ import { graftCliPath } from './claude/paths.js';
 import { repoWiredForTrail, setBrand, trailOnPath } from './brand.js';
 import { ensureRepoHome } from './notes/home.js';
 import { ensureRepoTrail } from './notes/repo-trail.js';
+import { keepPluginCurrent } from './claude/share-plugin.js';
 import {
   formatUpdateNudge,
   formatWiringRefresh,
@@ -93,6 +94,9 @@ export function runUpkeep(
     const refreshLine = formatWiringRefresh(refreshed);
     if (refreshLine) lines.push(refreshLine);
   } catch { /* fail-soft: wiring refresh is never worth breaking a session for */ }
+  try {
+    keepPluginCurrent();
+  } catch { /* same */ }
   try {
     if (opts.background !== false) maybeRefreshInBackground(opts.home);
     const nudge = formatUpdateNudge(current, readUpdateCache(opts.home)?.latest);

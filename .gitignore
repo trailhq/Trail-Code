@@ -34,3 +34,9 @@ transcripts/
 
 # The @trailhq/trail package, laid out by scripts/pack-trail.mjs.
 /build/
+
+# The share server, bundled into the plugin by scripts/build-plugin.mjs.
+/plugin/server/
+# Types Claude Code writes beside a plugin it loads from a folder.
+/plugin/.claude-plugin/types/
+/plugin/tsconfig.json

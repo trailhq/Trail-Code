@@ -27,6 +27,7 @@
  * stream: typed words, injected text, tool calls, their results (failed or
  * not), assistant text and compactions. Built in memory, never stored.
  */
+import { driveOf } from "../share/visitor-turn.js";
 import { readAppended, type Memo, type ReadOptions } from "./cursor.js";
 import { failedText } from "./failure.js";
 import { labInteractive } from "../skills/host-facts.js";
@@ -111,6 +112,8 @@ export function textOf(content: unknown): string {
  * pastes marked, and "" when what's left is harness text or nothing typed.
  */
 export function ownText(raw: string): string {
+  // A visitor to a shared session wrote it: never the person's words, nor their yes.
+  if (driveOf(raw)) return "";
   let t = raw.replace(WRAPPED, "").replace(PASTED, PASTE_MARK).trim();
   if (ARTIFACT_COMMENT.test(t)) t = (ARTIFACT_QUOTE.exec(t)?.[2] ?? "").replace(/^> ?/gm, "").trim();
   if (!t || NOT_TYPED.some((re) => re.test(t))) return "";

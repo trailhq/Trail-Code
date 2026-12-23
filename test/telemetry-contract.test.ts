@@ -97,7 +97,7 @@ test('agent_host tells the Claude desktop app and Codex apart from the terminal,
 test('the contract lists exactly the thirty-two documented events', () => {
   assert.deepEqual(Object.keys(EVENTS).sort(), [
     'brain_signup_opened', 'brain_signup_settled', 'build_completed', 'build_failed',
-    'cold_start', 'first_run', 'guardrail', 'hook_ms', 'init_completed', 'install', 'learning_rated', 'learnings_committed', 'learnings_on_touch', 'note_asked', 'note_saved', 'overlap_acted', 'overlap_warned', 'query', 'repo_seen', 'session_shared', 'session_summary', 'share_bundle',
+    'cold_start', 'first_run', 'guardrail', 'hook_ms', 'init_completed', 'install', 'learning_rated', 'learnings_committed', 'learnings_on_touch', 'note_asked', 'note_saved', 'overlap_acted', 'overlap_warned', 'query', 'repo_seen', 'session_summary', 'share_closed', 'share_started',
     'skill_answer', 'skill_changed', 'skill_offered', 'skill_promoted', 'skill_saved', 'skill_stale', 'skill_used', 'skill_value', 'team_pull', 'wall_hit',
   ]);
 });

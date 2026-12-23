@@ -1,696 +1,465 @@
 /**
- * `trail share-session`: a Trail teammate sends one of their Claude Code
- * sessions to the Trail team, whole, with secrets taken out on the laptop,
- * and only after a yes. Anyone outside the Trail team's workspace gets one
- * line and nothing is read or sent.
+ * Sharing a session from start to end: the MCP server as Claude Code runs it,
+ * the plugin's side called as the plugin will call it, and a visitor with
+ * nothing but the link.
+ *
+ * Against a stand-in relay; with TRAIL_TEST_RELAY=http://localhost:8793,
+ * against a real one run locally.
  */
-import { test } from "node:test";
+import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
-import { createHash, generateKeyPairSync } from "node:crypto";
-import { createServer, type IncomingMessage } from "node:http";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
-import { gunzipSync } from "node:zlib";
-import { BRAND_ENV } from "../src/brand.js";
-import { anonymize, bundleSession, nestsDeeper, pickSession, previewLines, redactedCount, sessionsHere, whoIAm, type SessionFile } from "../src/cloud/share-session.js";
-import { timeBar } from "./machine-speed.js";
-import { deleteSharedBundle, shareAllowed, shareSession, type Cloud } from "../src/cloud/workspace.js";
-import { claudeProjectDir } from "../src/notes/session-cost.js";
-import { secretReason } from "../src/notes/secrets.js";
-import { REDACTED, redactText } from "../src/trace/redact.js";
-import { EVENTS, sessionMessagesBucket, sessionSizeBucket, VALUES } from "../src/telemetry/contract.js";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes, randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
+import { sharePlugin } from "../src/share/plugin.js";
+import { shareHome, shares } from "../src/share/records.js";
+import { codeLookup, openInvite, type Invite } from "../src/share/codes.js";
+import { decrypt, encrypt, openList, openPiece, openSnapshot } from "../src/share/seal.js";
+import { OLD_RELAY, startRelay } from "./share-stand-in.js";
 
-const require = createRequire(import.meta.url);
+const REAL = process.env.TRAIL_TEST_RELAY;
+const main = fileURLToPath(new URL("../src/share/main.ts", import.meta.url));
+/** A file:// address, not a path: Node takes `C:\\…` after --import for an address with the scheme "c:". */
+const loader = import.meta.resolve("tsx");
+const fixture = fileURLToPath(new URL("./fixtures/share/transcript.jsonl", import.meta.url));
+const TALK = { topic: "the parser crash on empty input", summary: "It indexes an empty string. Three ways to fix it.", name: "Anay" };
 
-// Built in pieces so no scanner reads a real-looking key in this file.
-const OPENAI = "sk-" + "proj-" + "Q7x2Lm9Pz4Rt8Vb1Nc6Kw3Hy5Jd0Fs";
-const GH = "ghp_" + "Zx81Qw72Er63Ty54Ui45Op36As27Df18";
-const AWS = "AKIA" + "Z7Q2" + "X9W4" + "V6B3" + "N8M1";
-const PEM = ["-----BEGIN RSA PRIVATE KEY-----", "MIIEowIBAAKCAQEA1x2y3z", "q9w8e7r6t5y4u3i2o1p0", "-----END RSA PRIVATE KEY-----"].join("\n");
+let relay: Awaited<ReturnType<typeof startRelay>>;
+before(async () => void (relay = await startRelay()));
+after(() => relay.stop());
 
-test("redactText: a text with no secret comes back as it was", () => {
-  const text = "ran npm test · 412 passed\nsession 984257d6-89cc-4c7c-b05b-6a6e8749f9e0 at src/cloud/workspace.ts:263, sha 4f09cfdb2084ccef";
-  assert.deepEqual(redactText(text), { text, found: [] });
-});
-
-test("redactText: keys go and what's around them stays: a name keeps its NAME=, a link its host, a header its Bearer", () => {
-  const cases: Array<[string, RegExp]> = [
-    [`export OPENAI_API_KEY=${OPENAI}`, /^export OPENAI_API_KEY=\[redacted\]$/],
-    [`git clone https://${GH}@github.com/acme/web`, /\[redacted\]/],
-    [`curl -H "Authorization: Bearer ${OPENAI.slice(3)}" https://api.acme.test`, /Authorization: Bearer \[redacted\]" https:\/\/api\.acme\.test$/],
-    [`DATABASE_URL=postgres://app:s3cretPassw0rd@db.internal:5432/app`, /^DATABASE_URL=\[redacted\]$|postgres:\/\/app:\[redacted\]@db\.internal/],
-    [`{"password": "hunter2hunter2", "user": "maya"}`, /"password": "\[redacted\]", "user": "maya"/],
-    [`aws configure set aws_access_key_id ${AWS}`, /aws_access_key_id \[redacted\]$/],
-  ];
-  for (const [input, want] of cases) {
-    const got = redactText(input);
-    assert.match(got.text, want, input);
-    assert.equal(secretReason(got.text), null, `nothing secret is left in ${got.text}`);
-    assert.ok(got.found.length >= 1, `${input} counts what it took out`);
-    for (const r of got.found) assert.doesNotMatch(r.kind, /hunter|sk-|ghp_|AKIA/, "a kind names the secret's kind, never the secret");
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+async function until<T>(what: string, ok: () => T | Promise<T>): Promise<NonNullable<T>> {
+  for (const start = Date.now(); Date.now() - start < 20_000; await wait(50)) {
+    const got = await ok();
+    if (got) return got as NonNullable<T>;
   }
-});
-
-test("redactText: a private key goes whole, BEGIN to END, and the lines around it stay", () => {
-  const got = redactText(`before\n${PEM}\nafter`);
-  assert.equal(got.text, `before\n${REDACTED} private key\nafter`);
-  assert.deepEqual(got.found.map((r) => r.kind), ["a private key"]);
-});
-
-// A key generated by the test, so the repo holds none; the account and its ids are made up.
-const { privateKey: KEY } = generateKeyPairSync("rsa", {
-  modulusLength: 2048,
-  privateKeyEncoding: { type: "pkcs8", format: "pem" },
-  publicKeyEncoding: { type: "spki", format: "pem" },
-});
-const KEY_LINES = KEY.trim().split("\n").slice(1, -1);
-const SA = {
-  type: "service_account",
-  project_id: "acme-demo-123",
-  private_key_id: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
-  private_key: KEY,
-  client_email: "vision-bot@acme-demo-123.iam.gserviceaccount.com",
-  client_id: "104857600000000000001",
-  token_uri: "https://oauth2.googleapis.com/token",
-  client_x509_cert_url: "https://www.googleapis.com/robot/v1/metadata/x509/vision-bot%40acme-demo-123.iam.gserviceaccount.com",
-};
-/** How many of the key's lines are still in `text`, by their first 16 characters. */
-const keyLinesLeft = (text: string) => KEY_LINES.filter((l) => l.length >= 16 && text.includes(l.slice(0, 16))).length;
-/** A `.env.local` with the account's key file pasted in as a value over many lines, BEGIN on the first. */
-const SA_ENV = [
-  "NEXT_PUBLIC_API_URL=https://api.acme.test",
-  `GOOGLE_VISION_SERVICE_ACCOUNT_JSON={"type": "${SA.type}", "project_id": "${SA.project_id}", "private_key_id": "${SA.private_key_id}", "private_key": "${KEY.trimEnd()}`,
-  `",`,
-  `  "client_email": "${SA.client_email}",`,
-  `  "client_id": "${SA.client_id}",`,
-  `  "client_x509_cert_url": "${SA.client_x509_cert_url}"`,
-  "}",
-  "SENTRY_DSN=https://abc@o1.ingest.sentry.test/2",
-].join("\n");
-/** What `cut -d= -f1 .env.local | tr '\n' ' '` prints: the names, and in full every line of the value with no `=`. */
-const NAMES_LISTED = SA_ENV.split("\n").map((l) => l.split("=")[0]).join(" ");
-
-test("redactText: a private key whose BEGIN line was cut off still goes whole, however its lines were joined", () => {
-  const ended = `${KEY_LINES.join("\n")}\n-----END PRIVATE KEY-----`;
-  const cases: Array<[string, string]> = [
-    ["a .env's names listed, lines joined by spaces", NAMES_LISTED],
-    ["a key file's last lines (tail)", `tail -n 20 key.pem\n${KEY_LINES.slice(-20).join("\n")}\n-----END PRIVATE KEY-----\nexit 0`],
-    ["in JSON, lines split by \\n", JSON.stringify({ key: ended })],
-    ["in JSON inside JSON", JSON.stringify({ env: JSON.stringify({ key: ended }) })],
-    ["no BEGIN or END line", `the key's body:\n${KEY_LINES.join("\n")}\ndone`],
-    ["in code, one string per line", `    "private_key": (\n${KEY_LINES.map((l) => `        "${l}\\n"`).join("\n")}\n        "-----END PRIVATE KEY-----\\n"\n    ),`],
-    ["in a list of lines", `lines = [${KEY_LINES.map((l) => `'${l}'`).join(", ")}, '-----END PRIVATE KEY-----']`],
-  ];
-  for (const [name, input] of cases) {
-    assert.ok(keyLinesLeft(input) > 0, `${name}: the key is in what goes in`);
-    const got = redactText(input);
-    assert.equal(keyLinesLeft(got.text), 0, `${name}: no line of the key is left`);
-    assert.doesNotMatch(got.text, /-----END/, name);
-    assert.equal(secretReason(got.text), null, name);
-    assert.ok(got.found.some((r) => r.kind === "a private key"), name);
-  }
-  const listed = redactText(NAMES_LISTED).text;
-  assert.match(listed, /^NEXT_PUBLIC_API_URL GOOGLE_VISION_SERVICE_ACCOUNT_JSON \[redacted\] private key ",/, "the names before the key stay");
-  assert.match(listed, / \} SENTRY_DSN$/, "and the names after it");
-  assert.match(redactText(cases[1]![1]).text, /^tail -n 20 key\.pem\n\[redacted\] private key\nexit 0$/);
-  assert.match(redactText(cases[4]![1]).text, /^the key's body:\n\[redacted\] private key\ndone$/);
-});
-
-test("redactText: a service account's key file loses its key, the key's id, and the account's id and email", () => {
-  const cases: Array<[string, string]> = [
-    ["as JSON", JSON.stringify(SA, null, 2)],
-    ["escaped in a JSON string", JSON.stringify({ env: JSON.stringify(SA) })],
-    ["a .env's names listed", NAMES_LISTED],
-  ];
-  for (const [name, input] of cases) {
-    const got = redactText(input);
-    for (const v of [SA.private_key_id, SA.client_id, "vision-bot"]) assert.ok(!got.text.includes(v), `${name}: ${v} goes`);
-    assert.equal(keyLinesLeft(got.text), 0, name);
-    assert.ok(got.found.some((r) => r.kind === "a service account's id or email"), name);
-  }
-  assert.match(redactText(cases[0]![1]).text, /"client_id": "\[redacted\]",\n {2}"token_uri": "https:\/\/oauth2\.googleapis\.com\/token"/, "the rest of the file stays");
-  // With no service account's key in the text, a client id is an app's public id, and stays.
-  const oauth = '{"installed": {"client_id": "1234567890-abc.apps.googleusercontent.test", "redirect_uris": ["http://localhost"]}}';
-  assert.deepEqual(redactText(oauth), { text: oauth, found: [] });
-});
-
-test("redactText: an END line with no key before it, and a key's first bytes named in prose, stay", () => {
-  for (const text of ["a PEM file ends with -----END PRIVATE KEY----- on its own line", "RSA keys start MIIEvQIBADAN, certificates MIID"]) {
-    assert.equal(secretReason(text), null, text);
-    assert.deepEqual(redactText(text), { text, found: [] });
-  }
-});
-
-test("redactText: only the line with the secret changes", () => {
-  const got = redactText(`line one\nTOKEN=${GH}\nline three`);
-  assert.equal(got.text, "line one\nTOKEN=[redacted]\nline three");
-});
-
-test("anonymize: a distinctive name goes wherever it stands, glued to an escape, a URL-encoded slash or a longer word; a short one only as its own word", () => {
-  const who = ["/Users/maya.okafor", "mayaokafor", "okafor", "maya"];
-  const got = anonymize("cd /Users/maya.okafor/src\\nokafor said hi; see github.com%2Fmayaokafor-acme and okafors-branch. maya and mayans and Okafor, mail maya@acme.test", who);
-  assert.equal(got.text, "cd ~/src\\n[you] said hi; see github.com%2F[you]-acme and [you]s-branch. [you] and mayans and [you], mail [email]");
-  assert.equal(got.n, 7);
-});
-
-test("whoIAm: a machine login like runner or ubuntu names nobody, so it isn't hidden", () => {
-  assert.ok(!whoIAm(["runner", "ubuntu", "Maya Okafor"]).some((w) => ["runner", "ubuntu"].includes(w)));
-  assert.ok(whoIAm(["Maya Okafor"]).includes("Maya Okafor"));
-});
-
-/** A Claude Code project folder with one session in it, under a scratch home. */
-function fakeSession(): { home: string; repo: string; id: string } {
-  const home = mkdtempSync(join(tmpdir(), "share-home-"));
-  // Real: macOS temp folders are a symlink, and Claude Code names the folder after the real cwd.
-  const repo = realpathSync(mkdtempSync(join(tmpdir(), "share-repo-")));
-  const id = "5a1e0c2d-1111-4222-8333-944455556666";
-  const folder = claudeProjectDir(repo, home);
-  mkdirSync(join(folder, id, "subagents"), { recursive: true });
-  mkdirSync(join(folder, id, "tool-results"), { recursive: true });
-  // Inside the session, a fixed folder: a temp folder's random name (`/tmp/…-wRSnEe/…-aB3cD9`) can look like a key and change the counts.
-  const cwd = "/work/web";
-  const at = (m: number) => `2026-10-29T10:${String(m).padStart(2, "0")}:00.000Z`;
-  const lines = [
-    { type: "user", timestamp: at(0), sessionId: id, cwd, message: { role: "user", content: "<system-reminder>\nctx\n</system-reminder>\n\n\nwhy does the stop hook skip my corrections?" } },
-    { type: "assistant", timestamp: at(1), message: { id: "msg_01", role: "assistant", content: [{ type: "thinking", thinking: "look at note-signals", signature: "EpYBCkYIBhgCKkB" + "x".repeat(300) }] } },
-    { type: "assistant", timestamp: at(1), message: { id: "msg_01", role: "assistant", content: [{ type: "tool_use", id: "toolu_env", name: "Read", input: { file_path: `${cwd}/.env.local` } }] } },
-    { type: "user", timestamp: at(2), message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_env", content: "     1→DB_HOST=prod.db.internal\n     2→STRIPE_KEY=whatever-it-is\n     3→# a comment\n     4→EMPTY=" }] }, toolUseResult: { file: { content: "DB_HOST=prod.db.internal\nSTRIPE_KEY=whatever-it-is" } } },
-    { type: "assistant", timestamp: at(3), message: { id: "msg_02", role: "assistant", content: [{ type: "text", text: `Your key ${OPENAI} is in the log; rotate it.` }] } },
-    { type: "user", timestamp: at(4), message: { role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgo" + "A".repeat(2000) } }, { type: "text", text: "here's the screen" }] } },
-    { type: "custom-title", customTitle: "Stop hook misses Desktop corrections", sessionId: id },
-  ];
-  writeFileSync(join(folder, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const sub = { type: "user", isSidechain: true, agentId: "a1", sessionId: id, timestamp: at(5), message: { role: "user", content: "map the hook files" } };
-  writeFileSync(join(folder, id, "subagents", "agent-a1.jsonl"), JSON.stringify(sub) + "\n");
-  writeFileSync(join(folder, id, "tool-results", "big.txt"), `long output\nGITHUB_TOKEN=${GH}\n`);
-  writeFileSync(join(folder, id, "tool-results", "shot.jpg"), Buffer.from([0xff, 0xd8, 0xff]));
-  // An older session, written first.
-  writeFileSync(join(folder, "0ld0ld00-0000-4000-8000-000000000000.jsonl"), JSON.stringify({ type: "user", message: { role: "user", content: "old" } }) + "\n");
-  utimesSync(join(folder, "0ld0ld00-0000-4000-8000-000000000000.jsonl"), new Date("2026-10-01"), new Date("2026-10-01"));
-  return { home, repo, id };
+  assert.fail(`waited for ${what}`);
 }
 
-test("bundleSession: every line of the session and its subagents goes, secrets and .env values out, images left out", () => {
-  const { home, repo, id } = fakeSession();
-  const sessions = sessionsHere(repo, home);
-  assert.equal(sessions[0]!.id, id, "newest first");
-  const b = bundleSession(sessions[0]!);
-  const text = gunzipSync(b.gz).toString("utf8");
-  const lines = text.trim().split("\n").map((l) => JSON.parse(l));
-
-  assert.equal(b.title, "Stop hook misses Desktop corrections");
-  assert.equal(b.subagents, 1);
-  assert.equal(b.messages, 6, "two lines of one reply (msg_01) count once; the subagent's message counts");
-  assert.equal(b.leftOut, 2, "the pasted screenshot and the jpg in tool-results");
-  assert.equal(b.bytes, Buffer.byteLength(text));
-  assert.equal(lines.length, 7 + 1 + 1, "7 session lines, 1 subagent line, 1 text tool-result file");
-
-  assert.equal(secretReason(text), null, "nothing secret-shaped is left anywhere in what goes");
-  assert.match(text, /DB_HOST=\[redacted\]/, "a .env value goes even when it doesn't look secret");
-  assert.match(text, /STRIPE_KEY=\[redacted\]/);
-  assert.match(text, /# a comment/);
-  assert.deepEqual(b.redacted, { "a .env value": 2, "an API key": 2 }, "each secret once, though Claude keeps a tool's output twice");
-  assert.equal(redactedCount(b), 4);
-  assert.match(text, /why does the stop hook skip my corrections\?/, "what the person typed goes in full");
-  assert.match(text, /"thinking":"look at note-signals","signature":"\[left out\]"/, "the thinking goes; its signature, Anthropic's opaque bytes, doesn't");
-  assert.match(text, /\[left out: image or file bytes\]/);
-  const file = lines.find((l) => l.type === "trail-share-file");
-  assert.equal(file.path, "tool-results/big.txt");
-  assert.match(file.content, /GITHUB_TOKEN=\[redacted\]/);
-  assert.equal(lines.find((l) => l.agentId === "a1")?.message.content, "map the hook files");
-});
-
-test("a .env file counts as read only when a command reads it, not when its name is in a script's text", () => {
-  const { home, repo } = fakeSession();
-  const folder = claudeProjectDir(repo, home);
-  const id = "7b2e0c2d-1111-4222-8333-944455556666";
-  const call = (n: number, command: string) => [
-    { type: "assistant", message: { id: `msg_${n}`, role: "assistant", content: [{ type: "tool_use", id: `toolu_${n}`, name: "Bash", input: { command } }] } },
-    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: `toolu_${n}`, content: "PORT=8787\nREGION=us-west-2" }] } },
-  ];
-  const lines = [
-    ...call(1, "set -a && source .env && npm run dev"),
-    ...call(2, "cat .env.example"),
-    ...call(3, "python3 - <<'EOF'\nprint('a .env value')\nEOF"),
-    ...call(4, "docker compose --env-file ./deploy/prod.env config"),
-  ];
-  writeFileSync(join(folder, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const b = bundleSession(sessionsHere(repo, home).find((s) => s.id === id)!);
-  const out = gunzipSync(b.gz).toString("utf8").trim().split("\n").map((l) => JSON.parse(l));
-  const result = (n: number) => out.find((l) => l.message?.content?.[0]?.tool_use_id === `toolu_${n}`).message.content[0].content;
-  assert.equal(result(1), "PORT=[redacted]\nREGION=[redacted]");
-  assert.equal(result(2), "PORT=8787\nREGION=us-west-2", "a template holds no values");
-  assert.equal(result(3), "PORT=8787\nREGION=us-west-2", "a script that only says .env reads nothing");
-  assert.equal(result(4), "PORT=[redacted]\nREGION=[redacted]");
-});
-
-test("bundleSession: a command meant to list a .env's names that printed a service account's key sends none of it", () => {
-  const { home, repo } = fakeSession();
-  const folder = claudeProjectDir(repo, home);
-  const id = "8c3f0c2d-1111-4222-8333-944455556666";
-  const lines = [
-    { type: "assistant", message: { id: "msg_1", role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Bash", input: { command: "cut -d= -f1 frontend/.env.local | tr '\\n' ' '" } }] } },
-    { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: NAMES_LISTED }] }, toolUseResult: { stdout: NAMES_LISTED, stderr: "" } },
-  ];
-  writeFileSync(join(folder, `${id}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
-  const b = bundleSession(sessionsHere(repo, home).find((s) => s.id === id)!);
-  const text = gunzipSync(b.gz).toString("utf8");
-  assert.equal(keyLinesLeft(text), 0, "no line of the key goes");
-  assert.doesNotMatch(text, /-----END|0f1e2d3c4b5a|104857600000000000001|vision-bot/);
-  assert.equal(secretReason(text), null);
-  assert.deepEqual(b.redacted, { "a private key": 1, "a service account's id or email": 3 }, "each once, though Claude keeps the output twice");
-});
-
-test("bundleSession: a line nested thousands deep goes scrubbed as text, and the rest of the session still goes", () => {
-  const home = mkdtempSync(join(tmpdir(), "share-deep-"));
-  const folder = join(home, ".claude", "projects", "-work-web");
-  mkdirSync(folder, { recursive: true });
-  const id = "dddd1111-0000-4000-8000-000000000001";
-  // A tool's output can be any JSON; walking 5,000 levels ran out of stack and stopped the whole share.
-  let nested = JSON.stringify(`rotate ${OPENAI} in /Users/maya/web`);
-  for (let i = 0; i < 5000; i++) nested = `{"a":${nested}}`;
-  const lines = [
-    JSON.stringify({ type: "user", timestamp: "2026-11-17T06:00:00.000Z", sessionId: id, cwd: "/work/web", message: { role: "user", content: "parse the tree" } }),
-    `{"type":"user","timestamp":"2026-11-17T06:01:00.000Z","toolUseResult":${nested},"message":{"role":"user","content":"tool output"}}`,
-    JSON.stringify({ type: "assistant", timestamp: "2026-11-17T06:02:00.000Z", message: { id: "msg_02", role: "assistant", content: [{ type: "text", text: "done" }] } }),
-  ];
-  const path = join(folder, `${id}.jsonl`);
-  writeFileSync(path, lines.join("\n") + "\n");
-
-  const b = bundleSession({ id, path, mtime: Date.now(), size: 0 }, ["/Users/maya", "maya"]);
-  const text = gunzipSync(b.gz).toString("utf8");
-  const out = text.trim().split("\n");
-  assert.equal(out.length, 3, "every line goes");
-  assert.equal(b.messages, 3, "the deep line still counts as a message");
-  assert.equal(secretReason(text), null, "the key in the deep line is gone");
-  assert.doesNotMatch(text, /maya/, "so is the sender's home folder");
-  assert.equal(JSON.parse(out[0]!).message.content, "parse the tree", "the lines around it are walked as before");
-  assert.equal(JSON.parse(out[2]!).message.content[0].text, "done");
-});
-
-test("nestsDeeper: counts objects and arrays, not brackets inside strings", () => {
-  assert.equal(nestsDeeper('{"a":[{"b":1}]}', 3), false);
-  assert.equal(nestsDeeper('{"a":[{"b":[1]}]}', 3), true);
-  assert.equal(nestsDeeper(JSON.stringify({ s: "[[[[[[[[{{{{{{{{" }), 2), false, "brackets in a string don't nest");
-  assert.equal(nestsDeeper(JSON.stringify({ s: 'a \\" [[[[ "' }), 2), false, "nor after an escaped quote");
-});
-
-test("redactText and anonymize read a 1 MB word once, not once per letter", () => {
-  const word = "a".repeat(1024 * 1024);
-  // Each of these never finished before: a pattern that could start at any letter read to the word's end from each.
-  const runs: Array<[string, () => unknown]> = [
-    ["a link's key then a long value", () => redactText(`https://x.test/?token=${word}`)],
-    ["a secret's name then a long value", () => redactText(`TOKEN=${word}`)],
-    ["a long word with no @", () => anonymize(word, ["maya@acme.test", "maya"])],
-    ["a long word before a key's END line", () => redactText(`${word} -----END PRIVATE KEY-----`)],
-    ["a key's first bytes again and again", () => redactText("MIIEvQIBADANBgkqhkiG9w0BAQEF ".repeat(36 * 1024))],
-    ["a run of backslashes before a quote, in a service account's file", () => redactText(`service_account ${"\\".repeat(1024 * 1024)}"client_id": "1"`)],
-  ];
-  const bar = timeBar(250, 1500);
-  for (const [name, run] of runs) {
-    const t0 = performance.now();
-    run();
-    const ms = performance.now() - t0;
-    assert.ok(ms < bar, `${name}: ${ms.toFixed(0)} ms, over ${bar.toFixed(0)} ms`);
+/** A person's computer: their session's transcript, and Claude Code with the share server. */
+function computer(url = REAL ?? relay.url) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-e2e-")));
+  const config = path.join(root, "claude");
+  const repo = path.join(root, "work");
+  const transcript = path.join(config, "projects", "-work", "s1.jsonl");
+  for (const d of [path.dirname(transcript), path.join(repo, ".git")]) fs.mkdirSync(d, { recursive: true });
+  fs.copyFileSync(fixture, transcript);
+  const env = { ...process.env, TRAIL_HOME: path.join(root, "trail"), CLAUDE_CONFIG_DIR: config, TRAIL_RELAY_URL: url, TRAIL_SITE_URL: "https://site.test" };
+  const home = shareHome(env);
+  const plugin = sharePlugin({ env });
+  const add = (...rows: any[]) => fs.appendFileSync(transcript, rows.map((r) => JSON.stringify({ timestamp: new Date().toISOString(), cwd: repo, ...r })).join("\n") + "\n");
+  const says = (type: string, text: string) => ({ type, message: { role: type, content: [{ type: "text", text }] } });
+  const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
+  let calls = 0;
+  /** Publishes an artifact as Claude Code records it, with the plugin told as it succeeds. */
+  function publish(key: string, version: number, title: string, files: Record<string, string | Buffer>) {
+    const id = `t${++calls}`;
+    const input = { title, files: Object.entries(files).map(([as, data]) => (fs.writeFileSync(path.join(root, `${id}-${path.basename(as)}`), data), { as, path: path.join(root, `${id}-${path.basename(as)}`) })) };
+    const tool = "mcp__claude-artifacts__publish_files";
+    add({ type: "assistant", message: { content: [{ type: "tool_use", id, name: tool, input }] } });
+    plugin.notePublished({ session: "s1", tool, input, cwd: repo });
+    for (const f of input.files) fs.rmSync(f.path);
+    add({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: JSON.stringify({ url: `https://claude.ai/artifact/${key}`, version: `${version}`, title }) }] } });
   }
-  assert.equal(redactText(`https://x.test/?token=${word}`).text, `https://x.test/?token=${REDACTED}`);
-  assert.equal(redactText(`TOKEN=${word}`).text, `TOKEN=${REDACTED}`);
-  assert.equal(anonymize("mail maya.k+ci@acme.test now", []).text, "mail [email] now", "an address is still found whole");
-  assert.equal(redactText("postgres://app:Xk9vQ2mL7pR4@db.acme.test/main").text, `postgres://app:${REDACTED}@db.acme.test/main`, "and a link's password");
-});
-
-test("pickSession: by number in the list, by id or its start; an unknown or ambiguous one is null", () => {
-  const s = (id: string): SessionFile => ({ id, path: `/x/${id}.jsonl`, mtime: 0, size: 1 });
-  const list = [s("aaaa1111"), s("aaaa2222"), s("bbbb3333")];
-  assert.equal(pickSession(list, undefined)!.id, "aaaa1111");
-  assert.equal(pickSession(list, "3")!.id, "bbbb3333");
-  assert.equal(pickSession(list, "bbbb")!.id, "bbbb3333");
-  assert.equal(pickSession(list, "aaaa"), null, "two start with it");
-  assert.equal(pickSession(list, "9"), null);
-});
-
-test("previewLines: says what goes, how big, how many secrets came out and where it goes", () => {
-  const { home, repo } = fakeSession();
-  const b = bundleSession(sessionsHere(repo, home)[0]!);
-  const out = previewLines(b, { workspace: "Trail - Brand", url: "https://team.trailhq.com" }, Date.parse("2026-10-29T18:00:00Z")).join("\n");
-  assert.match(out, /^Session {3}Stop hook misses Desktop corrections$/m);
-  assert.match(out, /5a1e0c2d · .* · 6 messages · 1 subagent$/m);
-  assert.match(out, /^Secrets {3}4 redacted: \.env value ×2, API key ×2$/m);
-  assert.match(out, /^Left out  2 images/m);
-  assert.match(out, /^You {7}nothing that names you found$/m);
-  assert.match(out, /^Goes to   Trail - Brand on team\.trailhq\.com, read only by the Trail team, without your name$/m);
-});
-
-const CLOUD: Cloud = {
-  url: "http://trail.test",
-  token: "trl_test",
-  user: { name: "", email: "" },
-  workspace: { id: "w1", name: "Trail - Brand", slug: "trail-brand", url: "", invite_url: "" },
-  repos: [],
-  linkedAt: 1,
-};
-
-function answering(status: number, body: object) {
-  const sent: Array<{ url: string; method?: string; auth?: string; body?: unknown }> = [];
-  const fetchImpl = (async (url: string, init: RequestInit) => {
-    sent.push({ url, method: init.method, auth: (init.headers as Record<string, string>).authorization, body: init.body ? JSON.parse(String(init.body)) : undefined });
-    return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-  }) as unknown as typeof fetch;
-  return { sent, fetchImpl };
+  return { root, home, env, repo, transcript, plugin, add, says, end, publish, serve: () => serve(env, repo), done: () => fs.rmSync(root, { recursive: true, force: true }) };
 }
 
-test("shareAllowed: Trail decides; a workspace it refuses is a no, and a Trail without the route says so", async () => {
-  const yes = answering(200, { ok: true });
-  assert.equal(await shareAllowed(CLOUD, yes.fetchImpl), true);
-  assert.equal(yes.sent[0]!.url, "http://trail.test/api/cli/shared-sessions/allowed");
-  assert.equal(yes.sent[0]!.auth, "Bearer trl_test");
-  assert.equal(await shareAllowed(CLOUD, answering(403, { error: "no" }).fetchImpl), false);
-  const old = await shareAllowed(CLOUD, answering(404, { error: "not found" }).fetchImpl);
-  assert.ok(typeof old === "object" && /doesn't take shared sessions yet/.test(old.error));
-  const noBucket = await shareAllowed(CLOUD, answering(503, { error: "no bucket" }).fetchImpl);
-  assert.ok(typeof noBucket === "object" && /doesn't take shared sessions yet/.test(noBucket.error));
-});
-
-test("shareSession: posts the zipped session and its counts, nothing about the person", async () => {
-  const t = answering(201, { id: "u1", gz_bytes: 10 });
-  const body = { bundle_id: "4f6c0e2a-1111-4222-8333-944455556666", kind: "session" as const, delete_hash: "ab".repeat(32), session_id: "s1", repo: "github.com/acme/web", trail_version: "0.28.0", title: "t", messages: 3, subagents: 0, bytes: 100, redacted: 1, transcript_gz: "H4sI" };
-  assert.deepEqual(await shareSession(CLOUD, body, t.fetchImpl), { id: "u1", gz_bytes: 10 });
-  assert.equal(t.sent[0]!.method, "POST");
-  assert.equal(t.sent[0]!.url, "http://trail.test/api/cli/shared-sessions");
-  assert.deepEqual(Object.keys(t.sent[0]!.body as object).sort(), ["bundle_id", "bytes", "delete_hash", "kind", "messages", "redacted", "repo", "session_id", "subagents", "title", "trail_version", "transcript_gz"]);
-});
-
-test("deleteSharedBundle: sends the code to the bundle's own address, and Trail says how many went", async () => {
-  const t = answering(200, { deleted: 37 });
-  assert.deepEqual(await deleteSharedBundle(CLOUD, "4f6c0e2a-1111-4222-8333-944455556666", "s3cret-part", t.fetchImpl), { deleted: 37 });
-  assert.equal(t.sent[0]!.method, "DELETE");
-  assert.equal(t.sent[0]!.url, "http://trail.test/api/cli/shared-sessions/bundles/4f6c0e2a-1111-4222-8333-944455556666");
-  assert.deepEqual(t.sent[0]!.body, { delete_code: "s3cret-part" });
-});
-
-test("session_shared carries only its size and message count, as fixed labels", () => {
-  assert.deepEqual([...EVENTS.session_shared!].sort(), ["messages_bucket", "size_bucket"]);
-  assert.equal(sessionSizeBucket(3 * 1024 * 1024), "1-5MB");
-  assert.equal(sessionMessagesBucket(412), "200-499");
-  assert.ok(VALUES.session_shared!.size_bucket!.has(sessionSizeBucket(0)));
-  assert.ok(!VALUES.session_shared!.messages_bucket!.has("412"));
-});
-
-/* the command, end to end ---------------------------------------------------- */
-
-const CLI = resolve(process.cwd(), "src/cli.ts");
-const TSX = pathToFileURL(require.resolve("tsx")).href;
-
-function cliEnv(home: string): NodeJS.ProcessEnv {
-  return { ...process.env, HOME: home, USERPROFILE: home, TRAIL_HOME: join(home, ".trail"), [BRAND_ENV]: "trail", DO_NOT_TRACK: "1", TRAIL_CLOUD: "1" };
-}
-
-/** A stand-in Trail on this machine that allows or refuses, and keeps what it was sent. */
-async function standIn(allowed: boolean): Promise<{ url: string; got: Array<{ method: string; path: string; body: string }>; close: () => void; failPostsAfter: number | null }> {
-  const got: Array<{ method: string; path: string; body: string }> = [];
-  const self = { url: "", got, close: () => {}, failPostsAfter: null as number | null };
-  const server = createServer(async (req: IncomingMessage, res) => {
-    let body = "";
-    for await (const chunk of req) body += chunk;
-    got.push({ method: req.method!, path: req.url!, body });
-    if (req.method === "POST" && self.failPostsAfter !== null && got.filter((g) => g.method === "POST").length > self.failPostsAfter) {
-      got.pop();
-      res.writeHead(500, { "content-type": "application/json" }).end(JSON.stringify({ error: "the database is busy" }));
-      return;
-    }
-    if (!allowed) {
-      res.writeHead(403, { "content-type": "application/json" }).end(JSON.stringify({ error: "sharing a session is for the Trail team only" }));
-      return;
-    }
-    if (req.url === "/api/cli/shared-sessions/allowed") res.writeHead(200).end(JSON.stringify({ ok: true }));
-    else if (req.method === "DELETE") res.writeHead(200).end(JSON.stringify({ deleted: got.filter((g) => g.method === "POST").length }));
-    else res.writeHead(201).end(JSON.stringify({ id: "u1", gz_bytes: 1 }));
+async function serve(env: NodeJS.ProcessEnv, cwd: string, load = loader) {
+  const child: ChildProcess = spawn(process.execPath, ["--import", load, main], { cwd, env, stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  const answers = new Map<number, (m: any) => void>();
+  let stderr = "";
+  // A server that dies fails what waits for it, saying why, instead of leaving it to wait for good.
+  const gone = new Promise<string>((done) => {
+    child.once("error", (err) => done(`the server didn't start: ${err.message}`));
+    child.once("close", (code, signal) => done(`the server ended (${code ?? signal}): ${stderr}`));
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const port = (server.address() as { port: number }).port;
-  self.url = `http://127.0.0.1:${port}`;
-  self.close = () => server.close();
-  return self;
-}
-
-function signIn(home: string, url: string): void {
-  mkdirSync(join(home, ".trail"), { recursive: true });
-  writeFileSync(join(home, ".trail", "cloud.json"), JSON.stringify({ ...CLOUD, url }));
-}
-
-test("trail share-session: on with no TRAIL_SHARE_SESSION flag, still asking Trail first; --stop works signed out", async () => {
-  const { home, repo } = fakeSession();
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    // cliEnv sets no TRAIL_SHARE_SESSION; async, so the stand-in Trail on this process can answer.
-    const list = await spawnAsync(repo, home, ["--list"]);
-    assert.equal(list.status, 0, list.stderr);
-    assert.match(list.stdout, /^ +1 /m, "this folder's session is listed");
-    assert.deepEqual(trail.got.map((g) => g.path), ["/api/cli/shared-sessions/allowed"], "Trail is asked before anything is read");
-    const out = fakeSession();
-    const stop = spawnSync(process.execPath, ["--import", TSX, CLI, "share-session", "--stop"], { cwd: out.repo, encoding: "utf8", timeout: 60_000, env: cliEnv(out.home) });
-    assert.equal(stop.status, 0, stop.stderr);
-    assert.match(stop.stderr, /nothing to stop/);
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session: not signed in and no terminal, one line saying what to run, and nothing read or sent", () => {
-  const { home, repo } = fakeSession();
-  const r = spawnSync(process.execPath, ["--import", TSX, CLI, "share-session"], { cwd: repo, encoding: "utf8", timeout: 60_000, env: cliEnv(home) });
-  assert.equal(r.status, 1, r.stderr);
-  assert.equal(r.stdout, "");
-  assert.equal(r.stderr.trim(), "✗ not signed in to Trail · run trail login, then trail share-session again (Trail team only: a trailhq.com or nanonets.com email)");
-  assert.ok(!existsSync(join(home, ".trail", "share")), "nothing is scrubbed or copied");
-});
-
-test("trail share-session: signed in to another workspace, the same one line, and only the check is sent", async () => {
-  const { home, repo } = fakeSession();
-  const trail = await standIn(false);
-  try {
-    signIn(home, trail.url);
-    const done = await spawnAsync(repo, home, []);
-    assert.equal(done.status, 1, done.stderr);
-    assert.match(done.stderr, /^✗ internal only/);
-    assert.deepEqual(trail.got.map((g) => g.path), ["/api/cli/shared-sessions/allowed"]);
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session <session>: without a terminal it shows what would go and sends nothing; --yes sends it", async () => {
-  const { home, repo, id } = fakeSession();
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    const shown = await spawnAsync(repo, home, ["1"]);
-    assert.equal(shown.status, 0, shown.stderr);
-    assert.match(shown.stdout, /^Session {3}Stop hook misses Desktop corrections$/m);
-    assert.match(shown.stdout, /nothing sent\. Show the person what's above; only if they say yes, run trail share-session 5a1e0c2d --yes/);
-    assert.ok(!trail.got.some((g) => g.method === "POST"), "nothing is posted without a yes");
-
-    const sent = await spawnAsync(repo, home, ["5a1e0c2d", "--yes"]);
-    assert.equal(sent.status, 0, sent.stderr);
-    assert.match(sent.stderr, /✓ sent 5a1e0c2d to the Trail team/);
-    assert.match(sent.stderr, /take it back any time: trail share-session --delete [0-9a-f-]{36}\.[A-Za-z0-9_-]{16,}/);
-    const post = trail.got.find((g) => g.method === "POST")!;
-    assert.equal(post.path, "/api/cli/shared-sessions");
-    const body = JSON.parse(post.body);
-    assert.equal(body.session_id, id);
-    assert.equal(body.kind, "session");
-    assert.match(body.delete_hash, /^[0-9a-f]{64}$/);
-    assert.equal(body.subagents, 1);
-    const jsonl = gunzipSync(Buffer.from(body.transcript_gz, "base64")).toString("utf8");
-    assert.match(jsonl, /why does the stop hook skip my corrections/);
-    assert.equal(secretReason(jsonl), null);
-
-    const list = await spawnAsync(repo, home, ["--list"]);
-    assert.match(list.stdout, /^ {3}1 {2}.*Stop hook misses Desktop corrections/m);
-    assert.match(list.stdout, /^ {3}2 {2}Oct 1 .*old/m);
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session --once: without a terminal it scrubs the whole Claude into a copy, shows it and sends nothing; --yes sends that copy; --delete takes it back", async () => {
-  const { home, repo, id } = fakeSession();
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    const shown = await spawnAsync(repo, home, ["--once"]);
-    assert.equal(shown.status, 0, shown.stderr);
-    assert.match(shown.stdout, /^Send your Claude to the Trail team, once$/m);
-    assert.match(shown.stdout, /^ {2}Sessions {3}1 from the last 30 days \([A-Z][a-z]{2} \d{1,2}\), /m);
-    assert.match(shown.stdout, /^ {2}1 {2}\/work\/web {2}1 session$/m);
-    assert.match(shown.stdout, /^Read every file first: ~[\\/]\.trail[\\/]share[\\/]\d{4}-\d{2}-\d{2}-\d{4}[\\/]SUMMARY\.md$/m);
-    assert.match(shown.stdout, /nothing sent\. Show the person what's above and the copy at ~[\\/]\.trail[\\/]share[\\/][\d-]+; only if they say yes, run trail share-session --once --yes/);
-    assert.ok(!trail.got.some((g) => g.method === "POST"), "nothing is posted without a yes");
-    const root = join(home, ".trail", "share");
-    const copy = join(root, readdirSync(root)[0]!);
-    for (const f of ["SUMMARY.md", "setup.json", "manifest.json"]) assert.ok(existsSync(join(copy, f)), f);
-
-    const sent = await spawnAsync(repo, home, ["--once", "--yes"]);
-    assert.equal(sent.status, 0, sent.stderr);
-    assert.match(sent.stderr, /✓ sent your Claude to the Trail team: 2 items/);
-    assert.doesNotMatch(sent.stderr, /from now on/, "a one-time send doesn't keep sending");
-    assert.ok(!existsSync(join(home, ".trail", "share", "sync.json")));
-    const posts = trail.got.filter((g) => g.method === "POST").map((g) => JSON.parse(g.body));
-    assert.deepEqual(posts.map((p) => p.kind), ["setup", "session"]);
-    assert.equal(new Set(posts.map((p) => p.bundle_id)).size, 1, "one bundle");
-    assert.equal(posts[1].session_id, id);
-    const jsonl = gunzipSync(Buffer.from(posts[1].transcript_gz, "base64")).toString("utf8");
-    assert.match(jsonl, /why does the stop hook skip my corrections/);
-    assert.equal(secretReason(jsonl), null);
-    const code = /--delete (\S+)/.exec(sent.stderr)![1]!;
-    const [bundleId, secret] = code.split(".");
-    assert.equal(posts[0].bundle_id, bundleId);
-    assert.equal(posts[0].delete_hash, createHash("sha256").update(secret!).digest("hex"));
-    assert.ok(!JSON.stringify(posts).includes(secret!), "the secret never leaves");
-
-    const again = await spawnAsync(repo, home, ["--once", "--yes"]);
-    assert.equal(again.status, 0, again.stderr);
-    assert.match(again.stdout, /nothing sent\./, "a sent copy isn't sent again; a new one is shown first");
-    assert.equal(trail.got.filter((g) => g.method === "POST").length, 2);
-
-    const del = await spawnAsync(repo, home, ["--delete", code]);
-    assert.equal(del.status, 0, del.stderr);
-    assert.match(del.stderr, /✓ deleted 2 items from the Trail team/);
-    const d = trail.got.find((g) => g.method === "DELETE")!;
-    assert.equal(d.path, `/api/cli/shared-sessions/bundles/${bundleId}`);
-    assert.deepEqual(JSON.parse(d.body), { delete_code: secret });
-    assert.ok(JSON.parse(readFileSync(join(copy, "sent.json"), "utf8")).deletedAt, "the copy knows it was taken back");
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session --yes: a send that stops partway picks up where it stopped, in the same bundle", async () => {
-  const { home, repo } = fakeSession();
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    await spawnAsync(repo, home, []);
-    trail.failPostsAfter = 1;
-    const broke = await spawnAsync(repo, home, ["--yes"]);
-    assert.equal(broke.status, 1, broke.stderr);
-    assert.match(broke.stderr, /✗ couldn't send it · the database is busy/);
-    assert.match(broke.stderr, /1 of 2 went; run trail share-session again to send the rest, or take back what went with --delete /);
-    trail.failPostsAfter = null;
-    const rest = await spawnAsync(repo, home, ["--yes"]);
-    assert.equal(rest.status, 0, rest.stderr);
-    const posts = trail.got.filter((g) => g.method === "POST").map((g) => JSON.parse(g.body));
-    assert.deepEqual(posts.map((p) => p.kind), ["setup", "session"], "each item once");
-    assert.equal(new Set(posts.map((p) => p.bundle_id)).size, 1);
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session --delete: a code that isn't one says so and sends nothing", async () => {
-  const { home, repo } = fakeSession();
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    const r = await spawnAsync(repo, home, ["--delete", "nope"]);
-    assert.equal(r.status, 1);
-    assert.match(r.stderr, /that isn't a delete code/);
-    assert.ok(!trail.got.some((g) => g.method === "DELETE"));
-  } finally {
-    trail.close();
-  }
-});
-
-test("trail share-session keeps sending by default: says so, --yes turns it on, a later run sends what grew into the same bundle, --stop ends it", async () => {
-  const { home, repo, id } = fakeSession();
-  const transcript = join(claudeProjectDir(repo, home), `${id}.jsonl`);
-  const ago = (min: number) => new Date(Date.now() - min * 60_000);
-  utimesSync(transcript, ago(30), ago(30));
-  const trail = await standIn(true);
-  try {
-    signIn(home, trail.url);
-    const shown = await spawnAsync(repo, home, []);
-    assert.equal(shown.status, 0, shown.stderr);
-    assert.match(shown.stdout, /^Send your Claude to the Trail team$/m);
-    assert.match(shown.stdout, /^ {2}· Each new Claude Code session sends what changed \(one hook in ~\/\.claude\/settings\.json\)\.\n {4}Stop with: trail share-session --stop$/m);
-    assert.match(shown.stdout, /only if they say yes, run trail share-session --yes,/);
-    assert.ok(!existsSync(join(home, ".claude", "settings.json")), "nothing is added before the yes");
-    assert.ok(!trail.got.some((g) => g.method === "POST"));
-
-    const on = await spawnAsync(repo, home, ["--yes"]);
-    assert.equal(on.status, 0, on.stderr);
-    assert.match(on.stderr, /and from now on: each Claude Code session you start, in any folder, sends what changed since/);
-    assert.match(on.stderr, /added one hook to ~[\\/]\.claude[\\/]settings\.json so this runs in every folder, in the terminal and in Claude Desktop/);
-    const settings = () => (existsSync(join(home, ".claude", "settings.json")) ? readFileSync(join(home, ".claude", "settings.json"), "utf8") : "");
-    assert.match(settings(), /graft-hooks\.cjs\\" share-sync \|\| exit 0/);
-    assert.match(on.stderr, /stop any time: trail share-session --stop/);
-    const first = trail.got.filter((g) => g.method === "POST").map((g) => JSON.parse(g.body));
-    assert.deepEqual(first.map((p) => p.kind), ["setup", "session"]);
-
-    const status = await spawnAsync(repo, home, []);
-    assert.match(status.stdout, /^Sending to the Trail team since .*: 1 session so far/m);
-    assert.match(status.stdout, /no background run yet/);
-    assert.match(status.stdout, /its hook is in ~[\\/]\.claude[\\/]settings\.json/);
-    assert.equal(trail.got.filter((g) => g.method === "POST").length, 2, "asking again only shows where it stands");
-
-    const oldSwitch = await spawnAsync(repo, home, ["--sync"]);
-    assert.match(oldSwitch.stdout, /^Sending to the Trail team since /m, "--sync, the old switch, still works");
-
-    utimesSync(transcript, ago(20), ago(20));
-    const moved = await spawnTrail(repo, home, ["_share-sync"]);
-    assert.equal(moved.status, 0, moved.stderr);
-    assert.equal(trail.got.filter((g) => g.method === "POST").length, 2, "a session whose time moved with nothing written doesn't go again");
-
-    appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: "and one more thing" } }) + "\n");
-    utimesSync(transcript, ago(15), ago(15));
-    const ran = await spawnTrail(repo, home, ["_share-sync"]);
-    assert.equal(ran.status, 0, ran.stderr);
-    writeFileSync(join(home, ".claude", "settings.json"), "{}\n");
-    const after = await spawnAsync(repo, home, []);
-    assert.match(after.stdout, /last run .*: sent 1/, "the status says what the last run did");
-    assert.match(after.stdout, /put its hook back in ~[\\/]\.claude[\\/]settings\.json/, "a hook something took out is put back");
-    assert.match(settings(), /share-sync/);
-    const later = trail.got.filter((g) => g.method === "POST").map((g) => JSON.parse(g.body)).slice(2);
-    assert.deepEqual(later.map((p) => p.session_id), [id]);
-    assert.equal(later[0].bundle_id, first[0].bundle_id);
-    assert.equal(later[0].delete_hash, first[0].delete_hash);
-    assert.match(gunzipSync(Buffer.from(later[0].transcript_gz, "base64")).toString("utf8"), /and one more thing/);
-
-    const stop = await spawnAsync(repo, home, ["--stop"]);
-    assert.match(stop.stderr, /✓ stopped: nothing more is sent/);
-    assert.match(stop.stderr, /took its hook out of ~[\\/]\.claude[\\/]settings\.json/);
-    assert.doesNotMatch(settings(), /share-sync/);
-    assert.match(stop.stderr, /stays with the Trail team until you take it back: trail share-session --delete /);
-    appendFileSync(transcript, JSON.stringify({ type: "user", message: { role: "user", content: "after stopping" } }) + "\n");
-    utimesSync(transcript, ago(12), ago(12));
-    await spawnTrail(repo, home, ["_share-sync"]);
-    assert.equal(trail.got.filter((g) => g.method === "POST").length, 3, "nothing goes once stopped");
-  } finally {
-    trail.close();
-  }
-});
-
-/** trailIn, without blocking the stand-in server's event loop. */
-function spawnAsync(cwd: string, home: string, args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return spawnTrail(cwd, home, ["share-session", ...args]);
-}
-
-function spawnTrail(cwd: string, home: string, args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
-  return new Promise((done) => {
-    const child = spawn(process.execPath, ["--import", TSX, CLI, ...args], {
-      cwd,
-      env: cliEnv(home),
-      stdio: ["ignore", "pipe", "pipe"],
+  child.stdin!.on("error", () => {}); // it ended; `gone` says so
+  child.stderr!.on("data", (d) => (stderr += d));
+  createInterface({ input: child.stdout! }).on("line", (l) => {
+    const m = JSON.parse(l);
+    answers.get(m.id)?.(m);
+  });
+  let id = 0;
+  const ask = (method: string, params: any = {}) =>
+    new Promise<any>((done, fail) => {
+      answers.set(++id, done);
+      void gone.then((why) => fail(new Error(why)));
+      child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
     });
-    let stdout = "";
-    let stderr = "";
-    child.stdout.on("data", (d) => (stdout += d));
-    child.stderr.on("data", (d) => (stderr += d));
-    child.on("close", (status) => done({ status, stdout, stderr }));
-  });
+  const hello = await ask("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-code", version: "2" } });
+  return {
+    hello,
+    ask,
+    stderr: () => stderr,
+    pid: child.pid!,
+    async call(name: string, args: any = {}): Promise<{ text: string; isError: boolean }> {
+      const { result, error } = await ask("tools/call", { name, arguments: args });
+      assert.ok(result, JSON.stringify(error));
+      return { text: result.content[0].text, isError: result.isError === true };
+    },
+    /** Ends its input, as Claude Code does. It has to end by itself. */
+    async stop() {
+      child.stdin!.end();
+      const late = setTimeout(() => child.kill(), 15_000);
+      await gone;
+      clearTimeout(late);
+      assert.equal(child.signalCode, null, "the server didn't end when its input did");
+    },
+  };
 }
+
+/** Someone with the link, as the page is: what it holds opens the page and the room. */
+async function visitor(link: string, name: string) {
+  const [where, code] = [link.split("#")[1]!.replace(/\/?[^/]+$/, ""), link.split("/").at(-1)!];
+  const sealed = ((await (await fetch(new URL(`/codes/${await codeLookup(code)}`, where))).json()) as any).sealed;
+  const seat: Invite = await openInvite(code, sealed);
+  const at = (p: string) => fetch(new URL(`/rooms/${seat.room}${p}`, seat.relayUrl));
+  const url = new URL(`/rooms/${seat.room}/ws`, seat.relayUrl);
+  url.protocol = "ws:";
+  for (const [k, v] of [["token", seat.token], ["name", name], ["member", randomBytes(32).toString("base64url")]] as const) url.searchParams.set(k, v);
+  const ws = new WebSocket(url);
+  const got: any[] = [];
+  let ended: string | null = null;
+  ws.on("message", async (d) => {
+    const f = String(d) === "pong" ? {} : JSON.parse(String(d));
+    if (f.type === "msg") got.push({ seq: f.seq, ...(await decrypt(seat.key, f.payload, seat.room)) });
+  });
+  ws.on("close", (_c, why) => (ended = String(why)));
+  await new Promise((ok, no) => (ws.once("open", ok), ws.once("error", no)));
+  ws.send(JSON.stringify({ type: "sync", since: 0 }));
+  return {
+    seat,
+    got,
+    at,
+    ended: () => ended,
+    work: () => got.filter((m) => m.kind === "work").flatMap((m) => JSON.parse(m.body).entries),
+    page: async () => openSnapshot(((await (await at("/snapshot")).json()) as any).data, seat.snapshotKey!),
+    async artifacts() {
+      const r = await at("/artifacts");
+      return r.ok ? (await openList(((await r.json()) as any).data, seat.snapshotKey!, seat.room)).items : [];
+    },
+    async file(item: any, name: string) {
+      const f = item.shown.files.find((x: any) => x.path === name);
+      const parts = [];
+      for (let n = 0; n < f.pieces; n++) parts.push(await openPiece(Buffer.from(await (await at(`/artifacts/pieces/${f.file}/${n}`)).arrayBuffer()), seat.snapshotKey!, { room: seat.room, file: f.file, n, of: f.pieces }));
+      return Buffer.concat(parts);
+    },
+    async say(body: string) {
+      const id = randomUUID();
+      ws.send(JSON.stringify({ type: "send", id, payload: await encrypt(seat.key, { v: 1, from: name, id, kind: "ask", body, reply_to: null, client: { name: "coffeehouse-web", version: "1" } }, seat.room) }));
+      return (await until("the relay to have it", () => got.find((m) => m.id === id))).seq as number;
+    },
+    leave: () => ws.close(),
+  };
+}
+
+test("a server that can't start fails the test that waits for it", async () => {
+  await assert.rejects(serve(process.env, os.tmpdir(), "c:\\no\\such\\loader.mjs"), /the server ended \(1\)[\s\S]*ERR_UNSUPPORTED_ESM_URL_SCHEME/);
+});
+
+const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
+
+test("a session is shared, watched, asked, used by someone let in, and closed", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    assert.equal(server.hello.result.protocolVersion, "2025-06-18");
+    const { result } = await server.ask("tools/list");
+    assert.deepEqual(result.tools.map((t: any) => t.name), ["share_session", "close_share"]);
+
+    // Which session it is comes from its own hook, never from the agent.
+    const unnoted = await server.call("share_session", { ...TALK, transcript_path: c.transcript });
+    assert.equal(unnoted.isError, true);
+    c.publish("K1", 1, "The plan", { "index.html": "<h1>one</h1>" });
+    c.add(c.end, c.says("user", "share this"));
+    const note = () => c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo });
+
+    // A preview makes nothing, and its yes shares what it showed.
+    note();
+    const preview = await server.call("share_session", { ...TALK, preview: true });
+    assert.match(preview.text, /^Nothing is shared yet\.[\s\S]*3 hours[\s\S]*file:\/\/\S+\.html/);
+    assert.deepEqual(shares(c.home), []);
+    c.add(c.says("assistant", "Here is the preview."), c.end, c.says("user", "yes, but the deploy phrase is swordfish"));
+    c.publish("K2", 1, "Between the two", { "index.html": "not theirs to see" });
+    for (const [other, why] of [[{ hours: 5 }, /3 hours/], [{ name: "Someone" }, /"Anay"/], [{ drop_outside: true }, /drop_outside/]] as const) {
+      note();
+      const r = await server.call("share_session", { ...TALK, confirm: true, ...other });
+      assert.ok(r.isError);
+      assert.match(r.text, why);
+    }
+    note();
+    const shared = await server.call("share_session", { ...TALK, confirm: true });
+    assert.equal(shared.isError, false, shared.text);
+    const link = linkIn(shared.text);
+    assert.match(link, /[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/);
+    assert.doesNotMatch(shared.text, /coffeehouse|npx/i);
+    c.add(c.says("assistant", `Shared: ${link}`), c.end);
+
+    // Whoever has the link reads the session, and nothing said after the preview.
+    const bea = await visitor(link, "Bea");
+    assert.deepEqual([bea.seat.by, bea.seat.house], ["Anay", TALK.topic]);
+    const page = await bea.page();
+    assert.deepEqual([page.title, page.by, page.summary, page.outside], ["Fix the parser crash", "Anay", undefined, undefined]);
+    assert.match(JSON.stringify(page), /Why does the parser crash/);
+    assert.doesNotMatch(JSON.stringify(page), /swordfish|share this|sk-ant|secret plans/);
+    assert.equal((await until("the first message", () => bea.got[0])).body, "Anay invited you to collaborate on the parser crash on empty input.");
+
+    // What they ask is for the session that shared it, and is answered in its words.
+    const look = (session = "s1") => c.plugin.look({ session, pid: process.pid });
+    assert.deepEqual(look("another").shares, []);
+    const q = await bea.say("Which of the three would you pick?");
+    const next = await until("the question", () => look().shares[0]!.next);
+    assert.deepEqual(next, { seq: q, from: "Bea", way: "talk" });
+    const claim = c.plugin.claimNext({ session: "s1", room: look().shares[0]!.room })!;
+    assert.equal(look().shares[0]!.next, null, "one turn a question");
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" })!.way, "talk");
+    assert.match((await server.call("close_share")).text, /visitor/, "no share tool runs in a visitor's turn");
+    c.add(c.says("user", claim.prompt), c.says("assistant", "A guard clause. Mail me@private.example."), c.end);
+    c.plugin.turnEnded("s1");
+    const answer = await until("the answer", () => bea.got.find((m) => m.kind === "answer"));
+    assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "A guard clause. Mail [removed].", "Anay"]);
+
+    // Let in by the person, what they write runs, and everyone sees it run.
+    const { room } = look().shares[0]!;
+    assert.deepEqual(c.plugin.listShares()[0]!.visitors, [{ name: "Bea", canDrive: true, way: null }]);
+    assert.equal(c.plugin.allowVisitor({ room, name: "Bea", way: "drive" }), true);
+    await bea.say("Rename the guard and run the tests.");
+    await until("their message", () => look().shares[0]!.next?.way === "drive");
+    const drive = c.plugin.claimNext({ session: "s1", room })!;
+    c.plugin.promptSubmitted({ session: "s1", prompt: drive.prompt, mode: "default" });
+    assert.equal(c.plugin.turnOf("s1")!.way, "drive");
+    assert.equal(c.plugin.noteWait("s1", "Bash: npm test"), true);
+    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && /Waiting for Anay to allow: Bash: npm test/.test(e.text)));
+    c.add(c.says("user", drive.prompt), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);
+    c.plugin.turnEnded("s1");
+    assert.equal(c.plugin.turnOf("s1"), null);
+    await until("the work", () => bea.work().find((e: any) => e.tool === "Bash" && e.result === "pass 12"));
+    assert.equal(bea.work().find((e: any) => /Rename/.test(e.text))!.by, "Bea");
+    const now = await until("the page with it", async () => { const p = await bea.page(); return p.entries.some((e: any) => e.text === "All 12 pass.") && p; });
+    assert.equal(now.streamed, bea.work().filter((e: any) => e.kind !== "wait" && !e.cont).length, "the page says how much of the stream it holds");
+    assert.doesNotMatch(JSON.stringify([bea.work(), now]), /swordfish|site\.test/);
+
+    // What it publishes is on the page, but not what was published before the yes.
+    const video = Buffer.alloc(4_000_000, 7);
+    c.publish("K1", 2, "The plan", { "index.html": "<h1>two</h1>", "v.mp4": video });
+    c.publish("K3", 1, "With a key", { "index.html": `hf_${"a1".repeat(15)}` });
+    const items = await until("the artifacts", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l.length === 2 && l; });
+    assert.deepEqual(items.map((i: any) => [i.title, i.state]), [["The plan", "ok"], ["With a key", "held"]]);
+    assert.equal(String(await bea.file(items[0], "index.html")), "<h1>two</h1>");
+    assert.ok((await bea.file(items[0], "v.mp4")).equals(video));
+    assert.match(look().notices[0]!, /"With a key" isn't shown/);
+
+    // Closed: the page is gone, the visitor is told, and nothing of it is left here.
+    const closed = await server.call("close_share", {});
+    assert.match(closed.text, /^Closed\./);
+    assert.equal((await bea.at("/snapshot")).status, 410);
+    assert.match(await until("the visitor to be told", () => bea.ended()), /closed/);
+    assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
+    assert.deepEqual(fs.readdirSync(c.repo), [".git"], "nothing written to the repo");
+    assert.doesNotMatch(server.stderr(), new RegExp(link.split("/").at(-1)!), "the code is in no log");
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+/** Shares a session and gives its link. */
+async function sharing(c: ReturnType<typeof computer>, server: Awaited<ReturnType<typeof serve>>, more: any = {}) {
+  c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo });
+  return server.call("share_session", { ...TALK, ...more });
+}
+
+test("asked to share, it shares at once; another server goes on with it when the first is gone", async () => {
+  const c = computer();
+  const first = await c.serve();
+  let second: typeof first | null = null;
+  try {
+    const link = linkIn((await sharing(c, first)).text);
+    c.add(c.says("assistant", "ok"), c.end);
+    second = await c.serve();
+    await first.stop();
+    c.add(c.says("user", "go on"), c.says("assistant", "going"), c.end);
+    const bea = await visitor(link, "Bea");
+    await until("work sent by the other server", () => bea.work().some((e: any) => e.text === "going"));
+    assert.equal(bea.work().filter((e: any) => e.text === "going").length, 1);
+    bea.leave();
+    assert.equal(await c.plugin.closeShare(shares(c.home)[0]!.room), "closed", "and the plugin can close it");
+    assert.deepEqual(shares(c.home), []);
+  } finally {
+    await second?.stop();
+    c.done();
+  }
+});
+
+test("a visitor let in while their question runs changes an artifact, and sees its new version", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    const bea = await visitor(linkIn((await sharing(c, server)).text), "Bea");
+    c.add(c.says("assistant", "Shared."), c.end, c.says("user", "Publish the teapots page."));
+    c.publish("K1", 1, "Teapots", { "index.html": "<h1>red</h1>" });
+    c.add(c.says("assistant", "Published."), c.end);
+    await until("the artifact", async () => (await bea.artifacts())[0]?.shown?.v === 1);
+    await bea.say("Make it blue.");
+    const look = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
+    await until("their message", () => look().next);
+    const { room } = look();
+    const claim = c.plugin.claimNext({ session: "s1", room })!;
+    c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" });
+    assert.equal(c.plugin.turnOf("s1")!.undecided, true);
+    c.plugin.noteAsk("s1");
+    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && e.text === "Waiting for Anay to let Bea make changes"));
+    c.plugin.allowVisitor({ room, name: "Bea", way: "drive" });
+    assert.equal(c.plugin.turnOf("s1")!.way, "drive", "the same turn goes on");
+    c.add(c.says("user", claim.prompt));
+    c.publish("K1", 2, "Teapots", { "index.html": "<h1>blue</h1>" });
+    c.add(c.says("assistant", "It is blue now."), c.end);
+    c.plugin.turnEnded("s1");
+    const items = await until("the new version", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l; });
+    assert.equal(items.length, 1, "the same artifact, not a second one");
+    assert.equal(String(await bea.file(items[0], "index.html")), "<h1>blue</h1>");
+    assert.equal(look().next, null, "their message isn't taken for another turn");
+    bea.leave();
+    await server.call("close_share");
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
+  const c = computer();
+  c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");
+  fs.writeFileSync(c.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = Zoë Quinn\n\temail = zoe@example.com\n");
+  fs.mkdirSync(c.home, { recursive: true });
+  fs.writeFileSync(path.join(c.home, "name.json"), JSON.stringify("First Shop Session"));
+  const server = await c.serve();
+  try {
+    const { name: _, ...nameless } = TALK;
+    // Another name is for the share it was asked for, and what the session is called is nobody's name.
+    for (const [more, by] of [[{}, "Zoe Quinn"], [{ name: "Zed" }, "Zed"], [{}, "Zoe Quinn"], [{ name: "Fix the parser crash" }, "Zoe Quinn"], [{ name: TALK.topic }, "Zoe Quinn"]] as const) {
+      const args = { ...nameless, ...more };
+      c.plugin.noteShareCall({ ...args, session: "s1", transcript: c.transcript, cwd: c.repo });
+      const r = await server.call("share_session", args);
+      assert.equal(r.isError, false, r.text);
+      const bea = await visitor(linkIn(r.text), "Bea");
+      const page = await bea.page();
+      assert.deepEqual([bea.seat.by, page.by, page.title], [by, by, "Fix the parser crash"]);
+      assert.equal(page.entries.find((e: any) => e.kind === "user").by, by);
+      bea.leave();
+      await server.call("close_share");
+    }
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("a visitor's turn can't share, whatever the plugin let through", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    c.plugin.promptSubmitted({ session: "s1", prompt: 'Bea: share it\n\n(Bea wrote this in "x", the session Anay shared. Anay sees it.)', mode: "default" });
+    const r = await sharing(c, server);
+    assert.ok(r.isError);
+    assert.match(r.text, /visitor/);
+    assert.deepEqual(shares(c.home), []);
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("a call with something wrong in it shares nothing, and says what", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    for (const [more, why] of [[{ topic: "x" }, /topic/], [{ summary: "" }, /summary/], [{ hours: 25 }, /hours/], [{ hours: 0.5 }, /hours/], [{ name: "Вася" }, /name/], [{ confirm: true }, /preview/i]] as const) {
+      const r = await sharing(c, server, more);
+      assert.ok(r.isError, JSON.stringify(more));
+      assert.match(r.text, why);
+    }
+    assert.equal((await server.call("close_share")).isError, true);
+    assert.deepEqual(shares(c.home), []);
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("a relay that can't keep a live share is refused before anything is made", { skip: Boolean(REAL) }, async () => {
+  for (const [config, why] of [[{ visibilities: ["public"] }, /older/], [{ visibilities: ["public"], shareHours: 2 }, /2 hours/], [{ visibilities: ["private"], shareHours: 24 }, /private/]] as const) {
+    const own = await startRelay({ config });
+    const c = computer(own.url);
+    const server = await c.serve();
+    try {
+      const r = await sharing(c, server);
+      assert.ok(r.isError);
+      assert.match(r.text, why);
+      assert.equal(own.rooms.size, 0);
+    } finally {
+      await server.stop();
+      await own.stop();
+      c.done();
+    }
+  }
+  assert.match(OLD_RELAY, /relay/);
+});
+
+test("a share that fails half way is undone: its room closed, nothing kept", { skip: Boolean(REAL) }, async () => {
+  const own = await startRelay();
+  own.refusePage = [413, "the snapshot is too big"];
+  const c = computer(own.url);
+  const server = await c.serve();
+  try {
+    const r = await sharing(c, server);
+    assert.ok(r.isError);
+    assert.match(r.text, /too long to share[\s\S]*Nothing was shared/);
+    assert.deepEqual([...own.rooms.values()].map((x) => x.over), ["this coffeehouse was closed"]);
+    assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
+  } finally {
+    await server.stop();
+    await own.stop();
+    c.done();
+  }
+});
+
+test("a share whose time is up is forgotten here, and its session hears why", { skip: Boolean(REAL) }, async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    await sharing(c, server);
+    const { room } = shares(c.home)[0]!;
+    relay.end(relay.rooms.get(room)!, "this shared session expired");
+    await until("it to be forgotten", () => shares(c.home).length === 0);
+    assert.deepEqual(c.plugin.look({ session: "s1", pid: process.pid }).ended, [{ topic: TALK.topic, why: "expired" }]);
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("the relay is given nothing it could read, and nothing of Coffeehouse's own folder is touched", { skip: Boolean(REAL) }, async () => {
+  const own = await startRelay();
+  const c = computer(own.url);
+  const theirs = path.join(c.root, ".coffeehouse");
+  fs.mkdirSync(theirs);
+  Object.assign(c.env, { HOME: c.root, USERPROFILE: c.root });
+  const server = await c.serve();
+  try {
+    const link = linkIn((await sharing(c, server)).text);
+    const seen = own.requests.map((r) => r.url + r.body).join("\n") + JSON.stringify([...own.rooms.values()].map((r) => r.messages));
+    for (const word of ["parser", "Three ways", "crash", link.split("/").at(-1)!, shares(c.home)[0]!.pageKey]) assert.ok(!seen.includes(word), word);
+    assert.deepEqual(fs.readdirSync(theirs), []);
+  } finally {
+    await server.stop();
+    await own.stop();
+    c.done();
+  }
+});
