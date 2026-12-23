@@ -13,7 +13,7 @@ import { newKey } from "../src/crypto.mjs";
 import { encodeInvite } from "../src/invite.mjs";
 import { isPublished, modeOf, setMode } from "../src/mode.mjs";
 import { NAMED_AT_ONCE, mayName, whereOf, addPerson, answerFor, answersAsker, answersSomeone, coversName, coversPerson, describePeople, namedAsksToAnswer, namedOnly, removePerson, ACTS_AGENT_ONLY, actFor, actsFor, actsForNames, actsInSession, actsMayReply, shownToActs, logActed, stopActingFor } from "../src/people.mjs";
-import { Store, settings, updateSettings } from "../src/store.mjs";
+import { Store, homeDir, settings, updateSettings } from "../src/store.mjs";
 import { WAKE_MARK, actsRules, nextWake, noteWakeSince, peopleOnly, wakePrompt, wakeRules } from "../src/wake.mjs";
 import { startServer } from "./session.mjs";
 
@@ -396,6 +396,10 @@ test("a turn may run tools only when every message from anyone else since the wa
   assert.equal(actsInSession(path.join("/u/sam", ".coffeehouse"), "/u/sam"), false, "the person's own sessions stay words only");
   assert.equal(actsInSession(path.join("/u/sam", ".unpair"), "/u/sam"), false, "and so does the folder's older name");
   assert.equal(actsInSession(path.join("/u/sam", ".coffeehouse-agents", "review"), "/u/sam"), true);
+  const moved = { TRAIL_HOME: "/data/trail" };
+  assert.equal(actsInSession(homeDir({}, "/u/sam"), "/u/sam", {}), false);
+  assert.equal(actsInSession(homeDir(moved, "/u/sam"), "/u/sam", moved), false, "and so does the usual folder where TRAIL_HOME puts it");
+  assert.equal(actsInSession(homeDir({ ...moved, TRAIL_ROOMS_HOME: "/u/sam/.coffeehouse-agents/review" }, "/u/sam"), "/u/sam", moved), true, "an agent beside it still has one of its own");
   assert.equal(actsInSession(undefined), false, "a folder that can't be read is the usual one");
   assert.equal(actsFor(s(), store, { home: path.join(os.homedir(), ".coffeehouse"), since: 4 }), null, "so nothing opens there, whoever is marked");
 });
