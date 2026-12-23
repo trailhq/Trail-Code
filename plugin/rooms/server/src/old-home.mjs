@@ -16,7 +16,7 @@ const NOTE = "brought.json";
 // Files for the whole home. Not brought: what belongs to sessions open there
 // (sessions, wake claims, shares), and what is made again when it is needed
 // (clones, reviews).
-const HOME_FILES = ["settings.json", "install.json", "github", "left.json", "visits.json"];
+const HOME_FILES = ["settings.json", "install.json", "github.json", "github", "auto-join.json", "left.json", "visits.json"];
 // In a project: the copies of code under review, and who listens there now.
 const NOT_BROUGHT = new Set(["reviews", "listener.json"]);
 
