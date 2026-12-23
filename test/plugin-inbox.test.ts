@@ -26,6 +26,14 @@ const press = async (cc: any, label: RegExp) => {
   const b = buttonsOf((await cc.draw())!).find((x) => label.test(x.props.label));
   assert.ok(b, `a button like ${label}`);
   await b.props.onPress({ surface: "desktop" });
+  await settled();
+};
+/** What a press started has run. */
+const settled = () => new Promise((r) => setTimeout(r, 20));
+/** The words of Decisions with the one like `title` open. */
+const opened = async (cc: any, title: RegExp) => {
+  await press(cc, title);
+  return wordsOf((await cc.draw())!);
 };
 // The stand-in has one plugin a process, so the session that asks is played
 // first and the one that looks after it, over the same folder.
@@ -70,11 +78,11 @@ test("a call that waits says what it wants in plain words", () => {
 test("another session's inbox shows the question, what the person had asked for, and opens its chat", async () => {
   const a = await asker("I moved the entries. Should the old ones go?");
   const cc = await looker(a.root);
-  const words = wordsOf((await cc.draw())!);
-  assert.match(words, /Waiting on you \(1\)/);
-  assert.match(words, /Should the old ones go\?/);
-  assert.match(words, /Your last message: tidy the release notes/);
-  await press(cc, /Open session/);
+  assert.match(wordsOf((await cc.draw())!), /Decisions, 1/);
+  const words = await opened(cc, /Should the old ones go\?/);
+  assert.match(words, /I moved the entries\./);
+  assert.match(words, /You last wrote there: “tidy the release notes”/);
+  await press(cc, /Open the session/);
   assert.deepEqual(cc.opened, [["open", "claude://code/continue?session=local_abc-1"]]);
 });
 
@@ -124,9 +132,8 @@ test("a permission of a session that is gone isn't shown; its question still is,
   fs.writeFileSync(file, JSON.stringify({ ...kept(a.root, "s-asks"), blocked: { id: "b1", kind: "permission", ask: "Publish the package", at: Date.now() } }));
   age(a.root, "s-asks", 5 * 60_000);
   const cc = await looker(a.root);
-  const words = wordsOf((await cc.draw())!);
-  assert.doesNotMatch(words, /Publish the package/);
-  assert.match(words, /Should the old ones go\?/);
+  assert.doesNotMatch(wordsOf((await cc.draw())!), /Publish the package/);
+  await press(cc, /Should the old ones go\?/);
   await press(cc, /Copy the command/);
   assert.match(cc.copied[0]!, /claude --resume s-asks$/);
 });
@@ -134,7 +141,8 @@ test("a permission of a session that is gone isn't shown; its question still is,
 test("a question put away from another session's inbox stays away", async () => {
   const a = await asker("Should the old ones go?");
   const cc = await looker(a.root);
-  await press(cc, /Dismiss/);
+  await press(cc, /Should the old ones go\?/);
+  await press(cc, /^Hide/);
   assert.equal(kept(a.root, "s-asks"), null);
   assert.match(wordsOf((await cc.draw())!), /Nothing is waiting on you/);
 });
@@ -182,22 +190,21 @@ test("a visitor who only wrote asks nothing of the person; one whose turn needs 
   const cc = claudeCode();
   const share = cc.share();
   await cc.start();
-  assert.match(wordsOf((await cc.draw())!), /the crash \(this session\)/);
   share.says("can you fix the empty string?");
   await cc.tick();
   await cc.visitorTurn();
   let during = "";
   cc.answer = async () => {
     await cc.raise("command.run", { command: "inbox" });
-    during = wordsOf((await cc.draw())!);
+    during = await opened(cc, /^Bea: can you fix the empty string\?/);
     return "No, only talk";
   };
-  assert.doesNotMatch(wordsOf((await cc.draw())!), /wants to make changes/);
+  assert.doesNotMatch(wordsOf((await cc.draw())!), /can you fix/);
   await cc.call("Edit", { file_path: "a.ts" });
   assert.match(during, /Bea wants to make changes/);
-  assert.match(during, /can you fix the empty string\?/);
+  assert.match(during, /Bea · your shared session “the crash”/);
   await cc.raise("command.run", { command: "inbox" });
-  assert.doesNotMatch(wordsOf((await cc.draw())!), /wants to make changes/, "answered");
+  assert.doesNotMatch(wordsOf((await cc.draw())!), /can you fix/, "answered");
 });
 
 test("a question no turn could answer is the person's, in the visitor's words", async () => {
@@ -208,9 +215,7 @@ test("a question no turn could answer is the person's, in the visitor's words", 
   const state = path.join(share.record().folder, "state.json");
   fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { 1: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
   await cc.raise("command.run", { command: "inbox" });
-  const words = wordsOf((await cc.draw())!);
-  assert.match(words, /Bea got no answer/);
-  assert.match(words, /when does it ship\?/);
+  assert.match(await opened(cc, /^Bea: when does it ship\?/), /Bea asked this and Claude couldn’t answer it/);
 });
 
 test("what a visitor's turn ends on is asked of the visitor, not the person", async () => {
@@ -241,21 +246,9 @@ test("a visitor's question in another session opens that session, though it asks
   for (const closed of [false, true]) {
     if (closed) await a.raise("session.end", { reason: "prompt_input_exit", sessionId: "s-asks", resume: { id: "s-asks" } });
     const cc = await looker(a.root);
-    assert.match(wordsOf((await cc.draw())!), /Bea got no answer/);
-    await press(cc, /Open session/);
+    await press(cc, /^Bea: when does it ship\?/);
+    await press(cc, /Open the session/);
     assert.deepEqual(cc.opened, [["open", "claude://code/continue?session=local_abc-1"]]);
-  }
-});
-
-test("in a share for the team or named people, only those who wrote are said to have", async () => {
-  for (const audience of ["team", "private"]) {
-    const cc = claudeCode();
-    const share = cc.share({ ...TEAM, audience, visitors: { Priya: "drive" } });
-    await cc.start();
-    assert.match(wordsOf((await cc.draw())!), /Nobody has written yet/, "let in from the web page, and silent so far");
-    share.says("hi");
-    await cc.raise("command.run", { command: "inbox" });
-    assert.match(wordsOf((await cc.draw())!), /Bea wrote ·/);
   }
 });
 
@@ -266,7 +259,7 @@ test("someone removed from the share asks nothing of the person any more", async
   share.says("when does it ship?");
   unanswered(share.record().folder, 1);
   await cc.raise("command.run", { command: "inbox" });
-  assert.match(wordsOf((await cc.draw())!), /Bea got no answer/);
+  assert.match(wordsOf((await cc.draw())!), /Bea: when does it ship\?/);
   ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "remove", name: "Bea" });
   await cc.raise("command.run", { command: "inbox" });
   assert.match(wordsOf((await cc.draw())!), /Nothing is waiting on you/);
@@ -279,9 +272,9 @@ test("what the person wrote on the web page is theirs, not a visitor's", async (
   share.says("what is left to do?", "Anay", { owner: true });
   unanswered(share.record().folder, 1);
   await cc.raise("command.run", { command: "inbox" });
-  const words = wordsOf((await cc.draw())!);
-  assert.match(words, /What you wrote on the web page got no answer/);
-  assert.match(words, /Nobody has written yet/);
+  const words = await opened(cc, /^You: what is left to do\?/);
+  assert.match(words, /You wrote this on the web page/);
+  assert.match(words, /You · your shared session/);
 });
 
 test("what the share's web page asks of the person shows while it is up", async () => {

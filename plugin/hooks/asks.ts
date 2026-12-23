@@ -51,8 +51,12 @@ export type Shared = {
 
 export type Item = {
   key: string
-  /** What kind of thing it is, in a few words. */
-  label: string
+  /** What the session wants; absent for someone in a shared session. */
+  kind?: Kind
+  /** The visitor whose turn needs it. */
+  visitor?: string
+  /** Someone in a session the person shared: who, its topic, and what they are waiting for. */
+  share?: { from: string; topic: string; says: string }
   ask: string
   detail?: string
   options?: string[]
@@ -70,8 +74,6 @@ export type Item = {
   /** Set for a question the person may put away: the session isn't held up by it. */
   dismiss?: { session: string; id: string }
 }
-export type ShareRow = { room: string; topic: string; link: string; who: string; left: string; open: boolean; here: boolean }
-export type Inbox = { items: Item[]; shares: ShareRow[] }
 
 /** A running session writes its file this often; past OPEN_MS it is closed. */
 export const BEAT_MS = 30_000
@@ -164,17 +166,16 @@ export function readKept(text: string): Kept | null {
 
 // ---- What the inbox shows ----
 
-const LABEL: Record<Kind, string> = { permission: 'Needs your permission', question: 'Has a question for you', plan: 'Has a plan for you to approve', asked: 'Stopped with a question' }
 const short = (folder: string, home: string): string => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder)
 const base = (folder: string): string => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 
-export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; shares: Shared[]; session: string; home: string; now: number }): Inbox {
+export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; shares: Shared[]; session: string; home: string; now: number }): Item[] {
   const by = new Map(kept.map((k) => [k.session, k]))
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
     const common = { where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
-    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, label: a.visitor ? `${LABEL[a.kind]}, for ${a.visitor}` : LABEL[a.kind], ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
+    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
     for (const a of k.asked) if (now - a.at < KEPT_MS) items.push({ ...of(a), blocked: false, dismiss: { session: k.session, id: a.id } })
@@ -184,32 +185,17 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
     for (const n of s.needs) {
       items.push({
         key: `${s.room}-${n.kind}-${n.seq}`,
-        label: n.kind === 'changes' ? `${n.from} wants to make changes` : n.owner ? 'What you wrote on the web page got no answer' : `${n.from} got no answer`,
         ask: cut(line(n.text), 300),
-        detail: n.kind === 'changes' ? 'Say in that session whether they may.' : n.owner ? 'Claude tried and could not. Ask it in that session.' : 'Claude tried and could not. Ask it there yourself, or answer in your own words.',
+        share: {
+          from: n.owner ? 'You' : n.from,
+          topic: s.topic,
+          says: n.kind === 'changes' ? `${n.from} wants to make changes. Say in that session whether they may.` : n.owner ? 'You wrote this on the web page and Claude couldn’t answer it. Ask it in that session.' : `${n.from} asked this and Claude couldn’t answer it. Ask it there yourself, or answer in your own words.`,
+        },
         where: `Shared session “${s.topic}”`, at: n.at, blocked: n.kind === 'changes', here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
       })
     }
   }
-  // What holds a session up comes first, and in each the longest wait.
-  items.sort((a, b) => Number(b.blocked) - Number(a.blocked) || a.at - b.at)
-  return {
-    items,
-    shares: shares.filter((s) => s.expiresAt > now).map((s) => ({ room: s.room, topic: s.topic, link: s.link, who: names(s.writers), left: now + 60_000 > s.expiresAt ? 'under a minute' : ago(s.expiresAt - now), open: s.sessionOpen, here: s.session === session })),
-  }
-}
-
-export function names(list: string[]): string {
-  if (!list.length) return 'Nobody has written yet'
-  if (list.length <= 3) return `${list.join(', ')} wrote`
-  return `${list.slice(0, 2).join(', ')} and ${list.length - 2} others wrote`
-}
-export function ago(ms: number): string {
-  const minutes = Math.floor(ms / 60_000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${Math.floor(hours / 24)}d`
+  return items
 }
 
 /** What takes the person back to a session that is closed. */

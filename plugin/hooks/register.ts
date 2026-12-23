@@ -2,6 +2,7 @@ import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolC
 
 import { engine, links } from './engine'
 import { callBegan, callEnded, inbox, personTyped, startInbox, turnBegan, turnOver, whileAsked, type Shell } from './inbox'
+import { pane, startPane } from './pane'
 import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   ASKING_MODES,
@@ -560,6 +561,7 @@ export const register: Register = on => {
     s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
     if (!s.attended) return done
     await startInbox($)
+    await startPane($)
     $.clock.every(POLL_MS, async () => {
       if (s.polling) return
       s.polling = true
@@ -577,4 +579,5 @@ export const register: Register = on => {
   })
 
   inbox(on, shell)
+  pane(on, shell)
 }
