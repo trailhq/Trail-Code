@@ -322,7 +322,7 @@ const HISTORY = {
 test('/house history, from when History was its own view, opens the room pane', async ($, on) => {
   const { opened } = await roomSession($, on, { status: () => STATUS, history: () => HISTORY }, 'terminal')
   const got = await $.command.run({ command: 'house', args: 'history' } as unknown as Parameters<typeof $.command.run>[0])
-  expect(got.text).toBe('Coffeehouse opened.')
+  expect(got.text).toBe('Trail opened.')
   expect(opened).toEqual(['house-next'])
 })
 
@@ -617,7 +617,7 @@ test('/house over Remote Control opens the pane on the computer and answers the 
   // Typed at the computer, /room (with or without history) opens the pane as before.
   for (const args of ['', 'history']) {
     const typed = await run($, args, AT_COMPUTER)
-    expect(typed.text).toBe('Coffeehouse opened.')
+    expect(typed.text).toBe('Trail opened.')
     expect(typed.isTextDisplayOnly).toBeUndefined()
   }
   expect(opened).toEqual(['house-next', 'house-next'])
@@ -645,7 +645,7 @@ test("the room's text is drawn on the phone only: the computer, with the pane op
   expect(hidesRoomText('web', 'house', card, 'trail')).toBe(false)
   expect(hidesRoomText('vscode', 'house', `trail: ${card}`, 'trail')).toBe(true)
   // Rows that aren't the room's text are left as they are.
-  expect(engines(await drawn('terminal', 'Coffeehouse opened.'))).toBe(true)
+  expect(engines(await drawn('terminal', 'Trail opened.'))).toBe(true)
   expect(engines(await drawn('terminal', card, 'other'))).toBe(true)
 })
 
