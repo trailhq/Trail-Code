@@ -118,7 +118,7 @@ export async function setUp() {
   // With the version of the plugin these hooks run from: the session's local
   // server tells the relay which code made each event, and moves to these
   // files when they are newer than its own (see bindSession).
-  if (process.env.CLAUDE_PID && !fromMod) bindSession(homeDir(), process.env.CLAUDE_PID, focused ? ownHouse.projectDir : store.projectDir, MINE, PLUGIN_ROOT);
+  if (process.env.CLAUDE_PID && !fromMod) bindSession(homeDir(), process.env.CLAUDE_PID, focused ? ownHouse.projectDir : store.projectDir, MINE, PLUGIN_ROOT, process.env.COFFEEHOUSE_HOOK_SEEN);
 }
 
 export function readRoom() {

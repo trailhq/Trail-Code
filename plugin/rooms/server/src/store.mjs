@@ -423,14 +423,18 @@ function sessionFile(home, pid) {
 // reload can change it while the folder stays, so either change rewrites it.
 // pluginRoot: the folder those files are in, for the session's server to move
 // to that version when it is newer than its own (swap.mjs).
-export function bindSession(home, pid, projectDir, pluginVersion = null, pluginRoot = null) {
+//
+// seen: the folder and the script its hooks ran with, as scripts/node.sh
+// names them, which tells by it whether Node has to run at all.
+export function bindSession(home, pid, projectDir, pluginVersion = null, pluginRoot = null, seen = null) {
   if (!/^\d+$/.test(String(pid))) throw new Error(`coffeehouse: CLAUDE_PID is not a process id: ${pid}`);
   const version = isVersion(pluginVersion) ? pluginVersion : null;
   const root = typeof pluginRoot === "string" && path.isAbsolute(pluginRoot) ? pluginRoot : null;
-  if (boundProjectDir(home, pid) === projectDir && boundPluginVersion(home, pid) === version && boundPluginRoot(home, pid) === root) return;
+  const was = readClaudeSession(home, pid);
+  if (boundProjectDir(home, pid) === projectDir && boundPluginVersion(home, pid) === version && boundPluginRoot(home, pid) === root && (was.seen ?? null) === (seen || null)) return;
   // What else the file keeps (a move from the pane, see focusSession) stays.
-  const { pluginVersion: _was, pluginRoot: _root, ...rest } = readClaudeSession(home, pid);
-  writeSession(home, pid, { ...rest, projectDir, ...(version && { pluginVersion: version }), ...(root && { pluginRoot: root }) });
+  const { pluginVersion: _was, pluginRoot: _root, seen: _seen, ...rest } = was;
+  writeSession(home, pid, { ...rest, projectDir, ...(version && { pluginVersion: version }), ...(root && { pluginRoot: root }), ...(seen && { seen }) });
 }
 
 // The coffeehouse the person moved this session to from the pane: another

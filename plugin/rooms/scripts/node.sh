@@ -12,6 +12,38 @@
 
 NEED=18
 
+# Someone in no room has nothing to hear at a prompt, a tool call or a turn's
+# end, so Claude Code's hooks for those end here, without starting Node (most
+# of what a hook costs). Only once Node has answered in this session, from
+# this folder and this copy of the plugin (check-inbox.mjs leaves that in the
+# session's file), and while there is nothing it would do:
+# - no folder on this computer is in a room, and no session is shared;
+# - the room pane's Decisions doesn't list this session as waiting on the
+#   person, or as having asked them something: what comes next clears that.
+# A session's start and its notifications always reach Node.
+outside() {
+  [ "$#" -eq 3 ] && [ "$3" = --features=commands,wake ] && [ -n "$CLAUDE_PID" ] && [ -z "$COFFEEHOUSE_HOME$UNPAIR_HOME" ] || return 1
+  case $2 in prompt | tool | stop) ;; *) return 1 ;; esac
+  home=${TRAIL_ROOMS_HOME:-${TRAIL_HOME:-$HOME/.trail}/rooms}
+  { IFS= read -r seen <"$home/sessions/$CLAUDE_PID.json"; } 2>/dev/null
+  case $seen in *'"visitorTurn"'*) return 1 ;; *"\"seen\":\"$COFFEEHOUSE_HOOK_SEEN\""*) ;; *) return 1 ;; esac
+  [ -e "$home/session-links.json" ] && return 1
+  for room in "$home"/projects/*/room.json; do [ -e "$room" ] && return 1; done
+  if [ -e "$home/waiting-sessions.json" ]; then
+    while IFS= read -r line; do case $line in *"\"pid\": $CLAUDE_PID,"*) return 1 ;; esac; done <"$home/waiting-sessions.json"
+  fi
+  if [ "$2" = prompt ] && [ -n "$CLAUDE_CODE_HOST_SESSION_ID" ] && [ -e "$home/session-questions.json" ]; then
+    grep -qF "\"$CLAUDE_CODE_HOST_SESSION_ID\"" "$home/session-questions.json" && return 1
+  fi
+  return 0
+}
+export COFFEEHOUSE_HOOK_SEEN="$PWD $1"
+if outside "$@"; then
+  # Claude Code reports a hook that ends before its input was read.
+  cat >/dev/null
+  exit 0
+fi
+
 node=$(command -v node 2>/dev/null)
 version=
 if [ -n "$node" ]; then
