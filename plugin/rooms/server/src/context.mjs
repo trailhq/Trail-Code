@@ -129,8 +129,7 @@ export const NO_FOLDER =
   "In a terminal: Type **/hooks** and trust Coffeehouse's.\n\n" +
   "Tell me when you're done.";
 
-// Whether the person opted out of the relay's usage counts: the environment
-// variable COFFEEHOUSE_NO_COUNT=1, or "usageCounts": false in settings.json.
+// Whether the person opted out of the relay's usage counts (pr-report.mjs).
 export function countsOff() {
   return countsOffIn(home);
 }

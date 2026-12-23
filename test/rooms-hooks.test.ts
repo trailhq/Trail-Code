@@ -12,9 +12,13 @@ import { driveLine, talkLine } from "../src/share/visitor-turn.js";
 import { findRepoPlace } from "../src/notes/home.js";
 import { isJustMe, setJustMe } from "../src/notes/just-me.js";
 import { homeEnv, tmpRepo } from "./helpers.js";
+import { doNotTrack } from "../src/telemetry/gate.js";
+import { patchState } from "../src/telemetry/identity.js";
 import { serverInstructions } from "../plugin/rooms/server/src/agent.mjs";
 import { sendInviteNote } from "../plugin/rooms/server/src/inbox.mjs";
 import { encodeInvite } from "../plugin/rooms/server/src/invite.mjs";
+import { installParams } from "../plugin/rooms/server/src/install.mjs";
+import { countsOff } from "../plugin/rooms/server/src/pr-report.mjs";
 import { isJustMe as roomsJustMe } from "../plugin/rooms/server/src/just-me.mjs";
 import { autoJoinPlan } from "../plugin/rooms/server/src/rooms.mjs";
 import { Store } from "../plugin/rooms/server/src/store.mjs";
@@ -241,4 +245,16 @@ test("Decisions still has what a session in no room asks the person, until they 
   hook("UserPromptSubmit", { prompt: "yes" });
   assert.deepEqual(asked(), []);
   assert.deepEqual(hook("UserPromptSubmit", { prompt: "and this" }), NOTHING);
+});
+
+test("whoever turned off Trail's telemetry is out of the room server's counts, and TELEMETRY.md names what those are", () => {
+  const ann = person();
+  for (const said of [undefined, "", "0", "1", "true"]) assert.equal(countsOff(ann.home, { DO_NOT_TRACK: said }, ann.user), doNotTrack({ DO_NOT_TRACK: said }), String(said));
+  for (const enabled of [false, true]) {
+    patchState({ enabled }, ann.user);
+    assert.equal(countsOff(ann.home, {}, ann.user), !enabled);
+  }
+  const doc = readFileSync("TELEMETRY.md", "utf8").split("### What a room's server counts")[1]!.split("\n## ")[0]!;
+  const sent = installParams({ id: "1.x", installedAt: "2026-12-01T00:00:00Z", timezone: "UTC" }, { agent: "codex", version: "1.0.0", pluginVersion: "1.0.0", timezone: "UTC" });
+  for (const key of [...Object.keys(sent), "event", "sent_by", "minutes, inRoom"]) assert.match(doc, new RegExp(`\`(?:\\{ )?${key}`), key);
 });
