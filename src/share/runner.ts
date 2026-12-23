@@ -16,6 +16,7 @@ import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js'
 import { openRoom, type Seat } from './room.js';
 import { streamShare } from './stream.js';
 import { linesDue, lineUnsent } from './visitors.js';
+import { mayChange, noteRemoved, ownerAsked } from './web-owner.js';
 
 const EVERY_MS = 1000;
 /** A share's folder with no record is one whose making was cut short; by then its room is of no use. */
@@ -64,7 +65,16 @@ export class ShareRunner {
     if (known) return known.conn;
     const room = openRoom(folder);
     room.listen(this.pid);
-    const conn = new ShareConnection({ seat, room, log: this.log });
+    const conn: ShareConnection = new ShareConnection({
+      seat,
+      room,
+      log: this.log,
+      onOwner: (frame) => {
+        const answer = ownerAsked(this.home, seat.room, frame);
+        if (answer) conn.answerOwner(answer);
+      },
+      onRemoved: (names) => noteRemoved(this.home, seat.room, names),
+    });
     this.live.set(seat.room, { seat, conn, busy: new Set() });
     conn.connect();
     return conn;
@@ -105,6 +115,7 @@ export class ShareRunner {
         .catch((err) => log(`trail share: ${what} of "${share.topic}": ${(err as Error).message}`))
         .finally(() => busy.delete(what));
     };
+    if (share.ownerKey) conn.sayMayChange(mayChange(share));
     for (const line of linesDue(home, share.room)) {
       conn.send({ kind: 'tell', ...line }).catch((err) => {
         lineUnsent(home, share.room, line);

@@ -3,12 +3,13 @@
  * (server.ts): its hooks know which session they are in, whose turn it is and
  * what the person pressed, and the server doesn't.
  *
- * Every call but closeShare is quick, reads and writes only
+ * Every call but closeShare and those that ask Trail (shareChoices, members,
+ * sharePeople, changePeople) is quick, reads and writes only
  * `~/.trail/live-shares/`, and works whether or not the server runs. Messages
  * reach the relay through the server, which looks every second.
  *
  * The rules a plugin has to keep are here where it calls:
- *  - noteShareCall and allowVisitor only from something the person did.
+ *  - noteShareCall, allowVisitor and webDecided only from something the person did.
  *  - A turn is a visitor's when turnOf says so. In one with way "talk" no tool
  *    runs, though the first one it needs asks the person when `undecided`; in one with way "drive" each call goes through the session's own
  *    permission settings, and none in a mode that doesn't ask.
@@ -18,10 +19,13 @@ import { homedir } from 'node:os';
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
 import { shortener } from './paths.js';
-import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Share, type Way } from './records.js';
+import { changeSharePeople, members, shareChoices, sharePeople, type Choices } from './audience.js';
+import type { Audience, Person } from '../cloud/shares.js';
+import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share, type Way } from './records.js';
 import { openRoom } from './room.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf, type Turn } from './turns.js';
+import { webDecided, webQuestion } from './web-owner.js';
 import { allowVisitor, askingVisitors, claimNext, giveBack, nextMessage, noteAsk, noteWait, stuckQuestion, visitorWay, wroteIn, type Claimed } from './visitors.js';
 
 export { isShareTool } from './snapshot.js';
@@ -32,6 +36,7 @@ export type { Claimed, Turn, Way };
 export interface LinkedShare {
   room: string;
   topic: string;
+  audience?: Audience;
   host: string;
   link: string;
   expiresAt: number;
@@ -49,10 +54,13 @@ export interface Look {
   /** Shares of this session that are over, and lines about artifacts held back from them. Each is given once. */
   ended: { topic: string; why: 'expired' | 'closed' }[];
   notices: string[];
+  /** The web asked to let this visitor make changes, and the person was never asked whether it may on this computer. */
+  webAsk: { name: string } | null;
 }
 export interface ListedShare {
   room: string;
   topic: string;
+  audience?: Audience;
   name: string;
   link: string;
   createdAt: number;
@@ -74,7 +82,13 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
   const of = (rooms: string[]) => rooms.flatMap((room) => shareOf(home, room) ?? []);
   return {
     /** Before each share_session call, in a turn the person typed: which session it is from. */
-    noteShareCall: (call: CallText & CallSession): void => noteCall(home, call),
+    noteShareCall: (call: CallText & CallSession & Chosen): void => noteCall(home, call),
+    /** Before that, for someone signed in to Trail: what they can be asked about who opens it, and the members they can pick. */
+    shareChoices: ({ cwd }: { cwd: string }): Promise<Choices> => shareChoices(cwd, env),
+    members: ({ cwd }: { cwd: string }) => members(cwd, env),
+    /** Who can open a share now, and changing it. Only from the person's own typed turn, confirmed by name and email. */
+    sharePeople: ({ room, cwd }: { room: string; cwd: string }): Promise<{ people: Person[]; members: Person[] } | { error: string }> => sharePeople(home, room, cwd, env),
+    changePeople: ({ room, add, remove }: { room: string; add: string[]; remove: string[] }) => changeSharePeople(home, room, { add, remove }, env),
 
     /**
      * Every few seconds while a session runs: it is here, and what there is for it.
@@ -86,11 +100,12 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
       return {
         shares: of(roomsOf(home, session)).map((s) => {
           const next = nextMessage(home, s, session);
-          return { room: s.room, topic: s.topic, host: s.name, link: s.link, expiresAt: s.expiresAt, next: next && { seq: next.message.seq, from: next.message.from, way: next.way }, asking: askingVisitors(s).filter((v) => v.canDrive).map((v) => v.name), stuck: stuckQuestion(s) };
+          return { room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: next && { seq: next.message.seq, from: next.message.from, way: next.way }, asking: askingVisitors(s).filter((v) => v.canDrive).map((v) => v.name), stuck: stuckQuestion(s) };
         }),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
+        webAsk: webQuestion(home, session),
       };
     },
 
@@ -108,6 +123,8 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
 
     /** The person's decision on a visitor. False when it can't be: nobody of that name wrote there, or they couldn't see what their turn does. */
     allowVisitor: ({ room, name, way }: { room: string; name: string; way: Way }): boolean => allowVisitor(home, room, name, way),
+    /** The person's answer to whether the web may decide who makes changes, on this computer; null when they gave none. */
+    webDecided: (allow: boolean | null): void => webDecided(home, allow),
     /** This visitor's turn waits for the person to say whether they may make changes: its share is told. */
     noteAsk(session: string): boolean {
       const turn = turnOf(home, session);
@@ -130,7 +147,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     /** Every share open on this computer. */
     listShares: (): ListedShare[] =>
       shares(home).map((s: Share) => ({
-        room: s.room, session: s.session, topic: s.topic, name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
+        room: s.room, session: s.session, topic: s.topic, ...(s.audience && { audience: s.audience }), name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
         sessionOpen: sessionOpen(home, s.room),
         waiting: openRoom(s.folder).open(s.name).filter((m) => openRoom(s.folder).claimed(m.seq) !== 'drive').length,
         visitors: wroteIn(s).map((v) => ({ ...v, way: visitorWay(s, v.name) })),
@@ -138,7 +155,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     /** Closes one, as close_share does. Asks the relay; rejects when it can't be reached, and nothing changed then. */
     async closeShare(room: string): Promise<'closed' | 'gone' | 'unsupported'> {
       const s = shareOf(home, room);
-      return s ? endShare(home, s) : 'gone';
+      return s ? endShare(home, s, env) : 'gone';
     },
   };
 }

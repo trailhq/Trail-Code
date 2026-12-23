@@ -22,14 +22,16 @@ export const SHARE_TOOLS = [
   {
     name: 'share_session',
     description:
-      'Share this Claude Code session as a live page that anyone with the link can read, and where they can ask this session questions, which it answers by itself. The artifacts the session publishes show on the page too. Use only when the user asks to share the session. ' +
-      'Write the topic and summary yourself from the session. The user asking to share is their yes: call it once and it shares. Only when they ask to see it first, call with preview: true, which shares nothing, and call again with confirm: true after their yes.',
+      'Share this Claude Code session as a live page for whoever the user chooses, where they can ask this session questions, which it answers by itself. The artifacts the session publishes show on the page too. Use only when the user asks to share the session. ' +
+      'Write the topic and summary yourself from the session. The user asking to share is their yes: call it once and it shares. Only when they ask to see it first, call with preview: true, which shares nothing, and call again with confirm: true after their yes. Claude Code itself asks the user who can open it when there is a choice, so never ask that.',
     inputSchema: {
       type: 'object',
       properties: {
         topic: text('What was worked on, as a phrase that completes "invited you to collaborate on …" (e.g. "the parser crash on empty input")', { minLength: 3, maxLength: 80 }),
         summary: text("A few plain sentences: what was found and the options considered. It stays on this computer", { minLength: 10, maxLength: 1200 }),
         name: text("Leave it out: the user's name is found. Only when the user asked to be shown under another name, that name, in plain letters. Never the session's title or topic", { maxLength: 32 }),
+        audience: { type: 'string', enum: ['team', 'private', 'link'], description: 'Only when the user said who can open it: their team, certain people (private), or anyone with the link. The user is still asked' },
+        people: { type: 'array', items: { type: 'string' }, description: 'Only when the user named who can open it: those names or emails, as the user wrote them. The user confirms who they are' },
         hours: { type: 'integer', minimum: 1, maximum: MAX_HOURS, description: `How long the share stays open, in hours, when the user said; left out, ${DEFAULT_HOURS}` },
         drop_outside: yes('Only when the user chose to leave out the steps on files outside the repo, as the preview listed them'),
         preview: yes('Only when the user asked to see what would be shared before sharing: returns a preview and shares nothing'),

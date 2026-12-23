@@ -209,6 +209,8 @@ export interface ApiError {
   error: string;
   /** HTTP status, when Trail answered at all. */
   status?: number;
+  /** What went wrong, for a call that says it in a word. */
+  code?: string;
 }
 
 export function isError(x: unknown): x is ApiError {
@@ -241,7 +243,8 @@ async function call<T>(
     }
     if (!res.ok) {
       const msg = (json as { error?: unknown } | null)?.error;
-      return { error: typeof msg === "string" ? msg : `Trail answered ${res.status}`, status: res.status };
+      const code = (json as { code?: unknown } | null)?.code;
+      return { error: typeof msg === "string" ? msg : `Trail answered ${res.status}`, status: res.status, ...(typeof code === "string" && { code }) };
     }
     return { status: res.status, body: json as T };
   } catch (err) {
@@ -250,7 +253,7 @@ async function call<T>(
   }
 }
 
-async function authed<T>(c: Cloud, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, opts: { timeoutMs?: number; fetchImpl?: Fetch } = {}): Promise<T | ApiError> {
+export async function authed<T>(c: Cloud, method: "GET" | "POST" | "PUT" | "DELETE", path: string, body: unknown, opts: { timeoutMs?: number; fetchImpl?: Fetch } = {}): Promise<T | ApiError> {
   const r = await call<T>(c.url, method, path, body, { ...opts, token: c.token });
   return isError(r) ? r : r.body;
 }

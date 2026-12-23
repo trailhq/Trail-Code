@@ -3,6 +3,7 @@
  * that made the room, and a redirect is refused: the member secret in it goes
  * nowhere else. The connection messages go over is connection.ts.
  */
+import { createHash } from 'node:crypto';
 import { LIVE_RELAY } from './address.js';
 import type { Seat } from './room.js';
 
@@ -33,6 +34,8 @@ export interface RelayConfig {
   artifacts: boolean;
   /** Whether it reads a connection's credentials from headers. */
   headers: boolean;
+  /** Whether it can keep a share to people with a signed pass. */
+  passes: boolean;
 }
 
 /**
@@ -49,6 +52,7 @@ export async function relayConfig(relayUrl: string, fetchImpl: typeof fetch = fe
     hours: Number.isInteger(c?.rooms?.shareHours) ? c.rooms.shareHours : null,
     artifacts: Boolean(c?.rooms?.artifacts),
     headers: c?.credentials === 'headers',
+    passes: Number.isInteger(c?.rooms?.passes?.maxSeconds),
   };
 }
 
@@ -58,11 +62,29 @@ export async function keepsShares(relayUrl: string, fetchImpl: typeof fetch = fe
   return !(res.status === 404 && FALLBACK.test(await res.text()));
 }
 
-/** `creator`: the SHA-256 of the member secret, which alone can then change or close the share. */
-export async function createShareRoom(relayUrl: string, { creator, hours }: { creator: string; hours: number }, fetchImpl: typeof fetch = fetch): Promise<{ room: string; token: string; expiresAt: number }> {
-  const res = await ask(relayUrl, '/rooms', post({ creator, visibility: 'public', kind: 'share', hours }), fetchImpl);
+interface MadeRoom {
+  room: string;
+  token: string;
+  expiresAt: number;
+}
+/**
+ * Makes a share's room. `member`: its secret, which alone can then change or
+ * close the share; the relay gets its hash. `passes`: only people with a
+ * signed pass open it. `ownerKey`: the key its owner's passes are signed with.
+ *
+ * An older relay leaves out what it doesn't know and makes an open room, so a
+ * room that wasn't confirmed as asked for is closed again, and this throws.
+ */
+export async function createShareRoom(relayUrl: string, { member, hours, passes = false, ownerKey }: { member: string; hours: number; passes?: boolean; ownerKey?: string }, fetchImpl: typeof fetch = fetch): Promise<MadeRoom> {
+  const creator = createHash('sha256').update(member).digest('base64url');
+  const res = await ask(relayUrl, '/rooms', post({ creator, visibility: 'public', kind: 'share', hours, ...(passes && { passes: true }), ...(ownerKey && { ownerKey }) }), fetchImpl);
   if (!res.ok) throw new Error(`the relay refused it: ${(await res.text()).slice(0, 200) || res.status}`);
-  return (await res.json()) as { room: string; token: string; expiresAt: number };
+  const made = (await res.json()) as MadeRoom & { passes?: unknown; ownerKey?: unknown };
+  if ((passes && made.passes !== true) || (ownerKey && made.ownerKey !== ownerKey)) {
+    await closeRoom({ relayUrl, room: made.room, member }, fetchImpl).catch(() => null);
+    throw new Error(passes ? "The relay didn't confirm that only the people you choose can open it." : "The relay didn't confirm the share's owner.");
+  }
+  return { room: made.room, token: made.token, expiresAt: made.expiresAt };
 }
 
 type Member = Pick<Seat, 'relayUrl' | 'room' | 'member'>;
