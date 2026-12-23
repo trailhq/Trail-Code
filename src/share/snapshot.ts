@@ -16,7 +16,7 @@
 import path from 'node:path';
 import { publishAnswer, publishCall, publishTitle, type Publish, type PublishCall } from './artifact-publish.js';
 import { blank } from './clean.js';
-import { asIn, names, rulesOf, shortener } from './paths.js';
+import { asIn, fullPath, names, rulesOf, shortener } from './paths.js';
 import { driveOf, unwrapPluginPrompt } from './visitor-turn.js';
 
 /** One thing on the page. The shapes are the page's: a new kind needs it to know it. */
@@ -288,7 +288,7 @@ function outsideOf(entries: Entry[], inputs: Map<Entry, any>, repoDir: string | 
   if (!repoDir) return [];
   const rules = rulesOf(repoDir);
   const windows = rules === path.win32;
-  const root = rules.resolve(repoDir);
+  const root = fullPath(repoDir);
   const isOutside = (p: string) => {
     if (p.startsWith('~') && !home) return true;
     const rel = rules.relative(root, rules.resolve(p.startsWith('~') ? rules.join(home!, p.slice(1)) : asIn(root, p)));
