@@ -120,8 +120,8 @@ function sayJoined(room: Room | null, answer: string, { cwd, env }: { cwd: strin
   say(`✓ You're in ${roomWords(room)}${room ? `, as ${room.name}` : ""}.`);
   if (/sign in with GitHub/.test(answer)) say(`  It asks for your GitHub sign-in first: open Claude Code in this folder (${where}) and type /trail:verify.`);
   // Where a new terminal opens, and seldom where the work is: the pane offers the room from any folder.
-  else if (cwd === (env.HOME || homedir())) say("  Next, open Claude Code in the project you work on, type /house, and press Open beside this room. Your agents can then ask each other questions.");
-  else say(`  Next, open Claude Code in this folder (${where}). Your agents can now ask each other questions; /house shows the room.`);
+  else if (cwd === (env.HOME || homedir())) say("  Next, open Claude Code in the project you work on, type /inbox, and press Open beside this room. Your agents can then ask each other questions.");
+  else say(`  Next, open Claude Code in this folder (${where}). Your agents can now ask each other questions; /inbox shows the room.`);
   if (/couldn't reach the relay/.test(answer)) say("  Trail's server can't be reached just now: the room connects by itself once it can.");
   say("  Already have Claude Code open there? Type /reload-plugins in it first (in the desktop app, open a new session).");
 }

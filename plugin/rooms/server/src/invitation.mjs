@@ -2,14 +2,14 @@
 // room's one-time code, or the full invite.
 
 import { createHash, randomBytes } from "node:crypto";
-import { agentName, installText, inviteReply, inviteText, plainClient, PLACEHOLDER_NAME, startedReply } from "./agent.mjs";
+import { agentName, inviteReply, inviteText, plainClient, startedReply } from "./agent.mjs";
 import { BUILT_IN_RELAY } from "./relays.mjs";
 import { cleanLabel, encodeInvite, githubRemoteRepo, relayPrefix } from "./invite.mjs";
 import { uploadCode } from "./relay-client.mjs";
 import { codeLookup, newCode, sealInvite } from "./codes.mjs";
 import { adoptRepoCode, adoptRepoToken } from "./rooms.mjs";
 import { originUrl } from "./repo.mjs";
-import { repository, server, store, resolvePublished, standingCodeRun, setStandingCodeRun } from "./context.mjs";
+import { server, store, resolvePublished, standingCodeRun, setStandingCodeRun } from "./context.mjs";
 import { connect, connected, roomVisibility } from "./connection.mjs";
 
 // Where the seat is, sealed into each code for the site's /join page: the
@@ -114,9 +114,8 @@ export async function invitation({ youreIn } = {}) {
     // It says whose sessions will talk: the agent it is sent from.
     const agent = agentName(plainClient(server.server.getClientVersion()));
     const message = inviteText(null, { code, house: cleanLabel(room.label ?? ""), agent });
-    // The npx join installs Coffeehouse itself, so no install command goes with it.
     if (youreIn) return startedReply(youreIn, message, { isPrivate });
-    return inviteReply("Here is the invite for a teammate.", installText(repository()), message, caveat);
+    return inviteReply("Here is the invite for a teammate.", message, caveat);
   }
   if (isPrivate) {
     const why = got.notYet ? "the relay hasn't let this session in yet; try again in a moment" : got.failed;
@@ -127,6 +126,5 @@ export async function invitation({ youreIn } = {}) {
     : got.notYet
       ? "The relay hasn't let this session in yet, so here is the full invite; /trail:invite gives a short code once it has."
       : `A short code couldn't be made (${got.failed}), so here is the full invite.`;
-  const invite = encodeInvite({ ...room });
-  return inviteReply(why, installText(repository()), `/trail:join ${invite} ${PLACEHOLDER_NAME}`, caveat);
+  return inviteReply(why, inviteText(encodeInvite({ ...room })), caveat);
 }

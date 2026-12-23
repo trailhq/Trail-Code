@@ -64,23 +64,6 @@ test("a full invite goes in the same command as a code, and names Trail, not Cof
   }
 });
 
-test("the install message gives Claude Code's two commands and says to reload, not restart, from the package's own repository", async () => {
-  const { installText } = await import("../src/agent.mjs");
-  const text = installText("https://github.com/acme/coffeehouse.git");
-  const lines = text.split("\n");
-  assert.ok(lines.includes("claude plugin marketplace add acme/coffeehouse && claude plugin install coffeehouse@coffeehouse"), "one line to paste in a terminal: " + text);
-  assert.match(text, /terminal/);
-  assert.match(text, /\/reload-plugins/);
-  assert.doesNotMatch(text, /restart Claude Code/);
-  const plain = installText(null);
-  assert.doesNotMatch(plain, /claude plugin|acme/);
-  assert.match(plain, /Claude Code/);
-  assert.match(plain, /\/reload-plugins/);
-  for (const t of [text, plain, installText("https://gitlab.example.com/acme/coffeehouse")]) assert.doesNotMatch(t, /coding agent|another agent/i, "the install steps name Claude Code, not agents in general");
-  assert.doesNotMatch(installText("https://gitlab.example.com/acme/coffeehouse"), /plugin marketplace/, "only a GitHub repository makes a marketplace command");
-  assert.doesNotMatch(installText("javascript:alert(1)"), /javascript:/);
-});
-
 test("the server takes its version from its own package", () => {
   const version = packageVersion(serverRoot);
   assert.match(version, /^\d+\.\d+\.\d+$/);
@@ -236,20 +219,15 @@ test("inviteText with a code shows the code and no up1", () => {
 test("inviteReply is short enough to scan: the join command sent whole, one caveat, and the same for a full invite", async () => {
   const { inviteReply, isWholeInvite } = await import("../src/agent.mjs");
   const message = inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" });
-  const reply = inviteReply("Coffeehouse started.", "", message);
+  const reply = inviteReply("Coffeehouse started.", message);
   const [lead, blank, ...shown] = reply.split("\n");
   assert.match(lead, /^Coffeehouse started\. Show the user only what is below/);
   assert.equal(blank, "");
   // The npx join installs Trail itself, so it goes whole, with no install
   // command beside it.
   assert.deepEqual(shown, ["```text", ...message.split("\n"), "```", "Send it by DM: anyone with it can read the coffeehouse."]);
-  assert.match(inviteReply("x", "", message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
-  // A relay without short codes: the full invite, which invitation() gives as
-  // a /trail:join line, goes in the same command, for a teammate without Trail.
-  const long = inviteReply("x", "", "/trail:join up1.abc Your Name").split("\n").slice(3, -2);
-  assert.deepEqual(long, inviteText("up1.abc").split("\n"));
-  assert.equal(long.at(-1), "npx @trailhq/trail-code join up1.abc");
-  assert.equal(isWholeInvite(long.join("\n")), true);
+  assert.match(inviteReply("x", message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
+  assert.equal(isWholeInvite(inviteText("up1.abc")), true, "a full invite, from a relay without short codes, is the same command");
   // Invites sent before rooms came to Trail are still whole ones.
   for (const old of ["npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F", "https://coffeehouse.trailhq.com/join#K7QM-4XPA-9RTW-HD3F"]) assert.equal(isWholeInvite(old), true, old);
 });
@@ -410,16 +388,15 @@ test("an invite is the npx join, sent whole; on a team's own relay its code name
   // what the room pane's Copy invite copies (plugin/tests/room.test.tsx).
   const text = inviteText(null, { code });
   assert.doesNotMatch(text, /coding agent|another agent/i);
-  const { inviteReply, installText } = await import("../src/agent.mjs");
-  const install = installText("https://github.com/trailhq/coffeehouse");
+  const { inviteReply } = await import("../src/agent.mjs");
   const blocks = (reply) => [...reply.matchAll(/```text\n([\s\S]*?)\n```/g)].map((m) => m[1]);
-  assert.deepEqual(blocks(inviteReply("x", install, text)), [text]);
+  assert.deepEqual(blocks(inviteReply("x", text)), [text]);
   // The room pane's tests (plugin/tests/room.test.tsx, NPX_INVITE and
   // npxSaid) copy these two strings, since they can't import this code.
   // Change them there too.
   assert.equal(text, "Join my Trail room so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F");
   assert.equal(
-    inviteReply("Here is the invite for a teammate.", install, text),
+    inviteReply("Here is the invite for a teammate.", text),
     "Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n```text\n" + text + "\n```\nSend it by DM: anyone with it can read the coffeehouse.",
   );
 });

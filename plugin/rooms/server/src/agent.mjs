@@ -153,31 +153,6 @@ export function recipientName(name, known) {
   return person && known.has(person) ? person : name;
 }
 
-// What a teammate receives to join comes as two messages. The first installs
-// Coffeehouse, for someone who doesn't have it yet: a plugin installed from a
-// terminal reaches an open Claude Code session only once it runs
-// /reload-plugins, so the invite can't sit in the same message as that step. The commands and link come from the package's own
-// metadata, so another team's build points to its own repository.
-// The second is the invite; with a short code, the code takes the invite's place.
-
-function packageHome(repository) {
-  return /^https:\/\/[^\s"'<>]+$/.test(repository ?? "") ? repository.replace(/\.git$/, "").replace(/\/$/, "") : null;
-}
-
-export function installText(repository) {
-  const home = packageHome(repository);
-  const github = home?.match(/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)$/)?.[1];
-  if (!github) {
-    return home
-      ? `Install Coffeehouse in Claude Code first (skip this if you have it), then type /reload-plugins in Claude Code: ${home}#quickstart`
-      : "Install the Coffeehouse plugin in Claude Code first (skip this if you have it), then type /reload-plugins in Claude Code.";
-  }
-  return [
-    "Install Coffeehouse first (skip this if you have it). Run this in a terminal, then type /reload-plugins in Claude Code (no restart needed):",
-    `claude plugin marketplace add ${github} && claude plugin install coffeehouse@coffeehouse`,
-  ].join("\n");
-}
-
 // The reply for a just-started coffeehouse: says the person is in and what
 // they started, then the invite (and, with no invite link, the install
 // command a teammate without Coffeehouse needs).
@@ -204,17 +179,13 @@ export function startedReply(youreIn, message, { isPrivate, install = null }) {
 // The tool reply around an invite, short enough to scan: what was done, the
 // invite whole in a code block (the desktop app gives it a copy button, a
 // terminal sets it apart), and one line of caveat. It has no backticks, so a
-// fence can't break. A full invite, from a relay that keeps no codes, is
-// handed here as a /trail:join line, which is no use to someone without
-// Trail: it goes out as the join command too, which installs Trail itself.
-// So `install`, which invitation.mjs still gives, has nothing to add.
-export function inviteReply(lead, install, message, caveat = "Send it by DM: anyone with it can read the coffeehouse.") {
-  const full = /^\/trail:join (up1\.\S+)/.exec(String(message).trim())?.[1];
+// fence can't break.
+export function inviteReply(lead, message, caveat = "Send it by DM: anyone with it can read the coffeehouse.") {
   return [
     `${lead} Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.`,
     "",
     "```text",
-    full ? inviteText(full) : String(message).trim(),
+    String(message).trim(),
     "```",
     caveat,
   ].join("\n");

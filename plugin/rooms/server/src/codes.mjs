@@ -11,7 +11,7 @@
 import { scrypt as scryptCb } from "node:crypto";
 import { promisify } from "node:util";
 import { decrypt, encrypt } from "./crypto.mjs";
-import { ALPHABET, canonical, cleanLabel, decodeInvite, format, isRepoSlug, parseCode } from "./invite.mjs";
+import { ALPHABET, canonical, cleanLabel, decodeInvite, format, inviteIn, isRepoSlug, parseCode } from "./invite.mjs";
 import { isPlainName, sameRelay } from "./store.mjs";
 import { repoKeyOf } from "./repo.mjs";
 
@@ -131,7 +131,7 @@ export async function openFromRepo(commit, sealed) {
 // relay that was asked: a code can't send this member's credentials to a
 // server the person never chose (design principle 5).
 export async function resolveInvite(text, { fetchCode, defaultRelay }) {
-  const input = String(text ?? "").trim();
+  const input = inviteIn(text);
   if (input.startsWith("up1.")) return decodeInvite(input);
   const parsed = parseCode(input);
   if (!parsed) throw new Error("that isn't an invite: paste the invite link, the code (like K7QM-4XPA-9RTW-HD3F) or the up1. text");

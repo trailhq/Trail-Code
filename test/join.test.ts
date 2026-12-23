@@ -144,7 +144,7 @@ test("where a new terminal opens, the home folder, it says how to reach the room
   await c.run(CODE, { name: "Asha" });
   // The name they go by here is the one used, so nothing is asked.
   const { said } = await c.run(CODE, {}, { cwd: c.home });
-  assert.match(said, /as Asha\.\n  Next, open Claude Code in the project you work on, type \/house, and press Open/);
+  assert.match(said, /as Asha\.\n  Next, open Claude Code in the project you work on, type \/inbox, and press Open/);
 });
 
 test("a code for a shared session connects to it", async () => {

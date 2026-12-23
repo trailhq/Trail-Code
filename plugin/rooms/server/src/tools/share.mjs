@@ -176,7 +176,7 @@ export function registerShare(tool) {
         const uploaded = await uploadCode(room, { lookup: await codeLookup(code), sealed: await sealInvite(code, invite, { by: name, house: topic, snapshotKey: sealed.key, expiresAt }) });
         if (uploaded !== "ok") throw new Error(`the relay didn't keep its code (${uploaded})`);
         link = shareLink({ code, relayUrl, builtIn: BUILT_IN_RELAY });
-        joinCommand = `npx -y @trailhq/coffeehouse@latest join ${relayPrefix(relayUrl, BUILT_IN_RELAY)}${code}`;
+        joinCommand = `npx -y @trailhq/trail-code@latest join ${relayPrefix(relayUrl, BUILT_IN_RELAY)}${code}`;
       } catch (err) {
         dropHouse(houseKey(room));
         return undo(`Couldn't open the shared session's coffeehouse (${err.message}).`);
