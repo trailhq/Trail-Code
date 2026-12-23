@@ -137,7 +137,7 @@ test('the map server knows a visitor\'s turn by the Claude Code it runs under, a
 
 test('a trail command that saves or changes something is refused in a visitor\'s turn, and reading is not', () => {
   const { dir, env, home } = shop();
-  const trail = (args: string[], input = '') => spawnSync(process.execPath, ['--import', fileURLToPath(import.meta.resolve('tsx')), fileURLToPath(new URL('../src/cli.ts', import.meta.url)), ...args], { cwd: dir, env, input, encoding: 'utf8' });
+  const trail = (args: string[], input = '') => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), fileURLToPath(new URL('../src/cli.ts', import.meta.url)), ...args], { cwd: dir, env, input, encoding: 'utf8' });
   startTurn(home, 's1', driveLine(said('save it')), 'default');
   writeFileSync(join(dir, 'a.ts'), 'export function ship() { return 1; }\n');
   const files = () => readdirSync(join(dir, '.trail', 'learnings')).length;
