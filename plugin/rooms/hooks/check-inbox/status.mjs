@@ -118,7 +118,7 @@ function feedFor(now = Date.now()) {
     const since = (t) => ({ ago: ago(Math.max(0, now - t)), minutes: Math.max(0, Math.round((now - t) / 60000)) });
     return {
       feed: {
-        sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}), file: path.join(homeDir(), FEED_DIR, `${s.id}.json`) })),
+        sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}), file: s.file ?? path.join(homeDir(), FEED_DIR, `${s.id}.json`) })),
         todos: f.todos,
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
       },

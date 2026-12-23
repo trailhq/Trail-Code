@@ -30,6 +30,7 @@ import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseD
 import { INVITE_HOURS, contextOf } from './house-model'
 import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
+import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenAgent, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
@@ -1156,14 +1157,20 @@ async function sendErrands($: EngineInterface): Promise<void> {
   })
   if (!out.length) return
   const to = listOf(out[0]!)
-  if (direct && to?.db && (await boardAllowed($, to))) {
+  const board = direct && to?.db && (await boardAllowed($, to)) ? to.db : null
+  if (to && (to.own || board)) {
     const said: Saved[] = []
     for (const e of out) {
       const t = seen?.feed?.todos.find(x => x.key === (e.key ?? '').replace(/^td:/, ''))
-      said.push(await saveToBoard($, to.db, e, { num: t?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (e.addedAt ? true : undefined) }).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
+      const which = { num: t?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (e.addedAt ? true : undefined) }
+      said.push(await (board ? saveToBoard($, board, e, which) : saveToLocal($, e, which)).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
     }
     await settle($, said)
-    if (!(await read($, errands)).some(waits)) await readBoard($, to)
+    if (to.own) {
+      // Read back at once: what is on the list now needs no row of the pane's own.
+      await poll($).catch(() => undefined)
+      await dropErrands($, e => Boolean(e.saved) && said.some(x => x.ok && sameErrand(x.e, e)))
+    } else if (!(await read($, errands)).some(waits)) await readBoard($, to)
     return void (await sendErrands($))
   }
   const one = out.length === 1
@@ -2390,10 +2397,11 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   await update($, lastDone, () => null)
   await update($, originals, () => [])
   await poll($)
-  // It opens on Todos where the person has a list; with none there is nothing
-  // on that tab, so it stays on its first screen, as in a shared session.
+  // It opens on Todos where the person has a list; with nothing on their own
+  // one there is nothing on that tab, so it stays on its first screen, as in a
+  // shared session.
   const at = await read($, view)
-  if (!joined && at?.kind === 'room' && at.feed?.sources.length) {
+  if (!joined && at?.kind === 'room' && at.feed?.sources.some(s => !s.own || s.todos > 0)) {
     await update($, roomOpen, () => false)
     await update($, nav, () => [HOME, { kind: 'todos' }])
   }

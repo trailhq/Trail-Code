@@ -581,10 +581,11 @@ const SLOW_MS = 15_000
 const slow = (e: Errand, now: number) => !e.saved && now - e.at > SLOW_MS
 
 // The source a change is for: its todo's own, or where a new one goes, the
-// feed's first list.
+// feed's first list, and Trail's own only where there is no other.
 export function sourceOf(feed: Feed | null, e: { key?: string }): FeedSource | undefined {
   const id = (e.key ?? '').replace(/^td:/, '')
-  return feed?.sources.find(s => id.startsWith(`${s.id}:`)) ?? feed?.sources.find(s => s.todos > 0) ?? feed?.sources.find(s => s.list)
+  const others = feed?.sources.filter(s => !s.own)
+  return feed?.sources.find(s => id.startsWith(`${s.id}:`)) ?? others?.find(s => s.todos > 0) ?? others?.find(s => s.list) ?? feed?.sources.find(s => s.own)
 }
 
 // Those still ahead of the feed: one saved before its source was last
@@ -1251,9 +1252,10 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const has = (part: TodoPart) => open && (d.todoParts ?? []).includes(`${part}|${t.key}`)
     const review = v.ask && !v.did
     const plainReview = isReviewOf(t.title, t.link)
-    const move = t.mine && (t.status !== 'doing' || sourceOf(feed ?? null, t)?.db) ? { move: moveOf(c, t, 'doing') } : {}
+    const from = sourceOf(feed ?? null, t)
+    const move = t.mine && (t.status !== 'doing' || from?.db || from?.own) ? { move: moveOf(c, t, 'doing') } : {}
     const key = review ? workKey(v.ask!) : hiddenTodo(t)
-    const work = review ? { ...workOn(c, v.ask!), ...move } : { key, title: t.title, text: feedPrompt(t, true, plainReview && !v.did), ...(plainReview ? { review: true as const } : {}), ...move }
+    const work = review ? { ...workOn(c, v.ask!), ...move } : { key, title: t.title, text: feedPrompt(from?.own ? { ...t, source: `the todo list Trail keeps in ${from.file ?? '~/.trail/rooms/todos.json'}` } : t, true, plainReview && !v.did), ...(plainReview ? { review: true as const } : {}), ...move }
     const goTo = agents.find(a => a.open && (!a.past || a.state === 'idle')) ?? (v.now ? agents.find(a => a.open) : undefined)
     if (v.did?.url) acts.unshift(action(`${k}-github`, `Open in GitHub: the review of “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(v.did!.url!)))
     else if (v.now?.take && v.now.step !== 'reviewing' && t.link) acts.unshift(action(`${k}-github`, `Open in GitHub: “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(t.link!)))
@@ -1336,23 +1338,26 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const groups: TodoGroup[] = (['review', 'doing', 'todo', 'waiting'] as const)
     .map(g => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))
     .filter(g => g.rows.length > 0)
-  const names = (feed?.sources ?? []).map(s => `${s.name}, ${s.ago}${s.decisionsAgo ? ` (what it says waits on you, ${s.decisionsAgo})` : ''}`)
+  const names = (feed?.sources ?? []).map(s => s.own ? `${s.name}, kept on this computer` : `${s.name}, ${s.ago}${s.decisionsAgo ? ` (what it says waits on you, ${s.decisionsAgo})` : ''}`)
   // Read again with one press: only the todos kept on a board the person said
   // yes to. Nothing else in the feed is asked for again.
   const live = (feed?.sources ?? []).filter(s => s.db && d.boardsOk?.[boardKey(s.db)] === true)
   const reads = live.map(s => ({ s, r: d.boardReads?.[boardKey(s.db!)] }))
   const broken = reads.find(x => x.r?.failed)
   const board = boardOf(c)
+  // Only Trail's own list, and what went wrong with its file.
+  const own = feed?.sources.find(s => s.own)
+  const alone = own && !feed!.sources.some(s => s.list && !s.own)
   return {
     create: board ? action('todo-new', `New todo in ${board}`, 'New todo', undefined, act.toggleNewTodo) : null,
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
-    empty: groups.length ? null : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything your feed lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Todos come from your own tools: anything that writes a list into Coffeehouse’s feed folder (see the guide).' },
+    empty: groups.length ? null : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything your feed lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Todos come from your own tools: anything that writes a list into Coffeehouse’s feed folder (see the guide).' },
     sources: names.length ? `From ${names.join(' · ')}` : '',
-    refresh: live.length ? {
-      act: action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos),
+    refresh: live.length || own?.problem ? {
+      act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,
       reading: reads.some(x => x.r?.reading),
-      failed: broken ? `Couldn’t read ${broken.s.name}: ${broken.r!.failed}. These are its todos as of ${broken.s.ago}.` : null,
+      failed: broken ? `Couldn’t read ${broken.s.name}: ${broken.r!.failed}. These are its todos as of ${broken.s.ago}.` : own?.problem ?? null,
     } : null,
     ...boardsOf(c, act),
   }
