@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
+  Claude Code, with a question or without (`--yes`, `--agents auto`,
+  `--pair`, `--connect`), it now adds Trail's plugin too: a pane beside the
+  chat with your todos and decisions, rooms with teammates, and sharing a
+  session as a link. It is for all your projects, and init ends with how to
+  see it. `claude plugin uninstall trail@trail-code` takes it out, and init
+  doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
+  lists it. Already on Trail? `trail upgrade` adds it from this version on;
+  until then, run `trail init` once.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

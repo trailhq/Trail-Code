@@ -8,7 +8,7 @@ Trail-Code gives coding agents a map of a codebase (every symbol, its span, and 
 npm install
 npm run build                                   # tsc, the viewer, vendored grammars
 npm test                                        # every test/*.test.ts, via scripts/run-tests.mjs
-node --import tsx --test test/<name>.test.ts    # one test file
+CI=1 node --import tsx --test test/<name>.test.ts    # one test file; CI=1 keeps init from running your own claude
 npm run cli -- <command>                        # run the CLI from source, e.g. build --deep .
 ```
 
