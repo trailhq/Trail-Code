@@ -12,6 +12,7 @@ import { runHook } from "../src/share/hook.js";
 import { saveShare, shareOf } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { linkSession } from "../src/share/turns.js";
+import type { Item } from "../plugin/hooks/asks.js";
 
 export const pluginDir = fileURLToPath(new URL("../plugin", import.meta.url));
 export const ROOM = "abc123".padEnd(24, "0");
@@ -19,13 +20,13 @@ export const SESSION = "s-anay";
 const PID = 4242;
 
 const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")), "register.mjs");
-buildSync({ entryPoints: [path.join(pluginDir, "hooks", "register.ts")], bundle: true, format: "esm", outfile: built, external: ["claude-code"], tsconfigRaw: "{}", jsxFactory: "h" });
-/** What the plugin draws, as plain data. */
-export interface Drawn { type: string; props: any; children: (Drawn | string)[] }
-(globalThis as any).h = (type: string, props: any, ...children: any[]): Drawn => ({ type, props: props ?? {}, children: children.flat(9).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (typeof c === "object" ? c : String(c))) });
-export const wordsOf = (d: Drawn | string): string => (typeof d === "string" ? d : [d.props.label ?? "", ...d.children.map(wordsOf)].filter(Boolean).join("\n"));
-export const buttonsOf = (d: Drawn | string): Drawn[] => (typeof d === "string" ? [] : [...(d.type === "Button" ? [d] : []), ...d.children.flatMap(buttonsOf)]);
-const { register } = await import(pathToFileURL(built).href);
+// What the rooms take from Claude Code's own module. They stand aside here
+// (`beside` below), and have their tests in plugin/rooms/tests.
+const engine = path.join(path.dirname(built), "claude-code.mjs");
+fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
+buildSync({ stdin: { contents: "export { register } from './register'; export { dismiss, lookAgain, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+(globalThis as any).h = () => null;
+const { register, dismiss, lookAgain, waiting } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
@@ -69,6 +70,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       run: async (argv: string[], init: any) => {
         if (argv[0] === "open") return cc.opened.push(argv), { exitCode: 0, stdout: "", stderr: "" };
         const call = argv.at(-1)!;
+        if (argv.some((a) => a.includes("/rooms/"))) return { exitCode: 0, stdout: call === "beside" ? '{"beside":true}' : "{}", stderr: "" };
         cc.scripts.push(call);
         cc.onScript(call);
         if (cc.broken.has(call) || cc.broken.has("*")) return { exitCode: 1, stdout: "", stderr: "broken" };
@@ -138,9 +140,13 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** The visitor's prompt the plugin submitted, as Claude Code starts it. */
     visitorTurn: () => api.prompt(cc.submitted.shift()!, { kind: "plugin", name: "trail" }),
     end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
-    /** The pane, or the line above the prompt; null when the plugin draws none. */
-    draw: (component: "Pane" | "AbovePrompt" = "Pane"): Promise<Drawn | null> =>
-      raise("ui.render", { component, surface: surfaces[0], ...(component === "Pane" && { requestId: "trail" }), props: { hasSurvey: false, placement: "side", isFocused: true } }, () => null),
+    /** What waits on the person, as the pane is given it (plugin/rooms/hooks/house.tsx draws it), read again now. */
+    async inbox(): Promise<Item[]> {
+      await lookAgain($);
+      return waiting();
+    },
+    /** Puts a question away, as the pane's Hide does. */
+    dismiss: (i: Item) => dismiss($, i.dismiss),
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };

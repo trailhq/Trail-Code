@@ -60,7 +60,7 @@
     "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs && node scripts/build-plugin.mjs && node scripts/build-rooms.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "cli": "tsx src/cli.ts",
-    "join": "coffeehouse join",
+    "join": "node plugin/rooms/scripts/join.mjs",
     "test": "node scripts/run-tests.mjs",
     "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs && node scripts/build-plugin.mjs && node scripts/contributor-nudge.mjs",
     "prepublishOnly": "npm run build",
@@ -84,7 +84,6 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.3",
-    "@trailhq/coffeehouse": "^0.1.69",
     "@types/d3-force": "^3.0.10",
     "@types/node": "^26.1.0",
     "@types/ws": "^8.18.2",

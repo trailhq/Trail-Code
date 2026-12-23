@@ -12,7 +12,7 @@
 
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
-import { dismiss, waiting } from '../../hooks/inbox'
+import { dismiss, lookAgain, waiting } from '../../hooks/inbox'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -2414,6 +2414,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   await startOver($)
   await update($, lastDone, () => null)
   await update($, originals, () => [])
+  await lookAgain($)
   await poll($)
   // It opens on Todos, where a new person has a list of their own to start; a
   // shared session just joined opens on its first screen.

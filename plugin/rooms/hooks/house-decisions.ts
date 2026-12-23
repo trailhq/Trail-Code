@@ -493,6 +493,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
       asks,
     ].filter((x): x is string => Boolean(x)),
     draft: null,
+    // Asking a teammate about it goes here, once it is built: nothing here does yet.
     options: [],
     own: null,
     goesTo: null,

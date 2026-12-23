@@ -14,8 +14,8 @@ const plugin = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", 
 const read = (...parts) => fs.readFileSync(path.join(plugin, ...parts), "utf8");
 
 // What each one says about sending: the send tool's description, the
-// skill's "Before anything is sent", and the note agents without commands get
-// at session start.
+// skill's "Before anything is sent", and the note agents without commands get at
+// session start.
 function sendRules() {
   const server = read("server", "src", "tools", "messages.mjs");
   const skill = read("..", "skills", "coffeehouse", "SKILL.md");

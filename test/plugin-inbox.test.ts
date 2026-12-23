@@ -7,10 +7,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askedAtEnd, askedByCall, askedInBox, resumeCommand } from "../plugin/hooks/asks.js";
+import { askedAtEnd, askedByCall, askedInBox, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { webWords } from "../plugin/hooks/visitor.js";
 import { ownerAsked } from "../src/share/web-owner.js";
-import { buttonsOf, claudeCode, wordsOf } from "./plugin-engine.js";
+import { claudeCode } from "./plugin-engine.js";
 
 const CHAT = { CLAUDE_CODE_HOST_SESSION_ID: "local_abc-1" };
 const kept = (root: string, id: string) => {
@@ -22,19 +22,9 @@ const age = (root: string, id: string, ms: number) => {
   const k = kept(root, id);
   fs.writeFileSync(path.join(root, "inbox", `${id}.json`), JSON.stringify({ ...k, seenAt: k.seenAt - ms, asked: k.asked.map((a: any) => ({ ...a, at: a.at - ms })) }));
 };
-const press = async (cc: any, label: RegExp) => {
-  const b = buttonsOf((await cc.draw())!).find((x) => label.test(x.props.label));
-  assert.ok(b, `a button like ${label}`);
-  await b.props.onPress({ surface: "desktop" });
-  await settled();
-};
-/** What a press started has run. */
-const settled = () => new Promise((r) => setTimeout(r, 20));
-/** The words of Decisions with the one like `title` open. */
-const opened = async (cc: any, title: RegExp) => {
-  await press(cc, title);
-  return wordsOf((await cc.draw())!);
-};
+/** The words the pane gives of each: who asks in a shared session, and what. */
+const asks = (items: Item[]) => items.map((i) => (i.share ? `${i.share.from}: ${i.ask}` : i.ask));
+const only = (items: Item[]): Item => (assert.equal(items.length, 1), items[0]!);
 // The stand-in has one plugin a process, so the session that asks is played
 // first and the one that looks after it, over the same folder.
 async function asker(answer: string, more: any = {}) {
@@ -75,15 +65,11 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(resumeCommand("~/work/my app", "s1"), "cd '~/work/my app' && claude --resume s1");
 });
 
-test("another session's inbox shows the question, what the person had asked for, and opens its chat", async () => {
+test("another session's inbox has the question, what the person had asked for, and its chat", async () => {
   const a = await asker("I moved the entries. Should the old ones go?");
   const cc = await looker(a.root);
-  assert.match(wordsOf((await cc.draw())!), /Decisions, 1/);
-  const words = await opened(cc, /Should the old ones go\?/);
-  assert.match(words, /I moved the entries\./);
-  assert.match(words, /You last wrote there: “tidy the release notes”/);
-  await press(cc, /Open the session/);
-  assert.deepEqual(cc.opened, [["open", "claude://code/continue?session=local_abc-1"]]);
+  const it = only(await cc.inbox());
+  assert.deepEqual([it.ask, it.detail, it.you, it.chat, it.here], ["Should the old ones go?", "I moved the entries.", "tidy the release notes", "local_abc-1", false]);
 });
 
 test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
@@ -91,8 +77,8 @@ test("a later turn that isn't the person's leaves the question as it was, and th
   await a.prompt("a teammate wrote", { kind: "plugin", name: "coffeehouse" });
   await a.end("I couldn't read that message.");
   await a.tick();
-  assert.equal(kept(a.root, "s-asks").asked[0].ask, "Should I draft the message?");
-  assert.match(wordsOf((await a.draw("AbovePrompt"))!), /Still waiting on you:\nShould I draft the message\?/);
+  const [q] = kept(a.root, "s-asks").asked;
+  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true], "the line above the prompt shows it again");
 });
 
 test("the person's next prompt settles it", async () => {
@@ -132,26 +118,24 @@ test("a permission of a session that is gone isn't shown; its question still is,
   fs.writeFileSync(file, JSON.stringify({ ...kept(a.root, "s-asks"), blocked: { id: "b1", kind: "permission", ask: "Publish the package", at: Date.now() } }));
   age(a.root, "s-asks", 5 * 60_000);
   const cc = await looker(a.root);
-  assert.doesNotMatch(wordsOf((await cc.draw())!), /Publish the package/);
-  await press(cc, /Should the old ones go\?/);
-  await press(cc, /Copy the command/);
-  assert.match(cc.copied[0]!, /claude --resume s-asks$/);
+  const it = only(await cc.inbox());
+  assert.deepEqual([it.ask, it.open, it.chat], ["Should the old ones go?", false, undefined]);
+  assert.match(resumeCommand(it.folder!, it.session), /claude --resume s-asks$/);
 });
 
 test("a question put away from another session's inbox stays away", async () => {
   const a = await asker("Should the old ones go?");
   const cc = await looker(a.root);
-  await press(cc, /Should the old ones go\?/);
-  await press(cc, /^Hide/);
+  await cc.dismiss(only(await cc.inbox()));
   assert.equal(kept(a.root, "s-asks"), null);
-  assert.match(wordsOf((await cc.draw())!), /Nothing is waiting on you/);
+  assert.deepEqual(await cc.inbox(), []);
 });
 
 test("questions nobody came back to in three days are let go", async () => {
   const a = await asker("Should the old ones go?");
   age(a.root, "s-asks", 4 * 24 * 60 * 60_000);
   const cc = await looker(a.root);
-  assert.match(wordsOf((await cc.draw())!), /Nothing is waiting on you/);
+  assert.deepEqual(await cc.inbox(), []);
   assert.equal(kept(a.root, "s-asks"), null);
 });
 
@@ -193,18 +177,16 @@ test("a visitor who only wrote asks nothing of the person; one whose turn needs 
   share.says("can you fix the empty string?");
   await cc.tick();
   await cc.visitorTurn();
-  let during = "";
+  let during: Item | undefined;
   cc.answer = async () => {
-    await cc.raise("command.run", { command: "inbox" });
-    during = await opened(cc, /^Bea: can you fix the empty string\?/);
+    during = (await cc.inbox()).find((i) => i.share);
     return "No, only talk";
   };
-  assert.doesNotMatch(wordsOf((await cc.draw())!), /can you fix/);
+  assert.deepEqual(await cc.inbox(), []);
   await cc.call("Edit", { file_path: "a.ts" });
-  assert.match(during, /Bea wants to make changes/);
-  assert.match(during, /Bea · your shared session “the crash”/);
-  await cc.raise("command.run", { command: "inbox" });
-  assert.doesNotMatch(wordsOf((await cc.draw())!), /can you fix/, "answered");
+  assert.deepEqual([during?.share?.from, during?.share?.topic, during?.ask], ["Bea", "the crash", "can you fix the empty string?"]);
+  assert.match(during!.share!.says, /Bea wants to make changes/);
+  assert.deepEqual(await cc.inbox(), [], "answered");
 });
 
 test("a question no turn could answer is the person's, in the visitor's words", async () => {
@@ -214,8 +196,9 @@ test("a question no turn could answer is the person's, in the visitor's words", 
   share.says("when does it ship?");
   const state = path.join(share.record().folder, "state.json");
   fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { 1: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
-  await cc.raise("command.run", { command: "inbox" });
-  assert.match(await opened(cc, /^Bea: when does it ship\?/), /Bea asked this and Claude couldn’t answer it/);
+  const it = only(await cc.inbox());
+  assert.deepEqual(asks([it]), ["Bea: when does it ship?"]);
+  assert.match(it.share!.says, /Bea asked this and Claude couldn’t answer it/);
 });
 
 test("what a visitor's turn ends on is asked of the visitor, not the person", async () => {
@@ -246,9 +229,8 @@ test("a visitor's question in another session opens that session, though it asks
   for (const closed of [false, true]) {
     if (closed) await a.raise("session.end", { reason: "prompt_input_exit", sessionId: "s-asks", resume: { id: "s-asks" } });
     const cc = await looker(a.root);
-    await press(cc, /^Bea: when does it ship\?/);
-    await press(cc, /Open the session/);
-    assert.deepEqual(cc.opened, [["open", "claude://code/continue?session=local_abc-1"]]);
+    const it = only(await cc.inbox());
+    assert.deepEqual([asks([it]), it.chat], [["Bea: when does it ship?"], "local_abc-1"]);
   }
 });
 
@@ -258,11 +240,9 @@ test("someone removed from the share asks nothing of the person any more", async
   await cc.start();
   share.says("when does it ship?");
   unanswered(share.record().folder, 1);
-  await cc.raise("command.run", { command: "inbox" });
-  assert.match(wordsOf((await cc.draw())!), /Bea: when does it ship\?/);
+  assert.deepEqual(asks(await cc.inbox()), ["Bea: when does it ship?"]);
   ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "remove", name: "Bea" });
-  await cc.raise("command.run", { command: "inbox" });
-  assert.match(wordsOf((await cc.draw())!), /Nothing is waiting on you/);
+  assert.deepEqual(await cc.inbox(), []);
 });
 
 test("what the person wrote on the web page is theirs, not a visitor's", async () => {
@@ -271,10 +251,9 @@ test("what the person wrote on the web page is theirs, not a visitor's", async (
   await cc.start();
   share.says("what is left to do?", "Anay", { owner: true });
   unanswered(share.record().folder, 1);
-  await cc.raise("command.run", { command: "inbox" });
-  const words = await opened(cc, /^You: what is left to do\?/);
-  assert.match(words, /You wrote this on the web page/);
-  assert.match(words, /You · your shared session/);
+  const it = only(await cc.inbox());
+  assert.deepEqual(asks([it]), ["You: what is left to do?"]);
+  assert.match(it.share!.says, /You wrote this on the web page/);
 });
 
 test("what the share's web page asks of the person shows while it is up", async () => {
@@ -286,13 +265,13 @@ test("what the share's web page asks of the person shows while it is up", async 
   let during: any = null;
   cc.answer = async () => {
     Date.now = () => real() + 2_000;
-    await cc.raise("command.run", { command: "inbox" });
+    await cc.inbox();
     during = kept(cc.root, cc.id).blocked;
     return "No, only Claude Code";
   };
   try {
     await cc.tick();
-    await cc.raise("command.run", { command: "inbox" });
+    await cc.inbox();
   } finally {
     Date.now = real;
   }
