@@ -7,6 +7,8 @@
 //               new, keep going once so Claude can read it and draft a reply
 //   tool     -> after a tool call, mention messages that arrived since the
 //               last mention, once, so a long turn doesn't miss them
+//   box      -> after the desktop app's next-step box was filled: keep what it
+//               asks the person, for the room pane's Decisions
 //   pretool  -> before a tool call, in an agent the server wakes (Codex):
 //               hold a woken turn to Coffeehouse's own tools
 //   end      -> the session ended (Codex): stop waking it
@@ -176,6 +178,12 @@ if (inLinkTurn(homeDir(), input.session_id)) {
 // turn waits for is still theirs to see.
 if (visitorsTurn()) {
   noteWaitingSession();
+  process.exit(0);
+}
+
+// The desktop app's next-step box, filled: only what it asks is kept.
+if (event === "box") {
+  noteQuestion();
   process.exit(0);
 }
 

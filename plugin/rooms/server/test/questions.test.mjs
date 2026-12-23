@@ -58,10 +58,10 @@ test("the hooks keep it in the desktop app, in a folder in no coffeehouse too, a
   const folder = tmp();
   const hook = (args, input, env = {}) => execFileSync(process.execPath, [HOOK, ...args, "--features=commands,wake"], { env: { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env }, input: JSON.stringify(input) }).toString();
   const box = { session_id: "s1", tool_name: WRAP_UP, tool_input: { ask: "Ship it?", recap: "It is built." } };
-  hook(["tool"], box);
-  hook(["tool"], { ...box, agent_id: "a1" }, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });
+  hook(["box"], box);
+  hook(["box"], { ...box, agent_id: "a1" }, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });
   assert.deepEqual(asks(home), []);
-  hook(["tool"], box, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });
+  hook(["box"], box, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });
   assert.deepEqual(asks(home), ["Ship it?"]);
   hook(["prompt"], { session_id: "s1", prompt: "Yes" }, { CLAUDE_CODE_HOST_SESSION_ID: CHAT });
   assert.deepEqual(asks(home), []);
