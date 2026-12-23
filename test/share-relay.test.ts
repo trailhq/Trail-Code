@@ -5,6 +5,7 @@
  */
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -46,9 +47,30 @@ test("the relay's answers are told apart", async () => {
 
 test("a share's room is made public, of its kind, for its hours", async () => {
   let asked: any;
-  const made = await createShareRoom("https://relay.example", { creator: "hash", hours: 3 }, async (url, init) => ((asked = [String(url), JSON.parse(String(init!.body))]), Response.json({ room: "r", token: "t", expiresAt: 5 })));
-  assert.deepEqual(asked, ["https://relay.example/rooms", { creator: "hash", visibility: "public", kind: "share", hours: 3 }]);
+  const made = await createShareRoom("https://relay.example", { member: "secret", hours: 3 }, async (url, init) => ((asked = [String(url), JSON.parse(String(init!.body))]), Response.json({ room: "r", token: "t", expiresAt: 5 })));
+  assert.deepEqual(asked, ["https://relay.example/rooms", { creator: createHash("sha256").update("secret").digest("base64url"), visibility: "public", kind: "share", hours: 3 }]);
   assert.deepEqual(made, { room: "r", token: "t", expiresAt: 5 });
+});
+
+test("a room that isn't confirmed as asked for is closed again, never left open", async () => {
+  const relay = (answered: any) => {
+    const asked: string[] = [];
+    const fetchIt: any = async (url: URL, init: any) => (asked.push(`${new URL(url).pathname} ${init.body}`), String(url).endsWith("/rooms") ? Response.json({ room: "r", token: "t", expiresAt: 5, ...answered }) : new Response(null, { status: 204 }));
+    return { asked, make: () => createShareRoom("https://relay.example", { member: "secret", hours: 3, passes: true, ownerKey: "k1" }, fetchIt) };
+  };
+  const good = relay({ passes: true, ownerKey: "k1" });
+  assert.deepEqual(await good.make(), { room: "r", token: "t", expiresAt: 5 });
+  assert.match(good.asked[0]!, /"passes":true,"ownerKey":"k1"/);
+  for (const answered of [{}, { ownerKey: "k1" }, { passes: "true", ownerKey: "k1" }, { passes: true }, { passes: true, ownerKey: "k2" }]) {
+    const old = relay(answered);
+    await assert.rejects(old.make(), /didn't confirm/);
+    assert.equal(old.asked[1], '/rooms/r/close {"member":"secret"}', JSON.stringify(answered));
+  }
+});
+
+test("only a relay that lists passes is taken to have them", async () => {
+  const has = async (rooms: any) => (await relayConfig("https://relay.example", async () => Response.json({ rooms }))).passes;
+  assert.deepEqual([await has({ passes: { maxSeconds: 900 } }), await has({}), await has({ passes: true })], [true, false, false]);
 });
 
 test("whether a relay keeps shares is asked before anything is made", async () => {
@@ -57,8 +79,8 @@ test("whether a relay keeps shares is asked before anything is made", async () =
   let asked = "";
   await keepsShares("https://relay.example", async (url) => ((asked = String(url)), new Response("bad room id", { status: 400 })));
   assert.match(asked, /\/rooms\/[^/]*[^a-z0-9/][^/]*\/snapshot$/, "a room id no relay takes, so none is made");
-  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true });
-  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false });
+  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true, passes: false });
+  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false, passes: false });
   await assert.rejects(relayConfig("https://relay.example", answer(502, "bad gateway")), /502/, "not taken for an old relay, which gets the secret in the address");
 });
 

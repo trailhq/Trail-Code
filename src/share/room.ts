@@ -36,6 +36,8 @@ export interface Message {
   replyTo: number | null;
   /** Sent from the share's page, which shows what a visitor's turn does. */
   web: boolean;
+  /** Written by whoever shared the session, but in a browser: the relay's word, never the message's own. It goes by the session's name. */
+  owner?: true;
 }
 
 /** A message a turn was started for: what the visitor could do, how many times, and when last. */
@@ -101,11 +103,11 @@ export function openRoom(folder: string) {
     /** Read as far as `seq`, with nothing to keep. */
     seen: (seq: number): boolean => change((s) => seq > s.lastSeq && ((s.lastSeq = seq), true)),
 
-    /** Visitors' questions with no answer from `host` yet, first to come first. */
+    /** Questions from visitors, and from the owner at a browser, with no answer from `host` yet, first to come first. */
     open(host: string): Message[] {
       const all = messages();
-      const answered = new Set(all.filter((m) => m.from === host && m.kind === 'answer').map((m) => m.replyTo));
-      return all.filter((m) => m.kind === 'ask' && m.from !== host && !answered.has(m.seq));
+      const answered = new Set(all.filter((m) => m.from === host && !m.owner && m.kind === 'answer').map((m) => m.replyTo));
+      return all.filter((m) => m.kind === 'ask' && (m.from !== host || m.owner === true) && !answered.has(m.seq));
     },
 
     /** Takes a message for one turn: true for the one that got it. */

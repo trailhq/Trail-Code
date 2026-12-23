@@ -35,7 +35,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Script calls that fail, and what else fails. */
     broken: new Set<string>(), checkFails: false, drop: null as string | null,
     /** What the person was asked, and what they answer: a label, or null to put the question away. */
-    asked: [] as { question: string; options: string[] }[], answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
+    asked: [] as { question: string; options: string[] }[], answer: (_: string): string | null | Promise<string | null> => null, env: {} as Record<string, string>, tools: [] as any[], checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
   const timers: { ms: number; fn: () => any }[] = [];
@@ -56,7 +56,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         cc.scripts.push(call);
         cc.onScript(call);
         if (cc.broken.has(call) || cc.broken.has("*")) return { exitCode: 1, stdout: "", stderr: "broken" };
-        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root }), stderr: "" };
+        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root, ...cc.env }), stderr: "" };
       },
     },
     state: { get: async () => ({ value: cc.mode, version: 1 }) },

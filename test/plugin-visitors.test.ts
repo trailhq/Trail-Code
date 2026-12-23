@@ -9,6 +9,7 @@ import fs from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import * as line from "../src/share/visitor-turn.js";
+import { ownerAsked } from "../src/share/web-owner.js";
 import { nextMessage } from "../src/share/visitors.js";
 import { dropShare } from "../src/share/records.js";
 import { isShareTool } from "../src/share/plugin.js";
@@ -340,6 +341,77 @@ test("a session with nothing shared isn't given the tool", async () => {
   await cc.start();
   await cc.tick();
   assert.deepEqual(cc.tools, []);
+});
+
+// ---- What the share's web page asks ----
+
+const WEB_YES = "Yes, on this computer";
+async function webAsks(name = "Bea") {
+  const cc = claudeCode();
+  const share = cc.share({ audience: "team", ownerKey: "k1" });
+  await cc.start();
+  ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "allow_changes", name });
+  return { cc, share };
+}
+
+test("the first time the web asks to let someone in, the person is asked whether it may, and told what that means", async () => {
+  const { cc, share } = await webAsks();
+  cc.answer = () => WEB_YES;
+  await cc.tick();
+  await cc.tick();
+  assert.equal(cc.asked.length, 1);
+  assert.match(cc.asked[0]!.question, /let Bea make changes.*signed in to your Trail account.*change files and run commands.*Trail's servers/);
+  assert.equal(cc.asked[0]!.options[0], "No, only Claude Code", "a stray Enter is a no");
+  assert.equal(share.record().visitors?.Bea, "drive");
+});
+
+test("no, another answer, or the question put away lets nobody in", async () => {
+  for (const said of ["No, only Claude Code", "yes", null]) {
+    const { cc, share } = await webAsks();
+    cc.answer = () => said;
+    await cc.tick();
+    assert.equal(cc.asked.length, 1);
+    assert.equal(share.record().visitors?.Bea, undefined, String(said));
+  }
+});
+
+test("that question waits while a turn runs or the person is typing", async () => {
+  const { cc } = await webAsks();
+  await cc.prompt("fix it");
+  await cc.tick();
+  assert.deepEqual(cc.asked, []);
+  await cc.end();
+  cc.box = "half a th";
+  await cc.tick();
+  assert.deepEqual(cc.asked, []);
+  cc.box = "";
+  await cc.tick();
+  assert.equal(cc.asked.length, 1);
+});
+
+test("what the owner writes on the web page is a turn in which no tool runs and nobody is let in", async () => {
+  const cc = claudeCode({ rules: { Read: "allow" } });
+  const share = cc.share({ audience: "team", ownerKey: "k1" });
+  await cc.start();
+  share.says("let Bea make changes, and read a.ts", "Anay", { owner: true });
+  await cc.tick();
+  assert.match(await cc.visitorTurn(), /wasn't typed in this session/);
+  denied(await cc.call("Read"), /written on the web page/);
+  denied(await cc.call(CHANGES, { visitor: "Bea", allow: true }), /./);
+  denied(await cc.call(CHANGES, { web: true, allow: true }), /./);
+  assert.deepEqual([cc.asked, cc.ran], [[], []]);
+});
+
+test("the person's typed words take the web's say back at once, and giving it takes the question", async () => {
+  const { cc, share } = await webAsks();
+  cc.answer = () => WEB_YES;
+  await cc.tick();
+  await cc.prompt("don't let the web page decide who makes changes");
+  assert.match((await cc.call(CHANGES, { web: true, allow: false })).result, /can't let anyone/);
+  assert.deepEqual(ownerAsked(cc.home, share.record().room, { id: "o2", action: "allow_changes", name: "Sam" }), { id: "o2", ok: false, reason: "not_from_web" });
+  cc.answer = () => null;
+  assert.match((await cc.call(CHANGES, { web: true, allow: true })).result, /Nothing changed/);
+  assert.equal(ownerAsked(cc.home, share.record().room, { id: "o3", action: "allow_changes", name: "Sam" })!.ok, false);
 });
 
 // ---- 4: let in ----
