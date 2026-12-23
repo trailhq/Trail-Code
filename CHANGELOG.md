@@ -11,6 +11,11 @@
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
   lists it. Already on Trail? `trail upgrade` adds it from this version on;
   until then, run `trail init` once.
+- **Todos work with nothing set up.** Someone whose tools list no todos has a
+  list of their own on the Todos tab: New todo, groups, subtasks, delete with
+  undo, and Work on it. It is kept on their computer, in Trail's `rooms`
+  folder, and every session there shows it. It needs no account, network or
+  model. Anyone with a list from another tool keeps that one.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,
