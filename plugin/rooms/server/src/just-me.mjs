@@ -51,7 +51,8 @@ function remoteUrl(config) {
 }
 
 function segment(s) {
-  const out = s.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+/, "").replace(/(?<!-)-+$/, "");
+  let out = s.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+/, "");
+  while (out.endsWith("-")) out = out.slice(0, -1);
   return /^\.+$/.test(out) ? "" : out;
 }
 

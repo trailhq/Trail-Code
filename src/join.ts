@@ -171,7 +171,7 @@ async function askPerson(question: string): Promise<string | null> {
 /** Git's name for the person, as a room takes it, or null. */
 function gitName(cwd: string): string | null {
   try {
-    const said = execFileSync("git", ["config", "user.name"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 });
+    const said = execFileSync("git", ["config", "user.name"], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, windowsHide: true });
     const plain = said.normalize("NFKD").replace(/[^A-Za-z0-9 .'_-]/g, "").trim().slice(0, 32).trim();
     return NAME.test(plain) ? plain : null;
   } catch {
