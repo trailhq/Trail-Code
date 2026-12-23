@@ -55,7 +55,8 @@ if (process.env.COFFEEHOUSE_AGENT && !AGENT) {
 export const repository = () => repositoryOf(TRAIL_ROOT);
 // Help for starting or joining a room, in the client's own terms.
 export const START_OR_JOIN = FEATURES.commands ? "Start one with /trail:start or join with /trail:join." : "Ask to start a room, or to join one with an invite.";
-for (const key of bringRooms(home)) log(`coffeehouse: copied project ${key}'s room into ${home}`);
+const notCopied = (what, err) => log(`coffeehouse: couldn't copy ${what} from Coffeehouse's folder: ${err.message}`);
+for (const key of bringRooms(home, undefined, { skip: notCopied })) log(`coffeehouse: copied project ${key}'s room into ${home}`);
 // When the agent's process (HOST_PID) started: a move the pane kept for its
 // id before then was an earlier process's (the id was reused), and this
 // session never chose it. Read once, since it can't change.
