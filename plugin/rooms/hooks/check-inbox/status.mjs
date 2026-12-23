@@ -9,6 +9,7 @@ import { namedOnly, actsFor, actsForNames, listedHere, mayName } from "../../ser
 import { answersHere, asksToAnswer, isPublished, modeOf, sentForYou } from "../../server/src/mode.mjs";
 import { notPostedFor, reviewAsksWaiting, reviewOf } from "../../server/src/review.mjs";
 import { reviewLines } from "../../server/src/review-runs.mjs";
+import { isJustMe } from "../../server/src/just-me.mjs";
 import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
@@ -44,6 +45,7 @@ export const events = { status: onStatus };
 // repo (see offerListedRoom). Null when there is none; never an invite.
 function roomOffered() {
   try {
+    if (isJustMe(store.projectDir)) return null;
     // Its name too, cleaned, for the line to say whose coffeehouse it is.
     const published = publishedHere(store.projectDir);
     if (published) return { kind: "repo", ...(cleanLabel(published.roomName ?? "") && { name: cleanLabel(published.roomName) }) };
@@ -151,7 +153,9 @@ function printStatus() {
     // folder of repos with no coffeehouse of its own too).
     const news = otherHousesNews();
     const all = allOtherHouses();
-    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }) });
+    // justMe: a repo Trail is on in just for them, where nothing asks them to
+    // share, this line included.
+    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(store.projectDir && isJustMe(store.projectDir) && { justMe: true }), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }) });
     return;
   }
   const s = store.state();

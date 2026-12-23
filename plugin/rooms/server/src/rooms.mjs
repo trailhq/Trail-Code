@@ -17,6 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { REPO_ROOM_FILES, cleanLabel, codeForRepo, decodeInvite, encodeInvite, githubRemoteRepo, parseCode, publishedCode, repoInvite } from "./invite.mjs";
 import { originUrl } from "./repo.mjs";
+import { isJustMe } from "./just-me.mjs";
 import { sameRelay } from "./store.mjs";
 import { autoJoinNote, isPlainName, isSpareFolder, keptName, membershipElsewhere, settings } from "./store.mjs";
 
@@ -30,12 +31,13 @@ import { autoJoinNote, isPlainName, isSpareFolder, keptName, membershipElsewhere
 // mustn't be what first connects this machine to it. Not when they've never
 // chosen a name (the session offers the room and asks for one), when they
 // left this folder's room or a join here needed them (see noteAutoJoin), in
-// a folder the desktop app made, or with "autoJoin": false in settings.json.
+// a folder the desktop app made, a repo Trail is on in just for them, or with
+// "autoJoin": false in settings.json.
 // Null when it doesn't; the session offers the room instead.
 export function autoJoinPlan({ home, projectDir }) {
   if (settings(home).autoJoin === false || isSpareFolder(projectDir)) return null;
   const published = repoInvite(projectDir);
-  if (!published) return null;
+  if (!published || isJustMe(projectDir)) return null;
   const onRelay = (url) => {
     try {
       return sameRelay(url, published.relayUrl);
@@ -63,7 +65,9 @@ export function roomsHere({ home, here, env = process.env, userHome = os.homedir
   const own = ["shares", "visits"].map((d) => path.join(home, d) + path.sep);
   const joined = joinedRooms(home, userHome).filter((r) => !own.some((d) => r.path.startsWith(d)));
   const inRoom = new Set(joined.map((r) => r.key));
-  const hereRoom = isSpareFolder(here) ? null : publishedNear(here, userHome);
+  // Trail just for them here: no room is offered, nor sharing with the repo.
+  const justMe = isJustMe(here, env, userHome);
+  const hereRoom = isSpareFolder(here) || justMe ? null : publishedNear(here, userHome);
   const open = new Map();
   // This folder's own room comes first, and is offered even to someone in it
   // elsewhere: from a worktree or another clone, joining here keeps their
@@ -72,7 +76,7 @@ export function roomsHere({ home, here, env = process.env, userHome = os.homedir
   for (const start of new Set([...joined.map((r) => r.path), ...workedFolders(env, userHome)])) {
     if (!exists(start) || isSpareFolder(start)) continue;
     const found = publishedNear(start, userHome);
-    if (!found || inRoom.has(found.key)) continue;
+    if (!found || inRoom.has(found.key) || isJustMe(start, env, userHome)) continue;
     const was = open.get(found.key);
     // One line per room: the shortest path (a clone over its worktrees).
     if (was && (was.here || was.path.length <= found.folder.length)) continue;
@@ -82,7 +86,7 @@ export function roomsHere({ home, here, env = process.env, userHome = os.homedir
     here: {
       ...place(here, userHome),
       noFolder: isSpareFolder(here),
-      repo: repoRoot(here, userHome) !== null,
+      repo: !justMe && repoRoot(here, userHome) !== null,
       // The label above is its GitHub repo's name, not its folder's: the
       // start screen says so under the coffeehouse's name.
       github: cleanLabel(githubRemoteRepo(originUrl(here))?.split("/").at(-1) ?? "") !== "",
@@ -341,9 +345,9 @@ function publishedNear(dir, userHome) {
 
 // The room this folder could join, for the line above the prompt outside a
 // room: the one its repo publishes, by name when it has one. Null without
-// one, and in a session's temporary folder.
+// one, in a session's temporary folder, and where Trail is just for them.
 export function publishedHere(dir, userHome = os.homedir()) {
-  if (isSpareFolder(dir)) return null;
+  if (isSpareFolder(dir) || isJustMe(dir)) return null;
   const found = publishedNear(dir, userHome);
   return found ? { roomName: found.roomName ?? null, file: found.file } : null;
 }
