@@ -3,9 +3,9 @@
 
 import { declaredFeatures } from "../../server/src/agent.mjs";
 import { noteSessionFresh, nobodyThere } from "../../server/src/attended.mjs";
-import { isShortWake } from "../../server/src/wake.mjs";
+import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
-import { bindAgentSession, homeDir, noteSessionStarted, sessionStarted } from "../../server/src/store.mjs";
+import { bindAgentSession, homeDir, inVisitorTurn, noteSessionStarted, noteVisitorTurn, sessionStarted } from "../../server/src/store.mjs";
 import { WRAP_UP, boxFilled, promptedIn } from "../../server/src/questions.mjs";
 import { clearWaiting, noteWaiting, waitingKind } from "../../server/src/waiting.mjs";
 import { heldAs, inThisTurn, noteWokenAnswer } from "./checks.mjs";
@@ -19,6 +19,16 @@ import { startSession, startTurn, touchSession } from "./wakes.mjs";
 // modules that answer them; set in check-inbox.mjs's order.
 export let startKey, lateStart, START_EVENT, claudeCode, quiet;
 export let unread, forMe, askCtx, readUpTo, forYou, asks, senders, summary;
+
+// Whether this turn answers a visitor to a session shared with Trail, whose
+// prompt says whose words it is (src/share/visitor-turn.ts). One that
+// compacts midway still does.
+export function visitorsTurn() {
+  const visitor = event === "prompt" && driveOf(input.prompt) !== null;
+  if (!claudePid) return visitor;
+  if (event === "prompt" || (event === "session" && input.source !== "compact")) noteVisitorTurn(homeDir(), claudePid, visitor);
+  return inVisitorTurn(homeDir(), claudePid);
+}
 
 // The session's binding, the late start, whether anybody is there, and
 // the turn's start, before anything is read for it.

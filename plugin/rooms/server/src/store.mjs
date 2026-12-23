@@ -456,6 +456,14 @@ export function forgetFocus(home, pid) {
   writeSession(home, pid, rest);
 }
 
+// Whether the turn this session is in answers a visitor to it (shared with
+// Trail): from their prompt until the next one, whoever writes it.
+export function noteVisitorTurn(home, pid, on) {
+  const { visitorTurn: was, ...rest } = readClaudeSession(home, pid);
+  if ((was === true) !== on) writeSession(home, pid, on ? { ...rest, visitorTurn: true } : rest);
+}
+export const inVisitorTurn = (home, pid) => readClaudeSession(home, pid).visitorTurn === true;
+
 // The folder of the coffeehouse this session was moved to, while the
 // coffeehouse picked is still there; null when it wasn't moved, or that
 // coffeehouse was left. Another coffeehouse started in its folder since is
