@@ -196,7 +196,7 @@ test("the share's preview page reads as visitors would read it, escaped, and is 
   assert.match(html, /Read src\/&lt;b&gt;\.js/);
   assert.match(html, /<summary>Read src\/&lt;b&gt;\.js<\/summary><pre class="out">what &lt;u&gt;came&lt;\/u&gt; back<\/pre>/, "what came back, folded under the step and escaped");
   assert.equal(html.match(/Directly ask Anay’s Claude session/g).length, 2, "beside the session and at its end");
-  assert.equal(html.match(/npx -y @trailhq\/coffeehouse@latest join X/g).length, 2);
+  assert.equal(html.match(/npx -y @trailhq\/trail-code@latest join X/g).length, 2);
   assert.equal(html.match(/\/trail:join X/g).length, 2);
   assert.match(html, /href="#ask-2">fix it then</);
   assert.match(html, /1 thing that looked like a key or password/);

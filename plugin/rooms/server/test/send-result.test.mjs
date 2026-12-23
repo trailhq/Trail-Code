@@ -23,7 +23,8 @@ test("a send the relay confirms gives its number", async () => {
   const { conn, sent, open } = connection();
   open();
   const result = conn.send({ kind: "tell", body: "pushed" });
-  await new Promise((r) => setTimeout(r, 10));
+  // It goes out once it is encrypted, however long that takes here.
+  while (!sent.length) await new Promise((r) => setTimeout(r, 5));
   await conn.handle(JSON.stringify({ type: "msg", seq: 7, ts: 0, from: "Me", id: sent[0].id, payload: sent[0].payload }));
   assert.equal(await result, 7);
 });
@@ -54,7 +55,8 @@ test("the relay's refusal of a send names it, and is that send's answer, not an 
   const { conn, sent, open } = connection();
   open();
   const result = conn.send({ kind: "tell", body: "pushed" });
-  await new Promise((r) => setTimeout(r, 10));
+  // It goes out once it is encrypted, however long that takes here.
+  while (!sent.length) await new Promise((r) => setTimeout(r, 5));
   let ownerAction = null;
   conn.waiters.push({ resolve: () => (ownerAction = "resolved"), reject: () => (ownerAction = "rejected") });
   await conn.handle(JSON.stringify({ type: "error", error: "room is full; start a new room", id: sent[0].id }));

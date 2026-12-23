@@ -233,14 +233,16 @@ export function actsForNames(s, store) {
 // Which of the person's sessions this applies in: only one with a Coffeehouse
 // folder of its own, which is what a coffeehouse agent is (skills/agent). The
 // person's own sessions, on the usual folder, stay words only: a teammate's
-// question never runs a tool in the checkout they are working in. A folder
-// that can't be told apart from the usual one counts as the usual one.
+// question never runs a tool in the checkout they are working in. The usual
+// folder is wherever they keep Trail's (TRAIL_HOME). A folder that can't be
+// told apart from it counts as the usual one.
 export const ACTS_AGENT_ONLY =
   "Not changed: tools run for a teammate only in a coffeehouse agent's session, which has a Coffeehouse folder of its own (/trail:agent makes one). Ask for it there.";
-export function actsInSession(home, userHome = os.homedir()) {
+export function actsInSession(home, userHome = os.homedir(), env = process.env) {
   if (typeof home !== "string" || !home || typeof userHome !== "string" || !userHome) return false;
   const at = path.resolve(home);
-  return ![".coffeehouse", ".unpair", path.join(".trail", "rooms")].some((d) => at === path.resolve(userHome, d));
+  const trail = env.TRAIL_HOME || path.join(userHome, ".trail");
+  return ![".coffeehouse", ".unpair", path.join(".trail", "rooms"), path.resolve(trail, "rooms")].some((d) => at === path.resolve(userHome, d));
 }
 
 // Whether a turn nobody typed, woken from message `since` on, may run what

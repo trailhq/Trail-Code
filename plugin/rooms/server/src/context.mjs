@@ -17,6 +17,7 @@ import { repositoryOf } from "./feedback.mjs";
 import { countsOff as countsOffIn } from "./pr-report.mjs";
 import { fetchCode } from "./relay-client.mjs";
 import { resolveInvite } from "./codes.mjs";
+import { isJustMe } from "./just-me.mjs";
 import { bringRooms } from "./old-home.mjs";
 import { installIdFor, readInstall } from "./install.mjs";
 import { Store, packageVersion, boundProjectDir, boundPluginVersion, agentSessionDir, agentSessionPluginVersion, claimAgentSession, isAgentSessionId, homeDir, processStartedAt, projectDirFrom, sessionFocus } from "./store.mjs";
@@ -55,7 +56,8 @@ if (process.env.COFFEEHOUSE_AGENT && !AGENT) {
 export const repository = () => repositoryOf(TRAIL_ROOT);
 // Help for starting or joining a room, in the client's own terms.
 export const START_OR_JOIN = FEATURES.commands ? "Start one with /trail:start or join with /trail:join." : "Ask to start a room, or to join one with an invite.";
-for (const key of bringRooms(home)) log(`coffeehouse: copied project ${key}'s room into ${home}`);
+const notCopied = (what, err) => log(`coffeehouse: couldn't copy ${what} from Coffeehouse's folder: ${err.message}`);
+for (const key of bringRooms(home, undefined, { skip: notCopied })) log(`coffeehouse: copied project ${key}'s room into ${home}`);
 // When the agent's process (HOST_PID) started: a move the pane kept for its
 // id before then was an earlier process's (the id was reused), and this
 // session never chose it. Read once, since it can't change.
@@ -71,6 +73,10 @@ export let autoJoining = null; // the folder's store auto-join is busy with, if 
 export const setStore = (s) => (store = s);
 export const setConnection = (c) => (connection = c);
 export const setAutoJoining = (s) => (autoJoining = s);
+
+// Whether Trail is just for the person where this session works, whichever
+// coffeehouse the pane moved it to.
+export const justMeHere = () => isJustMe(boundProjectDir(home, HOST_PID) ?? currentProjectDir());
 
 // The folder this session is in.
 // - An agent the server wakes (Codex) starts it from a background process
@@ -123,8 +129,7 @@ export const NO_FOLDER =
   "In a terminal: Type **/hooks** and trust Coffeehouse's.\n\n" +
   "Tell me when you're done.";
 
-// Whether the person opted out of the relay's usage counts: the environment
-// variable COFFEEHOUSE_NO_COUNT=1, or "usageCounts": false in settings.json.
+// Whether the person opted out of the relay's usage counts (pr-report.mjs).
 export function countsOff() {
   return countsOffIn(home);
 }
@@ -162,7 +167,8 @@ export const PEER_FRAME =
 
 // Its instructions reach the agent with the tools, whatever the install
 // message said: see serverInstructions.
-export const server = new McpServer({ name: "coffeehouse", version: VERSION ?? "0.0.0" }, { instructions: serverInstructions() });
+const instructions = serverInstructions({ inRoom: store.room() !== null, justMe: justMeHere() });
+export const server = new McpServer({ name: "coffeehouse", version: VERSION ?? "0.0.0" }, { instructions });
 
 // Another coffeehouse of the person's, for send, react, inbox and room.
 export const HOUSE = z

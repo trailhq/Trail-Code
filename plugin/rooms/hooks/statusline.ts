@@ -26,7 +26,7 @@ import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHO
 // people and quotes their first words, never message numbers, says who is
 // active in the room, and the whole line is a button that opens the room
 // pane, where everything there is to read lives, ending in a label that names
-// the command (Open the coffeehouse /house). It draws in the AbovePrompt band rather than the status line,
+// the command (Open Trail /inbox). It draws in the AbovePrompt band rather than the status line,
 // which Claude Code marks with a warning sign. No message starts a turn in the
 // person's own session: a question is answered in the background
 // (answerInBackground), and the rest waits to be read. In a coffeehouse
@@ -492,12 +492,12 @@ function someNames(names: string[]): string {
 // be hidden for the folder (see the Hide button), so it never nags.
 // Outside a coffeehouse the line carries the next step in its own words,
 // never an absence: start one here, or join the one the repo has.
-export const NO_ROOM = 'Coffeehouse · Start a coffeehouse for this project and invite a teammate'
-export const REPO_ROOM = "This repo has a coffeehouse · Join it"
+export const NO_ROOM = 'Trail · Your todos and decisions, and rooms with your team'
+export const REPO_ROOM = "This repo has a room · Join it"
 // Under this many columns a band is narrow, and the line's button is the
 // command alone.
 export const NARROW_BAND = 60
-export const START_OR_JOIN = 'Start'
+export const START_OR_JOIN = 'Open'
 export const JOIN = 'Join'
 // A room of one: nothing happens in it until a second person is in.
 export const JUST_YOU = 'Just you so far'
@@ -556,14 +556,14 @@ function reviewsOf(s: Status) {
 
 function outsideLine(s: Status): Headline {
   const offered = s.offer !== undefined && s.offer !== null
-  const named = offered && typeof s.offer?.name === 'string' && s.offer.name.trim() ? `${s.offer.name.trim()} is this repo's coffeehouse · Join it` : REPO_ROOM
+  const named = offered && typeof s.offer?.name === 'string' && s.offer.name.trim() ? `${s.offer.name.trim()} is this repo's room · Join it` : REPO_ROOM
   // What is for me in my coffeehouses elsewhere still shows here, dim.
   const news = (s.otherHouses ?? []).filter(h => h.forMe > 0)
   const elsewhere = news.slice(0, 2).map(h => `${h.forMe} for you in ${h.house}`).join(' · ') + (news.length > 2 ? ` · +${news.length - 2} more` : '')
   // So do the reviews going on for me, in place of the words on how to start
   // here, which would leave them no room; the button still says it.
   const { actNote, goingNote } = reviewsOf(s)
-  const lead = actNote.act || goingNote.reviewing ? 'Coffeehouse' : offered ? named : NO_ROOM
+  const lead = actNote.act || goingNote.reviewing ? 'Trail' : offered ? named : NO_ROOM
   return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside: typeof s.dir === 'string' ? s.dir : '' }
 }
 
@@ -813,8 +813,8 @@ function build(h: Headline, quote: string | undefined, dropped: Dropped[]): Line
 }
 
 // What the label at the end of the line says before the command, where there
-// is room for it: `Open the coffeehouse /house`.
-export const OPEN_ROOM = 'Open the coffeehouse'
+// is room for it: `Open Trail /inbox`.
+export const OPEN_ROOM = 'Open Trail'
 
 // The whole line as it reads across the band.
 export function lineText(line: Line): string {
@@ -1857,7 +1857,7 @@ export const headlineHooks: Hooks = on => {
 
   // Coffeehouse's row of the band above the prompt: the main item in its tone's
   // color, then the rest, dim, fitted to the band's width, then the label that
-  // names what a press does, `Open the coffeehouse /house`. The whole row opens the
+  // names what a press does, `Open Trail /inbox`. The whole row opens the
   // room pane, where the questions, the replies and what each teammate last
   // said are read: the line is a button, and so is its label, so a press
   // anywhere on it lands. Nothing opens in the band itself. A survey has the
@@ -1884,7 +1884,7 @@ export const headlineHooks: Hooks = on => {
     // stands alone.
     const name = roomCommand()
     const command = name ? `/${name}` : ''
-    // The label says what a press does, `Open the coffeehouse /house`, while the
+    // The label says what a press does, `Open Trail /inbox`, while the
     // whole line fits beside that; on a narrower band it is the command alone,
     // so the words give way before anything the line says does.
     // A button is drawn as `[ label ]`, one cell after the line.
@@ -1902,7 +1902,7 @@ export const headlineHooks: Hooks = on => {
     const says = headline.action ?? OPEN_ROOM
     const wide = welcome ? says : command ? `${says} ${command}` : ''
     // With no coffeehouse here the button is the whole point of the line, so
-    // it keeps its word (`Start /house`) unless the band is narrow indeed;
+    // it keeps its word (`Open /inbox`) unless the band is narrow indeed;
     // the sentence gives way instead.
     const keepWord = headline.outside !== undefined && e.props.bodyColumns >= NARROW_BAND
     const label = welcome || keepWord || [...lineText(layout(headline))].length + 1 <= beside(wide) ? wide : command
@@ -1928,7 +1928,7 @@ export const headlineHooks: Hooks = on => {
       hidden.add(headline.outside)
       $.ui.invalidate('ui.render')
       await $.store.set(HIDDEN, [...hidden])
-      $.ui.toast(`Hidden in this folder.${command ? ` ${command} still opens Coffeehouse.` : ''}`, { timeoutMs: 6000 })
+      $.ui.toast(`Hidden in this folder.${command ? ` ${command} still opens Trail.` : ''}`, { timeoutMs: 6000 })
     }
     const hideButton = hide ? h(Button, { key: 'hide-line', label: hide, plain: true, dimColor: true, onPress: hideLine }) : null
     // Pressed by the person, so it opens the pane as the command does. If

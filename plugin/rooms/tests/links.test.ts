@@ -258,7 +258,7 @@ test('a terminal says whose session was joined, and how to open it', async ($, o
   await start($)
   const said = await band($)
   expect(said).toContain("Connected to Anay's session")
-  expect(said).toContain('/house')
+  expect(said).toContain('/inbox')
 })
 
 test('the line goes once the person types something', async ($, on) => {

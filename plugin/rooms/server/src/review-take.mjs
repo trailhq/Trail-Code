@@ -13,10 +13,16 @@ const POINT = 420;
 const FINE = /\b((looked at|checked) and fine|works?|(is|are|looks?) (fine|right|good)|no (problems|findings|issues|blockers)|nothing (wrong|to fix))\b/i;
 const UNCHECKED = /\b(not (checked|run|tested|verified)|did(n.t| not) (check|run|test|verify)|unchecked)\b/i;
 
+// Until none is left: taking one out can join the two sides into another.
+function untagged(s) {
+  for (;;) {
+    const next = s.replace(/<[^>\s][^>]*>/g, "");
+    if (next === s) return s;
+    s = next;
+  }
+}
 const plain = (s) =>
-  String(s ?? "")
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/<[^>\s][^>]*>/g, "")
+  untagged(String(s ?? "").replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1"))
     .replace(/\*\*|__|`/g, "")
     .replace(/(^|[\s("“])\*(\S(?:[^*]*\S)?)\*(?=$|[\s.,;:!?)"”])/g, "$1$2")
     .replace(/[\u0000-\u001f\u007f\u2028\u2029\s]+/g, " ")

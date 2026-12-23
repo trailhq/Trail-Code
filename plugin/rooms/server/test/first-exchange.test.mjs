@@ -1,6 +1,5 @@
-// What leads a new person to a first exchange: Coffeehouse says it is there
-// outside a room, a room of one counts as one, the first person hears when
-// someone joins, the newcomer's hello goes to someone who will see it, and
+// What leads a new person to a first exchange: a room of one counts as one,
+// the first person hears when someone joins, the newcomer's hello goes to someone who will see it, and
 // nobody joins as "Your Name".
 
 import assert from "node:assert/strict";
@@ -36,28 +35,15 @@ function roomOf(members = ["Me"]) {
 
 // 1. Outside a room.
 
-test("outside a room, every session's start tells the agent Coffeehouse is installed, until there's a room", () => {
-  const home = tmp("coffeehouse-test-");
-  const dir = tmp("coffeehouse-proj-");
-  const said = JSON.parse(hook(home, dir, ["session", "--features=commands,wake"])).hookSpecificOutput;
-  assert.equal(said.hookEventName, "SessionStart");
-  assert.match(said.additionalContext, /^Coffeehouse is installed, and this project has no coffeehouse yet\./);
-  assert.match(said.additionalContext, /start one with \/trail:start, or join a teammate's with \/trail:join/);
-  // Nothing marks the folder as told: every later session is told again.
-  assert.equal(fs.existsSync(path.join(home, "told-no-room.json")), false);
-  // Every later session in that folder is told again (see invite-by-default.test.mjs).
-  assert.match(hook(home, dir, ["session", "--features=commands,wake"]), /Coffeehouse is installed/);
-  // Another folder is told for itself.
-  assert.match(hook(home, tmp("coffeehouse-proj-"), ["session", "--features=commands,wake"]), /Coffeehouse is installed/);
-});
-
 test("installed mid-session (/reload-plugins, no SessionStart): the first prompt says what the start would have, once", () => {
   const home = tmp("coffeehouse-test-");
   const dir = tmp("coffeehouse-proj-");
+  // The repo publishes its room, which a session's start offers.
+  fs.writeFileSync(path.join(dir, ".coffeehouse.json"), JSON.stringify({ invite: encodeInvite(INVITE) }));
   const prompt = (id) => hook(home, dir, ["prompt", "--features=commands,wake"], { session_id: id, prompt: "hi" });
   const said = JSON.parse(prompt("s-late")).hookSpecificOutput;
   assert.equal(said.hookEventName, "UserPromptSubmit");
-  assert.match(said.additionalContext, /^Coffeehouse is installed, and this project has no coffeehouse yet\./);
+  assert.match(said.additionalContext, /^This repo has a coffeehouse/);
   // Said once: the next prompt of that session is quiet.
   assert.equal(prompt("s-late"), "");
   // A session whose start the hooks saw isn't told again on its prompt.
@@ -73,23 +59,21 @@ test("installed mid-session (/reload-plugins, no SessionStart): the first prompt
   assert.doesNotMatch(hook(h2, d2, ["prompt", "--features=commands,wake"], { session_id: "s-late2", prompt: "again" }), /This project is in a coffeehouse as/);
 });
 
-test("an agent without slash commands is told in plain words, and a repo's own room is offered instead", () => {
+test("a repo's own room is offered, to an agent without slash commands in plain words", () => {
   const home = tmp("coffeehouse-test-");
-  const plain = JSON.parse(hook(home, tmp("coffeehouse-proj-"), ["session"])).hookSpecificOutput.additionalContext;
-  assert.match(plain, /the start tool \(ask to start a coffeehouse\)/);
-  assert.doesNotMatch(plain, /\/trail:/);
-  // A repo that publishes a room: the offer to join it is the one thing said.
   const repo = tmp("coffeehouse-repo-");
   fs.writeFileSync(path.join(repo, ".coffeehouse.json"), JSON.stringify({ invite: encodeInvite(INVITE) }));
-  const offered = JSON.parse(hook(home, repo, ["session", "--features=commands,wake"])).hookSpecificOutput.additionalContext;
+  const offered = JSON.parse(hook(home, repo, ["session"])).hookSpecificOutput.additionalContext;
   assert.match(offered, /This repo has a coffeehouse/);
-  assert.doesNotMatch(offered, /Coffeehouse is installed/);
+  assert.doesNotMatch(offered, /\/trail:/);
 });
 
 test("outside a room, the status names the folder and whether its repo has a room to join", () => {
   const home = tmp("coffeehouse-test-");
   const dir = tmp("coffeehouse-proj-");
-  assert.deepEqual(status(home, dir), { inRoom: false, dir: fs.realpathSync(dir), offer: null });
+  const { feed, ...outside } = status(home, dir);
+  assert.deepEqual(outside, { inRoom: false, dir: fs.realpathSync(dir), offer: null });
+  assert.deepEqual(feed.sources.map((x) => x.name), ["Your todos"], "their own list is there without a room");
   fs.writeFileSync(path.join(dir, ".coffeehouse.json"), JSON.stringify({ name: "Checkout team", invite: encodeInvite(INVITE) }));
   const offered = status(home, dir);
   assert.deepEqual(offered.offer, { kind: "repo", name: "Checkout team" });

@@ -551,7 +551,7 @@ test("the review wake's words and the review actions are the same for both agent
     const mine = words(wakePrompt({ from: "x", count: 1, autoAnswer, review: true }));
     for (const sentence of mine.split(/(?<=[.:]) /)) {
       if (!autoAnswer && /I say yes before it is sent|draft the reply and show it to me/.test(sentence)) continue;
-      assert.ok(statusline.includes(sentence.trim().replaceAll("'", "'")) || statusline.includes(sentence.trim()), `Claude Code's review wake says: ${sentence}`);
+      assert.ok(statusline.includes(sentence.trim()), `Claude Code's review wake says: ${sentence}`);
     }
   }
   assert.doesNotMatch(wakePrompt({ from: "x", count: 1, autoAnswer: false }), /review/, "an ordinary wake says nothing of reviews");

@@ -1919,7 +1919,7 @@ test('the joined screen names who is in: whoever invited you first, unless they 
   expect(arrivalOf(['Priya'], people(['Priya']), moves, joinedAt, [{ at: joinedAt + 5_000 }])).toBeNull()
 })
 
-const PASTED = 'Join pane-test-i so our agents can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F'
+const PASTED = 'Join pane-test-i so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F'
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`an invite pasted on the start screen saves a seat: the name is asked there, and Enter the coffeehouse joins (${surface})`, async ($, on) => {

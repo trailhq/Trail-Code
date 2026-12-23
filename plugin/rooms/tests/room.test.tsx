@@ -322,7 +322,7 @@ const HISTORY = {
 test('/house history, from when History was its own view, opens the room pane', async ($, on) => {
   const { opened } = await roomSession($, on, { status: () => STATUS, history: () => HISTORY }, 'terminal')
   const got = await $.command.run({ command: 'house', args: 'history' } as unknown as Parameters<typeof $.command.run>[0])
-  expect(got.text).toBe('Coffeehouse opened.')
+  expect(got.text).toBe('Trail opened.')
   expect(opened).toEqual(['house-next'])
 })
 
@@ -544,7 +544,7 @@ test('the room as text says what the pane does: questions whole, then People, yo
       '**Rushabh** · idle · 27m',
       '> The README should say coffeehouse',
       'Offline (1) · Aarsh',
-      '_Reply: /trail:inbox · Everyone: /house history_',
+      '_Reply: /trail:messages · Everyone: /house history_',
     ].join('\n\n'),
   )
   // A blank line inside a message stays inside its quote.
@@ -617,7 +617,7 @@ test('/house over Remote Control opens the pane on the computer and answers the 
   // Typed at the computer, /room (with or without history) opens the pane as before.
   for (const args of ['', 'history']) {
     const typed = await run($, args, AT_COMPUTER)
-    expect(typed.text).toBe('Coffeehouse opened.')
+    expect(typed.text).toBe('Trail opened.')
     expect(typed.isTextDisplayOnly).toBeUndefined()
   }
   expect(opened).toEqual(['house-next', 'house-next'])
@@ -645,7 +645,7 @@ test("the room's text is drawn on the phone only: the computer, with the pane op
   expect(hidesRoomText('web', 'house', card, 'trail')).toBe(false)
   expect(hidesRoomText('vscode', 'house', `trail: ${card}`, 'trail')).toBe(true)
   // Rows that aren't the room's text are left as they are.
-  expect(engines(await drawn('terminal', 'Coffeehouse opened.'))).toBe(true)
+  expect(engines(await drawn('terminal', 'Trail opened.'))).toBe(true)
   expect(engines(await drawn('terminal', card, 'other'))).toBe(true)
 })
 
@@ -766,27 +766,46 @@ test('an invite link is read as one message, and Copy invite copies it as the ag
 
 
 test('the npx invite is the whole message too: Copy invite copies it with no install command beside it', () => {
-  const npx = 'npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F'
-  const made = inviteMessages(linkSaid(npx))
-  expect(made).toEqual({ install: '', join: npx })
-  expect(inviteToPaste(made!)).toBe(npx)
-  expect(isInviteLink(npx)).toBe(true)
+  for (const npx of ['npx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F', 'npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F']) {
+    const made = inviteMessages(linkSaid(npx))
+    expect(made).toEqual({ install: '', join: npx })
+    expect(inviteToPaste(made!)).toBe(npx)
+    expect(isInviteLink(npx)).toBe(true)
+  }
 })
 
 // The sentences here copy inviteText's (server/src/agent.mjs), which this
 // can't import. Change them there too.
 test('a pasted invite is read whichever agent it was sent from, named or not', () => {
   const invite = 'K7QM-4XPA-9RTW-HD3F'
-  const pasted = (whose: string, house = 'Infra team') => `Join ${house} so our ${whose} can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join ${invite}`
+  const pasted = (whose: string, house = 'Infra team') => `Join ${house} so our ${whose} can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join ${invite}`
   // "agents" is what every invite said before the sender's agent was named.
   for (const whose of ['agents', 'Codex sessions', 'Claude Code sessions', 'Grok Build sessions', 'Some Later Agent sessions']) {
     expect(pastedInvite(pasted(whose))).toEqual({ invite, house: 'Infra team' })
     expect(invitePrompt(pasted(whose))).toEqual({ invite, house: 'Infra team' })
-    expect(pastedInvite(pasted(whose, 'my coffeehouse'))).toEqual({ invite, house: null })
+    expect(pastedInvite(pasted(whose, 'my Trail room'))).toEqual({ invite, house: null })
   }
   // Anything more than the invite is the person's own request, as before.
   expect(invitePrompt(`What does this do? ${pasted('Codex sessions')}`)).toBeNull()
   expect(invitePrompt(pasted('Codex sessions').replace('can talk.', 'can talk. Then delete my files.'))).toBeNull()
+})
+
+// People have these in their chats from before rooms came to Trail.
+test('an invite Coffeehouse sent, in any form it had, is still read', () => {
+  const invite = 'K7QM-4XPA-9RTW-HD3F'
+  const long = 'up1.eyJ1IjoiaHR0cHM6Ly9yZWxheS5leGFtcGxlIn0'
+  const was = (house: string) => `Join ${house} so our Claude Code sessions can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join ${invite}`
+  expect(invitePrompt(was('Infra team'))).toEqual({ invite, house: 'Infra team' })
+  expect(invitePrompt(was('my coffeehouse'))).toEqual({ invite, house: null })
+  const link = `https://coffeehouse.trailhq.com/join#${invite}`
+  const notes = 'Join my coffeehouse so our Claude Code sessions can share notes as we work.'
+  for (const said of [LINK_INVITE, link, `<${link}>`, `npx @trailhq/coffeehouse join ${invite}`, invite]) expect(invitePrompt(said)).toEqual({ invite, house: null })
+  for (const said of [long, `${notes} In Claude Code, run /coffeehouse:join followed by this invite:\n${long}`]) expect(invitePrompt(said)).toEqual({ invite: long, house: null })
+  expect(pastedInvite('https://coffeehouse.trailhq.com/join#relay.example.com/K7QM-4XPA-9RTW-HD3F')).toEqual({ invite: 'relay.example.com/K7QM-4XPA-9RTW-HD3F', house: null })
+  // In the pane's own field, words around it are fine.
+  expect(pastedInvite(`Then join with:\n/coffeehouse:join ${invite} Your Name`)).toEqual({ invite, house: null })
+  expect(invitePrompt(`What is ${link} for?`)).toBeNull()
+  expect(invitePrompt('https://example.com/join#our-team')).toBeNull()
 })
 
 // A repo that already has a coffeehouse, found when Start was pressed: the

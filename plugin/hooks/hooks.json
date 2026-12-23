@@ -41,6 +41,15 @@
             "command": "sh \"${CLAUDE_PLUGIN_ROOT}/rooms/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/rooms/hooks/check-inbox.mjs\" tool --features=commands,wake"
           }
         ]
+      },
+      {
+        "matcher": "mcp__ccd_turn__wrap_up",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/rooms/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/rooms/hooks/check-inbox.mjs\" box --features=commands,wake"
+          }
+        ]
       }
     ],
     "Notification": [

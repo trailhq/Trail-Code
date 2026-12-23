@@ -1,7 +1,7 @@
 {
   "name": "trail",
   "displayName": "Trail",
-  "description": "Share a live Claude Code session as a link: whoever opens it reads the session, watches it go on and talks to it, and works in it once you let them.",
+  "description": "Trail beside your Claude Code chat: your todos and decisions, rooms where your team's sessions talk to each other, and a link to share a live session.",
   "author": {
     "name": "Trail",
     "url": "https://github.com/trailhq"

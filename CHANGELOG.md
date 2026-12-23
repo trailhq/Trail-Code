@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
+  Claude Code, with a question or without (`--yes`, `--agents auto`,
+  `--pair`, `--connect`), it now adds Trail's plugin too: a pane beside the
+  chat with your todos and decisions, rooms with teammates, and sharing a
+  session as a link. It is for all your projects, and init ends with how to
+  see it. `claude plugin uninstall trail@trail-code` takes it out, and init
+  doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
+  lists it. Already on Trail? `trail upgrade` adds it from this version on;
+  until then, run `trail init` once.
+- **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
+  installs Trail, adds it to Claude Code and joins the room they were invited
+  to. Every invite says it, and invites made in Coffeehouse still work.
+- **Todos work with nothing set up.** Someone whose tools list no todos has a
+  list of their own on the Todos tab: New todo, groups, subtasks, delete with
+  undo, and Work on it. It is kept on their computer, in Trail's `rooms`
+  folder, and every session there shows it. It needs no account, network or
+  model. Anyone with a list from another tool keeps that one.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

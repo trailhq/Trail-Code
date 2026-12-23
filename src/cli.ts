@@ -51,7 +51,7 @@ import { planInit, selectedWrites } from "./hosts/plan.js";
 import { planRetract, runRetract, changed, type Retraction } from "./hosts/retract.js";
 import { compactWrites, formatNonInteractiveHelp, formatPlan, runPicker } from "./cli-picker.js";
 import { buildGraphWithProgress } from "./claude/build-progress.js";
-import { installBrainsServer, installCursorBrainsServer, removeBrainsServer, removeCursorBrainsServer } from "./hosts/claude-global.js";
+import { globalHelpersDir, installBrainsServer, installCursorBrainsServer, removeBrainsServer, removeCursorBrainsServer } from "./hosts/claude-global.js";
 import { upsertCodexToml } from "./hosts/mcp-config.js";
 import { homedir } from "node:os";
 import { formatUpgradeReport, formatVersionReport, getNpmViewVersion, readCurrentVersion, readPackageName, runUpgrade } from "./cli-meta.js";
@@ -67,7 +67,7 @@ import { costLabel, listNotes, noteName, notePlace, noteTargets, readingTokens, 
 import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
 import { beginLookBack, finishLookBack, type FoundSkill, type SessionsKept } from "./init/run.js";
-import { planEnding, sayEnding, type Ending } from "./init/first-minute.js";
+import { PANE_LINE, planEnding, sayEnding, tryLines, type Ending } from "./init/first-minute.js";
 import { discoverOffThread } from "./init/discover-worker.js";
 import { keepCommand } from "./init/keep.js";
 import { recordInit, snapInit } from "./init/install-paths.js";
@@ -129,7 +129,8 @@ import {
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
 import { visitorHere } from "./share/visitor-here.js";
-import { addPlugin, offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { addPlugin, pluginTargets, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { registerJoin } from "./join.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -475,8 +476,13 @@ grouped(program.command("upgrade"), GROUP.setup)
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
-    // Once it is offered, someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
-    if (result.ran && commandOnPath("claude")) await offerPlugin();
+    // Someone set up before init added Trail's plugin gets it here, where init set Claude Code up for the whole
+    // laptop (never with --no-global). npx leaves no package to keep it current.
+    if (result.ran && commandOnPath("claude") && existsSync(join(globalHelpersDir(homedir()), "graft-hooks.cjs"))) {
+      const { on, lines } = addPlugin();
+      if (on && lines.length) lines.push(`  In a new session, ${PANE_LINE}`);
+      for (const l of lines) console.log(l);
+    }
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
 
@@ -1299,7 +1305,7 @@ for (const c of program.commands) if (c.name() === "skills") grouped(c, GROUP.me
 grouped(program.command("init"), GROUP.setup)
   .description(
     TRAIL
-      ? "Wire trail into your agents: instruction files and MCP for each, plus hooks and a statusline for Claude Code"
+      ? "Wire trail into your agents: instruction files and MCP for each, plus hooks, a statusline and Trail's plugin for Claude Code"
       : "Wire Graft into the AI coding agents used with this repo (instruction files + MCP server; full hooks + statusline + MCP for Claude Code)",
   )
   .argument("[dir]", "target repo directory", ".")
@@ -1329,8 +1335,8 @@ grouped(program.command("init"), GROUP.setup)
     "--claude-memory <file>",
     "a memory export from Claude.ai (ask it to write out your memories, save its answer; - reads stdin): init offers the parts about code, just for you",
   )
-  // For testers until it is announced (OFFER_SESSION_SHARING), so help doesn't name it.
-  .addOption(new Option("--session-sharing", "add session sharing to Claude Code, without asking").hideHelp())
+  // How testers added Trail's plugin before init did it for everyone. Does nothing now.
+  .addOption(new Option("--session-sharing").hideHelp())
   .action(async (dir: string, opts: InitOptions) => {
     if (opts.connect !== undefined && opts.pair !== undefined) {
       console.error("✗ --connect and --pair are two ways in: use the one your Trail page gave you");
@@ -1564,7 +1570,7 @@ function printLines(lines: string[]): void {
 }
 
 /** `graft init`'s flags, as commander hands them over. */
-interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string; sessionSharing?: boolean }
+interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
 
 /** What `init --connect` and `--pair` hear from a run of init, as it happens: the stages the web page ticks off. */
 interface InitProgress {
@@ -1689,6 +1695,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     // installed — see --yes to get that back).
     const home = homedir();
     const plan = planInit(repo, { home, mcp: opts.mcp, hooks: opts.hooks, global: opts.global });
+    if (opts.dryRun && opts.global !== false) plan.find((p) => p.id === "claude")?.writes.push(...pluginTargets());
     const detectedIds = plan.filter((p) => p.detected).map((p) => p.id);
     const noAgents = (opts as { agents?: unknown }).agents === false;
 
@@ -1962,6 +1969,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       }
     }
 
+    // Trail's plugin for Claude Code, in every project: the pane, the rooms and session sharing.
+    const plugin = opts.global !== false && (laptop ?? ids).includes("claude") ? addPlugin() : { on: false, lines: [] };
+    if (plugin.on) for (const l of plugin.lines) console.error(l);
+
     // Under trail: what the look-back found, and #662's team rows (what
     // reviewers kept flagging on merged PRs, and Claude Code's notes about the
     // repo on this machine), what the person kept, where this repo's learnings
@@ -2069,7 +2080,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
         if (!tops.includes(top)) tops.push(top);
       }
       // The last lines' "start a new Claude Code session here" says it, for Claude Code.
-      if (!ending?.tryPrompt && !ending?.lookup) console.error(`· restart your agents so a new session picks up ${brand()}`);
+      if (!ending?.tryPrompt && !ending?.lookup && !plugin.on) console.error(`· restart your agents so a new session picks up ${brand()}`);
       if (TRAIL && !tops.includes(".trail/")) tops.push(".trail/");
       // Only what git sees as new or changed: a teammate's init over committed files has nothing to commit.
       const changedTops = tops.filter((t) => {
@@ -2100,7 +2111,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     if (ending) {
       // y/n on each learning only for the person at their own terminal, who didn't ask for --yes.
       const asks = tty && !opts.yes && lookBack?.reads.person.ok === true && !lookBack.reads.agent;
-      await sayEnding(ending, repo, { say: (l) => console.error(l), tryIt: !verbose, ...(asks ? { io: { stdin: process.stdin, stdout: process.stderr } } : {}) });
+      await sayEnding(ending, repo, { say: (l) => console.error(l), ...(asks ? { io: { stdin: process.stdin, stdout: process.stderr } } : {}) });
     }
     if (verbose) console.error(
       "\n" +
@@ -2128,8 +2139,11 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       livePair = null;
       pair.handOff(repo);
       console.error(`✓ Trail has what it found · review it in the browser: ${pair.url}`);
-      if (!process.stdout.isTTY) console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there. If it isn't open, the link is ${pair.url}`);
     }
+    // The last lines: how to add the plugin by hand when it didn't go in, and what to do next. --verbose's epilogue has the prompt.
+    for (const l of [...(plugin.on ? [] : plugin.lines), ...tryLines(verbose ? null : ending, plugin.on)]) console.error(l);
+    if (pair && !process.stdout.isTTY)
+      console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there${plugin.on ? ", then start a new Claude Code session in this repo, where Trail opens beside the chat" : ""}. If it isn't open, the link is ${pair.url}`);
 
     // Run by an agent, not a person: the last line tells it to ask about the
     // commit, since the person never saw the picker and Claude Code folds the rest.
@@ -2149,11 +2163,6 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       },
       { repo },
     );
-    // Last, once the repo is set up: it is about Claude Code everywhere, and asked once a laptop.
-    if (opts.sessionSharing) {
-      const lines = opts.global === false ? ["· Session sharing not added: it goes in Claude Code for all your projects, which --no-global leaves alone."] : addPlugin().lines;
-      for (const l of lines) console.error(l);
-    } else if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
     return { ids, laptop: laptop ?? ids };
 }
 
@@ -3068,6 +3077,7 @@ if (TRAIL) {
   program.addCommand(loginCommand().helpGroup(GROUP.cloud));
   for (const c of [workspaceCommand(), logoutCommand()]) program.addCommand(c.helpGroup(GROUP.cloud), { hidden: !cloudEnabled() });
   program.addCommand(statusCommand().helpGroup(GROUP.setup));
+  registerJoin(program);
 
   // Help lists the groups in this order, and the commands within each.
   const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];

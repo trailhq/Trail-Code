@@ -1,5 +1,5 @@
 // What the room holds for me right now, sorted by what I have to do about it:
-// the headline (through the status hook) and the inbox tool both read it from
+// the headline (through the status hook) and /trail:messages both read it from
 // here, so the bar and the inbox never disagree. Only Node built-ins and the
 // local store, so the hooks can import it without the bundled server.
 
@@ -60,7 +60,10 @@ export function mentionsIn(body) {
 // a member's first name: what comes before the first space in their name
 // (@Jean-Luc is Jean-Luc Picard).
 // Nothing is invited or sent without the user's yes (principle 3).
-export function sendInviteNote({ me, known, recipients = [], body = "" }) {
+//
+// justMe: Trail is just for them in this repo, so it says who won't read it
+// and offers no invite.
+export function sendInviteNote({ me, known, recipients = [], body = "", justMe = false }) {
   const others = [...known].filter((n) => n !== me);
   const plain = (n) =>
     String(n)
@@ -76,6 +79,10 @@ export function sendInviteNote({ me, known, recipients = [], body = "" }) {
   const textMissing = [...new Set(mentionsIn(body).filter((n) => !isMember(n) && !toMissing.some((t) => plain(t) === plain(n))))];
   const names = (list) => (list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
   const draft = "get an invite with the invite tool, and draft a short message for your user to send with it, carrying what you just sent as the reason to join";
+  if (justMe) {
+    const unread = toMissing.length ? ` ${names(toMissing)} ${toMissing.length === 1 ? "isn't" : "aren't"} in this coffeehouse, so they won't see it.` : "";
+    return others.length ? { nobodyElse: false, note: unread } : { nobodyElse: true, note: " Nobody else is in this coffeehouse yet, so nobody will read it until someone joins. Say so plainly to your user." };
+  }
   if (!others.length) {
     const missing = [...toMissing, ...textMissing];
     const whom = missing.length ? names(missing) : "the teammates your user works with";
@@ -216,7 +223,7 @@ export function answeredForMe(store, now = Date.now()) {
     .filter((a) => a.ask && a.answer);
 }
 
-// Everything new, in the order the inbox tool gives it:
+// Everything new, in the order /trail:messages shows it:
 //   waitingOnYou    questions asked of me that are still open (read or not), oldest first
 //   replies         unread answers to my messages
 //   answeredForYou  what my Claude sent in my name while I was away

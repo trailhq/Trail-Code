@@ -171,7 +171,7 @@ assert.ok(link, done);
 // page reads it: the code's lookup finds the sealed invite on the relay, the
 // code opens it, and the invite holds the room and the snapshot's key.
 const invite = link.split("#")[1];
-assert.ok(done.includes(`npx -y @trailhq/coffeehouse@latest join ${invite}`), "the person is given the join command too");
+assert.ok(done.includes(`npx -y @trailhq/trail-code@latest join ${invite}`), "the person is given the join command too");
 const code = invite.split("/").at(-1);
 assert.match(code, /^[0-9A-Z]{4}(-[0-9A-Z]{4}){3}$/, "a short code");
 // An https relay is written without its scheme (relayPrefix in invite.mjs).

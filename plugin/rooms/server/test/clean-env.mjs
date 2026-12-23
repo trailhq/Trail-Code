@@ -1,4 +1,6 @@
+import child_process from "node:child_process";
 import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
 
@@ -13,4 +15,14 @@ delete process.env.CLAUDE_CODE_HOST_SCHEDULED_RUN;
 const empty = fs.mkdtempSync(path.join(os.tmpdir(), "rooms-test-"));
 process.env.CLAUDE_CONFIG_DIR ??= path.join(empty, "claude");
 process.env.COFFEEHOUSE_HOME ??= path.join(empty, "coffeehouse");
+// Nor their home folder, which a process started with no HOME looks up.
+const HOME = { HOME: path.join(empty, "home"), USERPROFILE: path.join(empty, "home") };
+fs.mkdirSync(HOME.HOME);
+Object.assign(process.env, HOME);
+for (const name of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
+  const run = child_process[name];
+  const withHome = (...args) => run(...args.map((a) => (a && typeof a === "object" && !Array.isArray(a) && a.env ? { ...a, env: { ...HOME, ...a.env } } : a)));
+  child_process[name] = Object.defineProperties(withHome, Object.getOwnPropertyDescriptors(run));
+}
+syncBuiltinESMExports();
 process.on("exit", () => fs.rmSync(empty, { recursive: true, force: true }));

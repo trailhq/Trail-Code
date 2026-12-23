@@ -274,13 +274,20 @@ export function listedRoomNote(room: ListedRoom): string {
 // or the older up1. text. Only its shape is checked here; join reads it.
 // A relay's host names a domain (a dot), a port, or localhost, as join reads it.
 const CODE_SHAPE = /^(?:(?:https?:\/\/)?(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d{1,5})?|[A-Za-z0-9.-]+:\d{1,5}|localhost)\/)?[0-9A-Za-z]{4}(?:[\s-]*[0-9A-Za-z]{4}){3}$/
+// The ways an invite has been sent, whole or only its last line: Trail's join
+// command; Coffeehouse's, in invites from before rooms came to Trail; the
+// slash command of either; and a link to a /join page, with the invite after
+// #. The full up1. invite is known anywhere. inviteIn in
+// server/src/invite.mjs knows the same ones: change the two together.
+const LONG = /(?<![A-Za-z0-9_-])(up1\.[A-Za-z0-9_-]+)/
+const JOIN_RUN = /(?:(?:@trailhq\/(?:trail-code|coffeehouse)(?:@[\w.-]+)?|\btrail)\s+join|\/(?:trail|coffeehouse):join)\s+([^\s`]+)/
+const JOIN_LINK = /https?:\/\/[^\s<>|]+\/j(?:oin)?#([^\s<>|]+)/
 export function joinCommand(value: string, name: string | null): string | null {
-  // The whole invite may be pasted (the npx join, or a /trail:join
-  // line): the code is the word after join.
-  const pasted = (value.match(/(?:@trailhq\/coffeehouse join|\/trail:join)\s+(\S+)/)?.[1] ?? value).trim()
+  const long = LONG.exec(value)?.[1]
+  const pasted = (long ?? (JOIN_RUN.exec(value) ?? JOIN_LINK.exec(value))?.[1] ?? value).trim()
   // Spaces in a code would split the command's arguments: dashes instead.
   const invite = CODE_SHAPE.test(pasted) ? pasted.replace(/\s+/g, '-') : pasted
-  if (!CODE_SHAPE.test(pasted) && !/^up1\.[A-Za-z0-9_-]+$/.test(pasted)) return null
+  if (!long && !CODE_SHAPE.test(pasted)) return null
   return `/trail:join ${invite}${name ? ` ${name}` : ''}`
 }
 export const PASTE_A_CODE = 'Paste the invite code, like K7QM-4XPA-9RTW-HD3F.'
@@ -300,18 +307,24 @@ export function pastedInvite(value: string): PastedInvite | null {
   const command = joinCommand(value, null)
   if (!command) return null
   const said = (value.match(new RegExp(`\\bJoin (.{1,60}?) so our ${INVITED} can talk\\b`))?.[1] ?? '').replace(/[^A-Za-z0-9 .'_-]/g, '').trim().slice(0, 40)
-  return { invite: command.slice('/trail:join '.length), house: said && said.toLowerCase() !== 'my coffeehouse' ? said : null }
+  return { invite: command.slice('/trail:join '.length), house: said && !/^my (?:trail room|coffeehouse)$/i.test(said) ? said : null }
 }
 
 // A prompt that is an invite and nothing else: the message Copy invite
-// copies (its sentence, then the npx join line), that line alone, or a bare
-// code. Anything more is the person's own request, and is left to the chat.
-const INVITE_LINE = new RegExp(`^(?:Join .{1,80} so our ${INVITED} can talk\\. Paste this into Claude Code or Codex, or run it in a terminal:\\s*)?npx @trailhq\\/coffeehouse join \\S+$`)
+// copies (its sentence, then the join command), that command alone, or a bare
+// code; and the same of the invites sent before rooms came to Trail, which
+// had other sentences, and a link or the up1. text in place of the command.
+// Anything more is the person's own request, and is left to the chat.
+const INVITE_LINE = new RegExp(`^(?:Join .{1,80} so our ${INVITED} can talk\\. Paste this into Claude Code(?: or Codex)?, or run it in a terminal:\\s*)?(?:npx @trailhq\\/(?:trail-code|coffeehouse)|trail) join \\S+$`)
+const NOTES = 'Join my coffeehouse so our Claude Code sessions can share notes as we work\\.'
+const INVITE_LINK = new RegExp(`^(?:${NOTES} Open this link to take your seat\\.\\s*)?<?https?:\\/\\/\\S+\\/j(?:oin)?#\\S+(?:\\s+It's just for you: it works once, within \\d+ hours\\.)?$`)
+const INVITE_LONG = new RegExp(`^(?:${NOTES} In Claude Code, run \\/(?:trail|coffeehouse):join followed by this invite:\\s*)?up1\\.\\S+$`)
+const INVITES = [INVITE_LINE, INVITE_LINK, INVITE_LONG, CODE_SHAPE]
 export function invitePrompt(text: string): PastedInvite | null {
   // A host's own notes ride in front of what the person typed (the desktop
   // app's, in system-reminder tags): they aren't the person's words.
   const typed = text.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, '').trim()
-  if (typed.length > 400 || !(INVITE_LINE.test(typed) || CODE_SHAPE.test(typed))) return null
+  if (typed.length > 600 || !INVITES.some(shape => shape.test(typed))) return null
   return pastedInvite(typed)
 }
 
@@ -328,12 +341,12 @@ export function inviteMessages(said: string): { install: string; join: string } 
 }
 
 // Whether an invite is the whole message to paste: an npx join, which
-// installs Coffeehouse itself, or a link to a /join page from earlier
+// installs Trail itself, or a link to a /join page from earlier
 // plugins, rather than a /trail:join command that needs the install
 // command beside it. The server's isWholeInvite (server/src/agent.mjs) is
 // the same check.
 export function isInviteLink(invite: string): boolean {
-  return /^(https?:\/\/\S+|npx @trailhq\/coffeehouse join \S+)$/m.test(invite)
+  return /^(https?:\/\/\S+|npx @trailhq\/(?:trail-code|coffeehouse) join \S+)$/m.test(invite)
 }
 
 // The code in a join command, to show on a line of its own; null for an
@@ -343,16 +356,16 @@ export function inviteCode(join: string): string | null {
 }
 
 // The one message Copy invite copies, ready to paste to a teammate: how to
-// join, then the install command for someone who doesn't have Coffeehouse.
+// join, then the install command for someone who doesn't have Trail.
 export function inviteToPaste(made: { install: string; join: string }): string {
   // An invite link is already the whole message to paste: the page it opens
-  // shows a newcomer how to get Coffeehouse, so it needs no install command.
+  // shows a newcomer how to get it, so it needs no install command.
   if (isInviteLink(made.join)) return made.join
-  return `Join my coffeehouse in Claude Code: Coffeehouse lets our Claude Code sessions share what they're doing and ask each other questions.\n\nNo Coffeehouse yet? Run this in a terminal first, then type /reload-plugins in Claude Code (in the desktop app, open a new session):\n${made.install}\n\nThen join with:\n${made.join}`
+  return `Join my Trail room in Claude Code: it lets our Claude Code sessions share what they're doing and ask each other questions.\n\nNo Trail yet? Run this in a terminal first, then type /reload-plugins in Claude Code (in the desktop app, open a new session):\n${made.install}\n\nThen join with:\n${made.join}`
 }
 
-// The command that opens the pane, as this client registered it (`house`,
-// typed as /house), or null where it wasn't taken: the line above the prompt
+// The command that opens the pane, as this client registered it (`inbox`,
+// typed as /inbox, else `house`), or null where it wasn't taken: the line above the prompt
 // offers it by that name, and only where it works.
 let command: string | null = null
 // The same pane, by the name Trail-Code's own inbox had.
@@ -390,9 +403,11 @@ export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: no
 async function startRoom($: EngineInterface): Promise<void> {
   roomActions.cafe = () => openCafe($)
   roomActions.cafeHere = () => cafeHere($)
-  const registered = await $.command.register({ name: 'house', description: 'Show your coffeehouse in a pane beside the chat: the room you are in, the other rooms, and who is here (as text over Remote Control)' })
+  const registered = await $.command.register({ name: 'house', description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
   command = registered.command
-  await $.command.register({ name: INBOX, description: 'Show what waits on you: your todos, your Claude sessions, the sessions you share, and your teammates' }).catch(() => undefined)
+  // The line above the prompt and `trail init` both say /inbox; /house is what
+  // someone coming from Coffeehouse types.
+  await $.command.register({ name: INBOX, description: 'Open Trail beside the chat: your todos, your decisions and your rooms' }).then(() => { command = INBOX }).catch(() => undefined)
   // The line above the prompt drew before this: let it add its button.
   $.ui.invalidate('ui.render')
 }
@@ -445,7 +460,7 @@ export const roomHooks: Hooks = on => {
       if (!fromPhone) throw err
       paneTrouble = errorText(err)
     }
-    if (!fromPhone) return { text: 'Coffeehouse opened.' }
+    if (!fromPhone) return { text: 'Trail opened.' }
     // Only an engine known to keep a display-only answer out of the model's
     // requests gets teammates' words; on any other the phone gets a line with
     // none of them (fails closed).
@@ -485,7 +500,7 @@ export const roomHooks: Hooks = on => {
   on('command.run', { command: INBOX }, async ($, e, next) => {
     if (beside.on) return next(e)
     await roomActions.open()
-    return { text: 'Inbox opened.' }
+    return { text: 'Trail opened.' }
   })
 
   // /cd moves the session: the pane follows as the command finishes. Only

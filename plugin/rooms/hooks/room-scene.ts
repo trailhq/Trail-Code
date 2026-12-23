@@ -339,7 +339,8 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
   const https = (v: unknown) => (typeof v === 'string' && /^https:\/\/[^\s@]+$/.test(v) && v.length <= 2000 ? v : null)
   const list = (v: unknown, max: number): Record<string, unknown>[] => (Array.isArray(v) ? v.slice(0, max).map(x => (x && typeof x === 'object' ? (x as Record<string, unknown>) : {})) : [])
-  const sources: FeedSource[] = list(f.sources, 8).flatMap(x => {
+  // Eight from the feed folder, and the person's own list.
+  const sources: FeedSource[] = list(f.sources, 9).flatMap(x => {
     const id = text(x.id, 80)
     const name = text(x.name, 60)
     const updatedAt = num(x.updatedAt)
@@ -349,7 +350,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const at = x.db as { artifact?: unknown; collection?: unknown; me?: unknown } | undefined
     const me = text(at?.me, 40)
     const db = me && typeof at?.artifact === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(at.artifact) && typeof at.collection === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(at.collection) ? { artifact: at.artifact, collection: at.collection, me } : null
-    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
+    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
   })
   const todos: FeedTodo[] = list(f.todos, 400).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
@@ -702,7 +703,7 @@ export function roomText(view: RoomView): string {
   const offlineCount = offline.length + view.offlineMore
   if (offlineCount) blocks.push(offline.length ? `Offline (${offlineCount}) · ${someNames(offline)}` : `Offline (${offlineCount})`)
   if (!view.me && !view.online.length && !offlineCount) blocks.push('Nobody else here yet.')
-  blocks.push(view.needsYou.length ? '_Reply: /trail:inbox · Everyone: /house history_' : '_Everyone: /house history_')
+  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /house history_' : '_Everyone: /house history_')
   return blocks.join('\n\n')
 }
 
