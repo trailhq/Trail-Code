@@ -643,7 +643,7 @@ test("a review request read during a running turn still wakes the session once t
   // The agent reads it, as told.
   store.markRead(1);
   assert.equal(store.unreadForMe().length, 0);
-  assert.equal(JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: path.join(home, ".coffeehouse"), COFFEEHOUSE_PROJECT_DIR: folder } }).toString()).reviewAsk?.seq, 1, "the status still names it for Claude Code's wake");
+  assert.equal(JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: path.join(home, ".coffeehouse"), COFFEEHOUSE_PROJECT_DIR: folder } }).toString()).reviewAsk?.seq, 1, "the status still names it for Claude Code's wake");
   assert.equal(nextWake({ store, seen }), null, "still mid-turn");
   hook("stop", { home, folder, input: { stop_hook_active: true } });
   const wake = nextWake({ store, seen });

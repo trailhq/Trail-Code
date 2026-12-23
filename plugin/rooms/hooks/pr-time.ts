@@ -1,3 +1,4 @@
+import { beside } from './beside'
 import type { EngineInterface } from 'claude-code'
 
 import type { Hooks } from './register'
@@ -69,11 +70,11 @@ let clock: Clock = { startedAt: undefined, reported: false }
 // script (node.ts says why). Nothing comes back, and nothing it does fails
 // the session.
 async function report($: EngineInterface, minutes: number): Promise<void> {
-  const args = [`${$.plugin.root}/hooks/report-pr.mjs`, String(minutes)]
+  const args = [`${$.plugin.root}/rooms/hooks/report-pr.mjs`, String(minutes)]
   const init = { env: { CLAUDE_PROJECT_DIR: await $.session.cwd() }, timeoutMs: 10_000 }
   let ran
   try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...args], init)
+    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...args], init)
   } catch (err) {
     if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
     ran = await $.process.run(['node', ...args], init)
@@ -102,7 +103,7 @@ export const prTimeHooks: Hooks = on => {
   on('tool.call', { tool: MAY_OPEN }, async ($, e, next) => {
     const done = await next(e)
     const started = clock.startedAt
-    if (!clock.reported && started !== undefined && openedPr(e.tool, e as { command?: unknown }, done)) {
+    if (!beside.on && !clock.reported && started !== undefined && openedPr(e.tool, e as { command?: unknown }, done)) {
       clock.reported = true
       void report($, minutesSince(started, Date.now())).catch(() => undefined)
     }

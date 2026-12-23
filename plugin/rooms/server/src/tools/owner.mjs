@@ -33,7 +33,7 @@ export function registerOwner(tool) {
         const done = await connection.admin({ type: "make_private" });
         const { code, myCode, ...rest } = store.room();
         store.saveRoom({ ...rest, visibility: "private" });
-        return text(`${done} Invites made before stop working; make one per person with /coffeehouse:invite.`);
+        return text(`${done} Invites made before stop working; make one per person with /trail:invite.`);
       } catch (err) {
         return fail(`Couldn't make the room private: ${err.message}`);
       }
@@ -108,7 +108,7 @@ export function registerOwner(tool) {
           store.saveRoom(rest);
           return fail(`Couldn't change the invite: ${err.message}`);
         }
-        return fail(`Couldn't confirm the invite change: ${err.message}. If the relay made it, this session picks up the new invite when it reconnects; run /coffeehouse:rotate again only if the old invite still works.`);
+        return fail(`Couldn't confirm the invite change: ${err.message}. If the relay made it, this session picks up the new invite when it reconnects; run /trail:rotate again only if the old invite still works.`);
       }
       // The relay took it: from here on, the new token is the room's.
       const { code, registered, pendingToken, ...rest } = store.room();
@@ -122,7 +122,7 @@ export function registerOwner(tool) {
       } catch (err) {
         got = { failed: err.message };
       }
-      lines.push(got.code ? `The new invite code is ${got.code}.` : "A new code couldn't be made yet; /coffeehouse:invite makes one.");
+      lines.push(got.code ? `The new invite code is ${got.code}.` : "A new code couldn't be made yet; /trail:invite makes one.");
       const file = republishRoom(store);
       if (file.ok) {
         lines.push(

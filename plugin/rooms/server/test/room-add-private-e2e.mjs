@@ -49,7 +49,7 @@ async function session(name, { look = null } = {}) {
   const home = fs.mkdtempSync(path.join(root, `home-${name.toLowerCase()}-`));
   const dir = fs.mkdtempSync(path.join(root, `proj-${name.toLowerCase()}-`));
   if (look) fs.writeFileSync(path.join(home, "settings.json"), JSON.stringify({ look }));
-  const env = { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" };
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" };
   const client = new Client({ name: "claude-code", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [serverJs], env, stderr: "ignore" }));
   const raw = async (tool, args = {}) => {

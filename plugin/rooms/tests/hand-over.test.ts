@@ -73,7 +73,7 @@ async function housePane($: Kit[0], on: Kit[1], status: object) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return $.ui.mount({ plugin: 'coffeehouse', component: 'Pane', requestId: 'house-next', surface: 'terminal', props: { title: 'Coffeehouse', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  return $.ui.mount({ plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'terminal', props: { title: 'Coffeehouse', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
 }
 
 test('a /house press of Accept or Decline goes on, once, for that answer only', async ($, on) => {

@@ -95,7 +95,7 @@ function person({ url, used = "Maint" } = {}) {
   return { userHome, home, folder };
 }
 async function withServer(p, r, fn, client = CLAUDE, cwd = p.folder, env = {}) {
-  const s = await startServer({ home: p.userHome, cwd, client, env: { COFFEEHOUSE_HOME: p.home, COFFEEHOUSE_PROJECT_DIR: cwd, COFFEEHOUSE_RELAY_URL: r.url, COFFEEHOUSE_REPLY_WAIT_MS: "1500", ...env } });
+  const s = await startServer({ home: p.userHome, cwd, client, env: { TRAIL_ROOMS_HOME: p.home, COFFEEHOUSE_PROJECT_DIR: cwd, COFFEEHOUSE_RELAY_URL: r.url, COFFEEHOUSE_REPLY_WAIT_MS: "1500", ...env } });
   try {
     return await fn(s.call);
   } finally {

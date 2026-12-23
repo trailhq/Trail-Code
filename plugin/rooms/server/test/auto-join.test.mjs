@@ -30,7 +30,7 @@ function world({ name = "Billing crew", used = "Ana" } = {}) {
 const hook = (event, home, dir) =>
   execFileSync(process.execPath, [HOOK, event], {
     input: JSON.stringify({ cwd: dir, prompt: "hi" }),
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
   }).toString();
 const context = (out) => (out ? JSON.parse(out).hookSpecificOutput.additionalContext : "");
 

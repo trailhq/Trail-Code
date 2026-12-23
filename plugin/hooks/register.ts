@@ -1,8 +1,8 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
 import { engine, links } from './engine'
-import { callBegan, callEnded, inbox, personTyped, startInbox, turnBegan, turnOver, whileAsked, type Shell } from './inbox'
-import { pane, startPane } from './pane'
+import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, whileAsked, type Shell } from './inbox'
+import { rooms } from '../rooms/hooks/register'
 import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   ASKING_MODES,
@@ -455,7 +455,6 @@ async function poll($: EngineInterface): Promise<void> {
 // Someone is there to see what the plugin shows and asks.
 async function attend($: EngineInterface): Promise<void> {
   await startInbox($)
-  await startPane($)
   $.clock.every(POLL_MS, async () => {
     if (s.polling) return
     s.polling = true
@@ -592,6 +591,6 @@ export const register: Register = on => {
     return done
   })
 
-  inbox(on, shell)
-  pane(on, shell)
+  rooms(on, (e, verdict) => checked(shell, e, verdict))
+  inbox(on)
 }

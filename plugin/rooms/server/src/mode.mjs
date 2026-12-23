@@ -1,5 +1,5 @@
 // How a person's messages go out: auto or manual, one setting for all their
-// coffeehouses (settings.json, `mode`), changed with /coffeehouse:mode.
+// coffeehouses (settings.json, `mode`), changed with /trail:mode.
 //
 //   auto    what they ask for is sent without a second question, and
 //           teammates' questions are answered from what their agent knows

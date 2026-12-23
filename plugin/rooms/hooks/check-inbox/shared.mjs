@@ -4,7 +4,7 @@
 import { badgeOf } from "../../server/src/badge.mjs";
 import { asksHere, runsByRequest, runsToStart } from "../../server/src/review-runs.mjs";
 import { reviewOf } from "../../server/src/review.mjs";
-import { homeDir, isPlainName, newerVersion, settings } from "../../server/src/store.mjs";
+import { homeDir, isPlainName, settings } from "../../server/src/store.mjs";
 import { claudePid, house, MINE, room, session, store } from "./setup.mjs";
 
 // How many waiting questions the band can open, and how much of each.
@@ -118,10 +118,4 @@ export function ago(ms) {
   if (minutes < 60) return `${minutes}m ago`;
   if (minutes < 60 * 24) return `${Math.round(minutes / 60)}h ago`;
   return `${Math.round(minutes / (60 * 24))}d ago`;
-}
-
-// A version newer than this session's that a teammate sent from, if any.
-export function newerAvailable() {
-  const latest = store.latestVersion();
-  return MINE && latest && newerVersion(latest, MINE) ? latest : null;
 }

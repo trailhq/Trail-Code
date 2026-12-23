@@ -117,7 +117,7 @@ test("the pane's guide step queues a moment in this folder's state, and refuses 
   const home = tmpHome();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-guide-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
-  const env = { ...process.env, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: project };
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project };
   for (const name of ["CLAUDE_PLUGIN_DATA", "CLAUDE_PID", "CLAUDE_CONFIG_DIR", "COFFEEHOUSE_PROJECT_DIR", "UNPAIR_HOME"]) delete env[name];
   const run = (...args) => JSON.parse(execFileSync(process.execPath, [script, ...args], { env, encoding: "utf8" }));
   assert.deepEqual(run("guide", "guide_open", "button"), { ok: true });

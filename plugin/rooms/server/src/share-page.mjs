@@ -66,7 +66,7 @@ const turn = (t, i, name) =>
 const CODE = "XXXX-XXXX-XXXX-XXXX";
 const join = (name) => `<section class="cta"><h2>Directly ask ${esc(name)}’s Claude session</h2>
 <h3>New to coffeehouse</h3><p>Paste this into Claude or a terminal, then open a new Claude session in any folder.</p><div class="cmd">npx -y @trailhq/coffeehouse@latest join ${CODE}</div>
-<h3>Already on coffeehouse</h3><p>Type this in any Claude Code session.</p><div class="cmd">/coffeehouse:join ${CODE}</div>
+<h3>Already on coffeehouse</h3><p>Type this in any Claude Code session.</p><div class="cmd">/trail:join ${CODE}</div>
 <p>The real code is made when you share.</p></section>`;
 
 function removedLine({ context = 0, secrets = 0, coffeehouse = 0 } = {}) {

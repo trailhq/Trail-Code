@@ -1,3 +1,4 @@
+import { beside } from './beside'
 import type { EngineInterface } from 'claude-code'
 import { clearPresses } from './pressed'
 
@@ -50,7 +51,7 @@ async function projectDir($: EngineInterface): Promise<string> {
 async function runNode($: EngineInterface, args: string[], init: Parameters<EngineInterface['process']['run']>[1]) {
   let ran
   try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...args], init)
+    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...args], init)
   } catch (err) {
     if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
     return await $.process.run(['node', ...args], init)
@@ -77,7 +78,7 @@ async function sessionPid($: EngineInterface): Promise<string> {
 async function checkInbox($: EngineInterface, args: string[], dir: string): Promise<unknown> {
   const pid = await sessionPid($)
   const env = { CLAUDE_PROJECT_DIR: dir, ...(pid ? { CLAUDE_PID: pid } : {}) }
-  const ran = await runNode($, [`${$.plugin.root}/hooks/check-inbox.mjs`, ...args], { env, timeoutMs: 5000 })
+  const ran = await runNode($, [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args], { env, timeoutMs: 5000 })
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `check-inbox exited ${ran.exitCode}`)
   return JSON.parse(ran.stdout)
 }
@@ -100,7 +101,7 @@ const CAFE_URL = /^Café view of the room in .*: (http:\/\/127\.0\.0\.1:\d+\/\?k
 const CAFE_PAGE = /^Opener page: (.+)$/m
 
 function startCafe($: EngineInterface, dir: string, parent: string): Cafe {
-  const args = [`${$.plugin.root}/cafe/serve.mjs`, '--dir', dir, '--port', '0', ...(parent ? ['--parent', parent] : [])]
+  const args = [`${$.plugin.root}/rooms/cafe/serve.mjs`, '--dir', dir, '--port', '0', ...(parent ? ['--parent', parent] : [])]
   let child: ReturnType<EngineInterface['process']['spawn']> | null = null
   let stopped = false
   let found: (at: CafeAt) => void = () => undefined
@@ -136,7 +137,7 @@ function startCafe($: EngineInterface, dir: string, parent: string): Cafe {
       try {
         let said: string
         try {
-          said = await run(['sh', `${$.plugin.root}/scripts/node.sh`, ...args])
+          said = await run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...args])
         } catch (err) {
           // No `sh` to run the launcher (Windows outside Git Bash): `node`, as runNode does.
           if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
@@ -274,13 +275,13 @@ export function listedRoomNote(room: ListedRoom): string {
 // A relay's host names a domain (a dot), a port, or localhost, as join reads it.
 const CODE_SHAPE = /^(?:(?:https?:\/\/)?(?:[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?::\d{1,5})?|[A-Za-z0-9.-]+:\d{1,5}|localhost)\/)?[0-9A-Za-z]{4}(?:[\s-]*[0-9A-Za-z]{4}){3}$/
 export function joinCommand(value: string, name: string | null): string | null {
-  // The whole invite may be pasted (the npx join, or a /coffeehouse:join
+  // The whole invite may be pasted (the npx join, or a /trail:join
   // line): the code is the word after join.
-  const pasted = (value.match(/(?:@trailhq\/coffeehouse join|\/coffeehouse:join)\s+(\S+)/)?.[1] ?? value).trim()
+  const pasted = (value.match(/(?:@trailhq\/coffeehouse join|\/trail:join)\s+(\S+)/)?.[1] ?? value).trim()
   // Spaces in a code would split the command's arguments: dashes instead.
   const invite = CODE_SHAPE.test(pasted) ? pasted.replace(/\s+/g, '-') : pasted
   if (!CODE_SHAPE.test(pasted) && !/^up1\.[A-Za-z0-9_-]+$/.test(pasted)) return null
-  return `/coffeehouse:join ${invite}${name ? ` ${name}` : ''}`
+  return `/trail:join ${invite}${name ? ` ${name}` : ''}`
 }
 export const PASTE_A_CODE = 'Paste the invite code, like K7QM-4XPA-9RTW-HD3F.'
 
@@ -299,7 +300,7 @@ export function pastedInvite(value: string): PastedInvite | null {
   const command = joinCommand(value, null)
   if (!command) return null
   const said = (value.match(new RegExp(`\\bJoin (.{1,60}?) so our ${INVITED} can talk\\b`))?.[1] ?? '').replace(/[^A-Za-z0-9 .'_-]/g, '').trim().slice(0, 40)
-  return { invite: command.slice('/coffeehouse:join '.length), house: said && said.toLowerCase() !== 'my coffeehouse' ? said : null }
+  return { invite: command.slice('/trail:join '.length), house: said && said.toLowerCase() !== 'my coffeehouse' ? said : null }
 }
 
 // A prompt that is an invite and nothing else: the message Copy invite
@@ -328,7 +329,7 @@ export function inviteMessages(said: string): { install: string; join: string } 
 
 // Whether an invite is the whole message to paste: an npx join, which
 // installs Coffeehouse itself, or a link to a /join page from earlier
-// plugins, rather than a /coffeehouse:join command that needs the install
+// plugins, rather than a /trail:join command that needs the install
 // command beside it. The server's isWholeInvite (server/src/agent.mjs) is
 // the same check.
 export function isInviteLink(invite: string): boolean {
@@ -418,11 +419,13 @@ export const roomHooks: Hooks = on => {
   // room's has one that every start meets: a session always has a folder.
   on('session.start', { cwd: /^/ }, async ($, e, next) => {
     const started = await next(e)
+    if (beside.on) return started
     await startRoom($).catch(() => undefined)
     return started
   })
 
-  on('command.run', { command: 'house' }, async ($, e) => {
+  on('command.run', { command: 'house' }, async ($, e, next) => {
+    if (beside.on) return next(e)
     // Typed on a phone or the web over Remote Control, where no pane shows:
     // the pane still opens on the computer, and the phone gets the room as
     // text (`/house history`: the newest messages). It is teammates' words, so

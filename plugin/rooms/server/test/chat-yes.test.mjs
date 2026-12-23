@@ -1,6 +1,6 @@
 // In manual the person sees every message before it goes: their own exact
 // words are sent as they are, and anything else is shown to them first. In
-// auto (/coffeehouse:mode) asking for a message is the yes to it. Claude Code
+// auto (/trail:mode) asking for a message is the yes to it. Claude Code
 // checks it (plugin/hooks/one-yes.ts); these tests keep every place that
 // tells an agent or a person how sending works saying the same.
 

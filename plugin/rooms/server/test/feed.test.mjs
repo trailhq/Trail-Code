@@ -167,7 +167,7 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   fs.mkdirSync(folder, { recursive: true });
   new Store(home, folder).saveRoom({ relayUrl: "https://relay.example", room: "r1", token: "t", key: newKey(), name: "Me", member: "m" });
   const status = () => {
-    const env = { PATH: process.env.PATH, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1" };
+    const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1" };
     return JSON.parse(execFileSync(process.execPath, [HOOK, "status", "--pane"], { env, input: "{}" }).toString());
   };
   assert.equal(status().feed, undefined);

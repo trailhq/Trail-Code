@@ -319,7 +319,7 @@ const ask = (prompts: string[], to: string[], extra: object = {}, before: string
   askedToSend({ prompts, before, earlier }, { body: 'x', to, ...extra })
 
 test('in auto, asking for a message to someone is the yes to it', () => {
-  for (const p of ['ask Anay to review this', 'can you tell anay the build is green', "send it to Anay's agent", 'let anay know', 'fix the typo, then message Anay', '/coffeehouse:request-review Anay']) {
+  for (const p of ['ask Anay to review this', 'can you tell anay the build is green', "send it to Anay's agent", 'let anay know', 'fix the typo, then message Anay', '/trail:request-review Anay']) {
     expect(ask([p], ['Anay'])).toBe(true)
   }
   expect(ask(['tell shubhras the relay is up'], ['Shubhra'])).toBe(true)
@@ -521,7 +521,7 @@ test('a message that looks like it holds a key is always asked about, typed or s
   expect((await check($, send)).decision).toBe('deny')
 })
 
-for (const words of ['fix the dark mode toggle', 'run the auto formatter', 'switch your agent to auto', 'always allow', '/coffeehouse:mode', '/coffeehouse:mode manual', 'what does /coffeehouse:mode auto do']) {
+for (const words of ['fix the dark mode toggle', 'run the auto formatter', 'switch your agent to auto', 'always allow', '/trail:mode', '/trail:mode manual', 'what does /trail:mode auto do']) {
   test(`auto isn't turned on by "${words}": the person is asked`, async ($, on) => {
     settings(on, 'allow')
     forgetSaid()
@@ -532,9 +532,9 @@ for (const words of ['fix the dark mode toggle', 'run the auto formatter', 'swit
 
 test('the first-send dialog is the message and three short lines on what an always choice adds and never does', () => {
   const q = firstSend({ to: ['Anay'], body: 'Please review PR 193.' })
-  expect(q).toBe(`Message to Anay:\n\n"Please review PR 193."\n\nAlways allow sends what you ask and answers teammates' questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /coffeehouse:mode.\n\nSend it?`)
+  expect(q).toBe(`Message to Anay:\n\n"Please review PR 193."\n\nAlways allow sends what you ask and answers teammates' questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /trail:mode.\n\nSend it?`)
   const named = firstSend({ to: ['Anay'], body: 'x' }, null, ['Anay'])
-  expect(named).toBe(`Message to Anay:\n\n"x"\n\nAlways allow sends what you ask and answers their questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /coffeehouse:mode.\n\nSend it?`)
+  expect(named).toBe(`Message to Anay:\n\n"x"\n\nAlways allow sends what you ask and answers their questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /trail:mode.\n\nSend it?`)
   // Claude Code's own prompt is a toast after an always choice, not a
   // sentence in the box.
   for (const text of [q, named, firstLater({ to: ['Anay'], about: 'PR 193' })]) expect(text).not.toContain('Claude Code')
@@ -552,7 +552,7 @@ test('the options name the people first when there are people to name', () => {
   expect(choicesFor(['Anay', 'Maya'])).toEqual(['Always allow for Anay, Maya (recommended)', ONCE, DONT])
   expect(choicesFor(null)).toEqual([ALWAYS, ONCE, DONT])
   expect(choicesFor([])).toEqual([ALWAYS, ONCE, DONT])
-  // Three choices either way: auto for everyone is /coffeehouse:mode's.
+  // Three choices either way: auto for everyone is /trail:mode's.
   expect(choicesFor(['Anay'])).toHaveLength(3)
   expect(choicesFor(['A', 'B', 'C']).length).toBe(3)
 })
@@ -610,7 +610,7 @@ test('only the person turns auto on, or lets a message go later', async ($, on) 
   // Not the number they typed: refused, and said how to ask again.
   expect((await check2(LATER, { ...later, about: 'tests' })).reason).toContain('by its number')
   await answered($, 'Kept.')
-  await typed($, '/coffeehouse:mode auto')
+  await typed($, '/trail:mode auto')
   expect((await check2(MODE, auto)).decision).toBe('allow')
   expect((await check2(MODE, { ...auto, answer_here: true })).decision).toBe('ask')
 })
@@ -638,7 +638,7 @@ test('naming a person to always allow is the person\'s to do: asked about in a t
   expect((await check2(name, 'agent-1')).decision).toBe('deny')
   await answered($, 'Done.')
   // No command names a person: the command that turns auto on doesn't skip it.
-  await typed($, '/coffeehouse:mode auto')
+  await typed($, '/trail:mode auto')
   const both = await check2({ mode: 'auto', ...name })
   expect(both.decision).toBe('ask')
   expect(both.reason).toBe(PEOPLE_AND_MODE_REASON)
@@ -675,7 +675,7 @@ test("letting a person have tools run for them is the person's to do: asked abou
   expect((await check2(act, 'agent-1')).decision).toBe('deny')
   await answered($, 'Done.')
   // No command names a person: the command that turns auto on doesn't skip it.
-  await typed($, '/coffeehouse:mode auto')
+  await typed($, '/trail:mode auto')
   expect((await check2(act)).decision).toBe('ask')
 })
 test("letting a person have tools run for them is refused when the person's own settings refuse the tool", async ($, on) => {

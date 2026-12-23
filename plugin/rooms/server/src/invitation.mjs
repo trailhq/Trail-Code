@@ -125,8 +125,8 @@ export async function invitation({ youreIn } = {}) {
   const why = got.unsupported
     ? "This relay doesn't support short codes yet, so here is the full invite."
     : got.notYet
-      ? "The relay hasn't let this session in yet, so here is the full invite; /coffeehouse:invite gives a short code once it has."
+      ? "The relay hasn't let this session in yet, so here is the full invite; /trail:invite gives a short code once it has."
       : `A short code couldn't be made (${got.failed}), so here is the full invite.`;
   const invite = encodeInvite({ ...room });
-  return inviteReply(why, installText(repository()), `/coffeehouse:join ${invite} ${PLACEHOLDER_NAME}`, caveat);
+  return inviteReply(why, installText(repository()), `/trail:join ${invite} ${PLACEHOLDER_NAME}`, caveat);
 }

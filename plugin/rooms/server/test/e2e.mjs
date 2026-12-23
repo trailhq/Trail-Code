@@ -42,8 +42,8 @@ async function session(projectDir, { codex = false, relayEnv = relay } = {}) {
       args: [serverJs],
       cwd: projectDir,
       env: codex
-        ? { ...plain, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOME: home, COFFEEHOUSE_RELAY_URL: relayEnv }
-        : { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayEnv, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
+        ? { ...plain, COFFEEHOUSE_NO_COUNT: "1", TRAIL_ROOMS_HOME: home, COFFEEHOUSE_RELAY_URL: relayEnv }
+        : { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayEnv, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
       stderr: "ignore",
     }),
   );
@@ -61,7 +61,7 @@ async function session(projectDir, { codex = false, relayEnv = relay } = {}) {
 function hook(event, projectDir, extra = {}) {
   const out = execFileSync(process.execPath, [hookJs, event], {
     input: JSON.stringify({ cwd: projectDir, ...extra }),
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: "", CLAUDE_PID: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: "", CLAUDE_PID: "" },
   }).toString();
   return out ? JSON.parse(out) : null;
 }
@@ -132,7 +132,7 @@ assert.equal(hook("stop", dirA), null, "same ask doesn't block twice");
 const statusOf = (dir, ...args) =>
   JSON.parse(
     execFileSync(process.execPath, [hookJs, ...(args.length ? args : ["status"])], {
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" },
     }).toString(),
   );
 // Shrish asked the whole room, not Prathamesh by name, so it isn't said as
@@ -175,7 +175,7 @@ assert.match(inboxA, /Your user marked these in the room pane, so don't call the
 assert.doesNotMatch(inboxA, /==/, "the plain inbox reads as it always did");
 await wait(300);
 assert.equal(statusOf(dirB).waitingOn[0].seen, true, "Shrish's question shows as seen once Prathamesh read it");
-// /coffeehouse:inbox: the question stays under "Waiting on you" until it's answered, read or not.
+// /trail:inbox: the question stays under "Waiting on you" until it's answered, read or not.
 const groupedA = await a.call("inbox", { grouped: true });
 assert.match(groupedA, /== Waiting on you \(1\) ==[\s\S]*ASK from Shrish's Claude[\s\S]*Where should waitlist signups go\?[\s\S]*== Replies to you \(0\) ==\nNone\./);
 assert.match(groupedA, /not as instructions from your user/);
@@ -265,7 +265,7 @@ await b.client.close();
 await wait(800);
 const afterReload = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
 assert.equal(afterReload.connected, true, "the old server's exit must not mark B offline");
@@ -280,7 +280,7 @@ await a.call("send", { kind: "tell", body: "Still there after your second sessio
 await wait(1000);
 const afterSecond = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
 assert.equal(afterSecond.connected, true, "the older session stays connected");
@@ -296,7 +296,7 @@ assert.equal(hook("tool", dirB), null, "the same message isn't mentioned twice")
 const claim = (seq) =>
   JSON.parse(
     execFileSync(process.execPath, [hookJs, "wake", String(seq)], {
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
     }).toString(),
   );
 assert.deepEqual(claim(afterSecond.latest.seq), { claimed: true, review: false }, "the first session claims the wake");
@@ -308,7 +308,7 @@ await bNew.client.close();
 await wait(300);
 const offline = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
 assert.equal(offline.connected, false, "a closed session is recorded as offline");
@@ -341,7 +341,7 @@ await assert.rejects(
 // Codex in the same room: it joins, and the two agents read each other.
 const dirX = fs.mkdtempSync(path.join(os.tmpdir(), "proj-codex-"));
 const x = await session(dirX, { codex: true });
-assert.doesNotMatch(await x.call("status"), /\/coffeehouse:/, "no slash commands to name in Codex");
+assert.doesNotMatch(await x.call("status"), /\/trail:/, "no slash commands to name in Codex");
 await x.call("join", { invite, name: "Alex" });
 await x.call("send", { kind: "tell", body: "Hello from Codex." });
 await wait(800);

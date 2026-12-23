@@ -1,5 +1,5 @@
 // What the room holds for me right now, sorted by what I have to do about it:
-// the headline (through the status hook) and /coffeehouse:inbox both read it from
+// the headline (through the status hook) and /trail:inbox both read it from
 // here, so the bar and the inbox never disagree. Only Node built-ins and the
 // local store, so the hooks can import it without the bundled server.
 
@@ -132,7 +132,7 @@ export const SEND_IT = "Send it?";
 // the pane, the next prompt's line both use these, so they can't differ. In
 // auto, telling people they asked to tell is already asked for: no draft.
 export function newRoomTell(name) {
-  return `I started a room called "${name}" in this coffeehouse. Join it with /coffeehouse:room ${name} (update the Coffeehouse plugin if that command is missing).`;
+  return `I started a room called "${name}" in this coffeehouse. Join it with /trail:room ${name} (update the Coffeehouse plugin if that command is missing).`;
 }
 export function newRoomOffer(name, auto = false) {
   if (auto) {
@@ -216,7 +216,7 @@ export function answeredForMe(store, now = Date.now()) {
     .filter((a) => a.ask && a.answer);
 }
 
-// Everything new, in the order /coffeehouse:inbox shows it:
+// Everything new, in the order /trail:inbox shows it:
 //   waitingOnYou    questions asked of me that are still open (read or not), oldest first
 //   replies         unread answers to my messages
 //   answeredForYou  what my Claude sent in my name while I was away

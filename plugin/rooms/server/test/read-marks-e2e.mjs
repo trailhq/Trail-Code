@@ -17,7 +17,7 @@ const relay = process.argv[2] || "http://localhost:8787";
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 const open = [];
 async function session(home, cwd) {
-  const s = await startServer({ home, cwd, env: { COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: cwd, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_NO_COUNT: "1" } });
+  const s = await startServer({ home, cwd, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: cwd, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_NO_COUNT: "1" } });
   open.push(s);
   return async (name, args) => {
     const { text, isError } = await s.call(name, args);

@@ -162,7 +162,7 @@ test("the fresh session gets no tools, no settings and nothing of Coffeehouse's,
   const { askFresh } = await import("../src/share-answer.mjs");
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ch-fake-")), "ran.json");
   const fake = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "fake-claude.mjs");
-  const out = await askFresh({ prompt: "the page and the question", system: "rules", env: { ...process.env, COFFEEHOUSE_CLAUDE: fake, COFFEEHOUSE_HOME: "/secret", FAKE_CLAUDE_LOG: log } });
+  const out = await askFresh({ prompt: "the page and the question", system: "rules", env: { ...process.env, COFFEEHOUSE_CLAUDE: fake, TRAIL_ROOMS_HOME: "/secret", FAKE_CLAUDE_LOG: log } });
   assert.match(out, /guard clause/);
   const ran = JSON.parse(fs.readFileSync(log, "utf8"));
   assert.equal(ran.args[ran.args.indexOf("--tools") + 1], "");
@@ -197,7 +197,7 @@ test("the share's preview page reads as visitors would read it, escaped, and is 
   assert.match(html, /<summary>Read src\/&lt;b&gt;\.js<\/summary><pre class="out">what &lt;u&gt;came&lt;\/u&gt; back<\/pre>/, "what came back, folded under the step and escaped");
   assert.equal(html.match(/Directly ask Anay’s Claude session/g).length, 2, "beside the session and at its end");
   assert.equal(html.match(/npx -y @trailhq\/coffeehouse@latest join X/g).length, 2);
-  assert.equal(html.match(/\/coffeehouse:join X/g).length, 2);
+  assert.equal(html.match(/\/trail:join X/g).length, 2);
   assert.match(html, /href="#ask-2">fix it then</);
   assert.match(html, /1 thing that looked like a key or password/);
   assert.match(html, /Nothing is shared yet/);

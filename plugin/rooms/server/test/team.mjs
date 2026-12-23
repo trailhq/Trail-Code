@@ -40,7 +40,7 @@ async function teammate(name) {
     new StdioClientTransport({
       command: process.execPath,
       args: [serverJs],
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
       stderr: "ignore",
     }),
   );
@@ -54,7 +54,7 @@ async function teammate(name) {
   const status = () =>
     JSON.parse(
       execFileSync(process.execPath, [hookJs, "status"], {
-        env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" },
+        env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" },
       }).toString(),
     );
   return { name, dir, client, call, status };
@@ -141,7 +141,7 @@ const orders = await Promise.all(
 assert.equal(new Set(orders).size, 1, "everyone sees the burst in the same order");
 const head = team[2].status();
 note(`- burst: ${size} people sent at once; all ${size} got the other ${size - 1} in ${Date.now() - t}ms, in the same order`);
-note(`  one person's headline: "✉ ${head.unread} unread · /coffeehouse:inbox", whatever the size of the room`);
+note(`  one person's headline: "✉ ${head.unread} unread · /trail:inbox", whatever the size of the room`);
 const burstWakes = team.filter((p) => p.status().unreadForMe > 0).length;
 note(`  wakes from the burst, all sent to the room: ${burstWakes} sessions (before addressed messages: every idle session, up to ${size * (size - 1)} turns spread out)`);
 

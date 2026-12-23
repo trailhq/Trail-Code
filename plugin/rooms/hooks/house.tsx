@@ -10,6 +10,7 @@
 // The plugin directory refuses $ passed to another file's function, so the
 // reading and acting below are this file's own.
 
+import { beside } from './beside'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -47,146 +48,146 @@ const PAGE = 8
 // How long New agent says "In your chat" after it is pressed.
 const MAKING_MS = 8000
 
-const nav = atom({ plugin: 'coffeehouse', key: 'houseNav' } as const, [HOME] as Screen[], { shape: 'house-nav-1' })
-const view = atom({ plugin: 'coffeehouse', key: 'houseView' } as const, null, { shape: 'house-view-1' })
-const heard = atom({ plugin: 'coffeehouse', key: 'houseHeard' } as const, null, { shape: 'house-heard-1' })
-const shown = atom({ plugin: 'coffeehouse', key: 'houseShown' } as const, PAGE)
-const offlineOpen = atom({ plugin: 'coffeehouse', key: 'houseOffline' } as const, false)
-const earlierOpen = atom({ plugin: 'coffeehouse', key: 'houseEarlierOpen' } as const, false)
-const moreOpen = atom({ plugin: 'coffeehouse', key: 'houseMoreOpen' } as const, false)
-const making = atom({ plugin: 'coffeehouse', key: 'houseMaking' } as const, false)
-const invite = atom({ plugin: 'coffeehouse', key: 'houseInvite' } as const, null, { shape: 'house-invite-1' })
-const copied = atom({ plugin: 'coffeehouse', key: 'houseCopied' } as const, false)
-const draft = atom({ plugin: 'coffeehouse', key: 'houseDraft' } as const, '')
+const nav = atom({ plugin: 'trail', key: 'houseNav' } as const, [HOME] as Screen[], { shape: 'house-nav-1' })
+const view = atom({ plugin: 'trail', key: 'houseView' } as const, null, { shape: 'house-view-1' })
+const heard = atom({ plugin: 'trail', key: 'houseHeard' } as const, null, { shape: 'house-heard-1' })
+const shown = atom({ plugin: 'trail', key: 'houseShown' } as const, PAGE)
+const offlineOpen = atom({ plugin: 'trail', key: 'houseOffline' } as const, false)
+const earlierOpen = atom({ plugin: 'trail', key: 'houseEarlierOpen' } as const, false)
+const moreOpen = atom({ plugin: 'trail', key: 'houseMoreOpen' } as const, false)
+const making = atom({ plugin: 'trail', key: 'houseMaking' } as const, false)
+const invite = atom({ plugin: 'trail', key: 'houseInvite' } as const, null, { shape: 'house-invite-1' })
+const copied = atom({ plugin: 'trail', key: 'houseCopied' } as const, false)
+const draft = atom({ plugin: 'trail', key: 'houseDraft' } as const, '')
 // What the box is drawn holding: null leaves it the person's own typing,
 // which the app keeps through every redraw; a string puts that text in it.
 // Typing redraws nothing but the send icon (words or none) and the box's
 // height: a redraw on every key moved the pane while the person typed.
-const drawnDraft = atom({ plugin: 'coffeehouse', key: 'houseDrawnDraft' } as const, null as string | null)
-const hasDraft = atom({ plugin: 'coffeehouse', key: 'houseHasDraft' } as const, false)
-const longDraft = atom({ plugin: 'coffeehouse', key: 'houseLongDraft' } as const, false)
-const askTo = atom({ plugin: 'coffeehouse', key: 'houseTo' } as const, null as string | null)
-const replyTo = atom({ plugin: 'coffeehouse', key: 'houseReplyTo' } as const, null as HouseReply | null, { shape: 'house-reply-1' })
-const sending = atom({ plugin: 'coffeehouse', key: 'houseSending' } as const, false)
-const forYouOnly = atom({ plugin: 'coffeehouse', key: 'houseForYou' } as const, false)
+const drawnDraft = atom({ plugin: 'trail', key: 'houseDrawnDraft' } as const, null as string | null)
+const hasDraft = atom({ plugin: 'trail', key: 'houseHasDraft' } as const, false)
+const longDraft = atom({ plugin: 'trail', key: 'houseLongDraft' } as const, false)
+const askTo = atom({ plugin: 'trail', key: 'houseTo' } as const, null as string | null)
+const replyTo = atom({ plugin: 'trail', key: 'houseReplyTo' } as const, null as HouseReply | null, { shape: 'house-reply-1' })
+const sending = atom({ plugin: 'trail', key: 'houseSending' } as const, false)
+const forYouOnly = atom({ plugin: 'trail', key: 'houseForYou' } as const, false)
 // With Whose move from the status, its list (For you) is home; true shows
 // the room's timeline instead. Without it the pane is as it was.
-const roomOpen = atom({ plugin: 'coffeehouse', key: 'houseRoomOpen' } as const, false)
-const closedOpen = atom({ plugin: 'coffeehouse', key: 'houseClosedOpen' } as const, false)
-const faces = atom({ plugin: 'coffeehouse', key: 'houseFaces' } as const, 'initials' as FaceStyle)
-const look = atom({ plugin: 'coffeehouse', key: 'houseLook' } as const, null as CharacterLook | null, { shape: 'house-look-1' })
-const replyText = atom({ plugin: 'coffeehouse', key: 'houseReplyText' } as const, '')
-const drawnReply = atom({ plugin: 'coffeehouse', key: 'houseDrawnReply' } as const, null as string | null)
-const hasReply = atom({ plugin: 'coffeehouse', key: 'houseHasReply' } as const, false)
-const roomName = atom({ plugin: 'coffeehouse', key: 'houseRoomName' } as const, '')
-const lookOpen = atom({ plugin: 'coffeehouse', key: 'houseLookOpen' } as const, false)
-const roomPrivate = atom({ plugin: 'coffeehouse', key: 'houseRoomPrivate' } as const, false)
-const addName = atom({ plugin: 'coffeehouse', key: 'houseAddName' } as const, '')
+const roomOpen = atom({ plugin: 'trail', key: 'houseRoomOpen' } as const, false)
+const closedOpen = atom({ plugin: 'trail', key: 'houseClosedOpen' } as const, false)
+const faces = atom({ plugin: 'trail', key: 'houseFaces' } as const, 'initials' as FaceStyle)
+const look = atom({ plugin: 'trail', key: 'houseLook' } as const, null as CharacterLook | null, { shape: 'house-look-1' })
+const replyText = atom({ plugin: 'trail', key: 'houseReplyText' } as const, '')
+const drawnReply = atom({ plugin: 'trail', key: 'houseDrawnReply' } as const, null as string | null)
+const hasReply = atom({ plugin: 'trail', key: 'houseHasReply' } as const, false)
+const roomName = atom({ plugin: 'trail', key: 'houseRoomName' } as const, '')
+const lookOpen = atom({ plugin: 'trail', key: 'houseLookOpen' } as const, false)
+const roomPrivate = atom({ plugin: 'trail', key: 'houseRoomPrivate' } as const, false)
+const addName = atom({ plugin: 'trail', key: 'houseAddName' } as const, '')
 // The coffeehouse the pane shows when it isn't this folder's: another of
 // the person's, picked from the name in the top row or the banner, and the
 // room of it on screen (null for its main room). The whole pane shows it;
 // this folder, and Claude in it, stay in their own.
 type Viewing = { house: string; room: string | null }
-const viewing = atom({ plugin: 'coffeehouse', key: 'houseViewing' } as const, null as Viewing | null, { shape: 'house-viewing-1' })
+const viewing = atom({ plugin: 'trail', key: 'houseViewing' } as const, null as Viewing | null, { shape: 'house-viewing-1' })
 // Outside a coffeehouse, the ways in (check-inbox's `rooms`, read from this
 // computer, no relay asked); in one, whether its repo could be offered it.
 // Read as the pane opens, as the folder moves, and as this folder goes in or
 // out of a coffeehouse.
-const setup = atom({ plugin: 'coffeehouse', key: 'houseSetup' } as const, null as RoomsHere | null, { shape: 'house-setup-1' })
+const setup = atom({ plugin: 'trail', key: 'houseSetup' } as const, null as RoomsHere | null, { shape: 'house-setup-1' })
 // The repo's coffeehouse being joined from the setup, the name typed for
 // start or join (null: none typed, the last one used), and what was wrong
 // with the name. The name field is drawn holding the last name used, which
 // doesn't change while the person types (the steady fields below say why).
-const joining = atom({ plugin: 'coffeehouse', key: 'houseJoining' } as const, null as OpenRoom | null, { shape: 'house-joining-1' })
-const setupName = atom({ plugin: 'coffeehouse', key: 'houseSetupName' } as const, null as string | null)
-const startError = atom({ plugin: 'coffeehouse', key: 'houseStartError' } as const, null as string | null)
+const joining = atom({ plugin: 'trail', key: 'houseJoining' } as const, null as OpenRoom | null, { shape: 'house-joining-1' })
+const setupName = atom({ plugin: 'trail', key: 'houseSetupName' } as const, null as string | null)
+const startError = atom({ plugin: 'trail', key: 'houseStartError' } as const, null as string | null)
 // The start screen's steps: Set up open, the coffeehouse's name as typed
 // (null: its repo's), the relay older than private coffeehouses (so this one
 // will be public, and Set up says so), the invite field open, and every
 // other coffeehouse listed (See more).
-const settingUp = atom({ plugin: 'coffeehouse', key: 'houseSettingUp' } as const, false)
-const houseTyped = atom({ plugin: 'coffeehouse', key: 'houseNameTyped' } as const, null as string | null)
-const asPublic = atom({ plugin: 'coffeehouse', key: 'houseAsPublic' } as const, false)
-const pasting = atom({ plugin: 'coffeehouse', key: 'housePasting' } as const, false)
-const allOthers = atom({ plugin: 'coffeehouse', key: 'houseAllOthers' } as const, false)
+const settingUp = atom({ plugin: 'trail', key: 'houseSettingUp' } as const, false)
+const houseTyped = atom({ plugin: 'trail', key: 'houseNameTyped' } as const, null as string | null)
+const asPublic = atom({ plugin: 'trail', key: 'houseAsPublic' } as const, false)
+const pasting = atom({ plugin: 'trail', key: 'housePasting' } as const, false)
+const allOthers = atom({ plugin: 'trail', key: 'houseAllOthers' } as const, false)
 // An invite pasted, in the chat or in the start screen's field: the pane
 // shows the seat it saves, and asks only the name.
-const seat = atom({ plugin: 'coffeehouse', key: 'houseSeat' } as const, null as PastedInvite | null)
+const seat = atom({ plugin: 'trail', key: 'houseSeat' } as const, null as PastedInvite | null)
 // The pane's width the start screen's café was last drawn at (steadyColumns).
 let cafeColumns: number | undefined
 // Folders whose coffeehouse the person keeps invite-only: not offered to its
 // repo again. The key the earlier pane kept, so a choice made there holds.
-const keptPrivate = atom({ plugin: 'coffeehouse', key: 'keptPrivate' } as const, [] as string[])
+const keptPrivate = atom({ plugin: 'trail', key: 'keptPrivate' } as const, [] as string[])
 const KEPT_PRIVATE = 'keptPrivate'
 // The message last marked ✓ done here, for its Undo line, until undone, the
 // person moves on, or the pane closes. An item you had replied to is drawn
 // from `kept` (below), so ✓ Done takes that copy too and Undo puts it back.
 type Done = { seq: number; from: string; room?: string; kept?: { move: Move; at: number } }
-const lastDone = atom({ plugin: 'coffeehouse', key: 'houseLastDone' } as const, null as Done | null, { shape: 'house-last-done-1' })
+const lastDone = atom({ plugin: 'trail', key: 'houseLastDone' } as const, null as Done | null, { shape: 'house-last-done-1' })
 // Replies whose original is opened whole.
-const originals = atom({ plugin: 'coffeehouse', key: 'houseOriginals' } as const, [] as number[])
+const originals = atom({ plugin: 'trail', key: 'houseOriginals' } as const, [] as number[])
 // The hand-over the line above the prompt said (statusline.ts: a toast and a
 // line in the transcript, once, then marked seen for this folder), shared by
 // key: this pane draws it as a line, and it goes when the pane closes.
-const handedOverSaid = atom({ plugin: 'coffeehouse', key: 'handedOverSaid' } as const, null)
+const handedOverSaid = atom({ plugin: 'trail', key: 'handedOverSaid' } as const, null)
 // A For you item you replied to from the pane leaves the list as soon as
 // it counts as answered. It stays where it was, marked replied, until you
 // leave home (open a screen or a room, or show another coffeehouse), so
 // you can find it again and add to what you said.
 type Kept = { move: Move; at: number }
-const kept = atom({ plugin: 'coffeehouse', key: 'houseKept' } as const, [] as Kept[], { shape: 'house-kept-1' })
+const kept = atom({ plugin: 'trail', key: 'houseKept' } as const, [] as Kept[], { shape: 'house-kept-1' })
 // Decisions (house-decisions.ts): the one that is open, by key; what was
 // answered or hidden here; the answer in its few seconds before it goes; the
 // box for your own words, kept as the reply box is; what was answered today
 // (kept in the plugin's store too); and the people turned off or added in
 // Rules since the pane opened, so they stay listed with their switch.
 type DecLog = { at: number; text: string; by: 'you' | 'rule' }
-const decFocusAt = atom({ plugin: 'coffeehouse', key: 'houseDecFocus' } as const, null as string | null)
-const decHidden = atom({ plugin: 'coffeehouse', key: 'houseDecHidden' } as const, [] as string[])
-const decPending = atom({ plugin: 'coffeehouse', key: 'houseDecPending' } as const, null as { token: number; key: string; text: string; done?: boolean } | null, { shape: 'house-dec-pending-1' })
-const decText = atom({ plugin: 'coffeehouse', key: 'houseDecText' } as const, '')
-const decDrawn = atom({ plugin: 'coffeehouse', key: 'houseDecDrawn' } as const, null as string | null)
-const decHas = atom({ plugin: 'coffeehouse', key: 'houseDecHas' } as const, false)
-const decLog = atom({ plugin: 'coffeehouse', key: 'houseDecLog' } as const, [] as DecLog[], { shape: 'house-dec-log-1' })
-const rulesOff = atom({ plugin: 'coffeehouse', key: 'houseRulesOff' } as const, [] as string[])
-const rulesNew = atom({ plugin: 'coffeehouse', key: 'houseRulesNew' } as const, [] as string[])
+const decFocusAt = atom({ plugin: 'trail', key: 'houseDecFocus' } as const, null as string | null)
+const decHidden = atom({ plugin: 'trail', key: 'houseDecHidden' } as const, [] as string[])
+const decPending = atom({ plugin: 'trail', key: 'houseDecPending' } as const, null as { token: number; key: string; text: string; done?: boolean } | null, { shape: 'house-dec-pending-1' })
+const decText = atom({ plugin: 'trail', key: 'houseDecText' } as const, '')
+const decDrawn = atom({ plugin: 'trail', key: 'houseDecDrawn' } as const, null as string | null)
+const decHas = atom({ plugin: 'trail', key: 'houseDecHas' } as const, false)
+const decLog = atom({ plugin: 'trail', key: 'houseDecLog' } as const, [] as DecLog[], { shape: 'house-dec-log-1' })
+const rulesOff = atom({ plugin: 'trail', key: 'houseRulesOff' } as const, [] as string[])
+const rulesNew = atom({ plugin: 'trail', key: 'houseRulesNew' } as const, [] as string[])
 // Your own sessions' waits hidden here, and what was answered today: kept
 // across sessions in the plugin's store.
 const DEC_HIDDEN_KEY = 'houseDecHidden'
 // Sessions started from Work on it, kept for a day so a second press, here
 // or in the next chat, opens the one that is on it.
-const workStarted = atom({ plugin: 'coffeehouse', key: 'houseWorkStarted' } as const, [] as WorkStarted[])
+const workStarted = atom({ plugin: 'trail', key: 'houseWorkStarted' } as const, [] as WorkStarted[])
 // This session's own task list, and which of its steps it put on its todo.
-const todoPlan = atom({ plugin: 'coffeehouse', key: 'houseTodoPlan' } as const, { steps: [], put: [] } as { steps: Step[]; put: string[] })
-const sessions = atom({ plugin: 'coffeehouse', key: 'houseSessions' } as const, null as Sessions | null)
-const sessionInfo = atom({ plugin: 'coffeehouse', key: 'houseSessionInfo' } as const, { names: {}, gone: [] } as SessionInfo)
-const notStarted = atom({ plugin: 'coffeehouse', key: 'houseNotStarted' } as const, {} as Record<string, string>)
-const boardReads = atom({ plugin: 'coffeehouse', key: 'houseBoardReads' } as const, {} as BoardReads)
+const todoPlan = atom({ plugin: 'trail', key: 'houseTodoPlan' } as const, { steps: [], put: [] } as { steps: Step[]; put: string[] })
+const sessions = atom({ plugin: 'trail', key: 'houseSessions' } as const, null as Sessions | null)
+const sessionInfo = atom({ plugin: 'trail', key: 'houseSessionInfo' } as const, { names: {}, gone: [] } as SessionInfo)
+const notStarted = atom({ plugin: 'trail', key: 'houseNotStarted' } as const, {} as Record<string, string>)
+const boardReads = atom({ plugin: 'trail', key: 'houseBoardReads' } as const, {} as BoardReads)
 const WORK_KEY = 'houseWorkStarted'
 // Changes to the person's list made here, until the feed shows them.
-const errands = atom({ plugin: 'coffeehouse', key: 'houseErrands' } as const, [] as Errand[])
+const errands = atom({ plugin: 'trail', key: 'houseErrands' } as const, [] as Errand[])
 const ERRANDS_KEY = 'houseErrands'
 // What is open in an opened todo: `move|` or `sub|` and its key.
-const todoParts = atom({ plugin: 'coffeehouse', key: 'houseTodoParts' } as const, [] as string[])
+const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] as string[])
 // The person's yes or no to each board (house-board.ts), kept across sessions:
 // none is read or written before a yes.
-const boardsOk = atom({ plugin: 'coffeehouse', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
-const boardsHere = atom({ plugin: 'coffeehouse', key: 'houseBoardsHere' } as const, false)
+const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
+const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
 // The note that Activity and Rooms are off now was put away: said once, to
 // anyone who never chose (someone new sees it too: nothing kept tells them
 // apart from someone who updated). Until it is known, it counts as said.
-const tabsSaid = atom({ plugin: 'coffeehouse', key: 'houseTabsSaid' } as const, true)
+const tabsSaid = atom({ plugin: 'trail', key: 'houseTabsSaid' } as const, true)
 const TABS_SAID_KEY = 'houseTabsSaid'
-const newTodo = atom({ plugin: 'coffeehouse', key: 'houseNewTodo' } as const, false)
+const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Activity and Rooms beside Todos and Decisions: off unless the person
 // turns them on in Settings, kept in the plugin's store. Off, the pane is
 // Todos (when a feed has any) and Decisions, with who's here on Decisions.
-const allTabs = atom({ plugin: 'coffeehouse', key: 'houseAllTabs' } as const, false)
+const allTabs = atom({ plugin: 'trail', key: 'houseAllTabs' } as const, false)
 const ALL_TABS_KEY = 'houseAllTabs'
 // The todo opened in Todos, by its key: its actions show under it.
-const todoOpen = atom({ plugin: 'coffeehouse', key: 'houseTodoOpen' } as const, null as string | null)
+const todoOpen = atom({ plugin: 'trail', key: 'houseTodoOpen' } as const, null as string | null)
 const sameMove = (a: Move, b: Move) => a.key === b.key && (a.room ?? '') === (b.room ?? '')
 async function keepReplied($: EngineInterface, v: RoomView | null, seq: number, me: string | null): Promise<void> {
   if (v?.kind !== 'room' || !v.moves) return
@@ -204,14 +205,14 @@ async function keepReplied($: EngineInterface, v: RoomView | null, seq: number, 
 // refuses a reaction to your own message anyway). Kept across sessions, by
 // coffeehouse, room, item and message, so a new message on it shows again.
 const STOPPED_KEY = 'houseStopped'
-const stopped = atom({ plugin: 'coffeehouse', key: 'houseStopped' } as const, [] as string[])
+const stopped = atom({ plugin: 'trail', key: 'houseStopped' } as const, [] as string[])
 const stopId = (house: string | null, x: Move) => [house ?? '', x.room ?? '', x.key, x.seq].join('|')
 // A suggested question the pane put in the box (Try asking), while it is
 // still exactly that: Esc takes it out again, and another suggestion may
 // replace it. Null once the person sends or there is none.
 let suggested: string | null = null
 // What a line typed in a message box is when it is a slash command: /house,
-// /coffeehouse:join K7QM… A path (/tmp/x) or a lone slash isn't one.
+// /trail:join K7QM… A path (/tmp/x) or a lone slash isn't one.
 const CHAT_COMMAND = /^\s*\/[a-z][\w:-]*(\s|$)/i
 // Done on a message to the whole room: noted on this machine (check-inbox's
 // `cleared`), so it leaves For you and its counts. Nothing is sent.
@@ -464,10 +465,10 @@ async function checkInbox($: EngineInterface, args: string[]): Promise<unknown> 
   // recorded for it, the one Coffeehouse's server sends from.
   const pid = await $.process.hookEnv().then(h => h.CLAUDE_PID, () => undefined)
   const env = { CLAUDE_PROJECT_DIR: await projectDir($), ...(pid && /^\d+$/.test(pid) ? { CLAUDE_PID: pid } : {}) }
-  const script = [`${$.plugin.root}/hooks/check-inbox.mjs`, ...args]
+  const script = [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args]
   let ran
   try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...script], { env, timeoutMs: 5000 })
+    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...script], { env, timeoutMs: 5000 })
   } catch (err) {
     if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
     ran = await $.process.run(['node', ...script], { env, timeoutMs: 5000 })
@@ -1255,9 +1256,9 @@ async function readBoard($: EngineInterface, from: FeedSource): Promise<void> {
     await say({ reading: true, ...(before?.failed ? { failed: before.failed } : {}) })
     const at = Date.now()
     const docs = await openTodos($, from.db)
-    const script = `${$.plugin.root}/hooks/feed-todos.mjs`
+    const script = `${$.plugin.root}/rooms/hooks/feed-todos.mjs`
     const init = { stdin: JSON.stringify({ id: from.id, at, docs }), timeoutMs: 5000 }
-    const ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, script], init).catch(() => $.process.run(['node', script], init))
+    const ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, script], init).catch(() => $.process.run(['node', script], init))
     if (ran.exitCode) throw new Error('its copy on this computer couldn’t be written')
     await settleAdds($, from, docs.map(x => x.data), at).catch(() => undefined)
     await poll($)
@@ -1758,7 +1759,7 @@ async function setRule($: EngineInterface, name: string | null, turnOn: boolean)
   const ok = await checkInbox($, step)
     .then(r => (r as { ok?: unknown } | null)?.ok === true)
     .catch(() => false)
-  if (!ok) return void $.ui.toast('Coffeehouse couldn’t change that rule. Ask Claude, or use /coffeehouse:mode.', { timeoutMs: 8000 })
+  if (!ok) return void $.ui.toast('Coffeehouse couldn’t change that rule. Ask Claude, or use /trail:mode.', { timeoutMs: 8000 })
   if (name !== null) {
     await update($, rulesOff, n => [...n.filter(x => x !== name), name])
     await update($, rulesNew, n => n.filter(x => x !== name))
@@ -2130,7 +2131,7 @@ async function startCoffeehouse($: EngineInterface, typed: string, visibility: '
   if (!(await nameOk($, name))) return
   const failed = (why: string) => $.ui.toast(`Coffeehouse couldn't start: ${why}`, { timeoutMs: 8000 })
   try {
-    if (!(await findTool($, 'start'))) return void failed("start isn't available in this session yet; try again in a moment, or /coffeehouse:start")
+    if (!(await findTool($, 'start'))) return void failed("start isn't available in this session yet; try again in a moment, or /trail:start")
     const { said, isError } = await callServer($, 'start', { name, visibility, ...(houseName ? { house_name: houseName } : {}) }, `The user pressed Start as ${name} in the Coffeehouse pane.`)
     if (isError && visibility === 'private' && /can't keep private rooms/.test(said)) return void (await update($, asPublic, () => true))
     // The server's own plain sentence, with the pane's way to try again.
@@ -2245,7 +2246,7 @@ async function seatInvite($: EngineInterface, value: string): Promise<void> {
 
 // When the person joined this folder's coffeehouse in this session: home
 // leads with "You're in" until they send something.
-const joinedAt = atom({ plugin: 'coffeehouse', key: 'houseJoinedAt' } as const, null as number | null)
+const joinedAt = atom({ plugin: 'trail', key: 'houseJoinedAt' } as const, null as number | null)
 
 // The invite last pasted into the chat in this session, until it is used or
 // put away: the pane opens on its seat, by itself or with /house.
@@ -2529,6 +2530,7 @@ export const houseHooks: Hooks = on => {
   // still draws panes) and one from a build that doesn't say which it is.
   on('session.start', { cwd: /$/ }, async ($, e, next) => {
     const started = await next(e)
+    if (beside.on) return started
     await startHouse($).catch(() => undefined)
     return started
   })
@@ -2545,7 +2547,7 @@ export const houseHooks: Hooks = on => {
   // app stamps the same): the headline hooks prompt.submit with none, and a
   // module may hook it once per matcher.
   on('prompt.submit', { origin: { kind: 'composer' } }, async ($, e, next) => {
-    if (e.command || e.isMeta) return next(e)
+    if (beside.on || e.command || e.isMeta) return next(e)
     const found = invitePrompt(e.text)
     if (!found) {
       // Anything else the person types in the chat ends "You're in", as it
@@ -2569,7 +2571,7 @@ export const houseHooks: Hooks = on => {
   // it (too many marked) comes with this call or the next.
   on('tool.call', { tool: PLAN_TOOL }, async ($, e, next) => {
     const done = await next(e)
-    if (e.agentId !== undefined || 'deny' in done || (done as { isError?: boolean }).isError === true) return done
+    if (beside.on || e.agentId !== undefined || 'deny' in done || (done as { isError?: boolean }).isError === true) return done
     try {
       const was = (await read($, todoPlan)).steps
       const steps = planAfter(was, e as unknown as Record<string, unknown>)

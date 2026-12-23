@@ -68,7 +68,7 @@ async function joinEvilRoom(savedFor) {
     new StdioClientTransport({
       command: process.execPath,
       args: [serverJs],
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
       stderr: "ignore",
     }),
   );

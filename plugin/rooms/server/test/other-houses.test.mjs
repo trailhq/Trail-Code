@@ -314,7 +314,7 @@ test("a listening connection is uncounted until it is used, then reconnects coun
 // The hook script, as the room pane runs it.
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
 function hook(store, args) {
-  const env = { PATH: process.env.PATH, COFFEEHOUSE_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
+  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: "{}" }).toString() || "{}");
 }
 
@@ -468,7 +468,7 @@ test("a running session names its own coffeehouse after its repo", async () => {
   joined(home, dir, { id: "w2", relayUrl: "http://127.0.0.1:9" });
   execFileSync("git", ["init", "-q", dir]);
   execFileSync("git", ["-C", dir, "remote", "add", "origin", "git@github.com:acme/widgets.git"]);
-  const env = { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" };
+  const env = { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" };
   const server = spawn(process.execPath, [path.join(path.dirname(HOOK), "..", "server", "src", "server.mjs")], { env, stdio: ["pipe", "ignore", "ignore"] });
   try {
     const kept = path.join(new Store(home, dir).dir, "name.json");
@@ -502,7 +502,7 @@ test("an unreadable kept name falls back to the folder's, never a temporary fold
 // The hook script for one Claude Code session (its CLAUDE_PID), as its pane
 // and its hooks run it.
 function sessionHook(home, pid, args, input = {}) {
-  const env = { PATH: process.env.PATH, COFFEEHOUSE_HOME: home, CLAUDE_PID: pid };
+  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, CLAUDE_PID: pid };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: JSON.stringify(input) }).toString() || "{}");
 }
 

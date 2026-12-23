@@ -31,7 +31,7 @@ test("a client declares what it can do; a plain MCP client can do neither", () =
 });
 
 test("a hint names the slash command where the client has them, and plain words where it doesn't", () => {
-  assert.equal(hint({ commands: true }, "start", "ask to start a room"), "/coffeehouse:start");
+  assert.equal(hint({ commands: true }, "start", "ask to start a room"), "/trail:start");
   assert.equal(hint({ commands: false }, "start", "ask to start a room"), "ask to start a room");
 });
 
@@ -61,7 +61,7 @@ test("the invite a teammate receives works for any agent, and leaves the install
   assert.ok(plain.includes(invite));
   assert.doesNotMatch(plain, /Claudes|Load the Coffeehouse plugin/);
   assert.match(plain, /Claude Code/);
-  assert.match(plain, /\/coffeehouse:join/);
+  assert.match(plain, /\/trail:join/);
   for (const text of [plain, inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" })]) assert.doesNotMatch(text, /coding agent|another agent/i, "the invite names Claude Code, not agents in general");
   assert.doesNotMatch(plain, /Install|#quickstart/, "installing is the other message");
 });
@@ -169,10 +169,10 @@ test("with no Claude Code environment, the server runs, knows its version, and w
     assert.equal(s.client.getServerVersion().version, packageVersion(serverRoot));
     const status = await s.call("status");
     assert.match(status.text, /Not in a room/);
-    assert.doesNotMatch(status.text, /\/coffeehouse:/, "a plain client has no slash commands to name");
+    assert.doesNotMatch(status.text, /\/trail:/, "a plain client has no slash commands to name");
     const send = await s.call("send", { kind: "tell", body: "hi" });
     assert.equal(send.isError, true);
-    assert.doesNotMatch(send.text, /\/coffeehouse:/);
+    assert.doesNotMatch(send.text, /\/trail:/);
   } finally {
     await s.client.close();
   }
@@ -198,7 +198,7 @@ test("Claude Code and another agent in one folder share that folder's room, and 
     assert.equal((await codex.call("follow", { on: true })).isError, true);
 
     assert.equal((await claude.call("auto_answer", { on: true })).isError, false);
-    assert.match((await claude.call("status")).text, /\/coffeehouse:mode auto/);
+    assert.match((await claude.call("status")).text, /\/trail:mode auto/);
   } finally {
     await codex.client.close();
     await claude.client.close();
@@ -252,10 +252,10 @@ test("inviteReply is short enough to scan: the npx join sent whole, one caveat; 
   assert.match(inviteReply("x", install, message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
   // A long invite (a relay without short codes) still needs the plugin, so
   // its install command goes under it.
-  const long = inviteReply("x", install, "/coffeehouse:join up1.abc Your Name").split("\n").slice(2);
+  const long = inviteReply("x", install, "/trail:join up1.abc Your Name").split("\n").slice(2);
   assert.deepEqual(long, [
     "```text",
-    "/coffeehouse:join up1.abc Your Name",
+    "/trail:join up1.abc Your Name",
     "```",
     "If they don't have Coffeehouse:",
     "```text",
@@ -452,7 +452,7 @@ test("joining from a code that names its house and repo saves neither, so the sa
   relayUrl = `http://127.0.0.1:${relay.address().port}`;
   const home = tmp("coffeehouse-test-");
   const dir = tmp("coffeehouse-proj-");
-  const session = await startServer({ home, cwd: dir, env: { COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relayUrl } });
+  const session = await startServer({ home, cwd: dir, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relayUrl } });
   try {
     // Pasted as Slack shows a link, with a full stop after it.
     const joined = await session.call("join", { invite: `<https://coffeehouse.trailhq.com/join#${relayUrl}/${code}>.`, name: "Alex" });
@@ -475,7 +475,7 @@ test("a just-started coffeehouse says you're in, then the invite, and nothing el
   assert.match(link, /Nothing added: no other rooms or coffeehouses/);
   assert.match(link, /It's for one person: it works once, within 12 hours\.$/);
   assert.doesNotMatch(link, /install it first/, "the link's page shows how to get Coffeehouse");
-  const command = startedReply(youreIn, "Join my coffeehouse.\n/coffeehouse:join relay.example.com/K7QM-4XPA-9RTW-HD3F", { isPrivate: false, install: "claude plugin install coffeehouse@coffeehouse" });
+  const command = startedReply(youreIn, "Join my coffeehouse.\n/trail:join relay.example.com/K7QM-4XPA-9RTW-HD3F", { isPrivate: false, install: "claude plugin install coffeehouse@coffeehouse" });
   assert.match(command, /send them this join command by DM/);
   assert.match(command, /install it first[\s\S]*claude plugin install/);
   assert.match(command, /Anyone with it can join/);

@@ -52,7 +52,7 @@ function repoRoomsAnswer(found) {
       return `${i}. ${label} (${r.visibility}${size}${as}${by}): join it with the join tool and repo_room: ${i}.`;
     }
     const ask = r.ask?.length ? r.ask.map((n) => `"${n}"`).join(" or ") : "someone in it";
-    return `${i}. ${label} (${r.visibility}${size}${by}): ask ${ask} for an invite; they make one with /coffeehouse:invite.`;
+    return `${i}. ${label} (${r.visibility}${size}${by}): ask ${ask} for an invite; they make one with /trail:invite.`;
   });
   return [
     "No coffeehouse was started: this repo already has one, and a second splits the team.",
@@ -394,7 +394,7 @@ export function registerStartJoin(tool) {
       // same one). A repo's slug isn't a name: the folder's repo names it.
       const invited = typeof house === "string" && !house.includes("/") ? cleanLabel(house) : "";
       const label = joinedRoomName(parts, chosen) ?? (invited || null);
-      // A public room's code is kept as this member's own: /coffeehouse:invite
+      // A public room's code is kept as this member's own: /trail:invite
       // hands out the same one, and it tells a newer code in the repo apart. A
       // private room's code worked once and is gone.
       const room = { ...credentials, name: name.trim(), member, ...(label && { label }), ...(pasted && !ticket && { code: pasted }), ...(by && by !== name.trim() && { invitedBy: by }) };

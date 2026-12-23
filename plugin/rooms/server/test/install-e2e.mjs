@@ -54,7 +54,7 @@ async function person(name, { env = {}, before = () => {}, home = tmp(`coffeehou
       command: process.execPath,
       args: [serverJs],
       cwd: dir,
-      env: { ...plain, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands", ...env },
+      env: { ...plain, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands", ...env },
       stderr: "ignore",
     }),
   );

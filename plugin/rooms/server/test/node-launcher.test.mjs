@@ -50,7 +50,7 @@ function launch(args, { pathDirs = [], env = {} } = {}) {
 }
 
 // What a person reads when there is no Node at all.
-const noNode = (app = "Claude Code", run = "claude", again = "run /coffeehouse:start again") =>
+const noNode = (app = "Claude Code", run = "claude", again = "run /trail:start again") =>
   `Coffeehouse couldn't start: it needs Node 18 or later and couldn't find it.
 To fix it:
 1. In a terminal, run \`node --version\`.
@@ -97,7 +97,7 @@ To fix it:
 1. In a terminal, run \`node --version\`.
 2. If it prints a version older than 18, install a newer Node ${INSTALL}.
 3. If it prints 18 or later, your terminal has a newer Node than Claude Code sees. Start Claude Code from that terminal with \`claude\`.
-4. Restart Claude Code and run /coffeehouse:start again.
+4. Restart Claude Code and run /trail:start again.
 `,
   );
 });

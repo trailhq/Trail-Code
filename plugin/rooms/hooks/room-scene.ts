@@ -638,7 +638,7 @@ export function hidesRoomText(surface: string, command: string, text: string, pl
 // the words are teammates' own, so the command keeps them out of the model's
 // requests.
 export function roomText(view: RoomView): string {
-  if (view.kind === 'outside') return `${CARD} · this folder isn't in a room. /coffeehouse:join joins one.`
+  if (view.kind === 'outside') return `${CARD} · this folder isn't in a room. /trail:join joins one.`
   if (view.kind === 'error') return `${CARD} · can't read the room: ${view.why}`
   const status = !view.connected
     ? 'reconnecting…'
@@ -694,7 +694,7 @@ export function roomText(view: RoomView): string {
   const offlineCount = offline.length + view.offlineMore
   if (offlineCount) blocks.push(offline.length ? `Offline (${offlineCount}) · ${someNames(offline)}` : `Offline (${offlineCount})`)
   if (!view.me && !view.online.length && !offlineCount) blocks.push('Nobody else here yet.')
-  blocks.push(view.needsYou.length ? '_Reply: /coffeehouse:inbox · Everyone: /house history_' : '_Everyone: /house history_')
+  blocks.push(view.needsYou.length ? '_Reply: /trail:inbox · Everyone: /house history_' : '_Everyone: /house history_')
   return blocks.join('\n\n')
 }
 

@@ -204,7 +204,7 @@ export function registerShare(tool) {
           sharedWhat(snapshot),
           `Or, to paste into Claude or a terminal: ${joinCommand}`,
           `Anyone with it sees the page and can message this session through its own coffeehouse, "${houseName}". This session answers them by itself while it is open; while it's closed, their questions wait.`,
-          `${ends ? `It closes by itself in ${hours} ${hours === 1 ? "hour" : "hours"}.` : "It stays open until the user closes it."} Close it any time with /coffeehouse:close-share.`,
+          `${ends ? `It closes by itself in ${hours} ${hours === 1 ? "hour" : "hours"}.` : "It stays open until the user closes it."} Close it any time with /trail:close-share.`,
           "Give the user the link and the command exactly as they are, each in a code block: the code is what opens them.",
         ]
           .filter(Boolean)

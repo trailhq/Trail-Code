@@ -32,7 +32,7 @@ done
 case $agent in
   codex) app="Codex" run="codex" again="ask for the room again" ;;
   grok) app="Grok Build" run="grok" again="ask for the room again" ;;
-  *) app="Claude Code" run="claude" again="run /coffeehouse:start again" ;;
+  *) app="Claude Code" run="claude" again="run /trail:start again" ;;
 esac
 install="from https://nodejs.org"
 [ "$(uname -s 2>/dev/null)" = Darwin ] && install='with `brew install node`, or from https://nodejs.org'

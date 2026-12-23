@@ -20,7 +20,7 @@ import { startServer } from "./session.mjs";
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "check-inbox.mjs");
 const tmp = (prefix) => fs.mkdtempSync(path.join(os.tmpdir(), prefix));
-const env = (home, dir) => ({ ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" });
+const env = (home, dir) => ({ ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" });
 const hook = (home, dir, args, input = {}) => execFileSync(process.execPath, [HOOK, ...args], { input: JSON.stringify({ cwd: dir, ...input }), env: env(home, dir) }).toString();
 const status = (home, dir) => JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: env(home, dir) }).toString());
 const INVITE = { relayUrl: "https://relay.example", room: "abc123", token: "t", key: "k" };
@@ -42,7 +42,7 @@ test("outside a room, every session's start tells the agent Coffeehouse is insta
   const said = JSON.parse(hook(home, dir, ["session", "--features=commands,wake"])).hookSpecificOutput;
   assert.equal(said.hookEventName, "SessionStart");
   assert.match(said.additionalContext, /^Coffeehouse is installed, and this project has no coffeehouse yet\./);
-  assert.match(said.additionalContext, /start one with \/coffeehouse:start, or join a teammate's with \/coffeehouse:join/);
+  assert.match(said.additionalContext, /start one with \/trail:start, or join a teammate's with \/trail:join/);
   // Nothing marks the folder as told: every later session is told again.
   assert.equal(fs.existsSync(path.join(home, "told-no-room.json")), false);
   // Every later session in that folder is told again (see invite-by-default.test.mjs).
@@ -77,7 +77,7 @@ test("an agent without slash commands is told in plain words, and a repo's own r
   const home = tmp("coffeehouse-test-");
   const plain = JSON.parse(hook(home, tmp("coffeehouse-proj-"), ["session"])).hookSpecificOutput.additionalContext;
   assert.match(plain, /the start tool \(ask to start a coffeehouse\)/);
-  assert.doesNotMatch(plain, /\/coffeehouse:/);
+  assert.doesNotMatch(plain, /\/trail:/);
   // A repo that publishes a room: the offer to join it is the one thing said.
   const repo = tmp("coffeehouse-repo-");
   fs.writeFileSync(path.join(repo, ".coffeehouse.json"), JSON.stringify({ invite: encodeInvite(INVITE) }));
@@ -238,7 +238,7 @@ test("the invite's placeholder is not a name", () => {
 // the name yet, so it isn't kept on this computer: the room file names it.
 test("a name given at a join is used by a later join with none, and with none at all it asks", async () => {
   const home = tmp("coffeehouse-test-");
-  const env = (dir) => ({ COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9" });
+  const env = (dir) => ({ TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9" });
   const invite = (room) => encodeInvite({ ...INVITE, room, relayUrl: "http://127.0.0.1:9" });
   const first = tmp("coffeehouse-proj-");
   let session = await startServer({ home, cwd: first, env: env(first) });
@@ -292,7 +292,7 @@ async function joinRelay() {
 test("a join refused as taken keeps no name; one the relay lets in is kept", async () => {
   const home = tmp("coffeehouse-test-");
   const relay = await joinRelay();
-  const env = (dir) => ({ COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay.url });
+  const env = (dir) => ({ TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay.url });
   const invite = encodeInvite({ ...INVITE, room: "c".repeat(24), relayUrl: relay.url });
   const kept = () => (fs.existsSync(path.join(home, "settings.json")) ? JSON.parse(fs.readFileSync(path.join(home, "settings.json"), "utf8")).name : undefined);
   try {
@@ -329,7 +329,7 @@ test("join and start refuse the placeholder name before anything is used, and as
   const home = tmp("coffeehouse-test-");
   const dir = tmp("coffeehouse-proj-");
   // A relay that would fail the test if it were ever asked.
-  const session = await startServer({ home, cwd: dir, env: { COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9" } });
+  const session = await startServer({ home, cwd: dir, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9" } });
   try {
     const joined = await session.call("join", { invite: encodeInvite({ ...INVITE, relayUrl: "http://127.0.0.1:9" }), name: "Your Name" });
     assert.equal(joined.isError, true);

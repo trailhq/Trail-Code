@@ -38,7 +38,7 @@ function session(at, id, env, pid) {
   const run = (args, input) => {
     const out = execFileSync(process.execPath, [HOOK, ...args, "--features=commands,wake"], {
       input: JSON.stringify({ cwd: at.folder, session_id: id, ...input }),
-      env: { PATH: process.env.PATH, HOME: at.home, COFFEEHOUSE_HOME: at.home, CLAUDE_PID: String(pid), CLAUDE_PROJECT_DIR: at.folder, ...env },
+      env: { PATH: process.env.PATH, HOME: at.home, TRAIL_ROOMS_HOME: at.home, CLAUDE_PID: String(pid), CLAUDE_PROJECT_DIR: at.folder, ...env },
     }).toString();
     return out ? JSON.parse(out) : null;
   };

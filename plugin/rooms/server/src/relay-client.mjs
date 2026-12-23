@@ -278,7 +278,7 @@ export class RelayConnection {
   // Defaults to the one kept in this room's file.
   // client: () => the MCP client this server runs in ({ name, version }), sealed
   // into each message so the room can tell a Codex member from a Claude one.
-  // commands: whether that client has the /coffeehouse:… slash commands.
+  // commands: whether that client has the /trail:… slash commands.
   // install: { id, installedAt, timezone }, this install's id for this relay,
   // when it was made and where (see install.mjs), or null to send none.
   // timezone: () => the machine's time zone now, said on each connection.
@@ -979,7 +979,7 @@ export class RelayConnection {
       .catch(() => null)
       .then((token) => {
         if (!token) {
-          this.needsSignIn = `this room requires GitHub sign-in; ${this.commands ? "sign in with /coffeehouse:verify" : "ask to sign in with GitHub"}`;
+          this.needsSignIn = `this room requires GitHub sign-in; ${this.commands ? "sign in with /trail:verify" : "ask to sign in with GitHub"}`;
           this.lastError = this.needsSignIn;
           return false;
         }

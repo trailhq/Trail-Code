@@ -8,7 +8,7 @@
       ],
       "cwd": ".",
       "env_vars": [
-        "COFFEEHOUSE_HOME",
+        "TRAIL_ROOMS_HOME",
         "COFFEEHOUSE_RELAY_URL",
         "COFFEEHOUSE_FEEDBACK_URL",
         "COFFEEHOUSE_NO_COUNT"

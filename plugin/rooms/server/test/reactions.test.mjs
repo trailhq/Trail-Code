@@ -184,7 +184,7 @@ const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../hook
 const hook = (store, ...args) =>
   JSON.parse(
     execFileSync(process.execPath, [HOOK, ...(args.length ? args : ["status"])], {
-      env: { ...process.env, COFFEEHOUSE_HOME: path.dirname(path.dirname(store.dir)), COFFEEHOUSE_PROJECT_DIR: "/projects/demo", CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: path.dirname(path.dirname(store.dir)), COFFEEHOUSE_PROJECT_DIR: "/projects/demo", CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
     }).toString(),
   );
 

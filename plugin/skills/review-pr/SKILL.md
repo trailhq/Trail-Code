@@ -66,7 +66,7 @@ Write the result file named in the session's prompt, one JSON object:
 
 ```json
 {
-  "skill": "coffeehouse:review-pr",
+  "skill": "trail:review-pr",
   "verdict": "<the verdict in a few lower-case words, e.g. looks good>",
   "body": "<the review from step 4>",
   "comments": [{ "path": "<file>", "line": <number>, "body": "<comment>" }],

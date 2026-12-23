@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 The user wants this room to admit only members signed in with GitHub. Before calling anything, tell them in three lines what it does, and ask for a yes:
 
-- Only members signed in with a GitHub account the relay allows can connect from now on; everyone else is disconnected until they run /coffeehouse:verify.
+- Only members signed in with a GitHub account the relay allows can connect from now on; everyone else is disconnected until they run /trail:verify.
 - Only the room's owner can do this: whoever created the room, once signed in with GitHub on that machine, or a relay admin.
 - It can't be turned off.
 

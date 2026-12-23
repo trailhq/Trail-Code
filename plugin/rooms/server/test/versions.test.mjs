@@ -101,7 +101,7 @@ test("the hooks write their plugin's version for their session, and stamp it on 
   const home = tmpHome();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-versions-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
-  const env = { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PID: "4242" };
+  const env = { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PID: "4242" };
   // A session starting: its hooks record their folder and plugin version.
   execFileSync(process.execPath, [script, "session"], { env, input: JSON.stringify({ cwd: project, session_id: "s1", source: "startup" }), encoding: "utf8" });
   // The pane's guide step, run by those same hooks' files.
@@ -130,7 +130,7 @@ test("a hook run records the plugin folder it runs from", () => {
   const home = tmpHome();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-versions-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
-  const env = { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PID: "4243" };
+  const env = { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PID: "4243" };
   execFileSync(process.execPath, [script, "prompt"], { env, input: JSON.stringify({ cwd: project, session_id: "s1", prompt: "hi" }), encoding: "utf8" });
   assert.equal(boundPluginRoot(home, 4243), path.resolve(here, "../.."));
 });

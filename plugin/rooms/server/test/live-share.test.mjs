@@ -174,7 +174,7 @@ test("asked to share, it shares; a preview asked for holds its yes to the hours 
     new StdioClientTransport({
       command: process.execPath,
       args: [path.join(here, "../src/server.mjs")],
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: tmp(), COFFEEHOUSE_RELAY_URL: url, CLAUDE_CONFIG_DIR: config, COFFEEHOUSE_NO_COUNT: "1" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: tmp(), COFFEEHOUSE_RELAY_URL: url, CLAUDE_CONFIG_DIR: config, COFFEEHOUSE_NO_COUNT: "1" },
       stderr: "ignore",
     }),
   );
@@ -283,7 +283,7 @@ test("history reads a share by its name, from a folder in no coffeehouse", async
     new StdioClientTransport({
       command: process.execPath,
       args: [path.join(here, "../src/server.mjs")],
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: tmp(), COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9", COFFEEHOUSE_NO_COUNT: "1" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: tmp(), COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9", COFFEEHOUSE_NO_COUNT: "1" },
       stderr: "ignore",
     }),
   );

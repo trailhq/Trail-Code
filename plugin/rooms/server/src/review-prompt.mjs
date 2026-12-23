@@ -64,7 +64,7 @@ const REVIEW_WORD = /\breview/i;
 // 2.1.352). `pluginDir`: this plugin, loaded in place of whatever Coffeehouse
 // is installed (2.1.352 loads only this one when both have the same name): an
 // older one would join the session to a room, and a missing one has no
-// coffeehouse:review-pr. The `--` ends the options: --add-dir takes every
+// trail:review-pr. The `--` ends the options: --add-dir takes every
 // argument up to the next option, so the prompt would be one more folder.
 export function reviewArgv({ claude, prompt, resultDir, pluginDir }) {
   return [
@@ -180,7 +180,7 @@ export function reviewPrompt({ pr, commit, request, resultFile, previous = null,
       "Review it with a skill, the first of these you have:",
       "1. your own skill for reviewing pull requests or code;",
       "2. else one of Claude Code's or a plugin's skills for reviewing code;",
-      "3. else coffeehouse:review-pr.",
+      "3. else trail:review-pr.",
     );
   }
   lines.push(

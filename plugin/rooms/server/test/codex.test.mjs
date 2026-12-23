@@ -117,9 +117,9 @@ test("Codex starts the server from the plugin folder", () => {
   assert.equal(server.cwd, ".", "relative to the plugin folder");
   assert.equal(path.resolve(pluginRoot, server.cwd, server.args[0]), path.join(pluginRoot, "scripts", "node.sh"));
   assert.equal(path.resolve(pluginRoot, server.cwd, server.args[1]), path.join(serverRoot, "dist", "server.mjs"));
-  for (const name of ["COFFEEHOUSE_HOME", "COFFEEHOUSE_RELAY_URL"]) assert.ok(server.env_vars.includes(name), `forwards ${name}`);
+  for (const name of ["TRAIL_ROOMS_HOME", "COFFEEHOUSE_RELAY_URL"]) assert.ok(server.env_vars.includes(name), `forwards ${name}`);
   assert.ok(!server.env_vars.includes("PWD"), "the folder Codex's background server runs in isn't the session's");
-  assert.deepEqual(clientFeatures(server.env), { commands: false, wake: true, serverWake: true }, "no /coffeehouse: commands; woken by the server (see wake.test.mjs)");
+  assert.deepEqual(clientFeatures(server.env), { commands: false, wake: true, serverWake: true }, "no /trail: commands; woken by the server (see wake.test.mjs)");
 });
 
 // The README's own section for Codex, from its heading to the next one.
@@ -363,7 +363,7 @@ test("Codex can show the room in its status line, read from this machine alone",
 test("in Codex the hooks speak of coding agents and Coffeehouse's tools, not Claude Code's commands", () => {
   const { home, folder } = roomWithMessages();
   const codex = runHook("session", { home, folder, features: "none" }).hookSpecificOutput.additionalContext;
-  assert.doesNotMatch(codex, /\/coffeehouse:|skill|Claudes/);
+  assert.doesNotMatch(codex, /\/trail:|skill|Claudes/);
   assert.match(codex, /inbox/);
   const claude = runHook("session", { home, folder, features: "commands,wake" }).hookSpecificOutput.additionalContext;
   assert.match(claude, /coffeehouse skill/, "Claude Code's wording is unchanged");

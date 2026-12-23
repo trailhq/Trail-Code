@@ -27,7 +27,7 @@ async function session(label) {
   await client.connect(new StdioClientTransport({
     command: process.execPath,
     args: [serverJs],
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: home, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: home, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
     stderr: "ignore",
   }));
   const call = async (tool, args = {}) => {
@@ -65,7 +65,7 @@ await until(url, "1 active · 1 member");
 const svg = await fetch(url);
 assert.equal(svg.status, 200);
 assert.match(svg.headers.get("content-type"), /image\/svg\+xml/);
-assert.match(await svg.text(), /coffeehouse: 1 active · 1 member/);
+assert.match(await svg.text(), /trail: 1 active · 1 member/);
 
 const guest = await session("guest");
 await guest.call("join", { invite, name: "Guest" });

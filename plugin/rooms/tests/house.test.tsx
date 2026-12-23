@@ -30,7 +30,7 @@ async function pressKeyed(ui: Mounted, base: string): Promise<void> {
 }
 
 const PANE = {
-  plugin: 'coffeehouse',
+  plugin: 'trail',
   component: 'Pane',
   requestId: 'house-next',
   props: { title: 'Coffeehouse', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
@@ -1161,7 +1161,7 @@ test('How to use is a page of its own, and each Try it only starts a draft, with
     expect(u.line.length).toBeGreaterThan(0)
     // Try it asks the person's own Claude for a draft, or opens the command
     // that makes one: the person sees it before anything goes.
-    expect(/^Draft |^\/coffeehouse:/.test(u.tryIt)).toBe(true)
+    expect(/^Draft |^\/trail:/.test(u.tryIt)).toBe(true)
   }
   // People are at the core: you ask teammates and their agents, and in a
   // review the person makes the calls while their agent does the reading.
@@ -1846,7 +1846,7 @@ test('in a terminal the pane asks for the rows that leave the line above the pro
 })
 test('the line above the prompt tells the pane how tall the window is, before it opens', async ($, on) => {
   const { opens } = await house($, on, 'terminal')
-  const band = await $.ui.mount({ plugin: 'coffeehouse', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 30, bodyColumns: 75, scroll: { offset: 0, bodyRows: 30 }, view: {} }, viewport: { columns: 80, rows: 50 } } as never)
+  const band = await $.ui.mount({ plugin: 'trail', component: 'AbovePrompt', surface: 'terminal', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 30, bodyColumns: 75, scroll: { offset: 0, bodyRows: 30 }, view: {} }, viewport: { columns: 80, rows: 50 } } as never)
   await band.drawn()
   await band.unmount()
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
@@ -1880,7 +1880,7 @@ test('in a short terminal pane a hand-over is one row, buttons beside its words'
 
 // ---------------------------------------------------------------- what the earlier pane had
 
-const INVITE_SAID = 'Invite made.\n\n```text\n/coffeehouse:join K7QM-4XPA-9RTW-HD3F Your Name\n```\n\n```text\nclaude plugin install coffeehouse\n```'
+const INVITE_SAID = 'Invite made.\n\n```text\n/trail:join K7QM-4XPA-9RTW-HD3F Your Name\n```\n\n```text\nclaude plugin install coffeehouse\n```'
 const ONE = { ...STATUS, room: 'main', rooms: [{ name: 'main', joined: true, here: true }], elsewhere: [], members: [{ name: 'Shrish', me: true, state: 'active' }], needsYou: [], needsYouCount: 0, freshSeqs: [], freshCount: 0, memberCount: 1, visibility: 'public' } as unknown as Status
 const REPO = (over: object = {}) => ({ here: { label: 'infra', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false, ...over }, name: 'Shrish', joined: [], open: [] })
 
@@ -2465,7 +2465,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { filled } = await house($, on, surface, true, { inRoom: false } as unknown as Status, {}, [], {}, { steps: argv => (argv.includes('rooms') ? rooms : undefined) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await ui.input({ key: 'invite', text: 'K7QM 4XPA 9RTW HD3F' })
-    expect(filled.at(-1)).toBe('/coffeehouse:join K7QM-4XPA-9RTW-HD3F Ani')
+    expect(filled.at(-1)).toBe('/trail:join K7QM-4XPA-9RTW-HD3F Ani')
     await ui.press({ key: 'open-/code/coffeehouse' })
     expect(filled.at(-1)).toBe(surface === 'terminal' ? '/cd /code/coffeehouse' : 'Move this session to /code/coffeehouse and open its coffeehouse.')
     // Joining one in another folder: the name, then the session moves.

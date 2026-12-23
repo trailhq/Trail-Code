@@ -218,7 +218,7 @@ test("folders of exited processes are pruned, live ones kept", () => {
 test("rooms live in ~/.coffeehouse, not in the plugin data folder", () => {
   const user = tmpHome();
   assert.equal(homeDir({ CLAUDE_PLUGIN_DATA: "/plugin/data" }, user), path.join(user, ".coffeehouse"));
-  assert.equal(homeDir({ COFFEEHOUSE_HOME: "/custom" }, user), "/custom");
+  assert.equal(homeDir({ TRAIL_ROOMS_HOME: "/custom" }, user), "/custom");
 });
 
 test("someone who used it as unpair keeps their rooms, variables and repo invite", () => {
@@ -230,7 +230,7 @@ test("someone who used it as unpair keeps their rooms, variables and repo invite
   assert.equal(homeDir({}, user), path.join(user, ".coffeehouse"));
   // The old environment variables still work; the new ones win.
   assert.equal(homeDir({ UNPAIR_HOME: "/old" }, user), "/old");
-  assert.equal(homeDir({ UNPAIR_HOME: "/old", COFFEEHOUSE_HOME: "/new" }, user), "/new");
+  assert.equal(homeDir({ UNPAIR_HOME: "/old", TRAIL_ROOMS_HOME: "/new" }, user), "/new");
   assert.equal(projectDirFrom({ UNPAIR_PROJECT_DIR: "/old/proj" }, "/cwd"), "/old/proj");
   assert.equal(projectDirFrom({ UNPAIR_PROJECT_DIR: "/old/proj", COFFEEHOUSE_PROJECT_DIR: "/new/proj" }, "/cwd"), "/new/proj");
   // A repo that published its room as .claude/unpair.json still offers it.
@@ -310,14 +310,14 @@ test("a read mark is remembered to resend on reconnect, and never goes back", ()
   assert.equal(store.state().receiptSeq, 4);
 });
 
-test("a COFFEEHOUSE_HOME left over in a plugin data folder is ignored, and its rooms adopted", () => {
+test("a TRAIL_ROOMS_HOME left over in a plugin data folder is ignored, and its rooms adopted", () => {
   const stale = path.join(os.homedir(), ".claude", "plugins", "data", "coffeehouse-inline");
   const user = tmpHome();
-  assert.equal(homeDir({ COFFEEHOUSE_HOME: stale }, user), path.join(user, ".coffeehouse"));
+  assert.equal(homeDir({ TRAIL_ROOMS_HOME: stale }, user), path.join(user, ".coffeehouse"));
   assert.equal(homeDir({ UNPAIR_HOME: stale }, user), path.join(user, ".coffeehouse"));
   const current = path.join(os.homedir(), ".claude", "plugins", "data", "coffeehouse-claudeai-organization-library");
-  assert.deepEqual(oldHomes({ COFFEEHOUSE_HOME: stale, CLAUDE_PLUGIN_DATA: current }), [current, stale]);
-  assert.deepEqual(oldHomes({ COFFEEHOUSE_HOME: "/custom" }), [], "a chosen home is not an old one");
+  assert.deepEqual(oldHomes({ TRAIL_ROOMS_HOME: stale, CLAUDE_PLUGIN_DATA: current }), [current, stale]);
+  assert.deepEqual(oldHomes({ TRAIL_ROOMS_HOME: "/custom" }), [], "a chosen home is not an old one");
 });
 
 test("spare folders are told apart from project folders", () => {
@@ -689,7 +689,7 @@ const HOOK = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../hook
 const sessionHook = (home, dir) =>
   execFileSync(process.execPath, [HOOK, "session"], {
     input: JSON.stringify({ cwd: dir }),
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
   }).toString();
 const repoWithInvite = (contents) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-repo-"));
@@ -883,7 +883,7 @@ test("a teammate's control characters and odd name never reach the headline", ()
 const statusHook = (home, dir, ...args) =>
   JSON.parse(
     execFileSync(process.execPath, [HOOK, ...(args.length ? args : ["status"])], {
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" },
     }).toString(),
   );
 
@@ -900,7 +900,7 @@ test("the pane reads the folder the session's hooks recorded, the one the server
   const pane = (env) =>
     JSON.parse(
       execFileSync(process.execPath, [HOOK, "status", "--pane"], {
-        env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: started, CLAUDE_PLUGIN_DATA: "", ...env },
+        env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: started, CLAUDE_PLUGIN_DATA: "", ...env },
       }).toString(),
     );
   const names = (s) => JSON.stringify(s);
@@ -926,7 +926,7 @@ test("the pane's own steps (started, note-offer, work) never move the session ba
   for (const args of [["started", "main", "5", "review"], ["note-offer", "design"], ["work"]]) {
     execFileSync(process.execPath, [HOOK, ...args], {
       input: "",
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: started, CLAUDE_PID: pid, CLAUDE_PLUGIN_DATA: "" },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: started, CLAUDE_PID: pid, CLAUDE_PLUGIN_DATA: "" },
     });
     assert.equal(boundProjectDir(home, pid), moved, `${args[0]} kept the session where it is`);
   }
@@ -955,9 +955,9 @@ test("the status the headline reads names people and quotes them, and carries no
   assert.deepEqual(s.replies, []);
   assert.deepEqual(s.waitingOn, []);
   // Aarsh hasn't seen my last three: true, but nothing I can act on, so it
-  // is left to /coffeehouse:status.
+  // is left to /trail:status.
   for (const gone of ["unseen", "sentUnread", "unreadableFrom", "toAnswerFirst", "awaitingFirst"]) assert.equal(gone in s, false, `${gone} is not on the bar`);
-  assert.deepEqual(store.readReceipts().find((r) => r.name === "Aarsh").unreadMine, [1, 2, 3], "the per-person list is still there for /coffeehouse:status");
+  assert.deepEqual(store.readReceipts().find((r) => r.name === "Aarsh").unreadMine, [1, 2, 3], "the per-person list is still there for /trail:status");
 
   assert.deepEqual(statusHook(home, dir, "seen"), { ok: true });
   assert.deepEqual(statusHook(home, dir).answeredForYou, []);
@@ -1170,7 +1170,7 @@ test("the status says what I and each teammate last said, me then online first, 
   add(6, "Nithin", "back tomorrow", 60 * 1000, { status: "away" });
   store.updateState({ lastSeq: 6, connected: true, members: ["Rushabh", "Karthik"] });
   const status = JSON.parse(
-    execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString(),
+    execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString(),
   );
   // Each line also carries the person's badge and agent (tested on their own).
   const badge = (name) => ({ agent: "Claude", ...badgeOf(name) });
@@ -1183,7 +1183,7 @@ test("the status says what I and each teammate last said, me then online first, 
   // Past six teammates the list stops, and says how many it left out.
   for (let n = 0; n < 8; n++) add(10 + n, `Mate${n}`, `note ${n}`, (10 + n) * 60 * 1000);
   const many = JSON.parse(
-    execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString(),
+    execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString(),
   ).people;
   assert.equal(many.length, 7, "me and six teammates");
   assert.equal(many[0].name, "You");
@@ -1197,7 +1197,7 @@ test("status names the room for the pane: its own name, else the folder's", () =
   fs.mkdirSync(dir);
   const store = new Store(home, dir);
   const status = () =>
-    JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString());
+    JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString());
   store.saveRoom({ relayUrl: "https://relay.example", room: "r1", token: "t", key: "k", name: "Rushabh" });
   assert.equal(status().roomName, "billing", "with no name of its own, the folder's, never a path");
   assert.equal(status().folder, "billing");
@@ -1207,7 +1207,7 @@ test("status names the room for the pane: its own name, else the folder's", () =
 
 test("a coffeehouse is called by its repo's name without the owner, and never by a temporary folder's id", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-home-"));
-  const status = (dir) => JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString());
+  const status = (dir) => JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString());
   const repo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-proj-")), "checkout-7f3a");
   fs.mkdirSync(repo);
   execFileSync("git", ["init", "-q"], { cwd: repo });
@@ -1236,7 +1236,7 @@ test("a badge links to the site's /open page for the repo its origin names", () 
 import { presenceLine, roomPresence } from "../src/inbox.mjs";
 import { TURN_NOTE_MS, WAKE_MARK } from "../src/store.mjs";
 
-const hookEnv = (home, dir) => ({ ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" });
+const hookEnv = (home, dir) => ({ ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" });
 const runHook = (event, home, dir, input = {}) => execFileSync(process.execPath, [HOOK, event], { input: JSON.stringify({ cwd: dir, ...input }), env: hookEnv(home, dir) }).toString();
 
 test("presence keeps who is active, and says so only when the relay does", async () => {

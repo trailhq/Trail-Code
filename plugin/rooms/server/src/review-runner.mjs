@@ -135,8 +135,8 @@ export function trustLikeOwn(dir, run, file) {
   }
 }
 
-// This plugin's folder, whether run from src/ or from the bundle in dist/.
-const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+// Trail's plugin folder, whether run from src/ or from the bundle in dist/.
+const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
 
 // The environment for a runner, without what ties it to the session that
 // started it, as the review must not look like that session's child. Every
@@ -170,7 +170,7 @@ export const runnerEnv = (env = process.env) => Object.fromEntries(Object.entrie
 // The whole environment of a review's session: the person's, as their own
 // session had it, with `own` set. Not what tmux sets for its window, nor any
 // Coffeehouse variable, which does nothing there.
-const NOT_PASSED = /^(?:TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLUMNS|LINES|PWD|OLDPWD|SHLVL|_|(?:COFFEEHOUSE|UNPAIR)_.*)$/;
+const NOT_PASSED = /^(?:TERM|TERM_PROGRAM|TERM_PROGRAM_VERSION|COLUMNS|LINES|PWD|OLDPWD|SHLVL|_|(?:COFFEEHOUSE|UNPAIR|TRAIL_ROOMS)_.*)$/;
 export const sessionEnv = (own, env = process.env) => ({ ...Object.fromEntries(Object.entries(runnerEnv(env)).filter(([k]) => !NOT_PASSED.test(k))), ...own });
 
 // The Claude Code this session runs, so the review's is the same one even
@@ -396,7 +396,7 @@ async function launch(home, run, { claude, tmux, gh, checkout, roots, configDir,
     const typed = override ? null : userOnlyReviewSkill({ configDir });
     const request = store.messages().find((m) => m.seq === run.seq)?.body ?? "";
     const prompt = reviewPrompt({ pr: run.pr, commit: run.commit, request, resultFile: run.resultFile, previous: previousFor(home, run), override, typed });
-    const env = { [REVIEW_SESSION_ENV]: run.sessionId, COFFEEHOUSE_HOME: ownHome };
+    const env = { [REVIEW_SESSION_ENV]: run.sessionId, TRAIL_ROOMS_HOME: ownHome };
     const session = {
       name: run.session,
       cwd: dir,

@@ -36,7 +36,7 @@
 //
 // Rules are the person's standing yes as it already is (mode.mjs, people.mjs):
 // auto for everyone, and teammates always allowed. Turning one on or off is a
-// press here, as /coffeehouse:mode is in words. Answered today lists what the
+// press here, as /trail:mode is in words. Answered today lists what the
 // pane sent and what went out without asking.
 //
 // Whether an action exists is decided here, once, for every surface

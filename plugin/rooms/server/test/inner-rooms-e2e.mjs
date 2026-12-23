@@ -65,7 +65,7 @@ async function until(what, check, ms = 15_000) {
 async function session(name, bundle = serverJs, at = null) {
   const home = at?.home ?? fs.mkdtempSync(path.join(root, `home-${name.toLowerCase()}-`));
   const dir = at?.dir ?? fs.mkdtempSync(path.join(root, `proj-${name.toLowerCase()}-`));
-  const env = { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" };
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" };
   const client = new Client({ name: "claude-code", version: "0" });
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [bundle], env, stderr: "ignore" }));
   const raw = async (tool, args = {}) => {
@@ -106,7 +106,7 @@ assert.match(started, /only on their yes/);
 assert.match(started, /Members on this version can see #pricing in their list; nobody has been messaged\./);
 assert.match(started, /end your reply on exactly: Send it\?/);
 const tell = started.split("\n\n").at(-1);
-assert.match(tell, /\/coffeehouse:room pricing/);
+assert.match(tell, /\/trail:room pricing/);
 assert.equal(alice.status().room, "pricing");
 assert.doesNotMatch(await bob.call("inbox"), /pricing/, "starting a room sends nothing");
 // Her yes: the note goes to main, though her folder is in pricing.

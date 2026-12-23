@@ -115,7 +115,7 @@ function hookRoom(state) {
   store.updateState({ connected: true, members: ["Bo"], ...state });
   // Who is here is already known, so the prompt says nothing else.
   store.updateHookState({ lastOnline: [], knownNames: [], knownSince: 0 });
-  const env = { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" };
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" };
   const run = (args, input) => execFileSync(process.execPath, [HOOK, ...args], { env, ...(input ? { input: JSON.stringify({ cwd: dir, ...input }) } : {}) }).toString();
   const status = () => JSON.parse(run(["status"]));
   const prompt = (text = "hi") => {

@@ -242,7 +242,7 @@ test('both sides hear that a shared session is over', async ($, on) => {
 const BAND = { isShortcutsShown: false, hasSurvey: false, hasAsk: false, queueCount: 0, bodyColumns: 100 }
 const NEW_VISIT = { ...VISITOR, isNew: true }
 const band = async ($: any): Promise<string> => {
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   const said = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map((x: any) => `${x.text ?? ''} ${x.props?.label ?? ''}`).join('\n')
   await ui.unmount()
   return said

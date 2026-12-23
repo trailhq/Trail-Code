@@ -5,7 +5,7 @@
 // configuration, never by the server guessing from its name:
 //
 //   COFFEEHOUSE_CLIENT_FEATURES=commands,wake
-//     commands     it has the /coffeehouse:… slash commands, so help can name them
+//     commands     it has the /trail:… slash commands, so help can name them
 //     wake         an idle session can be woken when a message arrives, which
 //                  answering without the person (auto-answer) and following
 //                  every message both rely on
@@ -60,10 +60,10 @@ export function agentTag(value) {
   return /^[a-z0-9-]{1,40}$/.test(tag) ? tag : null;
 }
 
-// "/coffeehouse:<command>" where the client has slash commands, else the
+// "/trail:<command>" where the client has slash commands, else the
 // same thing in words ("ask to start a room").
 export function hint(features, command, words) {
-  return features?.commands ? `/coffeehouse:${command}` : words;
+  return features?.commands ? `/trail:${command}` : words;
 }
 
 // The server's instructions, which every agent gets with Coffeehouse's tools
@@ -282,7 +282,7 @@ export function inviteText(invite, { code = null, house = "", agent = null } = {
     ].join("\n");
   }
   return [
-    "Join my coffeehouse so our Claude Code sessions can share notes as we work. In Claude Code, run /coffeehouse:join followed by this invite:",
+    "Join my coffeehouse so our Claude Code sessions can share notes as we work. In Claude Code, run /trail:join followed by this invite:",
     invite,
   ].join("\n");
 }

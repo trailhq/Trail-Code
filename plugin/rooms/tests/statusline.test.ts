@@ -264,7 +264,7 @@ async function lineOf(ui: any): Promise<string | undefined> {
 
 // What Coffeehouse's row of the band above the prompt says, as one string.
 async function band($: any, props: object = {}): Promise<string | undefined> {
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, ...props } })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, ...props } })
   const text = await lineOf(ui)
   await ui.unmount()
   return text
@@ -339,7 +339,7 @@ test('outside a room the line says Coffeehouse is here, and its button opens the
   const shown = engine(on, [{ inRoom: false, dir: '/work/app', offer: null }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ Coffeehouse · Start a coffeehouse for this project and invite a teammate')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Start /house')
   await ui.press({ key: 'room' })
@@ -356,7 +356,7 @@ test('in a review session the line is empty and nothing is woken', async ($, on)
   await start($)
 
   expect(headline({ reviewSession: true } as never)).toBeUndefined()
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBeUndefined()
   expect(shown.prompts).toEqual([])
   expect(shown.toasts).toEqual([])
@@ -367,7 +367,7 @@ test('when the repo has a room to join, the line says that instead', async ($, o
   engine(on, [{ inRoom: false, dir: '/work/app', offer: { kind: 'repo' } }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ This repo has a coffeehouse · Join it')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /house')
   await ui.unmount()
@@ -391,7 +391,7 @@ test('Hide removes the outside-a-room line for that folder for good, and says ho
   const shown = engine(on, [{ inRoom: false, dir: '/work/app', offer: null }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect((await ui.find({ type: 'Button', key: 'hide-line' }))?.props.label).toBe('Hide')
   await ui.press({ key: 'hide-line' })
   expect(kept.hiddenOutside).toEqual(['/work/app'])
@@ -420,7 +420,7 @@ test('a room of one leads with inviting a teammate; once anyone has been in it, 
   engine(on, [{ ...ME, others: [], unread: 0, latest: null, memberCount: 1 }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ ○ Just you so far')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Invite a teammate /house')
   expect(await ui.find({ type: 'Button', key: 'hide-line' })).toBeFalsy()
@@ -441,7 +441,7 @@ test('a first join toasts at once and leads the line; Welcome drafts a welcome a
   await start($)
 
   expect(shown.toasts).toEqual(['Maya joined the coffeehouse · app'])
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ ● Maya joined the coffeehouse · Online: Maya')
   expect((await ui.find({ type: 'Button', key: 'welcome' }))?.props.label).toBe('Welcome Maya')
   await ui.press({ key: 'welcome' })
@@ -482,7 +482,7 @@ test('a question to me outranks a join on the line, and the join is still toaste
 test("when the repo's coffeehouse has a name, the line says whose it is and what to do", async ($, on) => {
   engine(on, [{ inRoom: false, dir: '/work/app', offer: { kind: 'repo', name: 'infra' } }], 0, { pane: true })
   await start($)
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe("☕️ infra is this repo's coffeehouse · Join it")
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Join /house')
   await ui.unmount()
@@ -494,7 +494,7 @@ test('with Welcome on the line, the line still opens the pane and /house keeps i
   const shown = engine(on, [joined], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ ● #pricing · Maya joined the coffeehouse · Online: Maya')
   expect((await ui.find({ type: 'Button', key: 'welcome' }))?.props.label).toBe('Welcome Maya')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('/house')
@@ -510,7 +510,7 @@ test('in a room inside the coffeehouse, the line keeps Open the coffeehouse /hou
   const shown = engine(on, [s], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await lineOf(ui)).toBe('☕️ ● #pricing · Active: Asha · all caught up · 2 new in main')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Open the coffeehouse /house')
   await ui.press({ key: 'room' })
@@ -523,7 +523,7 @@ test('Welcome leaves a prompt the person is writing alone', async ($, on) => {
   const shown = engine(on, [joined], 0, { draft: 'half a thought' })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   await ui.press({ key: 'welcome' })
   expect(shown.late).toEqual([])
   expect(shown.toasts).toEqual(["Send or clear what's in the prompt box, then press Welcome Maya again."])
@@ -631,7 +631,7 @@ test('says Coffeehouse needs Node, and where the steps to fix it are, when there
   const { ran } = engine(on, [{}], 0, { noNode: `${wrong}\nTo fix it:\n1. In a terminal, run \`node --version\`.` })
   await start($)
 
-  expect(await band($)).toBe(`☕️ ○ ${wrong} Run /coffeehouse:start for the steps to fix it.`)
+  expect(await band($)).toBe(`☕️ ○ ${wrong} Run /trail:start for the steps to fix it.`)
   expect(ran[0]!.slice(0, 2).join(' ')).toMatch(/^sh .*\/scripts\/node\.sh$/)
   expect(ran[0]![2]).toMatch(/\/hooks\/check-inbox\.mjs$/)
 })
@@ -777,7 +777,7 @@ test('a message number never appears on the bar', async ($, on) => {
   engine(on, [{ ...ROOM, ...status }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   const drawn = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map((el: { text: string }) => el.text).join('\n')
   expect(drawn).toContain('Prats asked you')
   expect(drawn).not.toContain('#')
@@ -834,7 +834,7 @@ test('the whole line opens the pane, and so does its label, Open the coffeehouse
   const shown = engine(on, [{ ...ROOM, ...status }], 0, { pane: true })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   const line = '☕️ ↩ Prats asked you: "should the page stay…" · 7 new · Active: Prats, Aarsh · 4 idle'
   expect(await lineOf(ui)).toBe(line)
   const go = await ui.find({ type: 'Button', key: 'room' })
@@ -858,7 +858,7 @@ test("where the room command isn't taken, the bar has no button and the line sta
   engine(on, [{ ...ROOM, waitingOnMe: [Q_PRATS], active: ['Prats'], unread: 4 }], 0)
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
   expect(await lineOf(ui)).toBe('☕️ ↩ Prats asked you: "should the page stay…" · 4 new · Active: Prats · 5 idle')
   await ui.unmount()
@@ -871,7 +871,7 @@ test('on a band too narrow for Open the coffeehouse, the label is the command al
   await start($)
   const whole = '☕️ ↩ Prats asked you: "should the page stay…" · 4 new · Active: Prats · 5 idle'
   const at = async (bodyColumns: number) => {
-    const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns } })
+    const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns } })
     const got = { label: (await ui.find({ type: 'Button', key: 'room' }))?.props.label, line: await lineOf(ui) }
     await ui.unmount()
     return got
@@ -886,7 +886,7 @@ test("if the pane can't open, the button puts the command in the prompt box", as
   const shown = engine(on, [{ ...ROOM, unread: 0 }], 0, { pane: 'broken' })
   await start($)
 
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   await ui.press({ key: 'room' })
   expect(shown.opened).toEqual([])
   expect(shown.filled).toEqual(['/house'])
@@ -1074,7 +1074,7 @@ test('with nothing answered for the person, a prompt notes nothing', async ($, o
 test('a woken turn reads the plain inbox, so it cannot clear what was answered for the person', async ($, on) => {
   const shown = engine(on, [{ ...NONE, autoAnswer: true }, { ...QUESTION, autoAnswer: true }], 1)
   await wokenTurn($, on, [{ tool: INBOX, grouped: true }])
-  await $.turn.start({ text: '/coffeehouse:inbox', turnId: 't2' })
+  await $.turn.start({ text: '/trail:inbox', turnId: 't2' })
   await $.tool.call({ tool: INBOX, grouped: true })
 
   expect(shown.inboxCalls).toEqual([false, true])
@@ -1216,7 +1216,7 @@ test('with no wake pending, a turn with no text keeps every tool', async ($, on)
   await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, reason: 'answer', turnId: 't1' })
 })
 
-// It stays in /coffeehouse:status: nothing on the bar can be done about it.
+// It stays in /trail:status: nothing on the bar can be done about it.
 test('a drafted reply shows on the line as ready', async ($, on) => {
   engine(on, [{ ...ME, waitingOnMe: [{ who: 'Shrish', quote: 'Which branch are you on?', ready: true }] }], 0)
   await start($)
@@ -1255,7 +1255,7 @@ test("a report can't be filed in the turn that drafted it, since the person hasn
   const shown = engine(on, [NONE], 0)
   await start($)
 
-  await $.turn.start({ text: '/coffeehouse:feedback join hangs, just file it', turnId: 't1' })
+  await $.turn.start({ text: '/trail:feedback join hangs, just file it', turnId: 't1' })
   expect((await $.tool.call(DRAFT)).deny).toBe(undefined)
   expect((await $.tool.call(FILE)).deny).toContain("hasn't read it")
   // A yes typed while the turn runs came before the report was on screen.
@@ -1289,7 +1289,7 @@ test('a report redrafted after the yes has to be shown again before it is filed'
   engine(on, [NONE], 0)
   await start($)
 
-  await $.turn.start({ text: '/coffeehouse:feedback join hangs', turnId: 't1' })
+  await $.turn.start({ text: '/trail:feedback join hangs', turnId: 't1' })
   await $.tool.call(DRAFT)
   await $.turn.complete({ answer: 'File it?', durationMs: 1, isAborted: false, reason: 'answer', turnId: 't1' })
 
@@ -1726,7 +1726,7 @@ test("when the prompt hook never ran, the woken turn's first tool call is refuse
 test('with no coffeehouse, the line is cut to one row beside its buttons', async ($, on) => {
   engine(on, [{ inRoom: false, dir: '/work/app', offer: null }], 0, { pane: true })
   await start($)
-  const ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 78 } })
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 78 } })
   const said = (await lineOf(ui)) ?? ''
   // 78 cells, less `[ Start /house ]` and `[ Hide ]` and a cell before each.
   expect([...said].length + 1).toBeLessThanOrEqual(78 - ('Start /house'.length + 5) - ('Hide'.length + 5))
@@ -1739,15 +1739,15 @@ test('with no coffeehouse, the button keeps its word beside a docked pane and gi
   engine(on, [{ inRoom: false, dir: '/work/app', offer: null }], 0, { pane: true })
   await start($)
   // 83 columns: the band beside a docked pane, where the sentence doesn't fit whole.
-  let ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 83 } })
+  let ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 83 } })
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Start /house')
   await ui.unmount()
-  ui = await $.ui.mount({ plugin: 'coffeehouse', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 48 } })
+  ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns: 48 } })
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('/house')
   await ui.unmount()
 })
 
-// Auto and manual (/coffeehouse:mode): what happens to a send in a turn
+// Auto and manual (/trail:mode): what happens to a send in a turn
 // Coffeehouse didn't start.
 const TYPED = { kind: 'composer' }
 async function inTurn($: any, on: any, text: string | null, send: object, before = '') {

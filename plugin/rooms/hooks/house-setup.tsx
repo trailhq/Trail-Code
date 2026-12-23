@@ -172,7 +172,7 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
       <Box key="outside" flexDirection="column" gap="sm">
         <Text weight="semibold">Not in a coffeehouse here</Text>
         <Box flexDirection="row">
-          <Button key="start" label="Start or join one" variant="primary" {...(d.first === 'start' ? { autoFocus: true as const } : {})} onPress={() => act.fill('/coffeehouse:start')} />
+          <Button key="start" label="Start or join one" variant="primary" {...(d.first === 'start' ? { autoFocus: true as const } : {})} onPress={() => act.fill('/trail:start')} />
         </Box>
       </Box>,
     ])

@@ -16,11 +16,11 @@ test("every e2e test that runs plugin servers opts out of the relay's usage coun
   assert.ok(e2es.length >= 10, "the e2e tests are found");
   for (const file of e2es) {
     const source = fs.readFileSync(path.join(dir, file), "utf8");
-    if (source.includes("COFFEEHOUSE_HOME")) {
+    if (source.includes("TRAIL_ROOMS_HOME")) {
       assert.match(source, /^process\.env\.COFFEEHOUSE_NO_COUNT = "1";$/m, `${file} sets COFFEEHOUSE_NO_COUNT=1 for the servers it starts`);
       // An environment built from a filtered copy drops it: it has to be named there.
       for (const [env] of source.matchAll(/\{\s*\.\.\.plain\b[^}]*\}/g)) {
-        if (env.includes("COFFEEHOUSE_HOME")) assert.match(env, /COFFEEHOUSE_NO_COUNT: "1"/, `${file}: ${env.slice(0, 80)}…`);
+        if (env.includes("TRAIL_ROOMS_HOME")) assert.match(env, /COFFEEHOUSE_NO_COUNT: "1"/, `${file}: ${env.slice(0, 80)}…`);
       }
     }
     if (source.includes("new WebSocket(")) assert.match(source, /searchParams\.set\("count", "0"\)/, `${file} connects with count=0`);

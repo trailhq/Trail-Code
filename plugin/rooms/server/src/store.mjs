@@ -1,7 +1,7 @@
 // Local, per-project state on disk. Only Node built-ins, so the hooks can
 // import it without the bundled server.
 //
-// <home>/projects/<project-key>/   (home is ~/.coffeehouse, see homeDir)
+// <home>/projects/<project-key>/   (home is ~/.trail/rooms, see homeDir)
 //   room.json         the room this project is in: invite, my name
 //   messages.jsonl    every decrypted message, in seq order
 //   asked-reviews.json  which of them ask, in words, for a review (this
@@ -74,34 +74,21 @@ export function isPlainName(name) {
 const DIR_MODE = 0o700;
 const FILE_MODE = 0o600;
 
-// Rooms live in ~/.coffeehouse, not in Claude Code's plugin data folder: that
-// folder is per install source (coffeehouse@coffeehouse, the org library's copy, ...)
-// and is deleted on uninstall, taking the room and its member secret with it.
-// A lost member secret loses the name in that room for good.
+// Rooms live in ~/.trail/rooms, not in Claude Code's plugin data folder: that
+// folder is per install source and is deleted on uninstall, taking the room
+// and its member secret with it. A lost member secret loses the name in that
+// room for good.
 //
-// Coffeehouse was called unpair, and kept rooms in ~/.unpair. Someone who has
-// that folder keeps using it: nothing is moved, so their rooms, names and
-// sign-in carry over, and a session still running the old plugin reads the
-// same files. The old environment variables (UNPAIR_*) still work too.
+// Someone who used Coffeehouse has their rooms in ~/.coffeehouse; they are
+// copied from there (old-home.mjs), and that folder is never written.
 export function homeDir(env = process.env, userHome = os.homedir()) {
-  // A home inside a plugin data folder was set by an earlier version's
-  // .mcp.json; the desktop app can relaunch a server with that old
-  // environment, so it would keep reading a folder rooms have moved out of.
-  const chosen = [env.COFFEEHOUSE_HOME, env.UNPAIR_HOME].find((h) => h && !isPluginData(h));
-  if (chosen) return chosen;
-  const home = path.join(userHome, ".coffeehouse");
-  const before = path.join(userHome, ".unpair");
-  return !fs.existsSync(home) && fs.existsSync(before) ? before : home;
-}
-
-// Where earlier versions kept rooms: the plugin data folder, as this process
-// was told it now (CLAUDE_PLUGIN_DATA) or at launch (a stale home variable).
-export function oldHomes(env = process.env) {
-  return [...new Set([env.CLAUDE_PLUGIN_DATA, env.COFFEEHOUSE_HOME, env.UNPAIR_HOME].filter((h) => h && isPluginData(h)))];
-}
-
-function isPluginData(dir) {
-  return path.resolve(dir).split(path.sep).join("/").includes("/plugins/data/");
+  if (env.TRAIL_ROOMS_HOME) return env.TRAIL_ROOMS_HOME;
+  const trail = env.TRAIL_HOME || path.join(userHome, ".trail");
+  // A Coffeehouse folder of its own is someone apart (an agent of the
+  // person's, under its own name), and stays apart here.
+  const own = env.COFFEEHOUSE_HOME || env.UNPAIR_HOME;
+  const apart = own && ![".coffeehouse", ".unpair"].some((d) => path.resolve(own) === path.join(userHome, d));
+  return path.join(trail, apart ? `rooms-${createHash("sha256").update(path.resolve(own)).digest("hex").slice(0, 12)}` : "rooms");
 }
 
 // A folder no room belongs in: one the desktop app pre-warms sessions in,
@@ -111,36 +98,6 @@ function isPluginData(dir) {
 export function isSpareFolder(dir) {
   const at = path.resolve(dir).split(path.sep).join("/");
   return at.includes("/.claude/spares/") || at.includes("/Claude/scratch-workspaces/");
-}
-
-// Moves rooms kept by earlier versions in the plugin data folder into `home`,
-// once per project; a project already in `home` keeps what it has.
-export function adoptRooms(home, oldHome) {
-  if (!oldHome || path.resolve(oldHome) === path.resolve(home)) return [];
-  let keys;
-  try {
-    keys = fs.readdirSync(path.join(oldHome, "projects"));
-  } catch (err) {
-    if (err.code === "ENOENT") return [];
-    throw err;
-  }
-  const moved = [];
-  fs.mkdirSync(path.join(home, "projects"), { recursive: true, mode: DIR_MODE });
-  for (const key of keys) {
-    const from = path.join(oldHome, "projects", key);
-    const to = path.join(home, "projects", key);
-    if (fs.existsSync(to)) continue;
-    try {
-      fs.renameSync(from, to);
-    } catch (err) {
-      if (err.code === "ENOENT") continue; // another process moved it first
-      if (err.code !== "EXDEV") throw err;
-      fs.cpSync(from, to, { recursive: true });
-      fs.rmSync(from, { recursive: true, force: true });
-    }
-    moved.push(key);
-  }
-  return moved;
 }
 
 // One person's choices, for all their rooms: <home>/settings.json.
@@ -169,7 +126,7 @@ export function settings(home) {
 
 // Your GitHub sign-in, kept per relay: the token from the device flow,
 // filed under the relay's exact origin plus its OAuth app's client id, next
-// to the rooms in ~/.coffeehouse with the same file mode as their keys.
+// to the rooms in ~/.trail/rooms with the same file mode as their keys.
 //
 // It is reused, without a code, only on the relay it was issued for. A client
 // id is public, so any server can claim ours: keying by client id alone would
@@ -1859,7 +1816,7 @@ export class Store {
       // In a room inside the coffeehouse, state() lists only the people who
       // follow it: a room of two is a pair however many are in the coffeehouse.
       othersOnline: state.presenceKnown === false ? Infinity : state.members.filter((n) => n !== room.name).length,
-      // The person chose to follow the whole room (/coffeehouse:follow).
+      // The person chose to follow the whole room (/trail:follow).
       followAll: settings(this.home).followAll === true,
       live: this.sharedKind() === "live",
     };

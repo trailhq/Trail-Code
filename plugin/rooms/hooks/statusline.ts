@@ -1,3 +1,4 @@
+import { beside } from './beside'
 import { atom, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderNode, SessionStartInput, ToolCallInput, ToolCallResult } from 'claude-code'
 
@@ -20,7 +21,7 @@ import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHO
 // thing that matters most in the room, refreshed every few seconds from the
 // plugin's local store, with a toast when a teammate's message arrives. An
 // item earns a place on it only if it answers "do I need to do something?" or
-// "why am I still waiting?"; everything else lives in /coffeehouse:status. It names
+// "why am I still waiting?"; everything else lives in /trail:status. It names
 // people and quotes their first words, never message numbers, says who is
 // active in the room, and the whole line is a button that opens the room
 // pane, where everything there is to read lives, ending in a label that names
@@ -33,7 +34,7 @@ import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHO
 // limits it to reading the inbox and drafting replies; acting on a message
 // waits for the person. A reply it drafts to a question is kept on that
 // question's card in the room pane, unsent, for the person's one press (or
-// their one yes in the chat). A person in auto (/coffeehouse:mode) also lets
+// their one yes in the chat). A person in auto (/trail:mode) also lets
 // that turn send answers to questions; nothing else goes out, and each answer
 // sent is logged to the transcript word for word. A send in any other turn is
 // judged here too (sendFor): in auto, or on their choice in the first send's
@@ -1193,7 +1194,7 @@ const ANSWER_ALONE =
 async function runNode($: EngineInterface, args: string[], init: Parameters<EngineInterface['process']['run']>[1]) {
   let ran
   try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...args], init)
+    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...args], init)
   } catch (err) {
     if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
     return await $.process.run(['node', ...args], init)
@@ -1227,7 +1228,7 @@ async function inbox($: EngineInterface, args: string[]): Promise<unknown> {
   // (session-links.mjs).
   const pid = await sessionPid($)
   const env = { CLAUDE_PROJECT_DIR: await $.session.cwd(), ...(pid ? { CLAUDE_PID: pid } : {}) }
-  const ran = await runNode($, [`${$.plugin.root}/hooks/check-inbox.mjs`, ...args], {
+  const ran = await runNode($, [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args], {
     env,
     timeoutMs: 5000,
   })
@@ -1647,7 +1648,7 @@ async function driveCall($: EngineInterface, e: ToolCallInput, next: (e: ToolCal
 
 // The hand-over said here, shared by key with the room pane (house.tsx),
 // which draws it as a line until the pane is closed.
-const handedOverSaid = atom({ plugin: 'coffeehouse', key: 'handedOverSaid' } as const, null)
+const handedOverSaid = atom({ plugin: 'trail', key: 'handedOverSaid' } as const, null)
 const ROOM_NAME = /^[a-z0-9][a-z0-9-]{0,31}$/
 
 // What happened to this folder's coffeehouse while nobody was looking, said
@@ -1718,7 +1719,7 @@ export function unavailable(err: unknown): Headline {
   // No Node to run with: what went wrong, in the launcher's words and whole.
   // The headline is one row, so it says where the steps are: the prompt hook
   // shows them under the command, and the session hook gave them to Claude.
-  if (err instanceof NoNode) return { icon: '○', lead: `${err.message.split('\n')[0]} Run /coffeehouse:start for the steps to fix it.`, tone: 'trouble', notes: {}, unread: 0 }
+  if (err instanceof NoNode) return { icon: '○', lead: `${err.message.split('\n')[0]} Run /trail:start for the steps to fix it.`, tone: 'trouble', notes: {}, unread: 0 }
   const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim()
   return { icon: '○', lead: `Coffeehouse can't read the room: ${why.length > 100 ? `${why.slice(0, 99)}…` : why || 'unknown error'}`, tone: 'trouble', notes: {}, unread: 0 }
 }
@@ -1782,10 +1783,11 @@ async function startHeadline($: EngineInterface, e: SessionStartInput): Promise<
 // later runs nearer the engine and finishes before the ones added earlier.
 // Neither start's failure stops the other.
 export const headlineStartHooks: Hooks = on => {
-  on('session.start', async ($, e, next) => {
+  on('session.start', { cwd: /^|$/ }, async ($, e, next) => {
     // A new session's clock for its first pull request (pr-time.ts).
     startPrClock()
     const started = await next(e)
+    if (beside.on) return started
     await startHeadline($, e).catch(() => undefined)
     return started
   })
@@ -1948,7 +1950,7 @@ export const headlineHooks: Hooks = on => {
   let sharePreviewedThisTurn = false
 
   // Only the main loop counts: a subagent's turn runs inside a main turn.
-  on('turn.start', async (_, e, next) => {
+  on('turn.start', { turnId: /^/ }, async (_, e, next) => {
     if (e.agentId === undefined) {
       session.busy = true
       draftedThisTurn = false
@@ -1979,7 +1981,7 @@ export const headlineHooks: Hooks = on => {
     }
     return next(e)
   })
-  on('turn.complete', async ($, e, next) => {
+  on('turn.complete', { turnId: /^/ }, async ($, e, next) => {
     if (e.agentId === undefined) {
       session.busy = false
       session.hasTalked = true
@@ -1999,7 +2001,7 @@ export const headlineHooks: Hooks = on => {
 
   // The person typing (at the terminal or over Remote Control) means someone
   // is at the keyboard: the turn is theirs again, with every tool.
-  on('prompt.submit', async ($, e, next) => {
+  on('prompt.submit', { text: /^/ }, async ($, e, next) => {
     heardPrompt(e)
     heardPromptForPr(e)
     await noteAttendance($, e, attendance)
@@ -2031,7 +2033,7 @@ export const headlineHooks: Hooks = on => {
   // In a turn Coffeehouse started for a message, only Coffeehouse's own reading and
   // replying runs. Nothing is sent unless auto-answer is on, and then only an
   // answer to a question; the person is shown exactly what was sent.
-  on('tool.call', async ($, e, next) => {
+  on('tool.call', { tool: /^/ }, async ($, e, next) => {
     if (!unattended.now && FEEDBACK_TOOL.test(e.tool)) {
       if (!(e as { file?: unknown }).file) {
         draftedThisTurn = true

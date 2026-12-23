@@ -26,7 +26,7 @@ const HOUR = 3_600_000;
 function run({ home, dir = tmp(), pid = "11" }, args, input = {}) {
   const out = execFileSync(process.execPath, [SCRIPT, "--features=commands,wake", ...args], {
     input: JSON.stringify(input),
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: dir, CLAUDE_PID: pid },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: dir, CLAUDE_PID: pid },
   }).toString();
   return out.trim() ? JSON.parse(out) : null;
 }

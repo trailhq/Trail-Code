@@ -36,7 +36,7 @@ const SAME_ACTION: { desktop: RegExp; terminal: string[]; why: string }[] = [
 ]
 
 const PANE = {
-  plugin: 'coffeehouse',
+  plugin: 'trail',
   component: 'Pane',
   props: { title: 'Coffeehouse', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const

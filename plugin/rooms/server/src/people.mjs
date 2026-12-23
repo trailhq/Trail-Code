@@ -236,11 +236,11 @@ export function actsForNames(s, store) {
 // question never runs a tool in the checkout they are working in. A folder
 // that can't be told apart from the usual one counts as the usual one.
 export const ACTS_AGENT_ONLY =
-  "Not changed: tools run for a teammate only in a coffeehouse agent's session, which has a Coffeehouse folder of its own (/coffeehouse:agent makes one). Ask for it there.";
+  "Not changed: tools run for a teammate only in a coffeehouse agent's session, which has a Coffeehouse folder of its own (/trail:agent makes one). Ask for it there.";
 export function actsInSession(home, userHome = os.homedir()) {
   if (typeof home !== "string" || !home || typeof userHome !== "string" || !userHome) return false;
   const at = path.resolve(home);
-  return ![".coffeehouse", ".unpair"].some((d) => at === path.resolve(userHome, d));
+  return ![".coffeehouse", ".unpair", path.join(".trail", "rooms")].some((d) => at === path.resolve(userHome, d));
 }
 
 // Whether a turn nobody typed, woken from message `since` on, may run what

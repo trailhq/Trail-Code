@@ -4,9 +4,13 @@
 // context.mjs, whose top level opens the folder's store, so neither runs.
 
 import { inReviewSession } from "./review-session.mjs";
-import { serveReviewSession } from "./review-server.mjs";
+import { BESIDE_TEXT, besideCoffeehouse } from "./beside.mjs";
+import { REVIEW_SESSION_TEXT } from "./review-session.mjs";
+import { serveNothing } from "./review-server.mjs";
 
-if (inReviewSession()) {
-  await serveReviewSession("0.0.0");
+// So does the server of a session that has Coffeehouse's own plugin on.
+const off = inReviewSession() ? REVIEW_SESSION_TEXT : besideCoffeehouse() ? BESIDE_TEXT : null;
+if (off) {
+  await serveNothing("0.0.0", off);
   await new Promise(() => {});
 }

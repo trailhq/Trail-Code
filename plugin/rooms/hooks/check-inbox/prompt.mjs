@@ -12,8 +12,8 @@ import { actsNamesFor } from "./checks.mjs";
 import { otherHousesLine } from "./for-you.mjs";
 import { startLines } from "./session-start.mjs";
 import { moveNote } from "./focus.mjs";
-import { emit, FEATURES, house, input, MINE, room, store, UPDATE_STEPS } from "./setup.mjs";
-import { newerAvailable, q, roomChanged, sessionKey } from "./shared.mjs";
+import { emit, FEATURES, house, input, MINE, room, store } from "./setup.mjs";
+import { q, roomChanged, sessionKey } from "./shared.mjs";
 import { claudeCode, forYou, lateStart, noteTold, summary, unread } from "./turn.mjs";
 
 // How long a note for main, offered by the pane's New room, waits for the
@@ -169,11 +169,6 @@ export function promptNotes() {
       lines.push(`coffeehouse: ${q(handed.from)} handed this coffeehouse to ${q(handed.to)}. Mention it to your user in one line.`);
     }
     if (Object.keys(now).length) house.updateHookState((h) => ({ handOverTold: { ...(h.handOverTold ?? {}), ...now } }));
-  }
-  const update = newerAvailable();
-  if (update && store.hookState().updateNotified !== update) {
-    store.updateHookState({ updateNotified: update });
-    lines.push(`Coffeehouse ${update} is out: a teammate is running it, and this session runs ${MINE}. Tell your user in a line to update: ${UPDATE_STEPS}.`);
   }
   const mine = store.away()[room.name];
   // Only the user's own sends carry their name: the relay ties a name to its

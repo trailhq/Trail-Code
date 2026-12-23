@@ -21,7 +21,7 @@ import { startServer } from "./session.mjs";
 
 const HOOK = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "hooks", "check-inbox.mjs");
 const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
-const env = (home, dir, more = {}) => ({ ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "", CLAUDE_CODE_SESSION_ATTENDED: "", CLAUDE_CODE_HOST_SCHEDULED_RUN: "", ...more });
+const env = (home, dir, more = {}) => ({ ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "", CLAUDE_CODE_SESSION_ATTENDED: "", CLAUDE_CODE_HOST_SCHEDULED_RUN: "", ...more });
 const hook = (home, dir, args, input = {}, more = {}) =>
   execFileSync(process.execPath, [HOOK, ...args], { input: JSON.stringify({ cwd: dir, ...input }), env: env(home, dir, more) }).toString();
 const sessionStart = (home, dir, more = {}) => hook(home, dir, ["session", "--features=commands,wake"], {}, more);

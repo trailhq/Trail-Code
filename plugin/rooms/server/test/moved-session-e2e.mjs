@@ -37,7 +37,7 @@ for (const dir of [scratch, path.join(project, "src"), added]) fs.mkdirSync(dir,
 
 // Servers started here are this process's children: like a session's, they
 // read the folder its hooks recorded under CLAUDE_PID, which is this process.
-const base = { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", UNPAIR_PROJECT_DIR: "", COFFEEHOUSE_RELAY_URL: relay };
+const base = { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", UNPAIR_PROJECT_DIR: "", COFFEEHOUSE_RELAY_URL: relay };
 
 async function session(env) {
   const client = new Client({ name: "moved", version: "0" });
@@ -155,7 +155,7 @@ await afterLeaving.client.close();
 // Someone who has never used Coffeehouse is offered the room, joins it by
 // hand, and sees its name.
 const newcomerHome = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-newcomer-"));
-const newcomer = await session({ COFFEEHOUSE_HOME: newcomerHome, COFFEEHOUSE_PROJECT_DIR: shared });
+const newcomer = await session({ TRAIL_ROOMS_HOME: newcomerHome, COFFEEHOUSE_PROJECT_DIR: shared });
 await sleep(2000);
 assert.match((await newcomer.call("status")).out, /^Not in a room/, "no name yet: not joined by itself");
 const joined = await newcomer.call("join", { invite: encodeInvite(billingCreds), name: "Ana" });
@@ -168,7 +168,7 @@ await newcomer.client.close();
 // person is asked instead.
 const clashHome = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-clash-"));
 new Store(clashHome, path.join(root, "elsewhere")).saveRoom({ relayUrl: relay, room: "d".repeat(24), token: "t", key: "k", name: "Ana", member: "m-clash" });
-const clash = await session({ COFFEEHOUSE_HOME: clashHome, COFFEEHOUSE_PROJECT_DIR: shared });
+const clash = await session({ TRAIL_ROOMS_HOME: clashHome, COFFEEHOUSE_PROJECT_DIR: shared });
 await sleep(4000);
 assert.match((await clash.call("status")).out, /^Not in a room/, "a taken name isn't kept");
 const note = autoJoinNote(clashHome, shared);
@@ -187,9 +187,9 @@ const stuck = path.join(root, "work", "stuck");
 fs.mkdirSync(path.join(stuck, ".git"), { recursive: true });
 fs.writeFileSync(path.join(stuck, ".coffeehouse.json"), JSON.stringify({ room: "e".repeat(24), code: "127.0.0.1:9/K7QM-4XPA-9RTW-HD3F" }));
 const stuckHook = (event, cwd) =>
-  execFileSync(process.execPath, [hookJs, event], { cwd, input: JSON.stringify({ cwd }), env: { ...base, COFFEEHOUSE_HOME: stuckHome, CLAUDE_PROJECT_DIR: stuck, CLAUDE_PID: String(process.pid) } });
+  execFileSync(process.execPath, [hookJs, event], { cwd, input: JSON.stringify({ cwd }), env: { ...base, TRAIL_ROOMS_HOME: stuckHome, CLAUDE_PROJECT_DIR: stuck, CLAUDE_PID: String(process.pid) } });
 stuckHook("session", stuck);
-const mover = await session({ COFFEEHOUSE_HOME: stuckHome, CLAUDE_PROJECT_DIR: stuck });
+const mover = await session({ TRAIL_ROOMS_HOME: stuckHome, CLAUDE_PROJECT_DIR: stuck });
 await sleep(1500); // its lookup has failed and waits to try again
 assert.match((await mover.call("status")).out, /^Not in a room/, "the dead relay's room isn't joined");
 stuckHook("prompt", shared);

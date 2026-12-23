@@ -1,6 +1,6 @@
 ---
 name: back
-description: Mark yourself back in the room after /coffeehouse:away.
+description: Mark yourself back in the room after /trail:away.
 disable-model-invocation: true
 ---
 

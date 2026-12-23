@@ -73,7 +73,7 @@ async function session(home, projectDir, relay) {
     command: process.execPath,
     args: [serverJs],
     cwd: projectDir,
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relay, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relay, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
     stderr: "ignore",
   });
   await client.connect(transport);
@@ -97,7 +97,7 @@ async function session(home, projectDir, relay) {
 function hook(home, event, projectDir) {
   const out = execFileSync(process.execPath, [hookJs, event], {
     input: JSON.stringify({ cwd: projectDir, session_id: "s-site" }),
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: projectDir, CLAUDE_PID: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: projectDir, CLAUDE_PID: "" },
   }).toString();
   return out ? JSON.parse(out) : null;
 }
@@ -223,7 +223,7 @@ console.log("7 ok: the new listener got Rushabh's next question, once");
 const pid = String(process.pid);
 const paneHook = (args) =>
   JSON.parse(
-    execFileSync(process.execPath, [hookJs, ...args], { env: { ...process.env, COFFEEHOUSE_HOME: mine, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: dirNotes, CLAUDE_PID: pid } }).toString() || "{}",
+    execFileSync(process.execPath, [hookJs, ...args], { env: { ...process.env, TRAIL_ROOMS_HOME: mine, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: dirNotes, CLAUDE_PID: pid } }).toString() || "{}",
   );
 assert.deepEqual(paneHook(["focus", "--house=assign"]), { focused: "assign" });
 const movedStatus = paneHook(["status", "--pane"]);

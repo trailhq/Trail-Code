@@ -17,8 +17,9 @@ import { repositoryOf } from "./feedback.mjs";
 import { countsOff as countsOffIn } from "./pr-report.mjs";
 import { fetchCode } from "./relay-client.mjs";
 import { resolveInvite } from "./codes.mjs";
+import { bringRooms } from "./old-home.mjs";
 import { installIdFor, readInstall } from "./install.mjs";
-import { Store, pluginVersion, packageVersion, adoptRooms, boundProjectDir, boundPluginVersion, agentSessionDir, agentSessionPluginVersion, claimAgentSession, isAgentSessionId, homeDir, oldHomes, processStartedAt, projectDirFrom, sessionFocus } from "./store.mjs";
+import { Store, packageVersion, boundProjectDir, boundPluginVersion, agentSessionDir, agentSessionPluginVersion, claimAgentSession, isAgentSessionId, homeDir, processStartedAt, projectDirFrom, sessionFocus } from "./store.mjs";
 
 // What gh said about earlier reviews on GitHub, kept for this process.
 export const askedReviews = askedReviewCache();
@@ -28,12 +29,14 @@ export const MAX_BODY_CHARS = 8000;
 export const log = (line) => process.stderr.write(line + "\n");
 
 export const home = homeDir();
-// The plugin root is two folders up from dist/server.mjs (and from src/).
+// The rooms' folder in the plugin is two folders up from dist/server.mjs (and
+// from src/); the plugin's own is one more.
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const PLUGIN_ROOT = path.resolve(SERVER_ROOT, "..");
-// The package's own version; inside the Claude Code plugin, plugin.json is
-// kept equal to it by a test.
-export const VERSION = packageVersion(SERVER_ROOT) ?? pluginVersion(PLUGIN_ROOT);
+const TRAIL_ROOT = path.resolve(PLUGIN_ROOT, "..");
+// The version of what rooms speak, which the relay and teammates' sessions go
+// by: Coffeehouse's own numbers, so never Trail's version.
+export const VERSION = packageVersion(SERVER_ROOT);
 // What the agent running this server can do, as its adapter declares it.
 export const FEATURES = clientFeatures();
 // The agent's process, under which its hooks record each session: this
@@ -49,12 +52,10 @@ if (process.env.COFFEEHOUSE_AGENT && !AGENT) {
   log(`coffeehouse: COFFEEHOUSE_AGENT ${JSON.stringify(process.env.COFFEEHOUSE_AGENT.slice(0, 60))} isn't a name Coffeehouse can use (lowercase letters, digits and dashes), so this agent's sessions won't be woken`);
 }
 // Where this build comes from: a Claude Code plugin's manifest, or the package.
-export const repository = () => repositoryOf(PLUGIN_ROOT) ?? repositoryOf(SERVER_ROOT);
+export const repository = () => repositoryOf(TRAIL_ROOT);
 // Help for starting or joining a room, in the client's own terms.
-export const START_OR_JOIN = FEATURES.commands ? "Start one with /coffeehouse:start or join with /coffeehouse:join." : "Ask to start a room, or to join one with an invite.";
-for (const oldHome of oldHomes()) {
-  for (const key of adoptRooms(home, oldHome)) log(`coffeehouse: moved project ${key}'s room from ${oldHome} into ${home}`);
-}
+export const START_OR_JOIN = FEATURES.commands ? "Start one with /trail:start or join with /trail:join." : "Ask to start a room, or to join one with an invite.";
+for (const key of bringRooms(home)) log(`coffeehouse: copied project ${key}'s room into ${home}`);
 // When the agent's process (HOST_PID) started: a move the pane kept for its
 // id before then was an earlier process's (the id was reused), and this
 // session never chose it. Read once, since it can't change.

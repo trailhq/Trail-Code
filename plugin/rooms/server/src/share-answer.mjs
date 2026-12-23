@@ -150,7 +150,7 @@ export function claudeCommand(env = process.env) {
 export function askFresh({ prompt, system, env = process.env, timeoutMs = ANSWER_TIMEOUT_MS }) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-answer-"));
   // Nothing of Coffeehouse's own reaches it: no room, no session to act as.
-  const childEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(COFFEEHOUSE_|UNPAIR_)/.test(k) && k !== "CLAUDE_CODE_SESSION_ID"));
+  const childEnv = Object.fromEntries(Object.entries(env).filter(([k]) => !/^(COFFEEHOUSE_|UNPAIR_|TRAIL_ROOMS_)/.test(k) && k !== "CLAUDE_CODE_SESSION_ID"));
   const args = ["-p", "--tools", "", "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}', "--setting-sources", "", "--no-session-persistence", "--system-prompt", system];
   return new Promise((resolve, reject) => {
     let child;

@@ -99,7 +99,7 @@ if (a[0] === "new-session") {
   a.forEach((x, i) => { if (a[i - 1] === "-e") env[x.slice(0, x.indexOf("="))] = x.slice(x.indexOf("=") + 1); });
   s.sessions[n] = { sid: "$" + s.next++, env, cwd: a[a.indexOf("-c") + 1] };
   save();
-  const run = JSON.parse(fs.readFileSync(path.join(process.env.COFFEEHOUSE_HOME, "review-runs.json"), "utf8")).find((r) => r.session === n);
+  const run = JSON.parse(fs.readFileSync(path.join(process.env.TRAIL_ROOMS_HOME, "review-runs.json"), "utf8")).find((r) => r.session === n);
   fs.mkdirSync(path.dirname(run.resultFile), { recursive: true });
   fs.writeFileSync(run.resultFile, JSON.stringify({
     skill: "e2e-review",
@@ -126,7 +126,7 @@ process.exit(1);
   { mode: 0o755 },
 );
 
-const env = (home, dir, gh) => ({ ...plain, HOME: userHome, PATH: `${gh.bin}:${tmuxBin}:${process.env.PATH}`, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir });
+const env = (home, dir, gh) => ({ ...plain, HOME: userHome, PATH: `${gh.bin}:${tmuxBin}:${process.env.PATH}`, COFFEEHOUSE_NO_COUNT: "1", TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir });
 
 async function session(projectDir, home, gh) {
   const client = new Client({ name: "claude-code", version: "2.1.337" });

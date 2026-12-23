@@ -43,7 +43,7 @@ function hook(r, event, args = [], input = {}, features = "wake,server-wake") {
   const out = execFileSync(process.execPath, [HOOK, event, ...args, `--features=${features}`], {
     input: JSON.stringify({ cwd: r.folder, session_id: "s1", ...input }),
     cwd: r.folder,
-    env: { PATH: process.env.PATH, HOME: r.userHome, COFFEEHOUSE_HOME: r.home },
+    env: { PATH: process.env.PATH, HOME: r.userHome, TRAIL_ROOMS_HOME: r.home },
     stdio: ["pipe", "pipe", "ignore"],
   }).toString();
   return out ? JSON.parse(out) : null;
@@ -429,7 +429,7 @@ test("by name only counts for nothing where a stranger can join", () => {
 test("the mode tool marks and unmarks people, alone, and says who has it", async () => {
   const r = room({ agent: true });
   r.store.appendMessage(ask(1));
-  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { COFFEEHOUSE_HOME: r.home } });
+  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { TRAIL_ROOMS_HOME: r.home } });
   try {
     for (const also of [{ mode: "auto" }, { answer_for: ["Priya"] }, { answer_here: true }]) {
       const both = await call("mode", { act_for: ["Priya"], ...also });
@@ -508,7 +508,7 @@ test("a marked person's ask that comes during a turn for words only waits, and g
   assert.deepEqual(hook(r, "acts", ["2", "s1"]), { ok: false, words: true }, "it stays a turn for words only");
   assert.deepEqual(hook(r, "answerable", ["3", "[]"]), { ok: false, why: "later" });
   assert.equal(hook(r, "answerable", ["2", "[]"]).ok, true);
-  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { COFFEEHOUSE_HOME: r.home } });
+  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { TRAIL_ROOMS_HOME: r.home } });
   try {
     const { text } = await call("inbox", { words_only: true });
     assert.match(text, /#2 ASK/);
@@ -566,7 +566,7 @@ test("with a yes the hook script gives the mode this turn's prompt hook was told
   assert.equal(hook(r, "acts", ["2", "s2"]).mode, null, "another session's turn");
 
   // What `recent` is for: the history tool would show Sam's older words.
-  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { COFFEEHOUSE_HOME: r.home } });
+  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder, env: { TRAIL_ROOMS_HOME: r.home } });
   try {
     assert.match((await call("history")).text, /run the deploy script/);
     const held = await call("history", { limit: 1 });

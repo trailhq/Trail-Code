@@ -95,7 +95,7 @@ async function session(login, opts = {}) {
     new StdioClientTransport({
       command: process.execPath,
       args: [serverJs],
-      env: { ...process.env, COFFEEHOUSE_HOME: opts.home ?? homeOf(login), COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayUrl, COFFEEHOUSE_GITHUB_URL: `${githubUrl}/as/${login}` },
+      env: { ...process.env, TRAIL_ROOMS_HOME: opts.home ?? homeOf(login), COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayUrl, COFFEEHOUSE_GITHUB_URL: `${githubUrl}/as/${login}` },
       stderr: process.env.E2E_LOGS ? "pipe" : "ignore",
     }),
   );

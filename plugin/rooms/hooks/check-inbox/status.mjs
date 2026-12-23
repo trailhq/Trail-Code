@@ -24,7 +24,7 @@ import { emit, focused, house, looking, room, store } from "./setup.mjs";
 import { ownHouseName } from "./focus.mjs";
 import { furthest } from "./marks.mjs";
 import { backgroundAsks, startsTurns } from "./background.mjs";
-import { ago, MAX_QUESTIONS, newerAvailable, notInBackground, personBadge, readable, suggestedOpen, unsigned, whole } from "./shared.mjs";
+import { ago, MAX_QUESTIONS, notInBackground, personBadge, readable, suggestedOpen, unsigned, whole } from "./shared.mjs";
 
 // How long a question read in one session is left to it before another, idle
 // one is woken to answer it (auto).
@@ -482,7 +482,6 @@ function printStatus() {
     // waiting on someone (Cancel), and the last one made, until this
     // folder's pane has said it.
     ...handOverStatus(),
-    update: newerAvailable(),
     latest: latest ? { seq: latest.seq, from: isPlainName(latest.from) ? latest.from : "a teammate", kind: latest.kind } : null,
   });
 }
@@ -516,7 +515,7 @@ function currentPrivate() {
 // Who is in the room this session is in (see the status above), each with
 // their badge, so a face is never drawn without one.
 function toldMainAbout(name) {
-  return house.messages().some((m) => m.from === room.name && !m.status && typeof m.body === "string" && (unsigned(m.body).includes(`/coffeehouse:room ${name}`) || unsigned(m.body).includes(`#${name}`)));
+  return house.messages().some((m) => m.from === room.name && !m.status && typeof m.body === "string" && (unsigned(m.body).includes(`/trail:room ${name}`) || unsigned(m.body).includes(`#${name}`)));
 }
 
 function roomMembers() {

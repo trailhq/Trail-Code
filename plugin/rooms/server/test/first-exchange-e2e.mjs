@@ -34,7 +34,7 @@ delete process.env.CLAUDE_PLUGIN_DATA;
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 const say = (title, text) => console.log(`\n--- ${title}\n${text}`);
 
-const envOf = (home, dir) => ({ ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", CLAUDE_PID: "" });
+const envOf = (home, dir) => ({ ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, UNPAIR_RELAY_URL: "", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", CLAUDE_PID: "" });
 
 // Each person has their own Coffeehouse home, as on their own computer.
 async function session(dir, home = tmp("home-")) {

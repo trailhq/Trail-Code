@@ -18,7 +18,7 @@ export function modeLine() {
 function modeWords() {
   const s = settings(homeDir());
   const mode = modeOf(s);
-  const change = hint(FEATURES, "mode auto or /coffeehouse:mode manual", "ask to change it");
+  const change = hint(FEATURES, "mode auto or /trail:mode manual", "ask to change it");
   if (mode === "manual") return `Messages: manual. Every message is a draft first, and your yes sends it (${change}).`;
   if (mode === null) {
     return `Messages: not chosen yet. The first one asks: Always allow, Allow once or Don't send (${change}).${s.autoAnswer === true ? " Questions that arrive while a session is idle are answered without you, as you set before." : ""}`;

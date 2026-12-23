@@ -130,7 +130,7 @@ export function sharedWhat(snapshot) {
   return [
     `The page shows ${plural(said, "message")} and ${plural(steps, "step")}${left.length ? `; left out: ${left.join(", ")}` : ""}. From here, what this session does goes to the page live, the artifacts it publishes included; a visitor drives it only once the user lets them in, in /house.`,
     made.length ? `It also shows the artifacts this session published, as they were published, email addresses and paths in them included: ${made.join(", ")}.` : "",
-    files.length ? `It has steps on files from outside this repo (their names, not what they hold): ${files.join(", ")}. If that's more than the user meant, /coffeehouse:close-share takes it down.` : "",
+    files.length ? `It has steps on files from outside this repo (their names, not what they hold): ${files.join(", ")}. If that's more than the user meant, /trail:close-share takes it down.` : "",
   ]
     .filter(Boolean)
     .join("\n");

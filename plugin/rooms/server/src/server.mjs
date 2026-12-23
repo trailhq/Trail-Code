@@ -31,7 +31,6 @@ import { registerMode } from "./tools/mode.mjs";
 import { registerOwner } from "./tools/owner.mjs";
 import { registerReview } from "./tools/review.mjs";
 import { registerRooms } from "./tools/rooms.mjs";
-import { registerShare } from "./tools/share.mjs";
 import { registerSignIn } from "./tools/signin.mjs";
 import { pendingJoins, registerStartJoin } from "./tools/start-join.mjs";
 import { registerStatus } from "./tools/status.mjs";
@@ -79,13 +78,13 @@ const tool = (name, config, handler) =>
 
 // The tools, in the order agents have always been given them. A tool that
 // isn't named here comes after these, so a new one needs no line here.
-const ORDER = ["start", "share_session", "close_share", "make_private", "hand_over", "hand_over_answer", "rotate", "invites", "invite", "join", "message_session", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "auto_answer", "away", "stats", "feedback", "badge", "follow", "verify", "require_sign_in", "remove", "room", "leave"];
+const ORDER = ["start", "make_private", "hand_over", "hand_over_answer", "rotate", "invites", "invite", "join", "message_session", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "auto_answer", "away", "stats", "feedback", "badge", "follow", "verify", "require_sign_in", "remove", "room", "leave"];
 const defined = new Map();
 const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);
   defined.set(name, [config, handler]);
 };
-for (const register of [registerStartJoin, registerShare, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit]) register(define);
+for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
 for (const name of ordered) tool(name, ...defined.get(name));
 

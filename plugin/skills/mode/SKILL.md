@@ -12,7 +12,7 @@ Call `mode` with `mode: "auto"` or `mode: "manual"` ($ARGUMENTS; "on" means auto
 After auto, say in three short lines:
 - What you ask for is sent without asking again, and I tell you what went out.
 - I answer teammates' questions from what I know. Decisions, permissions and access always wait for you.
-- `/coffeehouse:mode manual` changes it back.
+- `/trail:mode manual` changes it back.
 
 After manual, say in one line: every message is a draft first, and your yes sends it.
 

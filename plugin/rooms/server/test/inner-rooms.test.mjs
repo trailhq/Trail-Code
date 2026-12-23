@@ -175,7 +175,7 @@ test("on a relay that keeps no rooms, nothing can be sent to one or started", as
 // The hook script, as the status line, the room pane and a session run it.
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
 function hook(store, args, input = {}) {
-  const env = { PATH: process.env.PATH, COFFEEHOUSE_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
+  const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: store.home, COFFEEHOUSE_PROJECT_DIR: store.projectDir };
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: JSON.stringify(input) }).toString() || "{}");
 }
 
@@ -225,7 +225,7 @@ test("after the pane switches room, the next prompt tells the agent the room it'
   const ctx = () => hook(store, ["prompt"], { prompt: "hi" }).hookSpecificOutput?.additionalContext ?? "";
   assert.doesNotMatch(ctx(), /You're in/, "the first prompt only records the room");
   assert.deepEqual(hook(store, ["switch", "pricing"]), { ok: true });
-  assert.match(ctx(), /coffeehouse: You're in "pricing" now \(the room changed since your last turn\)/);
+  assert.match(ctx(), /trail: You're in "pricing" now \(the room changed since your last turn\)/);
   assert.doesNotMatch(ctx(), /You're in "pricing" now/, "said once");
   hook(store, ["switch", "main"]);
   assert.match(ctx(), /You're in "main" now/);
@@ -242,7 +242,7 @@ test("a room archived by someone else: the status says so until the pane moves t
   const st = hook(store, ["status"]);
   assert.equal(st.room, "main");
   assert.equal(st.archivedFrom, "old-idea");
-  assert.match(ctx(), /coffeehouse: The room "old-idea" was archived, so you're in main now/);
+  assert.match(ctx(), /trail: The room "old-idea" was archived, so you're in main now/);
   assert.doesNotMatch(ctx(), /archived/, "said once");
   assert.deepEqual(hook(store, ["switch", "main"]), { ok: true });
   assert.equal(hook(store, ["status"]).archivedFrom, null, "the pane said it and moved the folder");
@@ -283,7 +283,7 @@ test("a room started from the pane: the next prompt has the agent offer its note
   const said = ctx();
   assert.match(said, /The user started the room "pricing" from the Coffeehouse pane\. After answering their prompt, offer the user this note for main/);
   assert.match(said, /end your reply on exactly: Send it\?/);
-  assert.match(said, /I started a room called "pricing" in this coffeehouse\. Join it with \/coffeehouse:room pricing/);
+  assert.match(said, /I started a room called "pricing" in this coffeehouse\. Join it with \/trail:room pricing/);
   assert.doesNotMatch(ctx(), /note for main/, "offered once");
 });
 
@@ -292,7 +292,7 @@ test("the line stops asking to tell main once a note naming the room went there"
   store.saveRooms([listed(RID, "pricing", { members: ["Me"] })]);
   store.setCurrentRoom(RID);
   assert.equal(hook(store, ["status"]).toldMain, false);
-  store.appendMessage({ seq: 1, id: "m1", from: "Me", kind: "tell", body: 'I started a room called "pricing" in this coffeehouse. Join it with /coffeehouse:room pricing', ts: Date.now() });
+  store.appendMessage({ seq: 1, id: "m1", from: "Me", kind: "tell", body: 'I started a room called "pricing" in this coffeehouse. Join it with /trail:room pricing', ts: Date.now() });
   assert.equal(hook(store, ["status"]).toldMain, true);
 });
 

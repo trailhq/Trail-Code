@@ -36,7 +36,7 @@ test("a review session's hooks neither join nor offer a room", () => {
   const run = (event, env) =>
     execFileSync(process.execPath, [HOOK, event], {
       input: JSON.stringify({ cwd: repo, prompt: "hi" }),
-      env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: repo, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "", ...env },
+      env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: repo, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "", ...env },
     }).toString();
   for (const event of ["session", "prompt", "tool", "stop"]) assert.equal(run(event, { [REVIEW_SESSION_ENV]: "x" }), "", event);
   assert.deepEqual(JSON.parse(run("status", { [REVIEW_SESSION_ENV]: "x" })), { reviewSession: true });
@@ -69,7 +69,7 @@ test("a review session's server refuses every tool", async () => {
 test("a review session's pull request report exits without reading the store or posting", () => {
   const home = tmp("coffeehouse-rs-home-");
   const script = path.join(path.dirname(HOOK), "report-pr.mjs");
-  const ran = spawnSync(process.execPath, [script, "5"], { env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_NO_COUNT: "0", CLAUDE_PROJECT_DIR: repoWithInvite(), [REVIEW_SESSION_ENV]: "x" }, encoding: "utf8" });
+  const ran = spawnSync(process.execPath, [script, "5"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_NO_COUNT: "0", CLAUDE_PROJECT_DIR: repoWithInvite(), [REVIEW_SESSION_ENV]: "x" }, encoding: "utf8" });
   assert.equal(ran.status, 0);
   assert.equal(ran.stdout, "");
   assert.deepEqual(fs.readdirSync(home), []);

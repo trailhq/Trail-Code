@@ -65,7 +65,7 @@ test("sending posts the two fields as JSON and never throws", async () => {
 test("the script prints nothing and exits 0 when opted out", async () => {
   const { spawnSync } = await import("node:child_process");
   const script = new URL("../../hooks/report-pr.mjs", import.meta.url).pathname;
-  const ran = spawnSync(process.execPath, [script, "5"], { env: { ...process.env, COFFEEHOUSE_HOME: home(), COFFEEHOUSE_NO_COUNT: "1", CLAUDE_PROJECT_DIR: os.tmpdir() }, encoding: "utf8" });
+  const ran = spawnSync(process.execPath, [script, "5"], { env: { ...process.env, TRAIL_ROOMS_HOME: home(), COFFEEHOUSE_NO_COUNT: "1", CLAUDE_PROJECT_DIR: os.tmpdir() }, encoding: "utf8" });
   assert.equal(ran.status, 0);
   assert.equal(ran.stdout, "");
 });

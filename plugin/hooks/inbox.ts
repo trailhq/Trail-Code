@@ -1,4 +1,4 @@
-import type { EngineInterface, On, ToolCallInput, TurnCompleteInput } from 'claude-code'
+import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
 import { addAsked, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept, type Shared } from './asks'
 import { engine, links } from './engine'
@@ -235,15 +235,13 @@ export function turnOver(shell: Shell, e: TurnCompleteInput): void {
   else s.asked = s.asked.map(a => ({ ...a, buried: true }))
 }
 
-export function inbox(on: On, shell: Shell): void {
-  Object.assign(s, fresh())
+/** A permission check's verdict, only heard. */
+export function checked(shell: Shell, e: ToolCheckInput, verdict: ToolCheckResult): void {
+  if (verdict.decision === 'ask' && e.tool_use_id && shell.attended()) pend(shell, e.tool_use_id, e.tool, (e.input ?? {}) as Record<string, unknown>)
+}
 
-  // Only heard: the verdict goes on as it came.
-  on('tool.check', async ($, e, next) => {
-    const verdict = await next(e)
-    if (verdict.decision === 'ask' && e.tool_use_id && shell.attended()) pend(shell, e.tool_use_id, e.tool, (e.input ?? {}) as Record<string, unknown>)
-    return verdict
-  })
+export function inbox(on: On): void {
+  Object.assign(s, fresh())
 
   on('session.end', async ($, e, next) => {
     // Closed by the person, or cleared: they are done with what it asked. Any

@@ -7,7 +7,7 @@ import { CLIP_ROWS, NO_BADGE, agentWord, badgeColour, clip, heardHow, hidesRoomT
 // room.tsx still does for it (the café, the ways in it shares), and keep
 // this file's harness.
 const HOUSE = {
-  plugin: 'coffeehouse',
+  plugin: 'trail',
   component: 'Pane',
   requestId: 'house-next',
   props: {
@@ -336,7 +336,7 @@ test("in a room, the bar's button opens the room pane", async ($, on) => {
     freshUpTo: 205,
   }
   const { opened } = await roomSession($, on, { status: () => status, history: () => HISTORY })
-  const bar = await $.ui.mount({ plugin: 'coffeehouse', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } })
+  const bar = await $.ui.mount({ plugin: 'trail', surface: 'desktop', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } })
   opened.length = 0
   await bar.press({ key: 'room' })
   expect(opened).toEqual(['house-next'])
@@ -390,12 +390,12 @@ test('outside a room, /house lists your rooms and the ones your repos publish, a
   expect(filled.at(-1)).toBe('Move this session to /code/coffeehouse and open its coffeehouse.')
   // An invite goes to the join command, with the name last used.
   await ui.input({ key: 'invite', text: 'up1.xyz' })
-  expect(filled.at(-1)).toBe('/coffeehouse:join up1.xyz Anirudh')
+  expect(filled.at(-1)).toBe('/trail:join up1.xyz Anirudh')
   // So does a code, alone or with its relay in front, typed with spaces.
   await ui.input({ key: 'invite', text: 'K7QM-4XPA-9RTW-HD3F' })
-  expect(filled.at(-1)).toBe('/coffeehouse:join K7QM-4XPA-9RTW-HD3F Anirudh')
+  expect(filled.at(-1)).toBe('/trail:join K7QM-4XPA-9RTW-HD3F Anirudh')
   await ui.input({ key: 'invite', text: ' relay.example.com/k7qm 4xpa 9rtw hd3f ' })
-  expect(filled.at(-1)).toBe('/coffeehouse:join relay.example.com/k7qm-4xpa-9rtw-hd3f Anirudh')
+  expect(filled.at(-1)).toBe('/trail:join relay.example.com/k7qm-4xpa-9rtw-hd3f Anirudh')
   // Anything else isn't sent on.
   const before = filled.length
   await ui.input({ key: 'invite', text: 'join my room please' })
@@ -538,13 +538,13 @@ test('the room as text says what the pane does: questions whole, then People, yo
       '**Rushabh** · idle · 27m',
       '> The README should say coffeehouse',
       'Offline (1) · Aarsh',
-      '_Reply: /coffeehouse:inbox · Everyone: /house history_',
+      '_Reply: /trail:inbox · Everyone: /house history_',
     ].join('\n\n'),
   )
   // A blank line inside a message stays inside its quote.
   expect(roomText(roomView({ ...STATUS, questions: [{ seq: 1, from: 'Rushabh', body: 'one\n\ntwo' }] }))).toContain('**Rushabh** → you · #1\n\n> one\n>\n> two')
   expect(roomText(roomView({ ...STATUS, connected: false })).split('\n')[0]).toBe('☕ **Coffeehouse** · reconnecting…')
-  expect(roomText(roomView({ inRoom: false }))).toBe("☕ **Coffeehouse** · this folder isn't in a room. /coffeehouse:join joins one.")
+  expect(roomText(roomView({ inRoom: false }))).toBe("☕ **Coffeehouse** · this folder isn't in a room. /trail:join joins one.")
   expect(roomText({ kind: 'error', why: 'relay down' })).toBe("☕ **Coffeehouse** · can't read the room: relay down")
 })
 
@@ -621,7 +621,7 @@ test("the room's text is drawn on the phone only: the computer, with the pane op
   await inRoom($, on, {})
   const card = roomText(roomView(STATUS))
   const drawn = async (surface: 'terminal' | 'desktop' | 'mobile', text: string, command = 'house') => {
-    const ui = await $.ui.mount({ plugin: 'coffeehouse', component: 'CommandOutput', props: { command, args: '', text, isErrored: false }, surface } as unknown as Parameters<typeof $.ui.mount>[0])
+    const ui = await $.ui.mount({ plugin: 'trail', component: 'CommandOutput', props: { command, args: '', text, isErrored: false }, surface } as unknown as Parameters<typeof $.ui.mount>[0])
     const tree = JSON.stringify(await ui.drawn())
     await ui.unmount()
     return tree
@@ -727,7 +727,7 @@ test('People as text lists the first eight online, active first, and names the r
 // The invite the start and invite tools answer with, as the room pane reads
 // it to show and copy.
 const INSTALL = 'claude plugin marketplace add trailhq/coffeehouse && claude plugin install coffeehouse@coffeehouse'
-const JOIN_TEXT = '/coffeehouse:join K7QM-4XPA-9RTW-HD3F Your Name'
+const JOIN_TEXT = '/trail:join K7QM-4XPA-9RTW-HD3F Your Name'
 // What the start and invite tools answer (inviteReply in server/src/agent.mjs).
 const inviteSaid = (install: string, join: string, caveat = 'Send it by DM: anyone with it can read the coffeehouse.') =>
   `Here is the invite for a teammate. Show the user only what is below, as it is.\n\n\`\`\`text\n${join}\n\`\`\`\nIf they don't have Coffeehouse:\n\`\`\`text\n${install}\n\`\`\`\n${caveat}`
@@ -754,7 +754,7 @@ test('an invite link is read as one message, and Copy invite copies it as the ag
   // A join command, even one naming a relay on this machine, isn't a link,
   // and still goes with the install command.
   expect(isInviteLink(JOIN_TEXT)).toBe(false)
-  expect(isInviteLink('/coffeehouse:join http://localhost:8787/K7QM-4XPA-9RTW-HD3F Your Name')).toBe(false)
+  expect(isInviteLink('/trail:join http://localhost:8787/K7QM-4XPA-9RTW-HD3F Your Name')).toBe(false)
   expect(inviteToPaste({ install: INSTALL, join: JOIN_TEXT })).toContain(INSTALL)
 })
 

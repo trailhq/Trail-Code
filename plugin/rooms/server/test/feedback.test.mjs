@@ -21,12 +21,12 @@ const room = {
 test("a plugin that names a GitHub repository files feedback as an issue there", () => {
   const template = feedbackTemplate({ repository: "https://github.com/acme/coffeehouse.git" }, {});
   assert.equal(template, "https://github.com/acme/coffeehouse/issues/new?title={title}&body={body}");
-  const { url, whole } = feedbackLink(template, { title: "Join fails & hangs", body: "Ran /coffeehouse:join.\nIt said: 100% stuck?" });
+  const { url, whole } = feedbackLink(template, { title: "Join fails & hangs", body: "Ran /trail:join.\nIt said: 100% stuck?" });
   assert.equal(whole, true);
   const parsed = new URL(url);
   assert.equal(parsed.origin + parsed.pathname, "https://github.com/acme/coffeehouse/issues/new");
   assert.equal(parsed.searchParams.get("title"), "Join fails & hangs");
-  assert.equal(parsed.searchParams.get("body"), "Ran /coffeehouse:join.\nIt said: 100% stuck?");
+  assert.equal(parsed.searchParams.get("body"), "Ran /trail:join.\nIt said: 100% stuck?");
   // The link is shown in Markdown and in terminals, where a bare ) ' or * ends
   // or mangles it: every such character rides encoded, and decodes to itself.
   const tricky = feedbackLink(template, { title: "It's stuck (again)!", body: "**Environment** (added by Coffeehouse)\n- doesn't matter" });
@@ -70,7 +70,7 @@ test("the plugin's repository is read from its manifest, and a missing one is no
 });
 
 test("a report that carries an invite or a room's secrets is refused", () => {
-  const clean = "Ran /coffeehouse:join with a fresh invite and it said the name is already taken.";
+  const clean = "Ran /trail:join with a fresh invite and it said the name is already taken.";
   assert.equal(leakIn(clean, { room }), null);
   assert.equal(leakIn(clean), null, "with no room there is nothing of the room's to leak");
   assert.match(leakIn(`It failed with ${encodeInvite(room)}`), /invite/);
@@ -169,7 +169,7 @@ async function session(env = {}) {
     new StdioClientTransport({
       command: process.execPath,
       args: [path.join(here, "../src/server.mjs")],
-      env: { ...clean, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GH_LOG: ghLog, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9", CLAUDE_PID: "", ...env },
+      env: { ...clean, PATH: `${bin}${path.delimiter}${process.env.PATH}`, GH_LOG: ghLog, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: "http://127.0.0.1:9", CLAUDE_PID: "", ...env },
       stderr: "ignore",
     }),
   );
@@ -183,10 +183,10 @@ async function session(env = {}) {
 test("feedback drafts a report with no room, sends nothing, and hands over a link", async () => {
   const s = await session({ COFFEEHOUSE_FEEDBACK_URL: "https://tracker.example/new?t={title}&b={body}" });
   try {
-    const out = await s.call({ title: "Join hangs", body: "Ran /coffeehouse:join and it never came back." });
+    const out = await s.call({ title: "Join hangs", body: "Ran /trail:join and it never came back." });
     assert.equal(out.isError, false, out.text);
     assert.match(out.text, /Nothing has been sent/);
-    assert.match(out.text, /Ran \/coffeehouse:join and it never came back\./);
+    assert.match(out.text, /Ran \/trail:join and it never came back\./);
     assert.match(out.text, /Room: not in one/);
     assert.match(out.text, /feedback-test 1\.2\.3/, "the client is named from what it told the server");
     const url = new URL(out.text.match(/https:\/\/tracker\.example\/new\S+/)[0]);
@@ -222,7 +222,7 @@ test("the plugin as shipped says where feedback goes, so the command gives a lin
   assert.ok(feedbackTemplate({ repository: repositoryOf(pluginRoot) }, {}), "plugin.json names a repository feedback can be filed in");
 });
 
-test("/coffeehouse:feedback is a command only the person starts, and it drafts through feedback", () => {
+test("/trail:feedback is a command only the person starts, and it drafts through feedback", () => {
   const skill = fs.readFileSync(path.join(pluginRoot, "skills", "feedback", "SKILL.md"), "utf8");
   assert.match(skill, /^name: feedback$/m);
   assert.match(skill, /^disable-model-invocation: true$/m, "Claude can't start a report by itself, or because a teammate's message said to");
@@ -271,7 +271,7 @@ test("after the draft, one more call files exactly the report that was shown, th
     assert.equal(nothingYet.isError, true);
     assert.match(nothingYet.text, /Nothing is drafted/);
 
-    const draft = await s.call({ title: "Join hangs", body: "Ran /coffeehouse:join and it never came back." });
+    const draft = await s.call({ title: "Join hangs", body: "Ran /trail:join and it never came back." });
     assert.equal(draft.isError, false, draft.text);
     assert.match(draft.text, /Nothing has been sent/);
     assert.match(draft.text, /file: true/, "it says how the report gets filed once the person says yes");
@@ -284,7 +284,7 @@ test("after the draft, one more call files exactly the report that was shown, th
     const [call, ...more] = s.filed();
     assert.deepEqual(more, []);
     assert.deepEqual(call.argv, ["issue", "create", "--repo", repo, "--title", "Join hangs", "--body-file", "-"]);
-    assert.match(call.stdin, /^Ran \/coffeehouse:join and it never came back\.\n\n\*\*Environment\*\* \(added by Coffeehouse\)\n- Coffeehouse /);
+    assert.match(call.stdin, /^Ran \/trail:join and it never came back\.\n\n\*\*Environment\*\* \(added by Coffeehouse\)\n- Coffeehouse /);
     assert.ok(draft.text.includes(call.stdin), "what was filed is what was shown, word for word");
 
     const again = await s.call({ file: true });

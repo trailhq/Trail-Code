@@ -5,8 +5,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentTag, clientFeatures } from "../../server/src/agent.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
+import { besideCoffeehouse } from "../../server/src/beside.mjs";
+import { bringRooms } from "../../server/src/old-home.mjs";
 import { inReviewSession } from "../../server/src/review-session.mjs";
-import { MAIN_ROOM, Store, findHouse, forgetFocus, otherHouses, roomNameFrom, adoptRooms, agentSessionDir, bindSession, boundProjectDir, homeDir, hookProjectDir, oldHomes, pluginVersion, sessionFocus } from "../../server/src/store.mjs";
+import { MAIN_ROOM, Store, findHouse, forgetFocus, otherHouses, roomNameFrom, agentSessionDir, bindSession, boundProjectDir, homeDir, hookProjectDir, packageVersion, sessionFocus } from "../../server/src/store.mjs";
 
 // The step and its number (wake N, answered N), without the --features and
 // --agent flags. --agent names the agent whose sessions these are, the same
@@ -28,15 +30,9 @@ export const FEATURES = clientFeatures({ ...DECLARED, COFFEEHOUSE_EXPERIMENTAL_W
 // starts in the background run it again, and the plugin is its folder's
 // parent.
 export const SCRIPT = fileURLToPath(new URL("../check-inbox.mjs", import.meta.url));
-// This session's plugin version, and a newer one a teammate is running.
+// The rooms' folder in the plugin, and the version of what they speak.
 export const PLUGIN_ROOT = path.resolve(path.dirname(SCRIPT), "..");
-export const MINE = pluginVersion(PLUGIN_ROOT);
-// The marketplace's name depends on where the person installed from, so it
-// isn't named here: /plugin shows it.
-export const UPDATE_STEPS = FEATURES.commands
-  ? "open /plugin, update the marketplace Coffeehouse was installed from and then Coffeehouse itself, then type /reload-plugins (in the desktop app, open a new session)"
-  : "update the Coffeehouse plugin in their coding agent, then restart it";
-
+export const MINE = packageVersion(path.join(PLUGIN_ROOT, "server"));
 export const event = args[0];
 // Whether this run has answered already (see emit): a session's start says
 // one thing, not two.
@@ -67,8 +63,13 @@ export async function setUp() {
     if (fromMod) process.stdout.write(event === "status" ? '{"reviewSession":true}\n' : "{}\n");
     process.exit(0);
   }
+  // Nor does a session that has Coffeehouse's own plugin on (beside.mjs).
+  if (besideCoffeehouse()) {
+    if (fromMod) process.stdout.write(event === "status" ? '{"beside":true}\n' : "{}\n");
+    process.exit(0);
+  }
   input = fromMod ? {} : JSON.parse((await readStdin()) || "{}");
-  for (const oldHome of oldHomes()) adoptRooms(homeDir(), oldHome);
+  bringRooms(homeDir());
   // The session's folder, as its hooks see it: the one it's in now, wherever
   // it moved (see hookProjectDir). Recorded for the MCP server, which may have
   // been started in another one (see bindSession, bindAgentSession).

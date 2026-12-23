@@ -77,7 +77,7 @@ test("every file the copy's code imports from the plugin is in it", () => {
 
 test("the copy runs: its hooks' script answers, and its server starts at the plugin's version", () => {
   const home = tmp("coffeehouse-copy-home-");
-  const env = { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: "", CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" };
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: home, CLAUDE_PROJECT_DIR: "", CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" };
   const status = JSON.parse(execFileSync(process.execPath, [path.join(copy, "hooks/check-inbox.mjs"), "status", "--features=commands,wake"], { env, encoding: "utf8" }));
   assert.equal(status.inRoom, false);
   const hello = { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "0" } } };

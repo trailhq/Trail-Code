@@ -1,4 +1,4 @@
-// The relay calls behind /coffeehouse:invite and joining with a code, and the
+// The relay calls behind /trail:invite and joining with a code, and the
 // rule that a turn nobody typed can't hand out an invite.
 
 import assert from "node:assert/strict";

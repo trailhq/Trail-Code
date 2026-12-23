@@ -19,7 +19,7 @@ test("the prompt names the order of skills, forbids posting and delegating, and 
   const text = reviewPrompt(base);
   const a = text.indexOf("your own skill for reviewing");
   const b = text.indexOf("Claude Code's or a plugin's");
-  const c = text.indexOf("coffeehouse:review-pr");
+  const c = text.indexOf("trail:review-pr");
   assert.ok(a >= 0 && b > a && c > b, text);
   // The copy's own skills are the pull request's, not the person's.
   assert.doesNotMatch(text, /this project's/);
@@ -37,7 +37,7 @@ test("Coffeehouse's own review skill is named last, and is one Claude can start"
   const text = reviewPrompt(base);
   const order = text.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.equal(order.length, 3, text);
-  assert.equal(order.at(-1), "3. else coffeehouse:review-pr.");
+  assert.equal(order.at(-1), "3. else trail:review-pr.");
   // The skill it names ships with the plugin, and the session can call it.
   const file = new URL("../../skills/review-pr/SKILL.md", import.meta.url);
   const front = fs.readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/)[1];
@@ -85,7 +85,7 @@ test("an override or a skill only a person can start is typed first", () => {
   // The rest of the brief still follows, and no other skill is offered.
   assert.match(typed, /post nothing/i);
   assert.ok(typed.includes(RESULT));
-  assert.ok(!typed.includes("coffeehouse:review-pr"));
+  assert.ok(!typed.includes("trail:review-pr"));
 });
 
 function skill(dir, name, front) {

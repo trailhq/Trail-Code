@@ -57,7 +57,7 @@ async function session({ home, dir, args, logs }) {
     command: process.execPath,
     args,
     cwd: dir,
-    env: { ...plain, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
+    env: { ...plain, COFFEEHOUSE_NO_COUNT: "1", TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
     stderr: logs ? "pipe" : "ignore",
   });
   if (logs) transport.stderr.on("data", (c) => logs(String(c)));

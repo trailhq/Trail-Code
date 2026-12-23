@@ -94,7 +94,7 @@ export const HOW_TO_USE: readonly HowToUse[] = [
     key: 'reviews',
     title: 'Pull Request Reviews',
     line: 'Ask a teammate for a review here. Their agent goes through the exact commit, and they make the calls.',
-    tryIt: '/coffeehouse:request-review ',
+    tryIt: '/trail:request-review ',
   },
   {
     key: 'incident',

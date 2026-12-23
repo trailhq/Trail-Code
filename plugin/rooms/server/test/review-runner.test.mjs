@@ -33,7 +33,7 @@ test("a run posts its result once and closes the session", async () => {
   // Coffeehouse folder of its own and a brief that names the file.
   const [start] = newSessions(tmux);
   assert.ok(start.includes(`COFFEEHOUSE_REVIEW_SESSION=${run.sessionId}`));
-  assert.ok(start.includes(`COFFEEHOUSE_HOME=${sessionHome(home, run)}`));
+  assert.ok(start.includes(`TRAIL_ROOMS_HOME=${sessionHome(home, run)}`));
   // The review is written in that folder, which the session is given as a
   // working folder of its own, and it holds nothing else.
   assert.equal(path.dirname(run.resultFile), sessionHome(home, run));
@@ -471,10 +471,10 @@ test("a run whose runner died as it started its session watches that session", a
 });
 
 test("a runner's environment is not the session's that started it", () => {
-  const env = runnerEnv({ PATH: "/bin", HOME: "/h", COFFEEHOUSE_HOME: "/c", CLAUDE_CONFIG_DIR: "/cfg", CLAUDECODE: "1", CLAUDE_PID: "5", CLAUDE_PROJECT_DIR: "/p", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_CODE_ANYTHING_NEW: "y", CLAUDE_X: "z", CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: "3", CLAUDE_CODE_MESSAGING_TOKEN: "m", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_OAUTH_TOKEN: "o", CLAUDE_CODE_CLIENT_CERT: "/c.pem", ANTHROPIC_API_KEY: "k", AWS_PROFILE: "p", ENABLE_IDE_INTEGRATION: "true", TMUX: "/t,1,0", TMUX_PANE: "%1", COFFEEHOUSE_PROJECT_DIR: "/p", UNPAIR_PROJECT_DIR: "/p" });
-  assert.deepEqual(env, { PATH: "/bin", HOME: "/h", COFFEEHOUSE_HOME: "/c", CLAUDE_CONFIG_DIR: "/cfg", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_OAUTH_TOKEN: "o", CLAUDE_CODE_CLIENT_CERT: "/c.pem", ANTHROPIC_API_KEY: "k", AWS_PROFILE: "p" });
+  const env = runnerEnv({ PATH: "/bin", HOME: "/h", TRAIL_ROOMS_HOME: "/c", CLAUDE_CONFIG_DIR: "/cfg", CLAUDECODE: "1", CLAUDE_PID: "5", CLAUDE_PROJECT_DIR: "/p", CLAUDE_CODE_SESSION_ID: "x", CLAUDE_CODE_ANYTHING_NEW: "y", CLAUDE_X: "z", CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: "3", CLAUDE_CODE_MESSAGING_TOKEN: "m", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_OAUTH_TOKEN: "o", CLAUDE_CODE_CLIENT_CERT: "/c.pem", ANTHROPIC_API_KEY: "k", AWS_PROFILE: "p", ENABLE_IDE_INTEGRATION: "true", TMUX: "/t,1,0", TMUX_PANE: "%1", COFFEEHOUSE_PROJECT_DIR: "/p", UNPAIR_PROJECT_DIR: "/p" });
+  assert.deepEqual(env, { PATH: "/bin", HOME: "/h", TRAIL_ROOMS_HOME: "/c", CLAUDE_CONFIG_DIR: "/cfg", CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CODE_USE_VERTEX: "1", CLAUDE_CODE_USE_FOUNDRY: "1", CLAUDE_CODE_SKIP_BEDROCK_AUTH: "1", CLAUDE_CODE_OAUTH_TOKEN: "o", CLAUDE_CODE_CLIENT_CERT: "/c.pem", ANTHROPIC_API_KEY: "k", AWS_PROFILE: "p" });
   // The session's: the same, without Coffeehouse's own or what tmux sets.
-  assert.deepEqual(sessionEnv({ COFFEEHOUSE_HOME: "/own" }, { PATH: "/bin", TERM: "xterm", TMUX: "/t", COFFEEHOUSE_HOME: "/c", COFFEEHOUSE_RELAY_URL: "r", CLAUDE_CODE_OAUTH_TOKEN: "o" }), { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "o", COFFEEHOUSE_HOME: "/own" });
+  assert.deepEqual(sessionEnv({ TRAIL_ROOMS_HOME: "/own" }, { PATH: "/bin", TERM: "xterm", TMUX: "/t", TRAIL_ROOMS_HOME: "/c", COFFEEHOUSE_RELAY_URL: "r", CLAUDE_CODE_OAUTH_TOKEN: "o" }), { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "o", TRAIL_ROOMS_HOME: "/own" });
 });
 
 test("the session gets the person's sign-in in a file of its own, and this plugin, and the file doesn't outlive it", async () => {
@@ -568,7 +568,7 @@ test("check-inbox review-start takes the run and starts its runner apart; it set
   // can't be made, so the runner fails without starting a session or reaching
   // the network.
   fs.writeFileSync(path.join(home, ".gitconfig"), '[url "/nowhere/"]\n\tinsteadOf = https://github.com/\n');
-  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: folder };
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: folder };
   const said = hook(env, "review-start", "s1");
   assert.equal(said.started, reviewKey(pr(7), COMMIT));
   const run = await settled(home, said.started);
@@ -586,7 +586,7 @@ test("check-inbox status says where each review stands, and a posted one only un
   request(store, 1, 7);
   const run = takeReview(store);
   updateRun(home, run.key, { state: "posted", posted: { commit: COMMIT, reviewId: 1, url: "https://github.com/acme/app/pull/7#r1" }, stateAt: Date.now() });
-  const env = { PATH: `${binWith({ tmux: false })}:/usr/bin:/bin`, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: folder };
+  const env = { PATH: `${binWith({ tmux: false })}:/usr/bin:/bin`, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: folder };
   assert.deepEqual(hook(env, "status").reviews, [{ pr: "#7", state: "posted", url: "https://github.com/acme/app/pull/7#r1" }]);
   hook(env, "seen");
   assert.equal(hook(env, "status").reviews, undefined);
@@ -596,7 +596,7 @@ test("check-inbox review-start takes nothing without tmux", () => {
   const { home, folder, store } = setup();
   request(store, 1, 7);
   // Only this folder: a computer may have a real tmux in /usr/bin, as CI's does.
-  const env = { PATH: binWith({ tmux: false }), HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: folder };
+  const env = { PATH: binWith({ tmux: false }), HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: folder };
   assert.equal(hook(env, "review-start", "s1").started, null);
   assert.deepEqual(runs(home), []);
   assert.equal(memberWakeFired(home, wakeClaimRoom(store), 1), false, "left for a session to wake for");
@@ -609,7 +609,7 @@ test("check-inbox review-start cleans up even with nothing to take, and gives ev
   const b = takeReview(store);
   for (const r of [a, b]) updateRun(home, r.key, { runner: dead(), launched: true, takenAt: Date.now() - 5 * 60_000 });
   const bin = binWith();
-  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: folder };
+  const env = { PATH: `${bin}:/usr/bin:/bin`, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: folder };
   const said = hook(env, "review-start", "s1");
   assert.equal(said.started, null);
   assert.deepEqual(said.watched.sort(), [a.key, b.key].sort());
@@ -701,7 +701,7 @@ test("a request a failed run gave back comes up for a wake as late as the failur
   const { home, folder, store } = setup();
   request(store, 1, 7);
   const run = takeReview(store);
-  const env = { PATH: `${binWith({ tmux: false })}:/usr/bin:/bin`, HOME: home, COFFEEHOUSE_HOME: home, CLAUDE_PROJECT_DIR: folder };
+  const env = { PATH: `${binWith({ tmux: false })}:/usr/bin:/bin`, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: folder };
   assert.equal(hook(env, "status").reviewAsk, null, "while the run has it, no session wakes for it");
   const failed = failRun(home, run.key, "the review session ended without writing a review", Date.now() + 5000);
   const ask = hook(env, "status").reviewAsk;

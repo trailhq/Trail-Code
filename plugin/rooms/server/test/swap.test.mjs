@@ -694,7 +694,7 @@ test("under a supervisor the server finds its session by the agent's process, an
   assert.equal(boundPluginRoot(home, agent), next);
   const child = spawn(process.execPath, [path.join(here, "..", "src", "server.mjs")], {
     cwd: home,
-    env: { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOST_PID: String(agent), COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
+    env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOST_PID: String(agent), COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
     stdio: ["pipe", "pipe", "ignore", "ipc"],
   });
   try {
@@ -736,7 +736,7 @@ test("the real server moves to a reload's new version folder, then to its own fo
     command: process.execPath,
     args: [path.join(here, "fixtures", "supervise.mjs"), fam.engine("1.0.0")],
     cwd: project,
-    env: { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_PROJECT_DIR: project, COFFEEHOUSE_SWAP_SETTLE_MS: "0", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
+    env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_PROJECT_DIR: project, COFFEEHOUSE_SWAP_SETTLE_MS: "0", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" },
     stderr: "pipe",
   });
   let logs = "";
@@ -776,7 +776,7 @@ test("the real server keeps no message for later once a send the relay didn't ta
   bindSession(home, process.pid, project, "99.0.0", next);
   const child = spawn(process.execPath, [path.join(here, "..", "src", "server.mjs")], {
     cwd: project,
-    env: { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOST_PID: String(process.pid), COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
+    env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOST_PID: String(process.pid), COFFEEHOUSE_SWAP_SETTLE_MS: "0" },
     stdio: ["pipe", "pipe", "ignore", "ipc"],
   });
   try {

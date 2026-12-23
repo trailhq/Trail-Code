@@ -237,7 +237,7 @@ test("a server run for another process follows that session's move (COFFEEHOUSE_
   focusSession(home, host.pid, a, picked(home, a));
   const status = async (hostPid) => {
     const client = new Client({ name: "follow", version: "0" });
-    const env = { PATH: process.env.PATH, HOME: home, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PID: "", COFFEEHOUSE_HOST_PID: hostPid };
+    const env = { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PID: "", COFFEEHOUSE_HOST_PID: hostPid };
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [new URL("../src/server.mjs", import.meta.url).pathname], env, cwd: plain, stderr: "ignore" }));
     try {
       return (await client.callTool({ name: "status", arguments: {} })).content.map((c) => c.text).join("\n");
@@ -267,7 +267,7 @@ test("a session that started in no coffeehouse is in the one its folder joins la
   const folder = tmp("coffeehouse-late-");
   const relay = net.createServer((s) => s.on("error", () => {})).listen(0, "127.0.0.1");
   await new Promise((resolve) => relay.once("listening", resolve));
-  const { client } = await startServer({ home, cwd: folder, env: { COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder } });
+  const { client } = await startServer({ home, cwd: folder, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder } });
   // Stands in for the relay: what matters is that the session's server
   // connects there.
   const reached = new Promise((resolve) => relay.once("connection", resolve));

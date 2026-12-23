@@ -46,7 +46,7 @@ const INVITES = [/\bup\d+\.[A-Za-z0-9_-]{16,}/, /\b[0-9A-HJKMNP-TV-Z]{4}(?:-[0-9
 // A step of Coffeehouse's own (its tools, by any plugin or server name, or a
 // tool search that loads them), or one that reads its folder.
 const COFFEEHOUSE_TOOL = /coffeehouse/i;
-const COFFEEHOUSE_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|COFFEEHOUSE_HOME|UNPAIR_HOME/;
+const COFFEEHOUSE_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|[/\\]\.trail[/\\]rooms\b|(?:COFFEEHOUSE|TRAIL_ROOMS|UNPAIR)_HOME/;
 function coffeehouseStep(name, input) {
   if (COFFEEHOUSE_TOOL.test(name)) return true;
   const strings = JSON.stringify(input ?? {});

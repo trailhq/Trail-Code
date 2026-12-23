@@ -75,7 +75,7 @@ async function session(home, projectDir, relayUrl) {
     command: process.execPath,
     args: [serverJs],
     cwd: projectDir,
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayUrl, UNPAIR_RELAY_URL: "", CLAUDE_CONFIG_DIR: config, COFFEEHOUSE_SITE_URL: "https://site.test", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", COFFEEHOUSE_REPLY_WAIT_MS: "30000", COFFEEHOUSE_CLAUDE: fakeClaude, FAKE_CLAUDE_LOG: fakeLog },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: projectDir, COFFEEHOUSE_RELAY_URL: relayUrl, UNPAIR_RELAY_URL: "", CLAUDE_CONFIG_DIR: config, COFFEEHOUSE_SITE_URL: "https://site.test", COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", COFFEEHOUSE_REPLY_WAIT_MS: "30000", COFFEEHOUSE_CLAUDE: fakeClaude, FAKE_CLAUDE_LOG: fakeLog },
     stderr: "ignore",
   });
   await client.connect(transport);
@@ -99,7 +99,7 @@ const share = { topic: "the parser crash on empty input", summary: "It indexes a
 // transcript and id under the call's topic and summary (the call itself is
 // left as the agent wrote it).
 const hookRun = (home, event, ...args) =>
-  JSON.parse(execFileSync(process.execPath, [hookJs, event, ...args], { input: event === "tool" ? '{"session_id":"s-anay","tool_name":"Read"}' : "{}", env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: repo, CLAUDE_PID: "", CLAUDE_CONFIG_DIR: config } }).toString());
+  JSON.parse(execFileSync(process.execPath, [hookJs, event, ...args], { input: event === "tool" ? '{"session_id":"s-anay","tool_name":"Read"}' : "{}", env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: repo, CLAUDE_PID: "", CLAUDE_CONFIG_DIR: config } }).toString());
 const note = (home = anayHome, call = share) => assert.equal(hookRun(home, "share-context", JSON.stringify({ topic: call.topic, summary: call.summary }), transcript, "s-anay").ok, true);
 
 // The session publishes an artifact, as Claude Code writes it: the call, its

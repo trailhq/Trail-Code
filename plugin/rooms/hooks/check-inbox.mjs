@@ -74,7 +74,7 @@
 // Each agent's hooks file says what that agent can do, as the server's
 // COFFEEHOUSE_CLIENT_FEATURES does (see server/src/agent.mjs):
 // --features=commands,wake for Claude Code, --features=wake,server-wake for Codex. Notes
-// name /coffeehouse:… commands and the skill only where the agent has them.
+// name /trail:… commands and the skill only where the agent has them.
 //
 // This file is the dispatcher: the setup every event shares, then the
 // module that answers the event. Each area is a module of its own under

@@ -1,6 +1,0 @@
-{
-  "hooks": {},
-  "modules": [
-    "./register.ts"
-  ]
-}

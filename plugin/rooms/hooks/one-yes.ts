@@ -1,7 +1,7 @@
 import { coffeehouseTool } from './tool-names'
 
 // Whose a send is, and whether the person asked for it. How their messages
-// go out is their own setting, auto or manual (/coffeehouse:mode), and nobody
+// go out is their own setting, auto or manual (/trail:mode), and nobody
 // is in auto without choosing it. In Claude Code the checks on a send
 // (statusline.ts on the call, register.ts on its permission) hold to it:
 //
@@ -344,7 +344,7 @@ function aimedAt(t: Word[], i: number, aim: Aim, theirs = false): boolean {
 
 function asksIn(sentence: string, aim: Aim, offered: boolean): boolean {
   // The command that asks for a review names who right after it.
-  const review = /^\s*\/coffeehouse:request-review\s+(.+)$/i.exec(sentence)
+  const review = /^\s*\/trail:request-review\s+(.+)$/i.exec(sentence)
   if (review) return aimedAt(wordsOf(review[1]!), 0, aim)
   const t = wordsOf(sentence)
   return t.some((x, i) => {
@@ -633,14 +633,14 @@ export function alwaysFor(names: readonly string[]): string {
   return `Always allow for ${names.join(', ')} (recommended)`
 }
 // The dialog's options: three either way. With people to name, the always
-// choice is for them alone; always allowing everyone is /coffeehouse:mode's.
+// choice is for them alone; always allowing everyone is /trail:mode's.
 export function choicesFor(names: readonly string[] | null): string[] {
   return names?.length ? [alwaysFor(names), ONCE, DONT] : [...CHOICES]
 }
 // Everyone knows what a permission box does: three short lines say what an
 // always choice adds, what it never does, and how to change it.
 const WORDS_ONLY = "Answers are words only: no commands or file changes while you're away."
-const CHANGE_IT = 'Change with /coffeehouse:mode.'
+const CHANGE_IT = 'Change with /trail:mode.'
 export const ALSO_EVERYONE = `Always allow sends what you ask and answers teammates' questions without you.\n${WORDS_ONLY}\n${CHANGE_IT}`
 export const ALSO_NAMED = `Always allow sends what you ask and answers their questions without you.\n${WORDS_ONLY}\n${CHANGE_IT}`
 // Claude Code's own question comes after this one until the person settles it
@@ -704,7 +704,7 @@ export function namesPeople(input: unknown): string[] | null {
   return (Array.isArray(people) ? people : [people]).map(n => String(n).slice(0, 60))
 }
 // Whether they chose it themselves, by running the command that says so:
-// /coffeehouse:mode auto (or its older name, /coffeehouse:auto-answer on).
+// /trail:mode auto (or its older name, /trail:auto-answer on).
 // Nothing else they type skips the question: "fix the dark mode toggle" and
 // "run the auto formatter" choose nothing. Always allow, in the first send's
 // dialog, is kept without this tool.
@@ -712,7 +712,7 @@ export function askedForMode(input: unknown = { mode: 'auto' }): boolean {
   if ((input as { answer_here?: unknown } | null)?.answer_here === true) return false
   // No command names a person, so naming one is always asked about.
   if (namesPeople(input) !== null || actsPeople(input) !== null) return false
-  return (said.prompts ?? []).some(p => /^\s*\/coffeehouse:(?:mode\s+(?:auto|on)|auto-answer\s+(?:on|auto))\s*$/i.test(p))
+  return (said.prompts ?? []).some(p => /^\s*\/trail:(?:mode\s+(?:auto|on)|auto-answer\s+(?:on|auto))\s*$/i.test(p))
 }
 
 // --- What looks like a key or a password ---

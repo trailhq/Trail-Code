@@ -67,7 +67,7 @@ async function session(who, dir, extraEnv = {}) {
     new StdioClientTransport({
       command: process.execPath,
       args: [serverJs],
-      env: { ...process.env, COFFEEHOUSE_HOME: homeOf(who), COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "", ...(dir && { COFFEEHOUSE_PROJECT_DIR: dir }), ...extraEnv },
+      env: { ...process.env, TRAIL_ROOMS_HOME: homeOf(who), COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "", ...(dir && { COFFEEHOUSE_PROJECT_DIR: dir }), ...extraEnv },
       stderr: "ignore",
     }),
   );
@@ -82,7 +82,7 @@ async function session(who, dir, extraEnv = {}) {
 function hook(who, dir, ...args) {
   const extraEnv = typeof args.at(-1) === "object" ? args.pop() : {};
   const out = execFileSync(process.execPath, [hookJs, ...args, "--pane"], {
-    env: { ...process.env, COFFEEHOUSE_HOME: homeOf(who), CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: claudeConfig, ...extraEnv },
+    env: { ...process.env, TRAIL_ROOMS_HOME: homeOf(who), CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: claudeConfig, ...extraEnv },
     encoding: "utf8",
   });
   return JSON.parse(out);

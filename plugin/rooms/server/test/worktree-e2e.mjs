@@ -25,7 +25,7 @@ async function session(home, label) {
   await client.connect(new StdioClientTransport({
     command: process.execPath,
     args: [serverJs],
-    env: { ...process.env, COFFEEHOUSE_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
+    env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, COFFEEHOUSE_RELAY_URL: relay, CLAUDE_PID: "" },
     stderr: "ignore",
   }));
   const call = async (tool, args = {}) => {

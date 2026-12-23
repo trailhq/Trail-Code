@@ -1,4 +1,4 @@
-// Auto and manual (/coffeehouse:mode): who is in which, what auto covers, and
+// Auto and manual (/trail:mode): who is in which, what auto covers, and
 // what never goes without the person. The judgement of a send in Claude Code
 // is in plugin/hooks/one-yes.ts (plugin/tests/one-yes.test.ts).
 
@@ -444,7 +444,7 @@ test("status marks a review nothing starts by itself, and only where that is so"
     return dir;
   };
   const yours = (r, tmux, home) => {
-    const env = { PATH: `${tmux}${path.delimiter}${process.env.PATH}`, HOME: r.userHome, ...(home ? { COFFEEHOUSE_HOME: home } : {}) };
+    const env = { PATH: `${tmux}${path.delimiter}${process.env.PATH}`, HOME: r.userHome, ...(home ? { TRAIL_ROOMS_HOME: home } : {}) };
     return JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { input: JSON.stringify({ cwd: r.folder, session_id: "s1" }), cwd: r.folder, env }).toString()).moves.yours.map((x) => [x.seq, x.toStart ?? false]);
   };
   const r = room({ repo: true });

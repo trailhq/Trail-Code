@@ -442,7 +442,7 @@ export type FaceStyle = 'initials' | 'characters'
 export type CharacterLook = { style: 'short' | 'long' | 'knit' | 'bun' | 'spiky'; hair: number; skin: number; knit?: number }
 declare module 'claude-code' {
   interface PluginState {
-    coffeehouse: {
+    trail: {
       // Folders whose room the person chose to keep invite-only.
       keptPrivate: string[]
       // The hand-over the line above the prompt said, kept as a row while
