@@ -16,7 +16,7 @@ import { closeRoom, createShareRoom, relayConfig, type RelayConfig } from './rel
 
 /** What the person can be asked here. `out`: no Trail account, or a Trail from before shares. `link`: only an open link, for now. */
 export type Choices =
-  | { state: 'out' | 'link' | 'unknown' }
+  | { state: 'out' } | { state: 'link' } | { state: 'unknown' }
   | { state: 'choose'; audiences: Audience[]; first: Audience; workspace: string; repo: string | null };
 
 const bare = (url: string) => url.replace(/\/+$/, '');
@@ -29,7 +29,7 @@ export async function shareChoices(cwd: string, env: NodeJS.ProcessEnv): Promise
   if (!at) return { state: 'out' };
   const relay = relayUrl(env);
   const [may, has] = await Promise.all([shareOptions(at.cloud, at.repo), relayConfig(relay).catch(() => null)]);
-  if (isError(may)) return { state: signedOut(may) ? 'out' : 'unknown' };
+  if (isError(may)) return signedOut(may) ? { state: 'out' } : { state: 'unknown' };
   if (!has) return { state: 'unknown' };
   const audiences = (['team', 'private', 'link'] as const).filter((a) => may.audiences.includes(a));
   if (!signsFor(may, has, relay) || !audiences.some((a) => a !== 'link')) return { state: 'link' };

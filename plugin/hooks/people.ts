@@ -3,7 +3,7 @@
 
 export type Audience = 'private' | 'team' | 'link'
 export type Person = { id: string; name: string; email: string; can_open_repo: boolean | null; shown_as?: string | null }
-export type Choices = { state: 'out' | 'link' | 'unknown' } | { state: 'choose'; audiences: Audience[]; first: Audience; workspace: string; repo: string | null }
+export type Choices = { state: 'out' } | { state: 'link' } | { state: 'unknown' } | { state: 'choose'; audiences: Audience[]; first: Audience; workspace: string; repo: string | null }
 
 // A member writes their own name: nothing in it may move or hide the email beside it.
 const clean = (text: string) => text.replace(/\p{C}/gu, '').replace(/[\s<>]+/g, ' ').trim()
