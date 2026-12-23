@@ -10,7 +10,7 @@
  */
 import { spawnSync } from "node:child_process";
 import "dotenv/config";
-import { Command } from "commander";
+import { Command, Option } from "commander";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ import { codexStatusLines, codexTrustLine } from "./hosts/codex-trust.js";
 import { hostIds } from "./hosts/registry.js";
 import { agentList, autoSelection, autoSummary } from "./hosts/auto.js";
 import { checkoutRoot, ensureRepoHome, keepsNotes, noteCount, rememberRepo, repoName, repoPlace, shownPath } from "./notes/home.js";
-import { asksForTrail, brand, cmd, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
+import { asksForTrail, brand, cmd, commandOnPath, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
 import { branchDiff } from "./cloud/diff.js";
 import { openBrowser } from "./util/browser.js";
 import { committedAtBase, learningsAtBase, teammateEdits, withBaseLearnings } from "./check/learning-edits.js";
@@ -128,6 +128,8 @@ import {
   trackFirstRunIfNew,
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
+import { visitorHere } from "./share/visitor-here.js";
+import { addPlugin, offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -315,11 +317,25 @@ function parseTabs(raw: string | undefined): VizTab[] | undefined {
 const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "mcp"]);
 
 /**
+ * What runs in the turn of a visitor to a shared session: reading the map and
+ * trail's own background work. Saving a learning or a skill, or changing how
+ * trail is set up, takes the person's word, which a visitor's never is.
+ */
+const VISITOR_MAY = new Set([
+  "ask", "grep", "skeleton", "callers", "map", "build", "blast", "check", "version", "status", "mcp",
+  "_update-check", "_telemetry-flush", "_trail-branches", "_trail-sync",
+]);
+
+/**
  * Every other command: top up the cached registry answer in the background and,
  * if a newer graft is out, say so once on stderr. This is what makes the CLI the
  * cache filler for the hooks, which are not allowed to touch the network.
  */
 program.hook("preAction", (_parent, action) => {
+  if (!VISITOR_MAY.has(spelling(action).split(" ")[1] ?? "") && visitorHere()) {
+    console.error("✗ a visitor is using this shared session, so nothing is saved or changed for its owner. They can run this themselves.");
+    process.exit(1);
+  }
   if (UPKEEP_SKIP.has(action.name())) return;
   // Someone typing graft by hand learns its new name, once a day. Agents,
   // hooks, CI and pipes never see it (see graftNotice).
@@ -455,10 +471,12 @@ program
 
 grouped(program.command("upgrade"), GROUP.setup)
   .description(`Upgrade the globally installed ${brand()} to the latest version on npm`)
-  .action(() => {
+  .action(async () => {
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
+    // Once it is offered, someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
+    if (result.ran && commandOnPath("claude")) await offerPlugin();
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
 
@@ -1311,6 +1329,8 @@ grouped(program.command("init"), GROUP.setup)
     "--claude-memory <file>",
     "a memory export from Claude.ai (ask it to write out your memories, save its answer; - reads stdin): init offers the parts about code, just for you",
   )
+  // For testers until it is announced (OFFER_SESSION_SHARING), so help doesn't name it.
+  .addOption(new Option("--session-sharing", "add session sharing to Claude Code, without asking").hideHelp())
   .action(async (dir: string, opts: InitOptions) => {
     if (opts.connect !== undefined && opts.pair !== undefined) {
       console.error("✗ --connect and --pair are two ways in: use the one your Trail page gave you");
@@ -1544,7 +1564,7 @@ function printLines(lines: string[]): void {
 }
 
 /** `graft init`'s flags, as commander hands them over. */
-interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
+interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string; sessionSharing?: boolean }
 
 /** What `init --connect` and `--pair` hear from a run of init, as it happens: the stages the web page ticks off. */
 interface InitProgress {
@@ -2129,6 +2149,11 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       },
       { repo },
     );
+    // Last, once the repo is set up: it is about Claude Code everywhere, and asked once a laptop.
+    if (opts.sessionSharing) {
+      const lines = opts.global === false ? ["· Session sharing not added: it goes in Claude Code for all your projects, which --no-global leaves alone."] : addPlugin().lines;
+      for (const l of lines) console.error(l);
+    } else if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
     return { ids, laptop: laptop ?? ids };
 }
 
@@ -2415,6 +2440,7 @@ grouped(program.command("uninstall"), GROUP.setup)
 
     if (!opts.yes) {
       console.error(formatRetractions(planRetract(repo, common), false));
+      if (opts.global !== false && pluginThere()) console.error("  would remove: Trail's Claude Code plugin, its marketplace entry and its copy [machine-wide]");
       console.error("\nDry run: nothing was touched. Re-run with -y to remove.");
       if (opts.global !== false)
         console.error("Entries marked [machine-wide] affect every project; --no-global skips them.");
@@ -2422,11 +2448,15 @@ grouped(program.command("uninstall"), GROUP.setup)
     }
     const done = runRetract(repo, { ...common, apply: true });
     console.error(formatRetractions(done, true));
+    const plugin = opts.global !== false && pluginThere() ? removePlugin() : null;
+    for (const l of plugin?.lines ?? []) console.error(l);
     const bad = changed(done).filter((r) => r.action === "skipped-unparseable");
     console.error(
       bad.length
         ? `\n⚠ ${bad.length} file(s) could not be parsed and were left as-is: see above.`
-        : `\n✓ ${brand()} fully removed. \`${cmd("graft init")}\` re-wires from scratch.`,
+        : plugin?.ok === false
+          ? `\n⚠ ${brand()} removed, but for its Claude Code plugin: see above.`
+          : `\n✓ ${brand()} fully removed. \`${cmd("graft init")}\` re-wires from scratch.`,
     );
   });
 

@@ -169,6 +169,19 @@ test("a step waiting for the host's yes is said in the stream, once", async () =
   assert.equal(sent.length, 1);
 });
 
+test("a step waiting is said once in a look that also sends work", async () => {
+  const s = sharing(said("user", "before"));
+  // Not the share's first: when the last one was sent is already on record.
+  updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, waitSent: T - 60_000 }, wait: { text: "Waiting for Anay to allow: Bash: npm publish", at: T } }));
+  const waits: any[] = [];
+  const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => void (m.body.includes('"wait"') && waits.push(m)), upload: async () => "ok", now });
+  for (const n of [1, 2, 3]) {
+    fs.appendFileSync(s.file, said("user", `step ${n}`) + turnEnd);
+    await look(T + n * 60_000);
+  }
+  assert.equal(waits.length, 1);
+});
+
 test("a visitor who only talks is answered with the turn's own words, once, as a reply to their question", async () => {
   const asked = talkLine({ from: "Batman", text: "is this secure?", topic: "t", host: "Anay" });
   const s = sharing(said("user", "before") + said("user", asked) + said("assistant", "Anyone with the link can read it.") + said("assistant", "Don't send secrets.") + turnEnd);

@@ -39,6 +39,10 @@ export interface Turn {
   seq: number | null;
   from: string;
   way: Way;
+  /** Whether they could be let in while it runs: they see on the page what it does. */
+  canDrive: boolean;
+  /** Nobody has decided on them yet: the first tool their turn needs asks the person. */
+  undecided: boolean;
   /** What the agent is told in it. */
   rules: string;
   /** The session's permission mode as the turn began, as Claude Code said it. */
@@ -81,6 +85,9 @@ export const linkSession = (home: string, { session, room, pid }: { session: str
 /** The shares this session answers for. */
 export const roomsOf = (home: string, session: string): string[] => read(home).links.filter((l) => l.session === session).map((l) => l.room);
 
+/** The sessions that answer for this share. */
+export const sessionsOf = (home: string, room: string): string[] => read(home).links.filter((l) => l.room === room).map((l) => l.session);
+
 /** The sessions with a share that run in this process. */
 export const sessionsAt = (home: string, pid: number): string[] => [...new Set(read(home).links.filter((l) => l.pid === pid).map((l) => l.session))];
 
@@ -104,12 +111,12 @@ export const replacedBy = (home: string, session: string, pid: number | null, no
   pid === null ? [] : read(home).links.filter((l) => l.pid === pid && l.session !== session && now - l.seenAt < REPLACED_MS).map((l) => l.room);
 
 /** A turn is about to start in this session, from this prompt. */
-export const noteTurn = (home: string, session: string, turn: Omit<Turn, 'mode'> & { prompt: string }, now = Date.now()): void =>
+export const noteTurn = (home: string, session: string, turn: Omit<Turn, 'mode' | 'undecided'> & { prompt: string }, now = Date.now()): void =>
   change(home, (all) => {
     // Turns of sessions long gone are forgotten here.
     all.turns = Object.fromEntries(Object.entries(all.turns).filter(([, list]) => list.some((t) => now - t.at < ENDED_MS)));
     const rest = (all.turns[session] ?? []).filter((t) => t.running || now - t.at < TURN_MS);
-    all.turns[session] = [...rest, { ...turn, mode: null, at: now, running: false }];
+    all.turns[session] = [...rest, { ...turn, undecided: false, mode: null, at: now, running: false }];
   });
 export const forgetTurn = (home: string, session: string, room: string, seq: number): void =>
   change(home, (all) => {
@@ -132,13 +139,18 @@ export function startTurn(home: string, session: string, prompt: string, mode: s
     if (!visitor) return;
     const turn: KeptTurn = noted
       ? { ...noted, mode, at: now, running: true }
-      : { room: null, seq: null, from: visitor.by, way: 'talk', rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '', mode, at: now, running: true };
+      : { room: null, seq: null, from: visitor.by, way: 'talk', canDrive: false, undecided: false, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '', mode, at: now, running: true };
     all.turns[session]!.push(turn);
-    started = turnFrom(turn);
+    started = asOfNow(home, turn);
   });
   return started;
 }
-const turnFrom = ({ room, seq, from, way, rules, mode }: KeptTurn): Turn => ({ room, seq, from, way, rules, mode });
+/** What the visitor may do is what the person says of them now, whatever it was when the turn began. */
+function asOfNow(home: string, { room, seq, from, canDrive, rules, mode }: KeptTurn): Turn {
+  const share = room ? shareOf(home, room) : null;
+  const said = Object.hasOwn(share?.visitors ?? {}, from) ? share!.visitors![from] : undefined;
+  return { room, seq, from, way: canDrive && said === 'drive' ? 'drive' : 'talk', canDrive, undecided: Boolean(share) && canDrive && said === undefined, rules, mode };
+}
 
 export function endTurn(home: string, session: string): void {
   if (!(read(home).turns[session] ?? []).some((t) => t.running)) return;
@@ -149,15 +161,13 @@ export function endTurn(home: string, session: string): void {
 
 /**
  * The visitor's turn this session is in, or null when it is in none. What the
- * visitor may do is what they may do now: less than when the turn began, when
- * the person has kept them to talking since, or the share is over.
+ * visitor may do is what they may do now: more than when the turn began, when
+ * the person let them in since, and less when they were kept to talking, or
+ * the share is over.
  */
 export function turnOf(home: string, session: string): Turn | null {
   const t = read(home).turns[session]?.find((x) => x.running);
-  if (!t) return null;
-  const visitors = t.room ? (shareOf(home, t.room)?.visitors ?? {}) : {};
-  const drives = t.way === 'drive' && Object.hasOwn(visitors, t.from) && visitors[t.from] === 'drive';
-  return { ...turnFrom(t), way: drives ? 'drive' : 'talk' };
+  return t ? asOfNow(home, t) : null;
 }
 
 /** A share is over: its session isn't tied to it any more, and will be told why, unless the person closed it there. */

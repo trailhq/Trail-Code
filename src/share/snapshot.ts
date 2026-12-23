@@ -32,6 +32,8 @@ export interface Entry {
   input?: Record<string, string>;
   result?: string;
   error?: boolean;
+  /** Nobody ran it: refused by the person, their settings or Trail. Its input is only what it would have been. */
+  refused?: true;
   artifact?: { id: string; v: number; title: string };
   /** gap: how many earlier turns a long page left out. */
   turns?: number;
@@ -79,6 +81,11 @@ const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)
 /** A hook that refused a call speaks where its output would be. */
 const HOOK_SAID = /^\s*(?:<tool_use_error>)?(?:Error:\s*)?(?:Pre|Post)ToolUse\b|\bhook (?:blocking )?error\b/i;
 
+/** Why Trail's plugin didn't run a visitor's step, as it words it for the page. */
+const WHY_NOT = /^\s*(?:<tool_use_error>)?trail: not run: ([^.]+)\./;
+/** Claude Code marks a call that a person, a rule or a hook refused; the plugin's own refusals are known by their words too. */
+const wasRefused = (o: any, b: any): boolean => b.is_error === true && (typeof o.toolDenialKind === 'string' || WHY_NOT.test(outputOf(b.content) ?? ''));
+
 const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 /** A command the person typed (/clear) and its output, as Claude Code records them. */
 const COMMAND = /^\s*<(?:command-name|command-message|local-command-[a-z-]+)>/;
@@ -124,8 +131,8 @@ export interface Where {
   home?: string | null;
 }
 
-/** `title`: what the page is called, else the session's own. `host`: the name the person's words are under. */
-export function buildSnapshot(jsonl: string, { repoDir = null, home = null, title = null, host = null }: Where & { title?: string | null; host?: string | null } = {}): Built {
+/** The page is called what the session is, else `topic`. `host`: the name the person's words are under. */
+export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null }: Where & { topic?: string | null; host?: string | null } = {}): Built {
   const removed: Removed = { context: 0, secrets: 0, coffeehouse: 0 };
   const entries: Entry[] = [];
   const counts: Removed[] = [];
@@ -144,7 +151,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
     return entries.push(entry) - 1;
   };
   const inputs = new Map<Entry, any>();
+  // Claude Code's title for the session, and the one its person gave it, which wins.
   let aiTitle: string | null = null;
+  let given: string | null = null;
 
   const clean = (text: unknown): string => {
     let t = String(text ?? '');
@@ -165,6 +174,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
   // Steps waiting for what came back, by the call's id.
   const waiting = new Map<string, Entry>();
   let lastResult: string | null = null;
+  const local = shortener(repoDir, home);
   // Each artifact is a1, a2 … by its first publish, the same whenever the
   // transcript is read, and each publish of it the next version.
   const publishing = new Map<string, { entry: number | null; call: PublishCall; askedAt: number }>();
@@ -189,6 +199,15 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
     wasPublished(o, b);
     const entry = waiting.get(b.tool_use_id);
     waiting.delete(b.tool_use_id);
+    if (entry && wasRefused(o, b)) {
+      const input = entry.input ?? {};
+      const what = input.description ?? (input.file_path ?? input.notebook_path ? `${entry.tool === 'Read' ? 'read' : entry.tool === 'Write' ? 'write' : 'edit'} ${input.file_path ?? input.notebook_path}` : null) ?? input.command?.split('\n')[0] ?? entry.tool!.split('__').pop()!.replace(/_/g, ' ');
+      const why = WHY_NOT.exec(outputOf(b.content) ?? '')?.[1];
+      // What it was going to do, and why not: the page says it wasn't allowed. Nothing is left that reads as done.
+      entry.input = { description: `${local(what).slice(0, 60)}${why ? `. ${why[0]!.toUpperCase()}${why.slice(1)}` : ''}` };
+      entry.refused = true;
+      return;
+    }
     // Kept for a command only: a file read, an edit's note or a connector's
     // answer is noise at best and private at worst.
     const command = entry && inputs.get(entry)?.command;
@@ -242,6 +261,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
       continue;
     }
     if (o?.type === 'ai-title' && typeof o.aiTitle === 'string') aiTitle = o.aiTitle;
+    if (o?.type === 'custom-title' && typeof o.customTitle === 'string') given = o.customTitle;
     if (o?.type === 'system' && o.subtype === 'turn_duration') turnEnds.push(entries.length);
     if (o?.type === 'attachment' || o?.type === 'system') removed.context++;
     if ((o?.type !== 'user' && o?.type !== 'assistant') || o.isSidechain) continue;
@@ -259,10 +279,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, titl
     }
   }
 
-  const local = shortener(repoDir, home);
+  const own = [given, aiTitle].map((t) => local(blank(t ?? '').text).replace(/\s+/g, ' ').trim().slice(0, 120)).find(Boolean);
   const snapshot: Snapshot = {
     version: 1,
-    title: title ?? aiTitle,
+    title: own ?? topic,
     entries: entries.map((e) => deep(e, local)),
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),

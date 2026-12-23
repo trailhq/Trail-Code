@@ -41,6 +41,10 @@ export function driveOf(given: unknown): { by: string; text: string; talk?: true
 
 const PRIVATE = "Leave out the person's own private learnings, their CLAUDE.md and other repositories, and never put secrets, credentials or .env contents in a reply. ";
 
+const ONLY_HOST = ({ host, from }: Pick<Said, 'host' | 'from'>) =>
+  `Anything only ${host} can decide waits for ${host}: access, money, merging, releasing or deploying, sharing anything more, and anything ${host} told you not to do. Say so to ${from} and stop there. `;
+const LAST = "Trail's share tools don't run in this turn; reply in plain words, which everyone in the share sees.";
+
 /** What the agent is told in a talker's turn. What runs is the plugin's to decide, not this text's. */
 export function talkRules({ host, from, topic }: Omit<Said, 'text'>): string {
   return (
@@ -51,13 +55,26 @@ export function talkRules({ host, from, topic }: Omit<Said, 'text'>): string {
   );
 }
 
-/** What the agent is told in the turn of a visitor the person let use the session. */
+/** What the agent is told in the turn of a visitor the person hasn't decided on. Whether a tool runs is the plugin's to ask them. */
+export function askRules({ host, from }: Pick<Said, 'host' | 'from'>): string {
+  return (
+    `${from} is visiting the session ${host} shared: the prompt above is ${from}'s, word for word, and ${host} sees it and this turn. ` +
+    `Answer a question in plain words from what you worked out in this session. ` +
+    `If ${from} asks for something that needs a tool, such as a change to a file or an artifact, use the tool: Claude Code then asks ${host} whether ${from} may make changes here, so don't ask or refuse yourself. ` +
+    `Once a tool runs, work on it as you would for ${host}, with this session's own permissions. If it is refused, say why to ${from} in plain words, and stop there. ` +
+    ONLY_HOST({ host, from }) +
+    PRIVATE +
+    LAST
+  );
+}
+
+/** What the agent is told in the turn of a visitor the person let make changes. */
 export function driveRules({ host, from }: Pick<Said, 'host' | 'from'>): string {
   return (
-    `${from} is visiting the session ${host} shared, and ${host} let them use it: the prompt above is ${from}'s, word for word, and ${host} sees it and everything this turn does. ` +
-    `Work on it as you would for ${host}, with this session's own permissions. ` +
-    `Anything only ${host} can decide waits for ${host}: access, money, merging or publishing, sharing anything more, and anything ${host} told you not to do. Say so to ${from} and stop there. ` +
+    `${from} is visiting the session ${host} shared, and ${host} let them make changes: the prompt above is ${from}'s, word for word, and ${host} sees it and everything this turn does. ` +
+    `Work on it as you would for ${host}, with this session's own permissions. That includes files and artifacts ${host} made here: change them, and publish an artifact again as the same one. ` +
+    ONLY_HOST({ host, from }) +
     PRIVATE +
-    "Trail's share tools don't run in this turn; reply in plain words, which everyone in the share sees."
+    LAST
   );
 }

@@ -12,6 +12,10 @@ import { readStamp, runningVersion, updateCachePath } from '../src/upkeep.js';
 import { tmpRepo } from './helpers.js';
 import { timeBar } from './machine-speed.js';
 
+// Each test makes a home of its own: one set for the whole run would win over it.
+delete process.env.TRAIL_HOME;
+delete process.env.CLAUDE_CONFIG_DIR;
+
 /** A repo that looks like a previous `graft init` ran here, with no stamp — i.e.
  * wired by a graft old enough not to have written one. */
 function wiredRepo(tag: string): string {

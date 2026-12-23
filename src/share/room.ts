@@ -121,6 +121,8 @@ export function openRoom(folder: string) {
       return c && c.at !== 0 ? c.way : null;
     },
     claimOf: (seq: number): Claim | null => state().claims[seq] ?? null,
+    /** The turn it was taken for does more than answer now, so it isn't taken for another. */
+    drives: (seq: number): boolean => change((s) => Boolean(s.claims[seq]?.at) && ((s.claims[seq]!.way = 'drive'), true)),
     /** Gives it back, for another turn. How many it had is kept. */
     release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
 

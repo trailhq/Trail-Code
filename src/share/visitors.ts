@@ -8,8 +8,8 @@ import { blank } from './clean.js';
 import { isPlainName } from './names.js';
 import { shareOf, updateShare, type Share, type Way } from './records.js';
 import { openRoom, type Message } from './room.js';
-import { forgetTurn, noteTurn, roomsOf, sessionOpen, turnOf } from './turns.js';
-import { driveLine, driveRules, talkLine, talkRules } from './visitor-turn.js';
+import { forgetTurn, noteTurn, roomsOf, sessionOpen, sessionsOf, turnOf } from './turns.js';
+import { askRules, driveLine, driveRules, talkLine, talkRules } from './visitor-turn.js';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
@@ -40,6 +40,11 @@ export function allowVisitor(home: string, room: string, name: string, way: Way)
   const visitor = share && wroteIn(share).find((v) => v.name === name);
   if (!visitor || !isPlainName(name) || (way !== 'drive' && way !== 'talk') || (way === 'drive' && !visitor.canDrive)) return false;
   updateShare(home, room, (s) => ({ ...s, visitors: { ...s.visitors, [name]: way } }));
+  // Let in while their question is being answered: that turn may change things, so it must not run again.
+  if (way === 'drive') for (const session of sessionsOf(home, room)) {
+    const turn = turnOf(home, session);
+    if (turn?.room === room && turn.from === name && turn.seq !== null) openRoom(share!.folder).drives(turn.seq);
+  }
   return true;
 }
 
@@ -100,7 +105,8 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   if (tries?.at) store.release(m.seq);
   if (!store.claim(m.seq, way, now)) return null;
   const said = { from: m.from, text: m.body, topic: share.topic, host: share.name };
-  const turn = { seq: m.seq, from: m.from, way, prompt: way === 'drive' ? driveLine(said) : talkLine(said), rules: way === 'drive' ? driveRules(said) : talkRules(said) };
+  const rules = way === 'drive' ? driveRules(said) : m.web && visitorWay(share, m.from) === null ? askRules(said) : talkRules(said);
+  const turn = { seq: m.seq, from: m.from, way, canDrive: m.web === true, prompt: way === 'drive' ? driveLine(said) : talkLine(said), rules };
   noteTurn(home, session, { room, ...turn }, now);
   return turn;
 }
@@ -160,6 +166,13 @@ export function lineUnsent(home: string, room: string, { to, body }: Line): void
     const theirs = new Set(openRoom(s.folder).messages().filter((m) => to.includes(m.from)).map((m) => m.seq));
     return { ...s, told: (s.told ?? []).filter((seq) => !theirs.has(seq)) };
   });
+}
+
+/** A visitor's turn waits for the person to say whether they may make changes: what the share is told. */
+export function noteAsk(home: string, room: string, from: string, now = Date.now()): boolean {
+  if (!shareOf(home, room)) return false;
+  updateShare(home, room, (s) => ({ ...s, wait: { text: `Waiting for ${s.name} to let ${from} make changes`, at: now } }));
+  return true;
 }
 
 /** A visitor's turn waits for the person to allow `step` ("Bash: npm publish"): what the share is told. Only the tool's name, when the rest looks like it holds a key. */

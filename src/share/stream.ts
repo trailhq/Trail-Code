@@ -123,7 +123,7 @@ export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }
   let ready = entries.slice(s.sent);
   // A step whose output hasn't come yet waits for it, unless the turn is over.
   if (!ended) {
-    const running = (e: Entry) => e.kind === 'tool' && e.result === undefined && e.error !== true && !e.artifact;
+    const running = (e: Entry) => e.kind === 'tool' && e.result === undefined && e.error !== true && !e.refused && !e.artifact;
     let k = ready.length;
     while (k > 0 && running(ready[k - 1]!)) k--;
     ready = ready.slice(0, k);
@@ -155,6 +155,8 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   let { stream } = share;
   if (share.wait && share.wait.at > (stream.waitSent ?? 0) && !stream.stopped) {
     await send({ kind: 'work', body: JSON.stringify({ entries: [{ kind: 'wait', text: share.wait.text }] }) });
+    // Kept in the stream at hand too, which is saved whole further down.
+    stream = { ...stream, waitSent: share.wait.at };
     save({ waitSent: share.wait.at });
   }
   let text: string;
@@ -190,7 +192,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   save({ ...out.stream, pageDue, size: null });
   await emptyOutbox(share, send);
   // With the stream as it is now: skipping the turn that shared moves its start.
-  if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.entries, upload);
+  if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.title, snapshot.entries, upload);
   await answerTalk({ home, share, snapshot, where, send });
   const caughtUp = out.stream.sent >= snapshot.entries.length && whole.length === text.length;
   save({ pageDue: false, size: caughtUp ? bytes(text) : null });
@@ -228,19 +230,21 @@ async function emptyOutbox(share: Share, send: Streaming['send']): Promise<void>
  * link's key. Past the relay's size, the newest whole turns that fit, after an
  * entry saying how many earlier ones were left out.
  */
-async function freshPage(share: Share, entries: Entry[], upload: Streaming['upload']): Promise<void> {
+async function freshPage(share: Share, title: string | null, entries: Entry[], upload: Streaming['upload']): Promise<void> {
   const page = readPage(share.folder);
   if (!page) return;
-  const { summary: _, ...shown } = page;
+  const { summary: _, ...kept } = page;
+  // As the session is called now: Claude Code may name it after it was shared.
+  const shown = { ...kept, title: title ?? kept.title };
   const since = entries.slice(share.stream.start);
   const all = [...page.entries, ...since];
   const starts = all.flatMap((e, i) => (e.kind === 'user' ? [i] : []));
   let drop = 0;
   for (let i = 0; i < PAGE_TRIES; i++) {
-    const kept: Entry[] = drop ? [{ kind: 'gap', turns: drop }, ...all.slice(starts[drop] ?? all.length)] : all;
+    const list: Entry[] = drop ? [{ kind: 'gap', turns: drop }, ...all.slice(starts[drop] ?? all.length)] : all;
     // streamed: how many of the stream's entries the page holds, so whoever
     // opens it is shown the rest from the room, and nothing twice.
-    const { data } = await sealSnapshot({ ...shown, entries: kept, streamed: since.length }, share.pageKey);
+    const { data } = await sealSnapshot({ ...shown, entries: list, streamed: since.length }, share.pageKey);
     if ((await upload(data)) !== 'too big') return;
     drop = Math.min(starts.length - 1, Math.max(drop + 1, Math.ceil((drop + starts.length) / 2)));
     if (drop <= 0) return;

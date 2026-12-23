@@ -4,6 +4,8 @@
  * hiding goes, and so does anything that looks like a secret.
  */
 import assert from "node:assert/strict";
+import { pageHtml } from "../src/share/preview-page.js";
+import { story } from "../src/share/story.js";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
@@ -515,4 +517,48 @@ test("a step that reads Trail's own folder is left out, however Windows writes i
     const s = buildSnapshot(lines(call("a", "Bash", { command }), result("a", "token")), { repoDir: "C:\\work\\repo", home: "C:\\Users\\Me" });
     assert.deepEqual(s.entries, [], command);
   }
+});
+
+test("a step nobody ran says so, and nothing on it reads as done", () => {
+  const refused = (id: string, text: string, kind?: string) => ({ type: "user", ...(kind && { toolDenialKind: kind }), message: { content: [{ type: "tool_result", tool_use_id: id, is_error: true, content: text }] } });
+  const s = buildSnapshot(
+    lines(
+      call("a", "Bash", { command: "git push\nrm x", description: "Push the branch" }),
+      refused("a", "The user doesn't want to proceed with this tool use.", "user-rejected"),
+      call("b", "Write", { file_path: "/x/repo/src/a.ts", content: "secret plans" }),
+      refused("b", "<tool_use_error>trail: not run: this session now makes changes without asking its owner, so visitors can't make any. Tell the visitor exactly that.</tool_use_error>"),
+      call("c", "mcp__claude-artifacts__publish_files", { files: [{ as: "index.html", path: "/x/repo/a.html" }] }),
+      refused("c", "no", "user-rejected"),
+      call("d", "Bash", { command: "npm test" }),
+      refused("d", "2 tests failed"),
+      call("e", "Read", { file_path: "/x/repo/.env" }),
+      refused("e", "no", "user-rejected"),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => [e.refused, e.input?.description ?? e.input?.command]), [
+    [true, "Push the branch"],
+    [true, "write src/a.ts. This session now makes changes without asking its owner, so visitors can't make any"],
+    [true, "publish files"],
+    [undefined, "npm test"],
+    [true, "read .env"],
+  ]);
+  for (const e of s.entries.slice(0, 3)) assert.deepEqual([Object.keys(e.input!), e.result, e.artifact], [["description"], undefined, undefined]);
+  assert.equal(s.entries[3]!.error, true, "one that ran and failed still did run");
+  const [turn] = story(s.entries);
+  assert.deepEqual((turn!.parts[0] as any).rows.map((r: any) => [r.step.slice(0, 8), r.refused, r.command]), [["Not run:", true, undefined], ["Not run:", true, undefined], ["Not run:", true, undefined], ["Ran npm ", undefined, "npm test"], ["Not run:", true, undefined]]);
+  assert.match(pageHtml(s, { name: "Anay", title: "x" }), /Worked through 1 step, 4 steps not run/);
+});
+
+test("a step nobody ran keeps its file's name, however deep the repo is", () => {
+  const repo = "/x/" + "deep/".repeat(20) + "repo";
+  const s = buildSnapshot(lines(call("a", "Write", { file_path: `${repo}/src/a.ts` }), { type: "user", toolDenialKind: "user-rejected", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: true, content: "no" }] } }), { repoDir: repo });
+  assert.equal(s.entries[0]!.input!.description, "write src/a.ts");
+});
+
+test("the title is the session's own, the one its person gave it first, else the topic", () => {
+  const ai = { type: "ai-title", aiTitle: "Fix the parser" };
+  const given = { type: "custom-title", customTitle: "Parser  work" };
+  const title = (...rows: any[]) => buildSnapshot(lines(...rows), { topic: "the crash", host: "Anay" }).title;
+  assert.deepEqual([title(), title(ai), title(given, ai)], ["the crash", "Fix the parser", "Parser work"]);
 });
