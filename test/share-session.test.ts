@@ -297,6 +297,42 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
+test("a visitor let in while their question runs changes an artifact, and sees its new version", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    const bea = await visitor(linkIn((await sharing(c, server)).text), "Bea");
+    c.add(c.says("assistant", "Shared."), c.end, c.says("user", "Publish the teapots page."));
+    c.publish("K1", 1, "Teapots", { "index.html": "<h1>red</h1>" });
+    c.add(c.says("assistant", "Published."), c.end);
+    await until("the artifact", async () => (await bea.artifacts())[0]?.shown?.v === 1);
+    await bea.say("Make it blue.");
+    const look = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
+    await until("their message", () => look().next);
+    const { room } = look();
+    const claim = c.plugin.claimNext({ session: "s1", room })!;
+    c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" });
+    assert.equal(c.plugin.turnOf("s1")!.undecided, true);
+    c.plugin.noteAsk("s1");
+    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && e.text === "Waiting for Anay to let Bea make changes"));
+    c.plugin.allowVisitor({ room, name: "Bea", way: "drive" });
+    assert.equal(c.plugin.turnOf("s1")!.way, "drive", "the same turn goes on");
+    c.add(c.says("user", claim.prompt));
+    c.publish("K1", 2, "Teapots", { "index.html": "<h1>blue</h1>" });
+    c.add(c.says("assistant", "It is blue now."), c.end);
+    c.plugin.turnEnded("s1");
+    const items = await until("the new version", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l; });
+    assert.equal(items.length, 1, "the same artifact, not a second one");
+    assert.equal(String(await bea.file(items[0], "index.html")), "<h1>blue</h1>");
+    assert.equal(look().next, null, "their message isn't taken for another turn");
+    bea.leave();
+    await server.call("close_share");
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
 test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
   c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");

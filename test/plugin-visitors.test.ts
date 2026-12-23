@@ -232,6 +232,17 @@ test("where nothing would run whatever the answer, nothing is asked, and why is 
   assert.deepEqual(cc.asked, []);
 });
 
+test("a visitor's change to an artifact is published as it was asked, and copied for the page", async () => {
+  const { cc } = await visited({ way: "undecided", rules: { "mcp__claude-artifacts__publish_files": "allow" } });
+  cc.answer = () => YES;
+  const input = { slug: "abc", base_version: "1", files: [{ as: "index.html", path: path.join(cc.root, "page.html") }] };
+  fs.writeFileSync(input.files[0]!.path, "<h1>blue</h1>");
+  assert.equal((await cc.call("mcp__claude-artifacts__publish_files", input)).result, "ok");
+  assert.deepEqual([cc.ran[0].slug, cc.ran[0].files], ["abc", input.files]);
+  assert.ok(cc.scripts.includes("notePublished"));
+  assert.equal(cc.asked.length, 1);
+});
+
 test("an answer that comes when the turn is over runs nothing", async () => {
   const { cc } = await visited({ way: "undecided", rules: { Read: "allow" } });
   cc.answer = async () => (await cc.end(), YES);
