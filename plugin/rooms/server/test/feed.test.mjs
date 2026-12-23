@@ -12,6 +12,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { newKey } from "../src/crypto.mjs";
 import { FEED_DIR, readFeed, writeFeedTodos } from "../src/feed.mjs";
+import { changeOwnTodos } from "../src/own-todos.mjs";
 import { Store } from "../src/store.mjs";
 
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
@@ -21,14 +22,35 @@ function write(home, name, body) {
   fs.writeFileSync(path.join(home, FEED_DIR, name), typeof body === "string" ? body : JSON.stringify(body));
 }
 
-test("no feed folder, or one with nothing in it, is no feed", () => {
+test("with no feed folder, or nothing in it, there is the person's own list, empty", () => {
   const home = tmp("feed-none-");
-  assert.equal(readFeed(home), null);
+  const own = () => {
+    const f = readFeed(home);
+    assert.deepEqual([f.todos, f.decisions], [[], []]);
+    assert.deepEqual(f.sources.map((s) => [s.id, s.name, s.own, s.list, s.todos, s.problem]), [["@todos", "Your todos", true, true, 0, undefined]]);
+  };
+  own();
   fs.mkdirSync(path.join(home, FEED_DIR));
-  assert.equal(readFeed(home), null);
+  own();
   write(home, "notes.txt", "not a feed");
   write(home, "broken.json", "{ not json");
-  assert.equal(readFeed(home), null);
+  own();
+  // Looking makes nothing.
+  assert.equal(fs.existsSync(path.join(home, "todos.json")), false);
+});
+
+test("the person's own list shows beside another only while something is on it, and after it", () => {
+  const home = tmp("feed-own-");
+  const ids = () => readFeed(home).sources.map((s) => s.id);
+  // A digest of mail lists nothing to do, so a new todo still needs a list.
+  write(home, "mail.json", { decisions: [{ id: "a", title: "Reply to Sam" }] });
+  assert.deepEqual(ids(), ["mail", "@todos"]);
+  write(home, "board.json", { source: "Todo board", todos: [] });
+  assert.deepEqual(ids(), ["board", "mail"]);
+  const { num } = changeOwnTodos(home, { op: "add", data: { title: "Typed before", status: "todo", done: false, createdAt: "1" } });
+  assert.deepEqual(ids(), ["board", "mail", "@todos"]);
+  changeOwnTodos(home, { op: "update", num, version: 1, data: { done: true, status: "done" } });
+  assert.deepEqual(ids(), ["board", "mail"]);
 });
 
 test("each file is a source: its todos and decisions, keyed by the file and the item", () => {
@@ -161,16 +183,17 @@ test("a file can list only so many: 200 todos and 50 decisions", () => {
   assert.equal(f.decisions.length, 50);
 });
 
-test("the pane's status carries the feed with how long ago each source wrote, and none without one", () => {
+test("the pane's status carries the feed with how long ago each source wrote, and the person's own list without one", () => {
   const home = tmp("feed-status-");
   const folder = path.join(tmp("feed-proj-"), "app");
   fs.mkdirSync(folder, { recursive: true });
   new Store(home, folder).saveRoom({ relayUrl: "https://relay.example", room: "r1", token: "t", key: newKey(), name: "Me", member: "m" });
   const status = () => {
-    const env = { PATH: process.env.PATH, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1" };
+    // Never the settings, or the old rooms, of whoever runs the tests.
+    const env = { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: path.join(home, "claude"), TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_OFFLINE: "1", COFFEEHOUSE_HOME: path.join(home, "old") };
     return JSON.parse(execFileSync(process.execPath, [HOOK, "status", "--pane"], { env, input: "{}" }).toString());
   };
-  assert.equal(status().feed, undefined);
+  assert.deepEqual(status().feed.sources.map((x) => [x.name, x.own, x.todos]), [["Your todos", true, 0]]);
   const at = new Date(Date.now() - 2 * 3600_000).toISOString();
   write(home, "board.json", { source: "Todo board", updatedAt: at, todos: [{ id: "1", title: "One" }], decisions: [{ id: "a", title: "A", at }] });
   const s = status();

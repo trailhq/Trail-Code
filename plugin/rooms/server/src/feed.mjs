@@ -34,6 +34,9 @@
 // a todo, `[{ "id": "local_…", "title": "…" }]`; a subtask's is its `session`.
 // The pane asks the app how each is doing.
 //
+// One list is Trail's own (own-todos.mjs), for someone whose tools write none:
+// its file isn't in this folder, and the source says so (`own`).
+//
 // A list kept in a claude.ai artifact's database can say so:
 //
 //     "db": { "artifact": "<its id>", "collection": "todos", "me": "sam" }
@@ -50,6 +53,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
+import { ownTodos } from "./own-todos.mjs";
 
 export const FEED_DIR = "feed";
 const MAX_FILES = 8;
@@ -222,11 +226,11 @@ function stamps(got, mtime, decides) {
 // files are left out; a file that isn't one is not an error.
 export function readFeed(home) {
   const dir = path.join(home, FEED_DIR);
-  let names;
+  let names = [];
   try {
     names = fs.readdirSync(dir).filter((n) => /^[A-Za-z0-9._-]{1,80}\.json$/.test(n)).sort().slice(0, MAX_FILES * 4);
   } catch {
-    return null;
+    // No folder: nobody's tools write one.
   }
   const sources = [];
   const todos = [];
@@ -256,5 +260,40 @@ export function readFeed(home) {
     todos.push(...t.filter((x) => !seenTodos.has(x.key) && seenTodos.add(x.key)));
     decisions.push(...d.filter((x) => !seenDecisions.has(x.key) && seenDecisions.add(x.key)));
   }
-  return sources.length ? { sources, todos, decisions } : null;
+  const own = ownSource(home, sources);
+  if (own) {
+    sources.push(own.source);
+    todos.push(...own.todos);
+  }
+  return { sources, todos, decisions };
+}
+
+// The person's own list, by an id no file in the folder can have. It is there
+// from the start for someone with no other list. Beside another one it shows
+// only while something is on it, so whoever has a list keeps what they had,
+// and what they typed before they had it doesn't go.
+const OWN = "@todos";
+const OWN_NAME = "Your todos";
+function ownSource(home, sources, now = Date.now()) {
+  const alone = !sources.some((s) => s.list);
+  const source = (more) => ({ id: OWN, name: OWN_NAME, own: true, list: true, decisions: 0, ...more });
+  let got;
+  try {
+    got = ownTodos(home, now);
+  } catch (err) {
+    // There, and it can't be opened: said, never shown as an empty list.
+    return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [] };
+  }
+  const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
+    .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
+    .filter(Boolean);
+  if (!alone && !todos.length && !got.damaged) return null;
+  let updatedAt;
+  try {
+    updatedAt = fs.statSync(got.file).mtimeMs;
+  } catch {
+    // None yet: empty as of this minute.
+    updatedAt = Math.floor(now / 60_000) * 60_000;
+  }
+  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos };
 }

@@ -140,7 +140,9 @@ export type FeedTodo = { key: string; source: string; num?: string; title: strin
 export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
-export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
+// `own`: the list Trail itself keeps on this computer (own-todos.mjs), which
+// the pane writes to at once. `problem`: what went wrong with its file.
+export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
 export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[] }
 // What answers for the person here, for the room pane's Rules: the people
 // always allowed who count here (with the login the relay vouched for, and
