@@ -11,6 +11,9 @@
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
   lists it. Already on Trail? `trail upgrade` adds it from this version on;
   until then, run `trail init` once.
+- **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
+  installs Trail, adds it to Claude Code and joins the room they were invited
+  to. Every invite says it, and invites made in Coffeehouse still work.
 - **Todos work with nothing set up.** Someone whose tools list no todos has a
   list of their own on the Todos tab: New todo, groups, subtasks, delete with
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`

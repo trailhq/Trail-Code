@@ -6,7 +6,6 @@ import { test } from "node:test";
 import { AGENT_LABEL, AGENT_WORDS, agentName } from "../src/agent.mjs";
 import { PALETTE, badgeOf, colourOf, initialsOf, nameSkeleton } from "../src/badge.mjs";
 import { nameOffers, refusedNameAnswer } from "../src/names.mjs";
-import { nameSkeleton as relaySkeleton } from "../../../../relay/src/protocol.js";
 
 // WCAG relative luminance and contrast against white.
 function contrastWithWhite(hex) {
@@ -25,9 +24,9 @@ test("every badge colour carries white initials at 4.5:1 or better", () => {
 });
 
 test("the plugin's name skeleton is the relay's", () => {
-  for (const name of ["Sam", "sam", "5am", "SAm", "Will", "WiIl", "rn", "Vvidushi", "O'Neil-Park", "a.b_c d", "0scar", "l1|i", "Prats - Grok"]) {
-    assert.equal(nameSkeleton(name), relaySkeleton(name), name);
-  }
+  // As the relay's own nameSkeleton (relay/src/protocol.js in trailhq/coffeehouse) gives them.
+  const relays = {"Sam": "sam", "sam": "sam", "5am": "sam", "SAm": "sam", "Will": "wlll", "WiIl": "wlll", "rn": "m", "Vvidushi": "wldushl", "O'Neil-Park": "onellpark", "a.b_c d": "abcd", "0scar": "oscar", "l1|i": "llll", "Prats - Grok": "pratsgrok"};
+  for (const [name, skeleton] of Object.entries(relays)) assert.equal(nameSkeleton(name), skeleton, name);
 });
 
 test("a colour is stable, one per name as the relay counts names, and an account's own when signed in", () => {
