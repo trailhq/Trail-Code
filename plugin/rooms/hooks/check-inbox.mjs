@@ -124,7 +124,7 @@ import { promptNotes, quietPrompt } from "./check-inbox/prompt.mjs";
 import { sessionStart } from "./check-inbox/session-start.mjs";
 import { alsoSay, event, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
 import { afterStop, afterTool, quietStop } from "./check-inbox/tool-and-stop.mjs";
-import { noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent } from "./check-inbox/turn.mjs";
+import { noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
 import { onEnd } from "./check-inbox/wakes.mjs";
 import { endLinkTurn, inLinkTurn, linkTurnDue } from "../server/src/session-links.mjs";
 import { takeNotices } from "../server/src/artifact-keep.mjs";
@@ -169,6 +169,14 @@ if (event === "session" && input.source !== "compact") endLinkTurn(homeDir(), in
 if (inLinkTurn(homeDir(), input.session_id)) {
   if (event === "prompt" || event === "stop") endLinkTurn(homeDir(), input.session_id);
   if (event !== "prompt") process.exit(0);
+}
+
+// The room's news is the person's: none of it goes in a turn whose reply a
+// visitor reads, and it stays new for their own next prompt. A permission that
+// turn waits for is still theirs to see.
+if (visitorsTurn()) {
+  noteWaitingSession();
+  process.exit(0);
 }
 
 // An agent's own hook events (session, prompt, tool, stop, notify, ...).
