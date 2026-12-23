@@ -29,7 +29,7 @@ test("a pasted invite with surrounding whitespace still decodes", () => {
 test("a truncated or foreign invite fails with a clear message", () => {
   const invite = encodeInvite({ relayUrl: "https://x", room: "r", token: "t", key: "k" });
   assert.throws(() => decodeInvite(invite.slice(0, 12)), /damaged|incomplete/);
-  assert.throws(() => decodeInvite("https://example.com"), /doesn't look like a Coffeehouse invite/);
+  assert.throws(() => decodeInvite("https://example.com"), /doesn't look like a Trail invite/);
 });
 
 test("messages decrypt with the room key and not with another", async () => {

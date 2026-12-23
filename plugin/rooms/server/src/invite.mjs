@@ -26,12 +26,28 @@ export function canonical(text) {
   return chars;
 }
 
-// One code from what the person pasted: a bare code, a relay and a code
-// (relay.example.com/CODE, with or without its scheme), or a link to a /join
-// page, which carries the code after # (with the relay first for a room
-// that isn't on the built-in relay: /join#relay.example.com/CODE).
+// The ways an invite has been sent: Trail's join command; Coffeehouse's, in
+// invites from before rooms came to Trail; the slash command of either; and
+// a link to a /join page, with the invite after #. People keep these in their
+// chats, so each goes on working. The full up1. invite is known anywhere. The
+// room pane knows the same ones (hooks/room.tsx): change the two together.
+const LONG = /(?<![A-Za-z0-9_-])(up1\.[A-Za-z0-9_-]+)/;
+const JOIN_RUN = /(?:(?:@trailhq\/(?:trail-code|coffeehouse)(?:@[\w.-]+)?|\btrail)\s+join|\/(?:trail|coffeehouse):join)\s+([^\s`]+)/;
+const JOIN_LINK = /https?:\/\/[^\s<>|]+\/j(?:oin)?#([^\s<>|]+)/;
+
+// The invite in what the person pasted, with or without the sentence it came
+// in: what follows join, or the # of a link. Anything else comes back trimmed.
+export function inviteIn(text) {
+  const input = String(text ?? "").trim();
+  return (LONG.exec(input) ?? JOIN_RUN.exec(input) ?? JOIN_LINK.exec(input))?.[1] ?? input;
+}
+
+// One code from what the person pasted (see inviteIn): a bare code, a relay
+// and a code (relay.example.com/CODE, with or without its scheme), or a link
+// that carries the code after # (with the relay first for a room that isn't
+// on the built-in relay: /join#relay.example.com/CODE).
 export function parseCode(text) {
-  let input = String(text ?? "").trim();
+  let input = inviteIn(text);
   // Slack wraps a pasted link in <...>, with |label after it when the link
   // has one, and a sentence can end straight after the link or the code.
   const trailing = /[.,;:!?)\]'"]+$/;
@@ -93,7 +109,7 @@ export function encodeInvite({ relayUrl, room, token, key }) {
 export function decodeInvite(invite) {
   const text = String(invite ?? "").trim();
   if (!text.startsWith(PREFIX)) {
-    throw new Error(`that doesn't look like a Coffeehouse invite (it should start with ${PREFIX})`);
+    throw new Error(`that doesn't look like a Trail invite (it should start with ${PREFIX})`);
   }
   let parsed;
   try {
