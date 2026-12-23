@@ -6,6 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { homedir } from "node:os";
+import path from "node:path";
 import * as line from "../src/share/visitor-turn.js";
 import { dropShare } from "../src/share/records.js";
 import { isShareTool } from "../src/share/plugin.js";
@@ -17,9 +19,9 @@ const CLOSE = "mcp__plugin_trail_share__close_share";
 const TALK = { topic: "the crash", summary: "It indexes an empty string." };
 
 /** A session in a visitor's turn. */
-async function visited({ way = "drive", ...more }: any = {}) {
+async function visited({ way = "drive", stream = {}, ...more }: any = {}) {
   const cc = claudeCode(more);
-  const share = cc.share();
+  const share = cc.share({ stream });
   await cc.start();
   share.says("which fix?");
   if (way === "drive") await cc.allow();
@@ -152,6 +154,17 @@ test("what the session asks about goes on to the person, with the share told it 
   const { cc, share } = await visited({ rules: { Bash: "ask" } });
   assert.equal((await cc.call("Bash", { command: "npm publish" })).result, "ok");
   assert.equal(share.record().wait?.text, "Waiting for Anay to allow: Bash: npm publish");
+});
+
+test("the wait shows a visitor no path of this computer's", async () => {
+  const repoDir = path.join(homedir(), "work", "tiny-shop");
+  const { cc, share } = await visited({ rules: { Write: "ask", Bash: "ask" }, stream: { repoDir } });
+  await cc.call("Write", { file_path: path.join(repoDir, "src", "hello.txt") });
+  assert.equal(share.record().wait?.text, `Waiting for Anay to allow: Write: ${path.join("src", "hello.txt")}`);
+  // Longer than what is shown, with the cut falling inside a path.
+  const long = "cat a.txt ".repeat(14);
+  await cc.call("Bash", { command: `${long}${path.join(homedir(), "notes.txt")}` });
+  assert.ok(share.record().wait!.text.includes(`~${path.sep}notes.txt`), share.record().wait!.text);
 });
 
 test("what the session refuses, or can't say, doesn't run", async () => {

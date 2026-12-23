@@ -14,8 +14,10 @@
  *    permission settings, and none in a mode that doesn't ask.
  *  - isShareTool names the tools that never run in a visitor's turn.
  */
+import { homedir } from 'node:os';
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
+import { shortener } from './paths.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Share, type Way } from './records.js';
 import { openRoom } from './room.js';
 import { endShare } from './share-session.js';
@@ -106,8 +108,10 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     allowVisitor: ({ room, name, way }: { room: string; name: string; way: Way }): boolean => allowVisitor(home, room, name, way),
     /** A visitor's turn waits for the person to allow `step`, like "Bash: npm publish": its share is told. */
     noteWait(session: string, step: string): boolean {
-      const room = turnOf(home, session)?.room;
-      return Boolean(room) && noteWait(home, room!, step);
+      const share = shareOf(home, turnOf(home, session)?.room ?? '');
+      if (!share) return false;
+      // Paths as the rest of the page has them: from the repo's top, the home folder as ~.
+      return noteWait(home, share.room, shortener(share.stream.repoDir, homedir())(step));
     },
 
     /** After a tool that may have published something succeeded: its files are copied, since sessions delete them. */
