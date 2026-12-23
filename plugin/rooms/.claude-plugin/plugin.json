@@ -1,0 +1,16 @@
+{
+  "name": "coffeehouse",
+  "displayName": "Coffeehouse",
+  "version": "0.1.81",
+  "description": "A shared room for your team's Claude Code sessions: teammates' sessions share decisions and ask each other questions while each person works at their own pace.",
+  "author": { "name": "TrailHQ", "url": "https://github.com/trailhq" },
+  "icon": "./.claude-plugin/icon.png",
+  "license": "MIT",
+  "homepage": "https://coffeehouse.trailhq.com",
+  "repository": "https://github.com/trailhq/coffeehouse",
+  "keywords": ["collaboration", "pairing", "messaging"],
+  "network": { "hosts": ["coffeehouse.trailhq.workers.dev", "github.com"] },
+  "types": "./types/index.d.ts",
+  "mcpServers": "./adapters/claude-code/mcp.json",
+  "hooks": "./adapters/claude-code/hooks.json"
+}

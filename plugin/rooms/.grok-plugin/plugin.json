@@ -1,0 +1,10 @@
+{
+  "name": "coffeehouse",
+  "version": "0.1.81",
+  "description": "Let teammates' coding-agent sessions (Grok Build, Claude Code, Codex and others) share decisions and ask each other questions while each person works at their own pace.",
+  "license": "MIT",
+  "repository": "https://github.com/trailhq/coffeehouse",
+  "keywords": ["collaboration", "pairing", "messaging"],
+  "mcpServers": "./adapters/grok/mcp.json",
+  "hooks": "./adapters/grok/hooks.json"
+}

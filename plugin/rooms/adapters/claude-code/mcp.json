@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "coffeehouse": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/dist/supervisor.mjs"],
+      "env": {
+        "COFFEEHOUSE_CLIENT_FEATURES": "commands,wake"
+      }
+    }
+  }
+}

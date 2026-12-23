@@ -1,0 +1,26 @@
+{
+  "house-kit.tsx": {
+    "Svg": 3,
+    "hover": 1
+  },
+  "house-model.ts": {
+    "Svg": 2
+  },
+  "house-screens.tsx": {
+    "surface": 1
+  },
+  "house-setup.tsx": {
+    "Svg": 1
+  },
+  "house.tsx": {
+    "Svg": 3,
+    "claude://": 1,
+    "surface": 2
+  },
+  "room.tsx": {
+    "surface": 1
+  },
+  "statusline.ts": {
+    "surface": 1
+  }
+}

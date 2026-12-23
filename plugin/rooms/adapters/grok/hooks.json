@@ -1,0 +1,64 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" session --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" prompt --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" pretool --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" tool --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" stop --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" end --agent=grok --features=wake,server-wake,experimental-wake,status-command"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,419 @@
+// buildSnapshot: a Claude Code transcript made fit to share. What the person
+// and the agent said and did stays; what the session was given in hiding
+// (reminders, memory, CLAUDE.md, hook output, skill bodies) goes, and so does
+// anything that looks like a secret.
+
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { test } from "node:test";
+import { beforeShareTurn, buildSnapshot, cutOutput, dropEntries, firstEntries } from "../src/snapshot.mjs";
+import { driveLine } from "../src/wake.mjs";
+
+const jsonl = fs.readFileSync(new URL("./fixtures/transcript.jsonl", import.meta.url), "utf8");
+const snap = () => buildSnapshot(jsonl, { repoDir: "/x/repo" });
+const lines = (...rows) => rows.map((r) => JSON.stringify(r)).join("\n");
+const call = (id, name, input) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
+const result = (id, text) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content: text }] } });
+const saying = (text) => lines({ type: "assistant", message: { content: [{ type: "text", text }] } });
+
+test("what the person and the agent said stays, in order", () => {
+  const s = snap();
+  assert.equal(s.version, 1);
+  assert.equal(s.title, "Fix the parser crash");
+  const said = s.entries.filter((e) => e.kind !== "tool").map((e) => [e.kind, e.text]);
+  assert.deepEqual(said, [
+    ["user", "Why does the parser crash on empty input?"],
+    ["assistant", "Let me look at the parser."],
+    ["assistant", "It indexes an empty string. Three ways to fix it."],
+  ]);
+});
+
+test("a visitor's question is theirs, marked as talk, and a turn they drive is theirs unmarked", async () => {
+  const { talkLine, driveLine, driveOf } = await import("../src/wake.mjs");
+  const q = talkLine({ from: "Batman", text: "is it secure?", topic: "the page", host: "Anay" });
+  assert.deepEqual(driveOf(q), { by: "Batman", text: "is it secure?", talk: true });
+  assert.deepEqual(driveOf(driveLine({ from: "Batman", text: "run it", topic: "the page", host: "Anay" })), { by: "Batman", text: "run it" });
+  const s = buildSnapshot(lines({ type: "user", message: { content: q } }), { repoDir: "/x/repo", host: "Anay" });
+  assert.deepEqual(s.entries, [{ kind: "user", text: "is it secure?", at: null, by: "Batman", talk: true }]);
+});
+
+test("a turn a plugin submitted is read without Claude Code's wrapping, and a visitor's as theirs", () => {
+  const wrap = (t) => `The coffeehouse plugin sent a message:\n${t}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
+  const line = 'Utkarsh: add a bullet\n\n(Utkarsh wrote this in "the page", the session Anay shared. Anay sees it.)';
+  const s = buildSnapshot(lines({ type: "user", message: { content: wrap(line) } }, { type: "user", message: { content: "typed by me" } }), { repoDir: "/x/repo", host: "Anay" });
+  assert.deepEqual(s.entries.map((e) => [e.by, e.text]), [["Utkarsh", "add a bullet"], ["Anay", "typed by me"]]);
+});
+
+test("a step keeps what names it, the command it ran and the start of what came back", () => {
+  const s = buildSnapshot(
+    lines(
+      call("a", "Bash", { command: "cat plan.md", description: "Read the plan", timeout: 5000 }),
+      result("a", "the plan itself"),
+      call("b", "Edit", { file_path: "/x/repo/a.js", old_string: "before it", new_string: "after it", replace_all: false }),
+      call("c", "Skill", { skill: "tdd", args: "on the plan" }),
+      call("d", "Agent", { description: "Check it", prompt: "look at the plan" }),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.input), [
+    { description: "Read the plan", command: "cat plan.md" },
+    { file_path: "a.js", old_string: "before it", new_string: "after it" },
+    { skill: "tdd" },
+    { description: "Check it" },
+  ]);
+  assert.equal(s.entries[0].result, "the plan itself");
+  assert.equal(s.entries[1].result, undefined, "no result came for it");
+  const other = buildSnapshot(
+    lines(
+      call("r", "Read", { file_path: "/home/me/.claude/projects/x/memory/notes.md" }),
+      result("r", "a private memory"),
+      call("e", "Edit", { file_path: "/x/repo/a.js", old_string: "a", new_string: "b" }),
+      result("e", "The file /x/repo/a.js has been updated successfully. (file state is current in your context — no need to Read it back)"),
+      call("m", "mcp__gmail__read", { id: "1" }),
+      result("m", "From: someone"),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(other.entries.map((e) => e.result), [undefined, undefined, undefined], "only a command keeps what came back");
+  const long = Array.from({ length: 100 }, (_, i) => `line ${i + 1}`).join("\n");
+  const t = buildSnapshot(lines(call("a", "Bash", { command: "npm test", description: "Run tests" }), result("a", long)), { repoDir: "/x/repo" });
+  const out = t.entries[0].result.split("\n");
+  assert.equal(out.length, 41);
+  assert.equal(out[39], "line 40");
+  assert.equal(out[40], "… +60 lines");
+});
+
+test("output over 4 KB is cut, an image or binary output is left out, and the same output twice is kept once", () => {
+  const wide = cutOutput("x".repeat(5000) + "\nlast");
+  assert.ok(wide.length < 4200);
+  assert.match(wide, /… \+1 lines$/);
+  const s = buildSnapshot(
+    lines(
+      call("a", "Read", { file_path: "/x/repo/logo.png" }),
+      { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content: [{ type: "image", source: { type: "base64", data: "iVBOR" } }] }] } },
+      call("b", "Bash", { command: "cat blob.bin" }),
+      result("b", "ELF\u0000\u0001\u0002\u0000\u0000 binary"),
+      call("c", "Bash", { command: "git status" }),
+      result("c", "nothing to commit"),
+      call("d", "Bash", { command: "git status" }),
+      result("d", "nothing to commit"),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.result), [undefined, undefined, "nothing to commit", undefined]);
+  const failed = buildSnapshot(lines(call("a", "Bash", { command: "false" }), { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", is_error: true, content: "exit 1" }] } }), { repoDir: "/x/repo" });
+  assert.equal(failed.entries[0].error, true);
+});
+
+test("a visitor's prompt is theirs, and the host's own is the host's", () => {
+  const visitor = driveLine({ from: "Utkarsh", text: "run the tests", topic: "the parser", host: "Anay" });
+  const s = buildSnapshot(
+    lines({ type: "user", message: { content: "Utkarsh: this is me typing" } }, { type: "user", message: { content: visitor } }),
+    { repoDir: "/x/repo", host: "Anay" },
+  );
+  assert.deepEqual(s.entries.map((e) => [e.by, e.text]), [["Anay", "Utkarsh: this is me typing"], ["Utkarsh", "run the tests"]]);
+});
+
+test("a background task's notice and an API error are Claude Code's words, and go", () => {
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: "<task-notification>\n<task-id>a</task-id></task-notification>" } },
+      { type: "assistant", isApiErrorMessage: true, message: { content: [{ type: "text", text: "API Error: Connection lost" }] } },
+      { type: "user", message: { content: "carry on" } },
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.text), ["carry on"]);
+  assert.equal(s.removed.context, 2);
+});
+
+test("hidden context goes and is counted: reminders, hooks, skills, the summary of earlier turns", () => {
+  const s = snap();
+  const all = JSON.stringify(s.entries);
+  for (const gone of ["secret plans", "user works on Acme", "3 unread", "# TDD", "continued from a previous", "hook ran"]) assert.ok(!all.includes(gone), gone);
+  assert.equal(s.removed.context, 5, "a step that isn't a command keeps no output, so nothing in one is counted");
+});
+
+test("thinking and side chains aren't shared", () => {
+  const all = JSON.stringify(snap().entries);
+  assert.ok(!all.includes("private reasoning"));
+  assert.ok(!all.includes("side chain"));
+});
+
+test("anything that looks like a secret is replaced and counted, in what was said, a command and its output", () => {
+  const s = buildSnapshot(saying("it is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123"), { repoDir: "/x/repo" });
+  assert.equal(s.entries[0].text, "it is [removed]");
+  assert.equal(s.removed.secrets, 1);
+  const t = buildSnapshot(
+    lines(call("a", "Bash", { command: "curl -H 'Authorization: Bearer abcdefghijklmnop0123456789'" }), result("a", "OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz012345")),
+    { repoDir: "/x/repo" },
+  );
+  assert.ok(!JSON.stringify(t).includes("abcdefghijklmnop0123456789"));
+  assert.ok(!JSON.stringify(t).includes("sk-abcdefghijklmnopqrstuvwxyz012345"));
+  assert.equal(t.removed.secrets, 2);
+});
+
+test("a file read from outside the repo is flagged, not dropped", () => {
+  const s = snap();
+  assert.deepEqual(
+    s.outside.map((o) => o.path),
+    ["/etc/hosts"],
+  );
+  assert.equal(s.entries[s.outside[0].index].input.file_path, "/etc/hosts");
+});
+
+test("dropEntries takes out the steps named, and their flags", () => {
+  const s = snap();
+  const d = dropEntries(s, s.outside.map((o) => o.index));
+  assert.equal(d.entries.length, s.entries.length - 1);
+  assert.deepEqual(d.outside, []);
+  assert.ok(!JSON.stringify(d.entries).includes("/etc/hosts"));
+});
+
+test("a broken line is skipped, and an empty transcript is an empty snapshot", () => {
+  assert.doesNotThrow(snap);
+  assert.deepEqual(buildSnapshot("", { repoDir: "/x/repo" }).entries, []);
+});
+
+test("a secret in what names a step is removed from it", () => {
+  const s = buildSnapshot(lines(call("q", "Bash", { command: "x", description: 'echo API_TOKEN=abcd1234efgh"done' })), { repoDir: "/x/repo" });
+  assert.deepEqual(s.entries[0].input, { description: 'echo [removed]"done', command: "x" });
+  assert.equal(s.removed.secrets, 1);
+});
+
+test("a private key is removed whole, body and end line too", () => {
+  const pem = "before\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ\nAAAAAAAAAAEAAAAzAAAAC3NzaC1lZDI1NTE5\n-----END OPENSSH PRIVATE KEY-----\nafter";
+  const s = buildSnapshot(saying(pem), { repoDir: "/x/repo" });
+  assert.equal(s.entries[0].text, "before\n[removed]\nafter");
+  assert.equal(s.removed.secrets, 1);
+  const cut = buildSnapshot(saying("-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA1234567890abcdef"), { repoDir: "/x/repo" });
+  assert.equal(cut.entries[0].text, "[removed]", "a key cut short is removed to the end");
+});
+
+test("common key shapes in files and headers are removed", () => {
+  for (const [text, kept] of [
+    ['{"api_key": "abcd1234efgh5678ijkl"}', '{"api_key": "[removed]"}'],
+    ["Authorization: Bearer abcdefghijklmnop1234567890", "Authorization: Bearer [removed]"],
+    ["//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz0123", "//registry.npmjs.org/:_authToken=[removed]"],
+    ["db_password=hunter2hunter2", "db_password=[removed]"],
+    ["aws_secret_access_key = wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY", "aws_secret_access_key = [removed]"],
+    ["token hf_abcdefghijklmnopqrstuvwxyz0123", "token [removed]"],
+  ]) {
+    const s = buildSnapshot(saying(text), { repoDir: "/x/repo" });
+    assert.equal(s.entries[0].text, kept, text);
+  }
+});
+
+test("ordinary text that mentions keys and tokens is kept", () => {
+  const text = "The token count is 42. Set the password in the settings page. key = value";
+  assert.equal(buildSnapshot(saying(text), { repoDir: "/x/repo" }).entries[0].text, text);
+});
+
+// A shared page shows the session's work, never the person's coffeehouses:
+// their other rooms, teammates' messages, invites.
+
+test("Coffeehouse's own steps aren't shared: what the room said, and the person's rooms, stay with them", () => {
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: "fix the parser" } },
+      call("a", "mcp__plugin_coffeehouse_coffeehouse__inbox", { house: "team" }),
+      result("a", "#12 TELL from Prats: the launch slips to Friday"),
+      call("b", "mcp__coffeehouse__history", {}),
+      result("b", "#13 ASK from Shrish: can you look at billing?"),
+      call("c", "ToolSearch", { query: "select:mcp__plugin_coffeehouse_coffeehouse__send" }),
+      result("c", "loaded"),
+      call("d", "Bash", { command: "cat ~/.coffeehouse/houses/team/room.json" }),
+      result("d", '{"room":"abc","token":"t"}'),
+      call("e", "Read", { file_path: "/x/repo/src/parse.js" }),
+      result("e", "function parse() {}"),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(
+    s.entries.map((e) => e.tool ?? e.kind),
+    ["user", "Read"],
+  );
+  assert.equal(s.removed.coffeehouse, 4);
+  assert.doesNotMatch(JSON.stringify(s), /Prats|Shrish|billing|launch|room\.json/);
+});
+
+test("an invite or a join code anywhere in the session is removed", () => {
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: "join with npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F or https://coffeehouse.trailhq.com/join#up1.eyJ1IjoiaHR0cHM6Ly9yZWxheS5leGFtcGxlIn0abcdefghijkl" } },
+      { type: "assistant", message: { content: [{ type: "text", text: "The page: https://coffeehouse.trailhq.com/s#relay.example/ABCD-EFGH-JKMN-PQRS" }] } },
+    ),
+    { repoDir: "/x/repo" },
+  );
+  const text = s.entries.map((e) => e.text).join("\n");
+  assert.doesNotMatch(text, /K7QM|up1\.|ABCD-EFGH/);
+  assert.match(text, /join \[removed\]/);
+});
+
+test("a shell command that reads a file outside the repo is flagged like a Read, and drops with it", () => {
+  const s = buildSnapshot(
+    lines(
+      call("a", "Bash", { command: "cat /etc/hosts | head" }),
+      result("a", "127.0.0.1 localhost"),
+      call("b", "Bash", { command: "cat ~/notes/private.md" }),
+      result("b", "my notes"),
+      call("c", "Bash", { command: "cat /x/repo/src/parse.js && ls src", description: "Read the parser" }),
+      result("c", "ok"),
+    ),
+    { repoDir: "/x/repo", home: "/home/me" },
+  );
+  assert.deepEqual(
+    s.outside.map((o) => [o.index, o.path]),
+    [
+      [0, "/etc/hosts"],
+      [1, "~/notes/private.md"],
+    ],
+  );
+  assert.deepEqual(dropEntries(s, s.outside.map((o) => o.index)).entries.map((e) => e.input.description), ["Read the parser"]);
+});
+
+test("paths name the repo's files from its top and the home folder as ~, so the page doesn't show who or where", () => {
+  const s = buildSnapshot(
+    lines(
+      call("a", "Read", { file_path: "/home/me/code/repo/src/parse.js" }),
+      { type: "assistant", message: { content: [{ type: "text", text: "Fixed /home/me/code/repo/src/parse.js:3 (see /home/me/.npmrc)." }] } },
+    ),
+    { repoDir: "/home/me/code/repo", home: "/home/me" },
+  );
+  assert.equal(s.entries[0].input.file_path, "src/parse.js");
+  assert.equal(s.entries[1].text, "Fixed src/parse.js:3 (see ~/.npmrc).");
+  assert.doesNotMatch(JSON.stringify(s), /\/home\/me/);
+});
+
+test("Coffeehouse's wake prompts aren't shown as if the person typed them", async () => {
+  const { WAKE_MARK } = await import("../src/wake.mjs");
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: `The coffeehouse plugin sent a message: 1 message ${WAKE_MARK}.` } },
+      { type: "user", message: { content: `A review request ${WAKE_MARK}: review it.` } },
+      { type: "user", message: { content: "what's next?" } },
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.text), ["what's next?"]);
+  assert.equal(s.removed.context, 2);
+});
+
+test("a turn Coffeehouse started to answer a visitor is left out whole: its answer is in the room already", async () => {
+  const { WAKE_MARK } = await import("../src/wake.mjs");
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: "write notes" } },
+      { type: "assistant", message: { content: [{ type: "text", text: "Wrote them." }] } },
+      { type: "user", message: { content: `A question from "Utkarsh" ${WAKE_MARK}. Coffeehouse started this turn.` } },
+      call("a", "Bash", { command: "cat notes.md" }),
+      result("a", "notes"),
+      { type: "assistant", message: { content: [{ type: "text", text: "Sent to Utkarsh (#4): I can't change notes.md." }] } },
+      { type: "user", message: { content: "and now?" } },
+      { type: "assistant", message: { content: [{ type: "text", text: "Done." }] } },
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.text ?? e.tool), ["write notes", "Wrote them.", "and now?", "Done."]);
+});
+
+test("code that names a token is kept; only a literal value is removed", () => {
+  for (const [text, kept] of [
+    ["const token = getToken()", "const token = getToken()"],
+    ["password = user.password", "password = user.password"],
+  ]) {
+    assert.equal(buildSnapshot(saying(text), { repoDir: "/x/repo" }).entries[0].text, kept, text);
+  }
+  assert.doesNotMatch(buildSnapshot(saying('const token = "abcd1234efgh5678"'), { repoDir: "/x/repo" }).entries[0].text, /abcd1234/);
+});
+
+test("the first entries carry what was removed up to them, so the page counts what the preview counted", () => {
+  const s = buildSnapshot(
+    lines(
+      { type: "user", message: { content: "one" } },
+      { type: "attachment" },
+      { type: "user", message: { content: "two" } },
+      { type: "attachment" },
+      { type: "attachment" },
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.equal(s.removed.context, 3);
+  const first = firstEntries(s, 1);
+  assert.equal(first.removed.context, 1);
+  assert.deepEqual(Object.keys(first).sort(), ["entries", "outside", "removed", "title", "version"]);
+});
+
+// ---- What the session published (artifact-publish.mjs) ----
+
+const PUB = "mcp__claude-artifacts__publish_files";
+const published = (id, key, version, title) => result(id, JSON.stringify({ slug: `slug-${key}`, title, url: `https://claude.ai/artifact/${key}`, version }));
+const pub = (id, as = "index.html") => call(id, PUB, { title: `Page ${id}`, files: [{ as, path: `/x/repo/${id}.html` }] });
+
+test("a publish's step says which artifact it was, the same on every read", () => {
+  const rows = [pub("a"), published("a", "KEYone", "1-a", "One"), pub("b"), published("b", "KEYtwo", "1-b", "Two"), pub("c"), published("c", "KEYone", "2-a", "One")];
+  const s = buildSnapshot(lines(...rows), { repoDir: "/x/repo" });
+  assert.deepEqual(s.entries.map((e) => e.artifact), [
+    { id: "a1", v: 1, title: "Page a" },
+    { id: "a2", v: 1, title: "Page b" },
+    { id: "a1", v: 2, title: "Page c" },
+  ]);
+  const longer = buildSnapshot(lines(...rows, pub("d"), published("d", "KEYthree", "1-c")), { repoDir: "/x/repo" });
+  assert.deepEqual(longer.entries.slice(0, 3), s.entries);
+  assert.equal(longer.entries[3].artifact.id, "a3");
+  assert.deepEqual(s.publishes.map((p) => [p.id, p.v, p.entry, p.version, p.call.files[0].path]), [["a1", 1, 0, "1-a", "/x/repo/a.html"], ["a2", 1, 1, "1-b", "/x/repo/b.html"], ["a1", 2, 2, "2-a", "/x/repo/c.html"]]);
+});
+
+test("nothing on the page names the claude.ai artifact", () => {
+  const s = buildSnapshot(lines(pub("a"), published("a", "KEYone", "1-a", "One")), { repoDir: "/x/repo" });
+  assert.ok(!/KEYone|slug-|claude\.ai|1-a/.test(JSON.stringify(s)), JSON.stringify(s));
+});
+
+test("a failed publish and a subagent's have no artifact, and take no number", () => {
+  const s = buildSnapshot(
+    lines(
+      pub("a"),
+      result("a", "The files could not be attached. publish_files was not called. Try again."),
+      { ...pub("s"), isSidechain: true },
+      { ...published("s", "KEYsub", "1-s"), isSidechain: true },
+      pub("b"),
+      published("b", "KEYtwo", "1-b"),
+    ),
+    { repoDir: "/x/repo" },
+  );
+  assert.deepEqual(s.entries.map((e) => e.artifact?.id), [undefined, "a1"]);
+});
+
+test("one published in a turn Coffeehouse woke isn't on the page", async () => {
+  const { WAKE_MARK } = await import("../src/wake.mjs");
+  const s = buildSnapshot(lines({ type: "user", message: { content: `${WAKE_MARK} go` } }, pub("a"), published("a", "KEYone", "1-a")), { repoDir: "/x/repo" });
+  assert.deepEqual(s.entries, []);
+  assert.deepEqual(s.publishes.map((p) => [p.id, p.entry]), [["a1", null]]);
+});
+
+test("a title is cleaned as the page's text is, and never missing", () => {
+  const named = (title, answered) => buildSnapshot(lines(call("a", PUB, { ...(title && { title }), files: [{ as: "shots/one.png", path: "/x/repo/one.png" }] }), published("a", "KEYone", "1", answered)), { repoDir: "/x/repo" }).entries[0].artifact.title;
+  assert.equal(named("Join K7QM-4XPA-9RTW-HD3F"), "Join [removed]");
+  assert.equal(named(null, "From the answer"), "From the answer");
+  assert.equal(named(null, undefined), "one.png");
+  assert.equal(named("x".repeat(300)).length, 120);
+  const page = buildSnapshot(lines(call("a", "mcp__x__publish_version", { content: "<!DOCTYPE html><title>The &amp; page</title>" }), published("a", "K", "1")), {});
+  assert.equal(page.entries[0].artifact.title, "The & page");
+});
+
+test("the turn that asked to share is left out, unless it also did work", () => {
+  const user = (text) => ({ type: "user", message: { content: [{ type: "text", text }] } });
+  const said = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
+  const share = call("s", "mcp__plugin_coffeehouse_coffeehouse__share_session", { topic: "t" });
+  const asked = buildSnapshot(lines(user("fix it"), said("fixed"), end, user("share this session"), said("Sharing it."), share), { repoDir: "/x/repo" });
+  assert.equal(beforeShareTurn(asked), 2);
+  assert.deepEqual(firstEntries(asked, beforeShareTurn(asked)).entries.map((e) => e.text), ["fix it", "fixed"]);
+  const worked = buildSnapshot(lines(user("fix it"), said("fixed"), end, user("run the tests, then share"), call("a", "Bash", { command: "npm test" }), result("a", "ok"), share), { repoDir: "/x/repo" });
+  assert.equal(beforeShareTurn(worked), worked.entries.length);
+  // After a preview: counted to what it showed (3 entries at its call).
+  const previewed = buildSnapshot(lines(user("fix it"), said("fixed"), end, user("share, show me first"), share, said("Here it is."), end, user("yes"), share), { repoDir: "/x/repo" });
+  assert.equal(beforeShareTurn(previewed, 3), 2);
+  // Asked by a command, which isn't on the page: nothing more goes.
+  assert.equal(beforeShareTurn(previewed, 4), 4);
+});
