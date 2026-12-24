@@ -215,6 +215,17 @@ test('what was answered or is waiting to go is off the list, and opens nothing e
   expect(none.empty?.title).toBe('Nothing is waiting on you.')
 })
 
+test('an empty Decisions says how your agents and teammates are only where there are some, and otherwise what shows up there', () => {
+  const nothing = { ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] }
+  const line = (status: object, over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(status as Status, over)), recorder().act).empty?.line
+  const first = 'What your agents and teammates need from you shows up here.'
+  const alone = { ...nothing, members: [{ name: 'Shrish', me: true, state: 'active' }] }
+  expect(line(alone)).toBe(first)
+  expect(line(alone, { sessions: { local_1: 'working' } })).toBe(first)
+  expect(line(nothing)).toBe(first)
+  expect(line(nothing, { sessions: { local_1: 'working' } })).toBe('Your agents are all working, and no teammate is blocked.')
+})
+
 test('Always allow is not offered where everyone is answered already, or in another room', () => {
   const act = recorder().act
   const auto = decisionsModel(contextOf(data({ ...STATUS, autoAnswer: true } as unknown as Status, { decFocus: PRATS })), act).focused!
