@@ -348,7 +348,7 @@ test("a message goes to the session as it is, and its answer comes back once", a
 test("with no answer in time, it says the reply will show later", async () => {
   await visiting(null, async (call, { r }) => {
     const said = await call("message_session", { message: "Which fix?" });
-    assert.equal(said.text, "Sent. Anay sees it in their session, and their reply will show here.");
+    assert.equal(said.text, "Sent. Anay's session hasn't answered yet; the reply will show here when it does.");
     assert.equal(r.seen.sent.length, 1);
   });
 });
@@ -366,7 +366,7 @@ test("a session that is closed, or passes the question on, is said at once", asy
 
 test("an answer to someone else isn't taken for this one", async () => {
   await visiting(() => [{ kind: "answer", reply_to: 99, to: ["Bea"], body: "for Bea" }], async (call) => {
-    assert.match((await call("message_session", { message: "Which fix?" })).text, /their reply will show here/);
+    assert.match((await call("message_session", { message: "Which fix?" })).text, /the reply will show here/);
   });
 });
 
@@ -413,7 +413,7 @@ test("an answer that came too late for one message is shown with the next one's"
   let first;
   const answer = (m, seq) => (first ? [{ kind: "answer", reply_to: first, body: "Late one." }, { kind: "answer", reply_to: seq, body: "Second one." }] : ((first = seq), []));
   await visiting(answer, async (call) => {
-    assert.match((await call("message_session", { message: "one?" })).text, /their reply will show here/);
+    assert.match((await call("message_session", { message: "one?" })).text, /the reply will show here/);
     assert.match((await call("message_session", { message: "two?" })).text, /Late one\.[\s\S]*Second one\./);
   });
 });

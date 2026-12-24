@@ -305,8 +305,8 @@ test("what a visitor writes is never among what waits on the person: it shows in
   const cc = claudeCode();
   const share = cc.share(TEAM);
   await cc.start();
-  share.says("when does it ship?");
-  share.says("what is left to do?", "Anay", { owner: true });
+  share.leaves("when does it ship?");
+  share.leaves("what is left to do?", "Anay", { owner: true });
   await cc.tick();
   assert.deepEqual(await cc.inbox(), []);
   assert.deepEqual(cc.logs.filter((l) => l.startsWith("│")), ["│ when does it ship?", "│ what is left to do?"]);

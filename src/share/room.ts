@@ -5,11 +5,11 @@
  *   room.json       the seat: its address, its secrets and the person's name in it
  *   messages.jsonl  what was said there, once each
  *   todos.jsonl     every change to its shared todos (todos.ts), once each
- *   state.json      how far it was read, which process listens, and who has
- *                   been there
+ *   state.json      how far it was read, which messages a turn was started
+ *                   for, which process listens, and who has been there
  *
- * Each session's MCP server may write here, so every change is made under a
- * lock.
+ * The MCP server writes what arrives; the session's hooks claim messages. So
+ * every change is made under a lock.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -48,8 +48,14 @@ export interface Message {
   owner?: true;
 }
 
+/** A message a turn was started for: how many times, and when last (0: given back). */
+interface Claim {
+  n: number;
+  at: number;
+}
 interface State {
   lastSeq: number;
+  claims: Record<string, Claim>;
   listener?: { pid: number; at: number };
   /** Everyone who has been there but whoever shared it. */
   people?: string[];
@@ -63,7 +69,7 @@ export type Room = ReturnType<typeof openRoom>;
 
 export function openRoom(folder: string) {
   const at = (name: string) => path.join(folder, name);
-  const state = (): State => ({ lastSeq: 0, ...readJsonSafe<Partial<State>>(at('state.json')) });
+  const state = (): State => ({ lastSeq: 0, claims: {}, ...readJsonSafe<Partial<State>>(at('state.json')) });
   /** `fn` changes the state it is given; false leaves it as it was. */
   const change = (fn: (s: State) => boolean): boolean =>
     locked(at('state.json'), () => {
@@ -123,6 +129,18 @@ export function openRoom(folder: string) {
       const answered = new Set(all.filter((m) => m.from === host && !m.owner && m.kind === 'answer').map((m) => m.replyTo));
       return all.filter((m) => m.kind === 'ask' && (m.from !== host || m.owner === true) && !answered.has(m.seq));
     },
+
+    /** Takes a message for one turn: true for the one that got it. */
+    claim: (seq: number, now = Date.now()): boolean =>
+      change((s) => {
+        const was = s.claims[seq];
+        if (was && was.at !== 0) return false;
+        s.claims[seq] = { n: (was?.n ?? 0) + 1, at: now };
+        return true;
+      }),
+    claimOf: (seq: number): Claim | null => state().claims[seq] ?? null,
+    /** Gives it back, for another turn. How many it had is kept. */
+    release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
 
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. */
     listen(pid: number, now = Date.now()): boolean {

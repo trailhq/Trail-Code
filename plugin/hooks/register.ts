@@ -34,10 +34,10 @@ import {
 } from './visitor'
 import { whoFrom } from '../rooms/server/src/shared-todos.mjs'
 
-// Trail's plugin: it tells the person when a visitor writes to a session they
-// share, sends the replies they say yes to, and holds any turn that carries a
-// visitor's words to talking. No visitor's message starts a turn: it would run
-// on the person's own Claude account, which is theirs alone to use. What is
+// Trail's plugin: what a visitor writes to a session the person shares starts a
+// turn there, once it is idle, which is held to talking: no tool runs in it.
+// That turn is on the person's own Claude account. What no turn answered is
+// shown to the person, whose replies go out once they say yes to them. What is
 // shared and who wrote, the share engine knows (src/share, built into
 // server/hook.mjs); this module asks it.
 
@@ -66,6 +66,10 @@ type State = {
   agents: Map<string, 'person' | 'visitor'>
   /** The last visitor's prompt another plugin submitted, and holds itself. */
   elsewhere: string | null
+  /** A turn runs in the main conversation. */
+  busy: boolean
+  /** A visitor's prompt was submitted, whose turn hasn't started. */
+  pendingAt: number
   polling: boolean
   said: Set<string>
   shares: Look['shares']
@@ -88,6 +92,8 @@ const fresh = (): State => ({
   attended: false,
   agents: new Map(),
   elsewhere: null,
+  busy: false,
+  pendingAt: 0,
   polling: false,
   said: new Set(),
   shares: [],
@@ -422,6 +428,33 @@ async function poll($: EngineInterface): Promise<void> {
   s.shares = now.shares
   await show($, now)
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
+  const due = now.shares.find(x => x.next)
+  if (due) await wake($, id, due.room)
+}
+
+// ---- A visitor's message, as a turn ----
+
+const PENDING_MS = 60_000
+const idle = () => s.attended && !s.busy && Date.now() - s.pendingAt >= PENDING_MS
+const boxEmpty = async ($: EngineInterface) => (await $.prompt.read()).text.trim() === ''
+
+// Its words are the turn's prompt, and what Claude says goes back to them
+// (src/share/stream.ts). Only while nothing runs and nothing is being typed.
+// Whose turn it is, is told by the line its prompt ends with (visitorOf), and no
+// tool runs in it.
+async function wake($: EngineInterface, id: string, room: string): Promise<void> {
+  if (!idle() || !(await boxEmpty($))) return
+  const claimed = await engine<{ seq: number; prompt: string } | null>($, 'claimNext', [{ session: id, room }])
+  if (!claimed) return
+  const back = () => engine($, 'giveBack', [{ session: id, room, seq: claimed.seq }]).catch(() => undefined)
+  // The person may have begun to type, or sent something, meanwhile.
+  if (!idle() || !(await boxEmpty($)) || (await session($)) !== id) return void (await back())
+  s.pendingAt = Date.now()
+  const sent = await $.prompt.submit({ text: claimed.prompt }).catch(err => ({ drop: String(err) }))
+  if (sent.drop === undefined) return
+  s.pendingAt = 0
+  await back()
+  $.ui.toast(`Trail couldn't start a turn for your shared session: ${sent.drop}`, { timeoutMs: 8_000 })
 }
 
 // Someone is there to see what the plugin shows and asks.
@@ -500,6 +533,7 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
+      Object.assign(s, { busy: true, pendingAt: 0 })
       s.previewed = false
       turnBegan()
       // Typed while the turn before ran, it was told of then, and that turn's
@@ -521,7 +555,11 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId !== undefined) return next(e)
     const theirs = s.visitor !== null || !s.known
+    s.busy = false
     turnOver(shell, e)
+    // Their words are what Claude read last: a turn nobody typed (a task that
+    // finished, a schedule) runs no tool until the person has typed again.
+    if (s.visitor !== null) s.heard = true
     s.typed = false
     s.known = true
     s.visitor = null

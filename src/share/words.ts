@@ -1,6 +1,7 @@
 /** What the share tools tell the agent to tell its person: what goes out before a yes, and what went out after it. */
 import type { Chosen } from './records.js';
 import type { Snapshot } from './snapshot.js';
+import { ANSWERS_AN_HOUR } from './visitors.js';
 
 export const firstMessage = ({ name, topic }: { name: string; topic: string }): string => `${name} invited you to collaborate on ${topic}.`;
 
@@ -35,7 +36,7 @@ export function sharedText({ snapshot, link, name, hours, who = {} }: { snapshot
     `The page shows ${said}${left.length ? `; left out: ${left.join(', ')}` : ''}. From here, what this session does goes to the page live, the artifacts it publishes included.`,
     published.length && `It also shows the artifacts this session published, as they were published, email addresses and paths in them included: ${published.join(', ')}.`,
     files.length && `It has steps on files from outside this repo (their names, not what they hold): ${files.join(', ')}. If that's more than the user meant, /trail:close-share takes it down.`,
-    `${whoOpens(who)} can read the page${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. A message they send from there runs nothing here: it shows in this chat, and the user replies by saying so ("tell Bea …").`,
+    `${whoOpens(who)} can read the page${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. A message they send starts a turn in this session, on the user's Claude plan, once it is idle: it answers them in words, from all this session knows and not only what the page shows, and runs no tool, ${ANSWERS_AN_HOUR} times an hour at most.`,
     who.audience === 'private' && 'Trail tells nobody: the user sends them the link. The user can add or remove people while it is open, by saying so.',
     `It closes by itself in ${plural(hours, 'hour')}. Close it any time with /trail:close-share.`,
     'Give the user the link exactly as it is, in a code block: what follows # is what opens it.',
@@ -52,7 +53,7 @@ export function previewText({ snapshot, name, topic, hours, page, who = {} }: { 
     published.length && `- The artifacts it published: ${published.join(', ')}.`,
     left.length && `- Left out: ${left.join('; ')}.`,
     files.length && `- Files used from outside this repo: ${files.join(', ')}. The page says the steps on them were taken, not what the files hold, but anything Claude wrote about them stays. To leave those steps out, call again with drop_outside: true.`,
-    `- ${whoOpens(who)} can read it${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. Nothing they write runs here: it waits for the user, and a reply goes out only once they say yes to its exact words.`,
+    `- ${whoOpens(who)} can read it${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. What they write to this session is answered by it in words, by itself, on the user's Claude plan, ${ANSWERS_AN_HOUR} times an hour at most. It answers from all it knows, not only what the page shows; keys and addresses are taken out. No tool runs for them: they can't change anything here.`,
     `- While it is open, everything this session does goes to the page, live, the user's own turns included: what is said, each step, and commands with the start of their output, with the same cleaning.`,
     `- The artifacts it publishes show on the page as they are, email addresses and paths in them included, until the share closes. One whose text looks like it holds a key isn't shown, and the user is told; pictures and videos can't be checked.`,
     `- Visitors see each other's messages.`,

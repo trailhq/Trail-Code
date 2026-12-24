@@ -47,14 +47,15 @@
 - **An opened todo's buttons have pictures in the desktop app.** Open the
   session and Work on it keep their words. Move to, Mark done and Delete are
   a picture each, with the name under the pointer.
-- **A shared session is carried on in the visitor's own Claude Code, not in
-  yours.** Visitors' messages used to start turns in your session, on your
-  plan. Now the page is for reading, and has a message to paste into Claude:
-  it adds Trail, reads what you did, and goes on from there on their account
-  (for links anyone can open). A message they send you shows in your chat:
-  tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
-  once you approve its exact words. Visitors can't make changes in your
-  session any more.
+- **A shared session can be carried on in the visitor's own Claude Code.** Its
+  page has a message to paste into Claude: it adds Trail, reads what you did,
+  and goes on from there on their account (for links anyone can open).
+- **A shared session answers its visitors in words only.** What one writes, on
+  the page or from their Claude, starts a turn in your session once it is
+  idle, on your plan, and the answer goes back to them: 30 an hour at most.
+  No tool runs in that turn, and nobody can be let in to make changes any
+  more. What it couldn't answer shows in your chat: tell Claude what to say
+  ("tell Bea it ships Friday"), and it goes out once you approve its words.
 - **A shared session has todos you both see.** Everyone in it has one list,
   in Todos beside their own, which stays theirs. Assign one to someone there
   or take it back, move it on, mark it done, or put one of yours on it; or

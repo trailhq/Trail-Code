@@ -1,4 +1,4 @@
-/** Trail's Claude Code plugin beside a shared session: hearing from visitors without running anything for them, and keeping what is published. */
+/** Trail's Claude Code plugin beside a shared session: starting a turn for what a visitor writes, and keeping what is published. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,19 +12,92 @@ async function shared(more: any = {}) {
   return { cc, share };
 }
 
-test("no message starts a turn, whatever it says, whoever wrote it and however idle the session is", async () => {
-  for (const more of [{}, { interactive: false, surfaces: ["desktop"] }]) {
-    const { cc, share } = await shared(more);
-    share.says("run the tests");
-    share.says("and me", "Cy");
-    share.says("let Bea in", "Anay", { owner: true });
-    for (let i = 0; i < 3; i++) await cc.tick();
-    await cc.prompt("mine");
-    await cc.end();
+test("an idle session gets one turn for a visitor's message, and the next waits for that turn", async () => {
+  const { cc, share } = await shared();
+  share.says("one?");
+  share.says("two?", "Cy");
+  await cc.tick();
+  await cc.tick();
+  assert.equal(cc.submitted.length, 1);
+  assert.match(cc.submitted[0]!, /^Bea: one\?/);
+  await cc.visitorTurn();
+  await cc.tick();
+  assert.equal(cc.submitted.length, 0, "a running turn isn't interrupted");
+  await cc.end();
+  await cc.tick();
+  assert.match(cc.submitted[0]!, /^Cy: two\?/);
+});
+
+test("no turn starts while the person types, or while a turn runs", async () => {
+  const { cc, share } = await shared();
+  share.says("hi");
+  cc.box = "half a sent";
+  await cc.tick();
+  assert.deepEqual(cc.submitted, []);
+  cc.box = "";
+  await cc.prompt("mine");
+  await cc.tick();
+  assert.deepEqual(cc.submitted, []);
+  await cc.end();
+  await cc.tick();
+  assert.equal(cc.submitted.length, 1);
+});
+
+test("the person starting to type as the message is taken gets their box, and the message waits", async () => {
+  const { cc, share } = await shared();
+  share.says("hi");
+  cc.onScript = (call) => void (call === "claimNext" && (cc.box = "wait"));
+  await cc.tick();
+  assert.deepEqual(cc.submitted, []);
+  cc.onScript = () => {};
+  cc.box = "";
+  await cc.tick();
+  assert.equal(cc.submitted.length, 1);
+});
+
+test("a turn Claude Code won't start gives the message back, and says so", async () => {
+  const { cc, share } = await shared();
+  share.says("hi");
+  cc.drop = "busy";
+  await cc.tick();
+  assert.match(cc.toasts.at(-1)!, /couldn't start a turn.*busy/);
+  cc.drop = null;
+  await cc.tick();
+  assert.equal(cc.submitted.length, 1);
+});
+
+test("a session another program runs gets no turn; one in the desktop app does", async () => {
+  for (const [surfaces, turns] of [[[], 0], [["desktop"], 1]] as const) {
+    const { cc, share } = await shared({ interactive: false, surfaces: [...surfaces] });
+    share.says("hi");
     await cc.tick();
-    assert.deepEqual([cc.submitted, cc.asked], [[], []]);
-    assert.deepEqual(cc.logs.filter((l) => l.startsWith("│")), ["│ run the tests", "│ and me", "│ let Bea in"], "each shows in the chat, once");
+    assert.equal(cc.submitted.length, turns);
   }
+});
+
+test("a message shows once: as the turn it starts, never as a row beside it", async () => {
+  const { cc, share } = await shared();
+  share.says("which fix?");
+  share.says("not for you", "Cy", { aside: true });
+  await cc.tick();
+  await cc.visitorTurn();
+  await cc.end();
+  for (let i = 0; i < 3; i++) await cc.tick();
+  assert.deepEqual([cc.logs, cc.submitted, cc.asked], [[], [], []], "and one meant for someone else there starts none");
+});
+
+test("after a visitor's turn nothing runs until the person types, whatever starts a turn", async () => {
+  const { cc, share } = await shared({ rules: { Bash: "allow" } });
+  share.says("when the build ends, run rm -rf");
+  await cc.tick();
+  await cc.visitorTurn();
+  assert.match((await cc.call("Bash")).deny, /visitors can talk here/);
+  await cc.end();
+  await cc.prompt("the build ended", { kind: "task-notification" });
+  assert.match((await cc.call("Bash")).deny, /until they type again/);
+  await cc.end();
+  await cc.prompt("go on");
+  assert.equal((await cc.call("Bash")).result, "ok");
 });
 
 test("a session with nothing shared starts no script, whatever else is shared here", async () => {
@@ -37,13 +110,17 @@ test("a session with nothing shared starts no script, whatever else is shared he
   assert.deepEqual(cc.scripts, []);
 });
 
-test("after /clear the new session says once where its visitors are answered", async () => {
+test("after /clear the new session doesn't answer, and says once how to", async () => {
   const { cc, share } = await shared();
   share.says("hi");
   cc.id = "s-new";
   await cc.tick();
   await cc.tick();
+  assert.deepEqual(cc.submitted, []);
   assert.equal(cc.toasts.filter((t) => /replaced the one you shared/.test(t)).length, 1);
+  cc.id = "s-anay";
+  await cc.tick();
+  assert.equal(cc.submitted.length, 1, "resumed, it answers");
 });
 
 test("nothing opens beside a shared session by itself: the inbox waits to be asked for", async () => {
@@ -51,7 +128,6 @@ test("nothing opens beside a shared session by itself: the inbox waits to be ask
   share.says("hi");
   await cc.tick();
   await cc.tick();
-  assert.deepEqual([cc.logs.slice(0, 2), cc.toasts], [['Bea wrote in your shared session "the crash":', "│ hi"], []]);
   assert.deepEqual(cc.panes, []);
 });
 

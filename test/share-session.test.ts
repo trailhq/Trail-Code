@@ -165,7 +165,7 @@ test("a server that can't start fails the test that waits for it", async () => {
 
 const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
 
-test("a session is shared, watched, written to, answered by its person, and closed", async () => {
+test("a session is shared, watched, asked, answered by itself and by its person, and closed", async () => {
   const c = computer();
   const server = await c.serve();
   try {
@@ -210,19 +210,31 @@ test("a session is shared, watched, written to, answered by its person, and clos
     assert.doesNotMatch(JSON.stringify(page), /swordfish|share this|sk-ant|secret plans/);
     assert.equal((await until("the first message", () => bea.got[0])).body, "Anay invited you to collaborate on the parser crash on empty input.");
 
-    // What they write waits for the person who shared, whose reply is the words they gave.
+    // What they ask is for the session that shared it, and is answered in its words.
     const look = (session = "s1") => c.plugin.look({ session, pid: process.pid });
     assert.deepEqual(look("another").shares, []);
     const q = await bea.say("Which of the three would you pick?");
-    await until("the question", () => look().shares[0]!.waiting.length);
-    const [message] = c.plugin.messages({ session: "s1" });
-    assert.deepEqual([message!.seq, message!.from, message!.text], [q, "Bea", "Which of the three would you pick?"]);
-    assert.deepEqual(c.plugin.messages({ session: "another" }), []);
-    assert.match(c.plugin.reply({ session: "another", room: message!.room, seq: q, text: "x" })!, /over/, "only the session it was shared from answers");
-    assert.equal(c.plugin.reply({ session: "s1", room: message!.room, seq: q, text: "The guard clause." }), null);
+    await until("the question", () => look().shares[0]!.next);
+    const { room } = look().shares[0]!;
+    assert.equal(c.plugin.claimNext({ session: "another", room }), null, "only the session it was shared from answers");
+    const claim = c.plugin.claimNext({ session: "s1", room })!;
+    assert.deepEqual([claim.seq, claim.from, look().shares[0]!.next], [q, "Bea", false], "one turn a question");
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt })!.from, "Bea");
+    assert.match((await server.call("close_share")).text, /visitor/, "no share tool runs in a visitor's turn");
+    c.add(c.says("user", claim.prompt), c.says("assistant", "A guard clause. Mail me@private.example."), c.end);
+    c.plugin.turnEnded("s1");
     const answer = await until("the answer", () => bea.got.find((m) => m.kind === "answer"));
-    assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "The guard clause.", "Anay"]);
-    assert.deepEqual(look().shares[0]!.waiting, []);
+    assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "A guard clause. Mail [removed].", "Anay"]);
+
+    // Or by the person themself, in the words they gave.
+    const q2 = await bea.say("And when?");
+    await until("the second question", () => c.plugin.messages({ session: "s1" })[0]);
+    assert.deepEqual(c.plugin.messages({ session: "s1" }).map((m) => [m.seq, m.from, m.text]), [[q2, "Bea", "And when?"]]);
+    assert.deepEqual(c.plugin.messages({ session: "another" }), []);
+    assert.match(c.plugin.reply({ session: "another", room, seq: q2, text: "x" })!, /over/);
+    assert.equal(c.plugin.reply({ session: "s1", room, seq: q2, text: "On Friday." }), null);
+    assert.equal((await until("the person's reply", () => bea.got.find((m) => m.reply_to === q2))).body, "On Friday.");
+    assert.equal(look().shares[0]!.next, false, "which leaves nothing for a turn");
 
     // The person's own turns are watched as they happen.
     c.add(c.says("user", "Run the tests."), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);

@@ -70,6 +70,8 @@ export interface Built extends Snapshot {
    * still going, with no step yet: one that only answers a visitor is left out.
    */
   settled: number;
+  /** The entries whose words had a secret taken out. */
+  held: Set<number>;
 }
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
@@ -142,6 +144,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const entries: Entry[] = [];
   const counts: Removed[] = [];
   const turnEnds: number[] = [];
+  const held = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
@@ -150,7 +153,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // decided not to, is between those two. One that also did work is kept.
   let turn = { start: 0, answers: false, works: false };
   const turnOver = () => {
-    if (turn.answers && !turn.works) entries.length = counts.length = turn.start;
+    if (turn.answers && !turn.works) {
+      for (const i of held) if (i >= turn.start) held.delete(i);
+      entries.length = counts.length = turn.start;
+    }
     turn = { start: entries.length, answers: false, works: false };
   };
   const add = (entry: Entry): number | null => {
@@ -240,16 +246,18 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
 
   const said = (o: any, given: unknown, at: string | null) => {
     const words = o.type === 'user' ? unwrapPluginPrompt(String(given ?? '')) : String(given ?? '');
-    if (o.type === 'user' && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
+    const visitor = o.type === 'user' ? driveOf(words) : null;
+    if (o.type === 'user' && !visitor && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
       if (words.includes(WOKEN)) woken = true;
       removed.context++;
       return;
     }
-    const visitor = o.type === 'user' ? driveOf(words) : null;
+    const before = removed.secrets;
     const text = clean(visitor ? visitor.text : words);
     if (!text) return;
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
-    add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
+    const place = add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
+    if (place !== null && removed.secrets > before) held.add(place);
   };
 
   const step = (o: any, b: any, at: string | null) => {
@@ -308,8 +316,11 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.works ? entries.length : turn.start } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.works ? entries.length : turn.start }, held: { value: held } }) as Built;
 }
+
+/** Words as the page would show them, to match what a visitor wrote with the turn it became. */
+export const asShown = (text: unknown, where: Where): string => shortener(where.repoDir ?? null, where.home ?? null)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
 
 function deep<T>(v: T, fn: (s: string) => string): T {
   if (typeof v === 'string') return fn(v) as T;
