@@ -652,6 +652,13 @@ test("a visitor named while the turn is going, or in a command, leaves the turn 
   assert.deepEqual(reads(command), [ABOUT_VISITORS]);
 });
 
+test("what the person typed while a visitor's turn ran is left off when it starts a turn of its own, unless that turn does work", () => {
+  const typed = (content: string) => ({ type: "queue-operation", operation: "enqueue", timestamp: at(5), content });
+  const s = (words: string, ...more: any[]) => reads(buildSnapshot(lines(talkedTo[0], typed(words), ...talkedTo.slice(1), asks(words, 5), ...more, says("Acme stays out of it.", 5), over, asks("why the guard?", 6), says("it's cheap", 6), over))).slice(2);
+  assert.deepEqual(s("stop, don't mention the delay"), [ABOUT_VISITORS], "and talk after it");
+  assert.deepEqual(s("run the tests", call("a", "Bash", { command: "npm test" })), ["run the tests", "Bash", "Acme stays out of it.", "why the guard?", "it's cheap"]);
+});
+
 test("giving a visitor a todo is no work that shows what was said of them", () => {
   const todo = [call("d", "mcp__trail__shared_todos", { add: ["Test the link"], for: ["Bea"] }), result("d", "Added.")];
   const s = buildSnapshot(lines(...talkedTo, asks("say yes and give her a todo, Acme can wait", 6), ...todo, says("Done, Acme can wait.", 6), over), { visitors: heard("Bea") });

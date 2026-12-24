@@ -199,6 +199,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // And talk of someone ("she asks too much") since a visitor's turn, which
   // names nobody because it needn't.
   let visited = false;
+  // What the person typed while a visitor's turn ran, which starts one of
+  // their own next: it is as likely about that visitor ("don't mention that").
+  let meanwhile: string[] = [];
   const showed = (at: string | null | undefined): boolean => {
     const [before, now] = [began, Date.parse(at ?? '')];
     if (now > began) began = now;
@@ -332,7 +335,12 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
     const place = add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) }, visitor !== null);
     if (place !== null && removed.secrets > before) held.add(place);
-    if (o.type === 'user' && !visitor && namesOne(words, at)) turn.about = true;
+    if (o.type === 'user' && !visitor) {
+      if (namesOne(words, at)) turn.about = true;
+      const left = meanwhile.filter((m) => !words.includes(m));
+      if (left.length < meanwhile.length) turn.showed = true;
+      meanwhile = turn.showed ? left : [];
+    }
   };
 
   const step = (o: any, b: any, at: string | null) => {
@@ -366,6 +374,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       turnEnds.push(entries.length);
     }
     const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
+    if (o?.type === 'queue-operation' && o.operation === 'enqueue' && typeof o.content === 'string' && o.content.trim() && turn.asked !== null) meanwhile.push(o.content.trim());
     if (o?.type === 'attachment') {
       const typed = typedMeanwhile(o.attachment).trim();
       // In a visitor's turn, what follows answers the person, and is as private as talk of their own.
