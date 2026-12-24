@@ -19,6 +19,7 @@ import path from 'node:path';
 import { publishAnswer, publishCall, publishTitle, type Publish, type PublishCall } from './artifact-publish.js';
 import { blank } from './clean.js';
 import { asIn, fullPath, names, rulesOf, shortener } from './paths.js';
+import { namer } from './visitor-name.js';
 import { driveOf, unwrapPluginPrompt } from './visitor-turn.js';
 
 /** One thing on the page. The shapes are the page's: a new kind needs it to know it. */
@@ -73,18 +74,6 @@ export interface Built extends Snapshot {
 
 /** Stands for the turns left out because they were about visitors, one for any number in a row. A prompt, so every reader of a page knows it. */
 export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
-/** Names that are everyday words too: one counts only with its capital, or half a session would seem to name its visitor. */
-const EVERYDAY = new Set('will mark may art bill grace hope joy rose grant chase dean frank guy max pat rob sue drew ray dev test guest user host admin me'.split(' '));
-
-/** What names a visitor in a prompt: their name or its first word, as a word of its own and in any case. */
-function naming(name: string): RegExp[] {
-  const words = [...new Set([name.trim(), name.trim().split(/\s+/)[0]!])].filter(Boolean);
-  return words.map((w) => {
-    const everyday = w.length < 2 || EVERYDAY.has(w.toLowerCase());
-    const as = (everyday ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?<![\\p{L}\\p{N}_])${as}(?![\\p{L}\\p{N}_])`, everyday ? 'u' : 'iu');
-  });
-}
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
@@ -176,9 +165,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
   // Who has written, from when, and what names them. A prompt from before that names a teammate, not a visitor.
-  const writers = [...visitors].map(([name, heard]) => ({ heard, looks: naming(name) }));
+  const writers = [...visitors].map(([name, heard]) => ({ heard, isNamed: namer(name) }));
   const firstHeard = Math.min(...writers.map((w) => w.heard));
-  const namesOne = (words: string, at: string | null) => writers.some((w) => !(Date.parse(at ?? '') < w.heard) && w.looks.some((re) => re.test(words)));
+  const namesOne = (words: string, at: string | null) => writers.some((w) => !(Date.parse(at ?? '') < w.heard) && w.isNamed(words));
   // The turn being read, and whether it is about visitors: it read or answered
   // what they wrote, or the person's own words in it name one. That may show
   // only at its end, so once anyone has written none of a turn goes out before

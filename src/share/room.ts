@@ -41,6 +41,13 @@ export interface Message {
   heard?: number;
 }
 
+/** Someone saying they have read the session, as their Claude is asked to pass on (src/join.ts): it asks for nothing. */
+const GOT_CONTEXT = /^\W*(?:(?<who>[\w.'’ -]+?)(?:['’]ve| have| has)? )?got the context\W*$/i;
+export function isNotice(m: Pick<Message, 'from' | 'body'>): boolean {
+  const said = GOT_CONTEXT.exec(m.body);
+  return said !== null && ['', 'i', 'we', m.from.toLowerCase()].includes((said.groups!.who ?? '').toLowerCase());
+}
+
 interface State {
   lastSeq: number;
   listener?: { pid: number; at: number };
@@ -97,11 +104,13 @@ export function openRoom(folder: string) {
     /** Read as far as `seq`, with nothing to keep. */
     seen: (seq: number): boolean => change((s) => seq > s.lastSeq && ((s.lastSeq = seq), true)),
 
-    /** Questions from visitors, and from the owner at a browser, with no answer from `host` yet, first to come first. */
-    open(host: string): Message[] {
+    /** What visitors, and the owner at a browser, wrote to `host`, first to come first, each with its answer. One answers all its reader wrote up to it. */
+    asked(host: string): { m: Message; answer?: Message }[] {
       const all = messages();
-      const answered = new Set(all.filter((m) => m.from === host && !m.owner && m.kind === 'answer').map((m) => m.replyTo));
-      return all.filter((m) => m.kind === 'ask' && (m.from !== host || m.owner === true) && !answered.has(m.seq));
+      const answers = all.filter((m) => m.from === host && !m.owner && m.kind === 'answer').map((answer) => ({ answer, to: all.find((m) => m.seq === answer.replyTo) }));
+      return all
+        .filter((m) => m.kind === 'ask' && (m.from !== host || m.owner === true))
+        .map((m) => ({ m, answer: answers.find(({ to }) => to?.from === m.from && to.seq >= m.seq)?.answer }));
     },
 
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. */

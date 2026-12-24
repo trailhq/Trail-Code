@@ -41,6 +41,8 @@ type State = {
   known: boolean
   visitor: { from: string } | null
   typed: boolean
+  /** What they typed in it. */
+  words: string
   // A visitor's words came into this turn, and the person hasn't typed since.
   heard: boolean
   previewed: boolean
@@ -61,6 +63,7 @@ const fresh = (): State => ({
   known: false,
   visitor: null,
   typed: false,
+  words: '',
   heard: false,
   previewed: false,
   attended: false,
@@ -109,11 +112,15 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   if (e.agentId !== undefined || !s.typed) return { deny: SAYS.notTheirs }
   const { reply, visitor, number } = callInput(e)
   const id = await session($)
-  const all = await engine<Message[]>($, 'messages', [{ session: id }])
+  const text = String(reply ?? '').trim()
+  const known = await engine<Message[]>($, 'messages', [{ session: id, typed: s.words }])
+  const waiting = known.filter(m => !m.notice)
+  // Someone who only has the context waits for nothing, but can be written to.
+  const all = text ? known : waiting
   if (!all.length) return { result: 'No visitor of this session waits for a reply.' }
   const want = String(visitor ?? '').trim().toLowerCase()
-  const hits = all.filter(m => (!want || m.from.toLowerCase() === want) && (number === undefined || m.seq === Number(number)))
-  const text = String(reply ?? '').trim()
+  const meant = (list: Message[]) => list.filter(m => (!want || m.from.toLowerCase() === want) && (number === undefined || m.seq === Number(number)))
+  const hits = meant(waiting).length ? meant(waiting) : meant(all)
   // Whoever has the link can write, and the settings may let tools run unasked:
   // with a stranger's words in it, the turn runs nothing else (`heard`).
   const shown = (list: Message[]) => {
@@ -122,9 +129,12 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   }
   if (!hits.length) return { result: `${text ? 'Nothing was sent. ' : ''}No message waiting is by that visitor and number. Waiting: ${[...new Set(all.map(m => m.from))].join(', ')}.` }
   if (!text) return { result: shown(hits) }
-  if (hits.length !== 1) return { result: `Nothing was sent. Say which of these it answers, by number and visitor.\n${shown(hits)}` }
-  const to = hits[0]!
-  const { question, header, yes, no } = replyWords(to.from, text)
+  // One reply answers all a visitor wrote, so it goes to their newest.
+  const newest = [...new Map(hits.map(m => [`${m.room} ${m.from}`, m])).values()]
+  if (newest.length !== 1) return { result: `Nothing was sent. Say which of these it answers, by number and visitor.\n${shown(hits)}` }
+  const to = newest[0]!
+  const answers = waiting.filter(m => m.room === to.room && m.from === to.from && m.seq <= to.seq).length
+  const { question, header, yes, no } = replyWords(to.from, text, answers)
   // The no stands first, where a stray Enter lands.
   if ((await askUser($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing was sent: the user didn't say yes to the reply." }
   const why = await engine<string | null>($, 'reply', [{ session: id, room: to.room, seq: to.seq, text }])
@@ -374,6 +384,7 @@ export const register: Register = on => {
     s.known = true
     s.visitor = null
     s.typed = person
+    if (person) s.words = e.turnId === undefined ? e.text : `${s.words}\n${e.text}`
     if (person) s.heard = false
     if (person) personTyped(e.text)
     if (was) await started($, e.text).catch(() => null)

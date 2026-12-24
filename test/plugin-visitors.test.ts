@@ -186,13 +186,45 @@ test("a reply goes out only on the person's exact yes to its exact words", async
   assert.match((await cc.call(MESSAGES)).result, /No visitor/);
 });
 
-test("with several waiting, which one a reply answers is said, never guessed", async () => {
-  const { cc, waits } = await written("Bea", "Bea", "Cy");
+test("a reply to someone with several waiting answers the newest and settles the rest; which one is asked only between two visitors", async () => {
+  const { cc, waits } = await written("Bea", "Bea", "Cy", "Bea", "Bea");
   cc.answer = () => YES;
-  for (const which of [{}, { visitor: "Bea" }, { visitor: "Batman" }, { visitor: "Cy", number: 1 }]) assert.match((await cc.call(MESSAGES, { reply: "ok", ...which })).result, /^Nothing was sent/);
-  assert.deepEqual([cc.asked, waits()], [[], [1, 2, 3]]);
-  await cc.call(MESSAGES, { reply: "ok", visitor: "Bea", number: 2 });
-  assert.deepEqual(waits(), [1, 3]);
+  for (const which of [{}, { visitor: "Batman" }, { visitor: "Cy", number: 1 }]) assert.match((await cc.call(MESSAGES, { reply: "ok", ...which })).result, /^Nothing was sent/);
+  assert.deepEqual([cc.asked, waits()], [[], [1, 2, 3, 4, 5]]);
+  await cc.end();
+  await cc.prompt("tell Bea it ships Monday, then read parse.js");
+  assert.equal((await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Monday." })).result, "On its way to Bea.");
+  assert.equal(cc.asked[0].question, "Send this to Bea? It answers 4 of their messages. Others in the share may see it too.\n\nIt ships Monday.");
+  assert.deepEqual(waits(), [3]);
+  assert.equal((await cc.call("Read")).result, "ok", "and the turn goes on: no visitor's words were read in it");
+});
+
+test("an earlier message named by its number is the one answered, and the later ones wait on", async () => {
+  const { cc, waits } = await written("Bea", "Bea");
+  cc.answer = () => YES;
+  await cc.call(MESSAGES, { reply: "ok", visitor: "Bea", number: 1 });
+  assert.doesNotMatch(cc.asked[0].question, /It answers/);
+  assert.deepEqual(waits(), [2]);
+});
+
+test("someone who only said they have the context is told of once, and written to when the person names them", async () => {
+  const cc = claudeCode();
+  const share = cc.share();
+  await cc.start();
+  share.says("I got the context");
+  await cc.tick();
+  await cc.tick();
+  assert.deepEqual(cc.toasts, ['Bea has the context of your shared session "the crash", and can carry on from it.']);
+  assert.deepEqual(await cc.inbox(), []);
+  cc.answer = () => YES;
+  await cc.prompt("tell them to start with parse.js");
+  assert.match((await cc.call(MESSAGES, { visitor: "Bea", reply: "Start with parse.js." })).result, /^No visitor of this session waits/);
+  assert.match((await cc.call(MESSAGES)).result, /^No visitor of this session waits/);
+  await cc.end();
+  share.says("which branch?", "Cy");
+  await cc.prompt("tell bea to start with parse.js");
+  assert.match((await cc.call(MESSAGES, { visitor: "Bea" })).result, /^No message waiting is by that visitor/, "nothing to read");
+  assert.equal((await cc.call(MESSAGES, { visitor: "Bea", reply: "Start with parse.js." })).result, "On its way to Bea.");
 });
 
 test("a reply holding a key isn't sent, and says why", async () => {

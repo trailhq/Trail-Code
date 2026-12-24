@@ -107,10 +107,11 @@ test("a room keeps each message once, and how far it has read, work included", (
 
 test("a question is open until the session's person answers it by its number", () => {
   const room = openRoom(path.join(tmp(), "share-x"));
+  const open = () => room.asked("Anay").flatMap(({ m, answer }) => (answer ? [] : [m.seq]));
   for (const m of [says(1), says(2, { from: "Cy" }), says(3, { kind: "tell" }), says(4, { from: "Anay", kind: "tell", body: "welcome" }), says(5, { from: "Cy", kind: "answer", replyTo: 1 })]) room.append(m);
-  assert.deepEqual(room.open("Anay").map((m) => m.seq), [1, 2], "one visitor's answer doesn't silence another");
+  assert.deepEqual(open(), [1, 2], "one visitor's answer doesn't silence another");
   room.append(says(6, { from: "Anay", kind: "answer", replyTo: 1 }));
-  assert.deepEqual(room.open("Anay").map((m) => m.seq), [2]);
+  assert.deepEqual(open(), [2]);
 });
 
 test("one process listens to a room at a time, and a gone one is taken over", () => {

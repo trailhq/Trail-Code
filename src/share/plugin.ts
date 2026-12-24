@@ -18,10 +18,12 @@
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
 import { needsOf, writersOf, type Need } from './needs.js';
+import { namer } from './visitor-name.js';
 import { changeSharePeople, members, shareChoices, sharePeople, type Choices } from './audience.js';
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
-import { queueReply, waitingMessages } from './replies.js';
+import { arrivals, queueReply, takeArrivals, waitingMessages } from './replies.js';
+import type { Message } from './room.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, type Turn } from './turns.js';
 
@@ -43,7 +45,7 @@ export interface Look {
   shares: LinkedShare[];
   /** Shares of the session this one replaced (/clear). They stay with that one. */
   replaced: { room: string; topic: string }[];
-  /** Shares of this session that are over, and lines about artifacts held back from them. Each is given once. */
+  /** Shares of this session that are over, and lines about who has their context and what was held back from them. Each is given once. */
   ended: { topic: string; why: 'expired' | 'closed' }[];
   notices: string[];
 }
@@ -56,6 +58,8 @@ export interface WaitingMessage {
   at: number;
   /** Written by the person themself, on the share's web page. */
   owner?: true;
+  /** They only said they have the context: it waits for nothing. */
+  notice?: true;
 }
 export interface ListedShare {
   room: string;
@@ -100,13 +104,20 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
         shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map(({ seq, from }) => ({ seq, from })) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
-        notices: takeNotices(home, session),
+        notices: [...takeArrivals(home, session), ...takeNotices(home, session)],
       };
     },
 
-    /** What visitors wrote to this session's shares that has no reply yet. */
-    messages: ({ session }: { session: string }): WaitingMessage[] =>
-      of(roomsOf(home, session)).flatMap((s) => waitingMessages(s).map((m) => ({ room: s.room, topic: s.topic, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }) }))),
+    /**
+     * What visitors wrote to this session's shares that has no reply yet. Of
+     * someone who only said they have the context, that too, marked, when the
+     * person's own words (`typed`) name them: they can be written to.
+     */
+    messages: ({ session, typed = '' }: { session: string; typed?: string }): WaitingMessage[] =>
+      of(roomsOf(home, session)).flatMap((s) => {
+        const as = (m: Message, more: Pick<WaitingMessage, 'notice'> = {}): WaitingMessage => ({ room: s.room, topic: s.topic, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }), ...more });
+        return [...waitingMessages(s).map((m) => as(m)), ...arrivals(s).filter((m) => namer(m.from)(typed)).map((m) => as(m, { notice: true }))];
+      }),
     /** The person's reply to one, in the words they said yes to. Why it can't go, or null once it is on its way. */
     reply({ session, room, seq, text }: { session: string; room: string; seq: number; text: string }): string | null {
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;

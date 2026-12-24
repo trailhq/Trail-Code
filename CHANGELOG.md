@@ -25,7 +25,9 @@
   it adds Trail, reads what you did, and goes on from there on their account
   (for links anyone can open). A message they send you waits under Decisions:
   tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
-  once you approve its exact words. Visitors can't make changes in your
+  once you approve its exact words. One reply answers all that person wrote.
+  Someone who only says they have the context is told of once, and waits for
+  nothing. Visitors can't make changes in your
   session any more. What you tell Claude about them stays with you: a turn
   that reads or answers their messages, or in which you name one of them, is
   left off the page, which says a part isn't shown. To tell which those are,
