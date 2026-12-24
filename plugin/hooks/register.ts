@@ -7,6 +7,7 @@ import { rooms } from '../rooms/hooks/register'
 import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   callInput,
+  chatRows,
   type Listed,
   type Look,
   type Message,
@@ -18,6 +19,7 @@ import {
   SAYS,
   SHARE_TOOL,
   toasts,
+  wroteNote,
   type Turn,
   unwrap,
   visitorOf,
@@ -43,6 +45,10 @@ type State = {
   typed: boolean
   // A visitor's words came into this turn, and the person hasn't typed since.
   heard: boolean
+  /** What the person typed while a turn ran, which may start a turn of its own once that one ends. */
+  queued: string[]
+  /** A prompt came to an idle session: the next turn is its own, not a queued one's. */
+  started: boolean
   previewed: boolean
   attended: boolean
   /** Subagents by who had the turn they started in. */
@@ -51,6 +57,8 @@ type State = {
   elsewhere: string | null
   polling: boolean
   said: Set<string>
+  shares: Look['shares']
+  told: Set<string>
   messagesTool: boolean
   peopleTool: boolean
 }
@@ -62,12 +70,16 @@ const fresh = (): State => ({
   visitor: null,
   typed: false,
   heard: false,
+  queued: [],
+  started: false,
   previewed: false,
   attended: false,
   agents: new Map(),
   elsewhere: null,
   polling: false,
   said: new Set(),
+  shares: [],
+  told: new Set(),
   messagesTool: false,
   peopleTool: false,
 })
@@ -301,6 +313,21 @@ async function published($: EngineInterface, e: ToolCallInput, next: Next): Prom
 
 // ---- Hearing from visitors ----
 
+// Messages for the person, in their chat. How far was shown is kept, so a
+// plugin reload or a resumed session doesn't show them all again: the chat has
+// them already.
+async function show($: EngineInterface, now: Look): Promise<void> {
+  const kept = (room: string): string => `shown:${room}`
+  for (const { room, waiting } of now.shares) {
+    const last = Math.max(0, ...waiting.filter(m => m.text !== undefined).map(m => m.seq))
+    if (!last || s.said.has(`wrote ${room} ${last}`)) continue
+    const before = Number(await $.store.get(kept(room))) || 0
+    for (const m of waiting) if (m.seq <= before && m.text !== undefined) s.said.add(`wrote ${room} ${m.seq}`)
+    if (last > before) await $.store.set(kept(room), last)
+  }
+  for (const row of chatRows(now, s.said)) $.ui.log(row)
+}
+
 async function poll($: EngineInterface): Promise<void> {
   const id = await session($)
   const known = await links($)
@@ -324,6 +351,8 @@ async function poll($: EngineInterface): Promise<void> {
       throw err
     })
   }
+  s.shares = now.shares
+  await show($, now)
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
 }
 
@@ -356,6 +385,8 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
+    if (e.turnId === undefined) s.started = true
+    if (person) s.queued = e.turnId === undefined ? [] : [...s.queued, e.text]
     const from = visitorOf(e.text)
     // Coffeehouse's own shared sessions use the same line, and it holds their
     // turns itself. Nobody typed those either.
@@ -377,13 +408,18 @@ export const register: Register = on => {
     if (person) s.heard = false
     if (person) personTyped(e.text)
     if (was) await started($, e.text).catch(() => null)
-    return next(e)
+    const note = person ? wroteNote(s.shares, s.told) : null
+    return next(note ? { ...e, context: [...(e.context ?? []), note] } : e)
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       s.previewed = false
       turnBegan()
+      // Typed while the turn before ran, it was told of then, and that turn's
+      // end cleared it: it is the person's all the same.
+      if (!s.started && s.queued.length && (s.queued.includes(e.text) || e.text === s.queued.join('\n'))) Object.assign(s, { known: true, typed: true, heard: false, visitor: null, queued: [] })
+      s.started = false
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
         // Queued while another prompt went first, whose end cleared this: it

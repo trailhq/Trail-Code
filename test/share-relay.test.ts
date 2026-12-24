@@ -196,6 +196,15 @@ test("a visitor's message is kept once, and only as its sealed sender says", asy
   ]);
 });
 
+test("a message kept says whether it was for the person who shared", async (t) => {
+  const relay = await standIn(t);
+  const { s, room, conn } = connect(t, relay.url);
+  await conn.ready();
+  for (const more of [{ to: ["Anay"] }, { to: ["Cy"] }, {}, { body: "@anay hi" }]) await relay.from(s.key, s.room, more);
+  await until(() => room.messages().length === 4);
+  assert.deepEqual(room.messages().map((m) => m.tagged ?? false), [true, false, false, true]);
+});
+
 test("after a cut it connects again and asks for what it missed", async (t) => {
   const relay = await standIn(t);
   const { s, room, conn } = connect(t, relay.url);

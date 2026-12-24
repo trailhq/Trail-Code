@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hostName, isPlainName, plainName } from "../src/share/names.js";
+import { hostName, isFor, isPlainName, plainName } from "../src/share/names.js";
 
 test("a name is written in the letters the relay takes, or not used", () => {
   for (const [given, shown] of [
@@ -34,4 +34,11 @@ test("the Trail account's name first, then git's, then the computer's account", 
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("a message is for someone when it is sent to them or has their @name, and not for the look of it", () => {
+  assert.ok(isFor("Anay Rao", ["Anay Rao"], "hi"));
+  for (const said of ["@Anay Rao which fix?", "which fix, @anay?", "(@Anay) look"]) assert.ok(isFor("Anay Rao", null, said), said);
+  for (const said of ["Anay, which fix?", "@Anaya which fix?", "mail me@anay.dev", "@anay-bot", ""]) assert.ok(!isFor("Anay Rao", ["Bea"], said), said);
+  assert.ok(!isFor("Anay", "Anay", "hi"), "a list of names, or nobody's");
 });

@@ -36,8 +36,8 @@ export interface LinkedShare {
   host: string;
   link: string;
   expiresAt: number;
-  /** Messages with no reply yet. */
-  waiting: { seq: number; from: string }[];
+  /** Messages with no reply yet; what one says, when it is for the person who shared. */
+  waiting: { seq: number; from: string; text?: string; owner?: true }[];
 }
 export interface Look {
   shares: LinkedShare[];
@@ -97,7 +97,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     look({ session, pid }: { session: string; pid: number | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map(({ seq, from }) => ({ seq, from })) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(m.tagged && { text: m.body, ...(m.owner && { owner: true as const }) }) })) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),

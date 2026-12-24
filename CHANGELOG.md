@@ -23,7 +23,7 @@
   yours.** Visitors' messages used to start turns in your session, on your
   plan. Now the page is for reading, and has a message to paste into Claude:
   it adds Trail, reads what you did, and goes on from there on their account
-  (for links anyone can open). A message they send you waits under Decisions:
+  (for links anyone can open). A message they send you shows in your chat:
   tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
   once you approve its exact words. Visitors can't make changes in your
   session any more.
