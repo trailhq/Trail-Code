@@ -121,7 +121,7 @@ export async function joinShare(parts, given, link = null) {
     [
       `Connected to ${host}'s session: ${topic}.`,
       `${here ? `${host} is online now.` : `${host} isn't online right now: what you send waits until they are.`}${ends ? ` The shared session ends in ${timeLeft(ends - Date.now())}.` : ""} Your user is "${name}" there.`,
-      `Read what was done there with read_shared_session, and tell your user where it stands before anything else. Then ask them to type /inbox, which opens Trail's pane, and to say "I got the context": when they do, tell ${host} so. To say something to ${host}, use the message_session tool: ${host} answers it themselves. Nothing about this project was shared with them.`,
+      `Read what was done there with read_shared_session, and tell your user where it stands before anything else. Then ask them to type /inbox, which opens Trail's pane, and to say "I got the context": when they do, send ${host} exactly that, with message_session. To say something to ${host}, use the message_session tool: ${host} answers it themselves. Nothing about this project was shared with them.`,
       ...(first ? ["", PEER_FRAME, "", `${first.from}: ${first.body}`] : []),
     ].join("\n"),
   );

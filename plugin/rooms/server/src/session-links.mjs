@@ -3,7 +3,9 @@
 // answers there, and each session a visitor joined it from ("visitor").
 //
 // <home>/session-links.json:
-//   links: [{ sid, room, role, pid, seenAt, turn }]. turn is the last turn
+//   links: [{ sid, room, role, pid, seenAt, turn }]. A visit joined outside
+//     this conversation has untold until its agent hears of it, and unshown
+//     until its module does, where the agent heard first. turn is the last turn
 //     started for it: { rules, at, toldAt, running }, and tried the
 //     questions turns were started for: { seq: { n, at } }. sid is the Claude Code
 //     session's id, which a resumed session keeps; seenAt is when its module
@@ -196,7 +198,7 @@ export function moveVisits(home, sid, pid, now = Date.now()) {
   update(home, (all) => {
     const rooms = all.links.filter(left).map((l) => l.room);
     all.links = all.links.filter((l) => !left(l));
-    for (const room of rooms) put(all, { sid, room, role: "visitor", pid, seenAt: now });
+    for (const room of rooms) put(all, { sid, room, role: "visitor", pid, seenAt: now, untold: true });
   });
 }
 
@@ -253,14 +255,40 @@ export function leaveWaiting(home, { room, pid = null }, now = Date.now()) {
 // that joined it or wrote there. since: when the person started this session
 // or last typed in it; the installer's visit isn't for one open before it.
 export function claimWaiting(home, sid, { pid = null, since = Infinity } = {}, now = Date.now()) {
-  const mine = (w) => now - w.at < WAIT_MS && (w.pid === null || w.pid === undefined ? since >= w.at : w.pid === pid);
-  if (!sid || !read(home).waiting.some(mine)) return [];
+  const installers = (w) => w.pid === null || w.pid === undefined;
+  const mine = (w) => now - w.at < WAIT_MS && (installers(w) ? since >= w.at : w.pid === pid);
+  const unshown = (l) => l.sid === sid && l.unshown === true;
+  const before = read(home);
+  if (!sid || !(before.waiting.some(mine) || before.links.some(unshown))) return [];
   let claimed = [];
   update(home, (all) => {
-    claimed = [...new Set(all.waiting.filter(mine).map((w) => w.room))];
+    const taken = all.waiting.filter(mine);
+    const elsewhere = new Set(taken.filter(installers).map((w) => w.room));
+    claimed = [...new Set([...taken.map((w) => w.room), ...all.links.filter(unshown).map((l) => l.room)])];
+    for (const l of all.links) if (unshown(l)) delete l.unshown;
     all.waiting = all.waiting.filter((w) => !mine(w));
-    all.links = all.links.filter((l) => !(l.role === "visitor" && claimed.includes(l.room)));
-    for (const room of claimed) put(all, { sid, room, role: "visitor", pid, seenAt: now });
+    const rooms = new Set(taken.map((w) => w.room));
+    all.links = all.links.filter((l) => !(l.role === "visitor" && rooms.has(l.room)));
+    for (const room of rooms) put(all, { sid, room, role: "visitor", pid, seenAt: now, ...(elsewhere.has(room) && { untold: true }) });
   });
   return claimed;
+}
+
+// The visits this session's agent hasn't heard of, told once, at a prompt the
+// person sends: the hook can be before the module, which still shows them.
+export function visitsToTell(home, sid, { pid = null } = {}, now = Date.now()) {
+  if (!sid) return [];
+  moveVisits(home, sid, pid, now);
+  const claimed = claimWaiting(home, sid, { pid, since: now }, now);
+  const untold = (l) => l.sid === sid && l.untold === true;
+  if (!claimed.length && !read(home).links.some(untold)) return [];
+  let rooms = [];
+  update(home, (all) => {
+    rooms = all.links.filter(untold).map((l) => l.room);
+    for (const l of all.links) {
+      if (untold(l)) delete l.untold;
+      if (l.sid === sid && claimed.includes(l.room)) l.unshown = true;
+    }
+  });
+  return rooms;
 }

@@ -8,9 +8,9 @@ import { CLOSED_LINE, allowVisitor, noteWait, askingVisitors, drives, liveShare,
 import { nobodyThere } from "../../server/src/attended.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { looksSecret, modeOf, passedOn } from "../../server/src/mode.mjs";
-import { claimWaiting, linkTurnMode, linkTurnToldAt, linksFor, moveVisits, noteLinkTurn, replacedBy, startLinkTurn, takeEnded, touchLinks, triedOut } from "../../server/src/session-links.mjs";
+import { claimWaiting, linkTurnMode, linkTurnToldAt, linksFor, moveVisits, noteLinkTurn, replacedBy, startLinkTurn, takeEnded, touchLinks, triedOut, visitsToTell } from "../../server/src/session-links.mjs";
 import { claimMemberWake, homeDir, isPlainName, memberWakeFired, releaseMemberWake, settings, shares, wakeClaimRoom, yourHouses } from "../../server/src/store.mjs";
-import { allowVisit, pickVisit, visits } from "../../server/src/visits.mjs";
+import { allowVisit, openVisits, pickVisit, shareOf, visits } from "../../server/src/visits.mjs";
 import { LINK_NO_RULES, driveLine, driveRules, linkLine, linkRules, talkLine, talkRules } from "../../server/src/wake.mjs";
 import { args, claudePid, emit, input, link } from "./setup.mjs";
 
@@ -110,6 +110,30 @@ function onLinks() {
     });
   const replaced = replacedBy(home, sid, pid).flatMap(({ room }) => shares(home).filter((s) => s.room === room && s.live === true).map((s) => ({ room, topic: s.topic })));
   emit({ links, replaced, ended: takeEnded(home, sid) });
+}
+
+// What Trail asks someone who joined a shared session to say once they have
+// read it, for whoever shared it (src/join.ts, server/src/tools/visit.mjs).
+const GOT_CONTEXT = /^\W*(?:(?:ok|okay|yes|yep|great|done|cool|thanks)\W+)?i(?:['’]ve| have)?(?: now)? (?:got|have) the context(?=\W*$|\s*[.,;:!)\n—–]|\s+-\s|\s+(?:now|and|so|but|then|thanks)\b)/i;
+
+// With a prompt of the person's: a shared session they joined outside this
+// conversation (the installer, another session, before /clear), told once,
+// and what "I got the context" is for whenever they say it. Said here, as the
+// session it is typed in is often not the one that was told so. The installer
+// is Claude Code's, so its visit waits for one of its sessions (claims).
+export function visitNote({ claims }) {
+  const home = homeDir();
+  const sid = input.session_id;
+  const rooms = claims ? visitsToTell(home, sid, { pid: claudePid ? Number(claudePid) : null }) : [];
+  const open = openVisits(home);
+  const here = linksFor(home, sid).filter((l) => l.role === "visitor").map((l) => l.room);
+  const got = GOT_CONTEXT.test(String(input.prompt ?? "")) ? (open.findLast((v) => here.includes(v.room)) ?? open.at(-1)) : null;
+  const q = JSON.stringify;
+  const lines = open
+    .filter((v) => rooms.includes(v.room) && v !== got)
+    .map((v) => `trail: Your user joined ${v.host}'s shared session ${q(v.topic)}, outside this conversation. What was done there is in read_shared_session (share: ${q(shareOf(home, v))}): read it when they want to know of it or go on from it, tell them in a few lines where it stands, and ask them to say "I got the context" once they have it. That is for ${v.host}: when they say it, send exactly "I got the context" with message_session (same share).`);
+  if (got) lines.push(`trail: "I got the context" is for ${got.host}, whose shared session your user joined. Send ${got.host} exactly "I got the context" with message_session (share: ${q(shareOf(home, got))}), and tell your user in one line that it went. If you haven't read that session in this conversation, read it too, with read_shared_session (same share), so that you can go on from it.`);
+  return lines.join(" ");
 }
 
 // `visit-check JSON`: a message about to go to a shared session this person
