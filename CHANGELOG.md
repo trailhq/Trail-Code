@@ -85,7 +85,8 @@
 - **What you tell Claude about a visitor stays off the shared page.** A turn
   of yours that reads or answers their messages, or in which you name one of
   them, is left off, with any talk right after it, and the page says a part
-  isn't shown. What Claude answers a visitor by itself always shows. The page
+  isn't shown. What Claude answers a visitor by itself always shows; type while
+  it does, and the answer ends there, with the rest between you two. The page
   shows each step as it happens, except while a message your session couldn't
   answer waits for you: then a turn shows once it ends.
 - **A shared session has todos you both see.** Everyone in it has one list,
