@@ -73,6 +73,8 @@ export interface Built extends Snapshot {
   settled: number;
   /** The entries whose words had a secret taken out. */
   held: Set<number>;
+  /** The visitors' questions in whose turn the person typed: what Claude said from there on is left out, as it answers them. */
+  typedOver: Set<number>;
 }
 
 /** Stands for the turns left out because they were about visitors, one for any number in a row. A prompt, so every reader of a page knows it. */
@@ -171,6 +173,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const counts: Removed[] = [];
   const turnEnds: number[] = [];
   const held = new Set<number>();
+  const typedOver = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
@@ -181,7 +184,8 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // what they wrote, or the person's own words in it name one. That may show
   // only at its end, so while a message waits for an answer (`held`) none of a
   // turn goes out before then. `out`: up to where it may have gone already.
-  const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false, visitors: false });
+  // `asked`: in a visitor's own turn, where their question is.
+  const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false, asked: null as number | null });
   let turn = start();
   // Whether the last turn was left out: talk right after it ("make it shorter")
   // is about the same thing, for all anyone can tell, until a turn does work.
@@ -204,7 +208,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   };
   const turnOver = () => {
     // A visitor's own turn is for them to see, and what is about them stays so after it.
-    if (turn.visitors) return void (turn = start());
+    if (turn.asked !== null) return void (turn = start());
     if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || ((turn.showed || leftOut) && !turn.works);
     if (turn.works) visited = false;
     if (leftOut && entries.length > turn.out) {
@@ -223,7 +227,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (entry.kind === 'user') {
       woken = false;
       turnOver();
-      turn.visitors = visitor;
+      if (visitor) turn.asked = entries.length;
       visited ||= visitor;
       if (!visitor) turn.showed = showed(entry.at) || (visited && SOMEONE.test(entry.text ?? ''));
     }
@@ -358,7 +362,15 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       turnEnds.push(entries.length);
     }
     const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
-    if (o?.type === 'attachment' && namesOne(typedMeanwhile(o.attachment), at)) turn.about = true;
+    if (o?.type === 'attachment') {
+      const typed = typedMeanwhile(o.attachment).trim();
+      // In a visitor's turn, what follows answers the person, and is as private as talk of their own.
+      if (typed && turn.asked !== null) {
+        typedOver.add(turn.asked);
+        turnOver();
+        turn.about = true;
+      } else if (namesOne(typed, at)) turn.about = true;
+    }
     if (o?.type === 'attachment' || o?.type === 'system') removed.context++;
     if ((o?.type !== 'user' && o?.type !== 'assistant') || o.isSidechain) continue;
     if (o.isMeta || o.isCompactSummary || o.isApiErrorMessage) {
@@ -384,7 +396,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held }, typedOver: { value: typedOver } }) as Built;
 }
 
 /** Words as the page would show them, to match what a visitor wrote with the turn it became. */

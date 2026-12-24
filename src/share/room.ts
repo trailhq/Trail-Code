@@ -65,6 +65,8 @@ const isReply = (m: Pick<Message, 'id'>): boolean => m.id.startsWith('reply-');
 interface Claim {
   n: number;
   at: number;
+  /** Since when it is the person's, whatever else it had. */
+  left?: number;
 }
 interface State {
   lastSeq: number;
@@ -161,6 +163,8 @@ export function openRoom(folder: string) {
     claimOf: (seq: number): Claim | null => state().claims[seq] ?? null,
     /** Gives it back, for another turn. How many it had is kept. */
     release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
+    /** Leaves it to the person: it gets no other turn. */
+    leave: (seq: number, now = Date.now()): boolean => change((s) => Boolean(s.claims[seq]) && !s.claims[seq]!.left && ((s.claims[seq]!.left = now), true)),
 
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. One of an older Trail gives way at once. */
     listen(pid: number, now = Date.now()): boolean {

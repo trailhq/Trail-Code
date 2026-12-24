@@ -18,6 +18,7 @@ import { newKey, openSnapshot } from "../src/share/seal.js";
 import { buildSnapshot } from "../src/share/snapshot.js";
 import { MAX_PIECES, WORK_EVERY_MS, WORK_MAX_CHARS, WORK_STOP_AT, nextWork, splitText, streamShare } from "../src/share/stream.js";
 import { talkLine } from "../src/share/visitor-turn.js";
+import { leftToPerson, nextMessage } from "../src/share/visitors.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-stream-")));
 const T = 1_800_000_000_000;
@@ -398,6 +399,31 @@ test("the same question asked again gets its own turn's answer, not the last one
   fs.appendFileSync(s.file, said("user", asked("and now?"), at(63_000)) + said("assistant", "done", at(64_000)) + turnEnd);
   await look(T + 65_000);
   assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => [m.replyTo, m.body]), [[6, "still building"], [8, "done"]]);
+});
+
+test("where the person types into a visitor's turn the answer ends, and what Claude says to them goes nowhere", async () => {
+  const typed = (text: string, ms: number) => line({ type: "attachment", timestamp: at(ms), attachment: { type: "queued_command", commandMode: "prompt", prompt: text } });
+  const stopped = typed("stop, don't mention the Acme delay", 3000) + said("assistant", "Understood, I'll leave the Acme delay out.", at(4000)) + turnEnd;
+  const run = async (before: string) => {
+    const s = sharing(said("user", "before") + turnEnd + said("user", asked("when?"), at(1000)) + before + stopped);
+    s.asks(6, "when?");
+    const sent: any[] = [];
+    let page: any = null;
+    const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now });
+    await look(T + 5000);
+    fs.appendFileSync(s.file, said("user", "shorter next time", at(6000)) + said("assistant", "Will do, no Acme.", at(7000)) + turnEnd);
+    await look(T + 60_000);
+    const all = JSON.stringify(sent) + JSON.stringify(await openSnapshot(page, s.pageKey));
+    assert.doesNotMatch(all, /Acme|leave|shorter/, "neither what they typed nor what it got back, nor talk of it after");
+    // Sent at each look here, under one id: no relay hands it back.
+    return { s, answers: [...new Map(sent.filter((m) => m.kind === "answer").map((m) => [m.id, m.body])).values()] };
+  };
+  const begun = await run(said("assistant", "Let me check.", at(2000)));
+  assert.deepEqual(begun.answers, ["Let me check."]);
+  const { answers, s } = await run("");
+  assert.deepEqual(answers, []);
+  assert.deepEqual(leftToPerson(s.share(), T + 5000).map((m) => m.seq), [6], "nothing was said to the visitor, so it is the person's");
+  assert.equal(nextMessage(s.home, s.share(), "s", T + 3_600_000), null, "and no other turn's");
 });
 
 test("a turn still going isn't taken for the answer", async () => {

@@ -27,10 +27,11 @@ const count = (home: string, room: string, now: number): void => updateShare(hom
 
 /** How long after each try a question still open gets another turn: one can fail, or be stopped. After the last it is the person's. */
 const AGAIN_MS = [MIN_MS, 10 * MIN_MS];
-/** Since when a message is the person's, as no turn will answer it: one for someone else there, or tried as often as one is. Null while a turn may. */
+/** Since when a message is the person's, as no turn will answer it: one for someone else there, one left to them (stream.ts `answerTalk`), or tried as often as one is. Null while a turn may. */
 const leftSince = (share: Share, m: Message): number | null => {
   if (m.aside) return m.heard ?? m.ts;
   const tried = openRoom(share.folder).claimOf(m.seq);
+  if (tried?.left) return tried.left;
   return tried?.at && tried.n > AGAIN_MS.length ? tried.at + MIN_MS : null;
 };
 
@@ -45,6 +46,7 @@ export function nextMessage(home: string, share: Share, session: string, now = D
   const running = turnOf(home, session);
   const due = (m: Message) => {
     const tried = room.claimOf(m.seq);
+    if (tried?.left) return false;
     if (!tried?.at) return true;
     const again = AGAIN_MS[tried.n - 1];
     return again !== undefined && now - tried.at >= again && !(running?.room === share.room && running.seq === m.seq);

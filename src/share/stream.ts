@@ -195,7 +195,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   await emptyOutbox(share, send);
   // With the stream as it is now: skipping the turn that shared moves its start.
   if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.title, entries, upload);
-  await answerTalk({ home, share, snapshot, where, send });
+  await answerTalk({ share, snapshot, where, send, now });
   const caughtUp = out.stream.sent >= entries.length && whole.length === text.length;
   save({ pageDue: false, size: caughtUp ? bytes(text) : null });
 }
@@ -260,13 +260,15 @@ const CLOCK_MS = 1000;
  * A question from a visitor who may only talk ran as a turn of its own: once
  * that turn has ended, its words go to them as the answer, so it reads as the
  * session said it, in the person's terminal and on the page alike. Never words
- * a key was taken out of: the question then waits for another turn.
+ * a key was taken out of: the question then waits for another turn. Where the
+ * person typed into that turn, the answer ends there: the rest answers them.
+ * With nothing said before, the question is theirs to answer.
  */
-async function answerTalk({ home, share, snapshot, where, send }: { home: string; share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send'] }): Promise<void> {
+async function answerTalk({ share, snapshot, where, send, now }: { share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send']; now: number }): Promise<void> {
   const room = openRoom(share.folder);
   const asks = room.asked(share.name).flatMap(({ m, answer }) => (answer ? [] : [m]));
   if (!asks.length) return;
-  const { entries, turnEnds, held } = snapshot;
+  const { entries, turnEnds, held, typedOver } = snapshot;
   for (const [i, e] of entries.entries()) {
     if (e.kind !== 'user' || !e.talk) continue;
     // The turn of this question, not of one asked before in the same words.
@@ -278,6 +280,7 @@ async function answerTalk({ home, share, snapshot, where, send }: { home: string
     if (!ask || ended === undefined) continue;
     const next = entries.findIndex((x, j) => j > i && x.kind === 'user');
     const said = entries.slice(i + 1, next === -1 ? ended : Math.min(next, ended)).flatMap((x, j) => (x.kind === 'assistant' ? [{ text: x.text!, held: held.has(i + 1 + j) }] : []));
+    if (!said.length && typedOver.has(i)) room.leave(ask.seq, now);
     if (!said.length || said.some((x) => x.held)) continue;
     // One message holds so much: a longer answer is in the stream whole.
     const answer = withoutEmails(said.map((x) => x.text).join('\n\n'), share.folder);
