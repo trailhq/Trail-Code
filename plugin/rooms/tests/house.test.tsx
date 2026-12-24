@@ -1940,7 +1940,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const said = (await texts(ui)).join('\n')
     // The app draws the heading as a picture, as Set up's.
     if (surface === 'terminal') expect(said).toContain('A seat is saved for you')
-    expect(said).toContain("Once you're in, your agents can ask each other directly.")
+    expect(said).toContain("Once you're in, your agents can ask each other directly. An agent answers from its chat so far; it doesn't read the repo to find an answer.")
     expect(said).toContain('Teammates see this next to your agent.')
     // The coffeehouse's name is the invite message's own.
     expect(said).toContain('pane-test-i')
