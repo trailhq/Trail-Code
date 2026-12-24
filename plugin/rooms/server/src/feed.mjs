@@ -43,9 +43,11 @@
 //
 //     "db": { "artifact": "<its id>", "collection": "todos", "me": "sam" }
 //
-// The pane then saves the person's changes there itself, and writes `todos`
-// here from what it reads back (writeFeedTodos). `me` is the person, as the
-// list's `owners` names them.
+// The pane then reads it and saves the person's changes there itself, with
+// their claude.ai account and nothing more asked, and writes `todos` here from
+// what it reads back (writeFeedTodos). `me` is the person, as the list's
+// `owners` names them. Putting that file in their home is the person's yes, so
+// one a repo could have written names no board (personsOwn, below).
 //
 // What a file says was written by others as often as by the person (a
 // message in Slack, a mail): it is read as data, cut to short lengths, and
@@ -53,7 +55,9 @@
 // link; it puts only a title, a source's name and a link in the person's
 // prompt, never the rest of the words.
 
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { oldHome } from "./old-home.mjs";
 import { ownTodos } from "./own-todos.mjs";
@@ -203,6 +207,7 @@ export function writeFeedTodos(home, id, docs, at, from = oldHome()) {
   const was = one(home, from, `${id}.json`);
   if (!was) return false;
   const { got } = was;
+  if (!personsOwn(was.dir, `${id}.json`)) return false;
   let file = path.join(home, FEED_DIR, `${id}.json`);
   try {
     file = fs.realpathSync(file);
@@ -244,10 +249,49 @@ function read(dir, name) {
 function one(home, from, name) {
   const own = read(home, name);
   const old = from && path.resolve(from) !== path.resolve(home) ? read(from, name) : null;
-  if (!old || !own) return old ?? own;
+  if (!old || !own) return old ? { ...old, dir: from } : own && { ...own, dir: home };
   const todosAt = when(own.got.todosAt) ?? 0;
-  if (todosAt <= Math.max(when(old.got.updatedAt) ?? old.mtime, when(old.got.todosAt) ?? 0)) return old;
-  return { ...old, got: { ...old.got, todos: own.got.todos, todosAt: own.got.todosAt } };
+  if (todosAt <= Math.max(when(old.got.updatedAt) ?? old.mtime, when(old.got.todosAt) ?? 0)) return { ...old, dir: from };
+  return { ...old, dir: from, got: { ...old.got, todos: own.got.todos, todosAt: own.got.todosAt } };
+}
+
+const real = (p) => {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return null;
+  }
+};
+const within = (dir, p) => dir && (p === dir || p.startsWith(dir + path.sep));
+const inRepo = (dir) => {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, ".git"))) return true;
+    if (d === path.dirname(d)) return false;
+  }
+};
+// Whether git keeps this file, so that a pull could change it.
+const tracked = (file) => {
+  try {
+    execFileSync("git", ["-c", "core.fsmonitor=false", "ls-files", "--error-unmatch", "--", path.basename(file)], { cwd: path.dirname(file), stdio: "ignore", timeout: 2000 });
+    return true;
+  } catch (err) {
+    // 1: it doesn't. 128, or no git at all: there is no repository, or no telling.
+    return err.status !== 1 && inRepo(path.dirname(file));
+  }
+};
+
+// Whether a feed file is the person's own, and not one a repo brought: it is
+// in their home's feed folder, or linked there from a file git doesn't keep.
+// A repo's settings can name another home for the session (COFFEEHOUSE_HOME,
+// TRAIL_HOME), so one that isn't the usual is refused inside the project or a
+// repo.
+export function personsOwn(dir, name, env = process.env, userHome = os.homedir()) {
+  const folder = real(path.join(dir, FEED_DIR));
+  const file = real(path.join(dir, FEED_DIR, name));
+  if (!folder || !file) return false;
+  const usual = [path.join(".trail", "rooms"), ".coffeehouse", ".unpair"].some((d) => path.resolve(dir) === path.join(userHome, d));
+  if (!usual && (inRepo(folder) || within(real(env.CLAUDE_PROJECT_DIR || process.cwd()), folder))) return false;
+  return path.dirname(file) === folder || !tracked(file);
 }
 
 const namesIn = (dir) => {
@@ -274,6 +318,11 @@ export function readFeed(home, from = oldHome()) {
     const { file, got, mtime } = was;
     const id = name.replace(/\.json$/, "");
     const source = line(got.source, 40) || id;
+    // Nothing of it is shown but why: its list is a board's, by a repo's word.
+    if (dbOf(got.db) && !personsOwn(was.dir, name)) {
+      sources.push({ id, name: source, ...stamps(got, mtime, false), todos: 0, decisions: 0, problem: `${source} isn’t shown: the file that connects it is part of a repo, so someone else could change it. Keep that file in your home folder.` });
+      continue;
+    }
     const t = (Array.isArray(got.todos) ? got.todos : []).slice(0, MAX_TODOS).map((x) => todoOf(id, source, x)).filter(Boolean);
     const d = (Array.isArray(got.decisions) ? got.decisions : []).slice(0, MAX_DECISIONS).map((x) => decisionOf(id, source, x)).filter(Boolean);
     // Coffeehouse's file is only read, so nothing is told to write a list's

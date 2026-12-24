@@ -814,7 +814,7 @@ async function addPeople($: EngineInterface, room: string, typed: string): Promi
   if (!people.length) return void refuse('Type a name first.')
   try {
     const { said, isError } = await callServer($, 'room', { action: 'add', name: room, people }, `The user typed ${people.join(', ')} and pressed Add for #${room} in the Trail pane.`)
-    if (isError || /^Not added/.test(said)) return void refuse(oneLine(said) || 'The relay refused it.')
+    if (isError || /^Not added/.test(said)) return void refuse(oneLine(said) || 'Trail’s server refused it.')
     $.ui.toast(oneLine(said).replace(/ Nothing was sent.*$/, ''), { timeoutMs: 5000 })
     if (!/^Already in/.test(said)) await update($, addName, () => '')
     await poll($)
@@ -1311,18 +1311,17 @@ async function refreshTodos($: EngineInterface): Promise<void> {
   const seen = (await read($, view)) as { feed?: Feed | null } | null
   for (const s of seen?.feed?.sources ?? []) if (await boardAllowed($, s)) await readBoard($, s)
 }
+// The file in the person's home that names a board is their yes to it
+// (server/src/feed.mjs lets no other name one). Trail once asked: a No to that
+// still holds, and what can't be looked up isn't taken for a yes.
 async function boardAllowed($: EngineInterface, s: FeedSource | undefined): Promise<boolean> {
-  return Boolean(s?.db) && (await read($, boardsOk))[boardKey(s!.db!)] === true
-}
-async function allowBoard($: EngineInterface, board: string, yes: boolean): Promise<void> {
-  const next = { ...(await read($, boardsOk)), [board]: yes }
-  await update($, boardsOk, () => next)
-  await $.store.set(BOARDS_KEY, next).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
-  void focusFirst($, ['board-yes', 'todo-new', 'tab-todos'])
-  if (!yes) return
-  const seen = (await read($, view)) as { feed?: Feed | null } | null
-  const to = seen?.feed?.sources.find(s => s.db && boardKey(s.db) === board)
-  if (to) await readBoard($, to)
+  if (!s?.db) return false
+  try {
+    const said = (await $.store.get(BOARDS_KEY)) as Record<string, unknown> | undefined
+    return said?.[boardKey(s.db)] !== false
+  } catch {
+    return false
+  }
 }
 async function readBoards($: EngineInterface): Promise<void> {
   const seen = (await read($, view)) as { feed?: Feed | null } | null
@@ -1439,14 +1438,13 @@ async function stepsToTodo($: EngineInterface, here: string): Promise<void> {
   const plan = await read($, todoPlan)
   if (!marked(plan.steps).length || !(await boardServer($))) return
   const feed = ((await readView($)) as { feed?: Feed | null }).feed
-  const allowed = await $.store.get(BOARDS_KEY).catch(() => undefined) as Record<string, unknown> | undefined
   const work = await $.store.get(WORK_KEY).catch(() => undefined)
   const from = Array.isArray(work) ? (work as WorkStarted[]).find(x => x?.chat === here)?.key : undefined
   const pressed = from ? feed?.todos.find(t => hiddenTodo(t) === from) : undefined
   const at = pressed && sourceOf(feed ?? null, pressed)?.id
   const found = []
   for (const s of feed?.sources ?? []) {
-    if (!s.db || allowed?.[boardKey(s.db)] !== true || (at && s.id !== at)) continue
+    if (!s.db || (at && s.id !== at) || !(await boardAllowed($, s))) continue
     const docs = await openTodos($, s.db)
     for (const doc of pressed ? docs.filter(d => String(d.data.num) === pressed.num && sameTitle(d.data.title, pressed.title)) : todosNaming(docs, s.db, here)) found.push({ s, db: s.db, doc })
   }
@@ -2189,8 +2187,8 @@ function sayJoined($: EngineInterface, label: string, name: string, said: string
     $.ui.log(said)
     $.ui.toast(`Joined ${label} as ${name}. Sign in with GitHub to read and send: the code is in the chat.`, { timeoutMs: 10000 })
   } else if (/couldn't reach the relay/i.test(said)) {
-    $.ui.log(`Joined ${label} as ${name}. The relay can't be reached yet; Trail keeps trying.`)
-    $.ui.toast(`Joined ${label} as ${name}. Connecting when the relay can be reached.`, { timeoutMs: 8000 })
+    $.ui.log(`Joined ${label} as ${name}. Trail's server can't be reached yet; Trail keeps trying.`)
+    $.ui.toast(`Joined ${label} as ${name}. Connecting when Trail's server can be reached.`, { timeoutMs: 8000 })
   } else {
     $.ui.log(`Joined ${label} as ${name}.`)
     $.ui.toast(`Joined ${label} as ${name}`, { timeoutMs: 4000 })
@@ -3101,7 +3099,6 @@ export const houseHooks: Hooks = on => {
             await tabsSeen($)
             void focusFirst($, ['tab-decisions'])
           })(),
-        allowBoard: (board, yes) => void allowBoard($, board, yes),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),
       }

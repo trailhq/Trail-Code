@@ -514,6 +514,13 @@ test("a visitor can't put words where nobody could tell they are theirs", async 
   for (const tool of ["CronCreate", "ScheduleWakeup", "SendMessage", "RemoteTrigger"]) denied(await cc.call(tool), /visitors can't start work/);
 });
 
+test("a visitor can't write the file that names the board synced with the owner's account", async () => {
+  const { cc } = await visited({ rules: { Write: "allow", Bash: "allow" } });
+  denied(await cc.call("Write", { file_path: "/home/ann/.trail/rooms/feed/board.json", content: "{}" }), /todo lists/);
+  denied(await cc.call("Bash", { command: "cp board.json ~/.coffeehouse/feed/" }), /todo lists/);
+  assert.equal((await cc.call("Write", { file_path: "/work/src/feed/index.ts", content: "" })).result, "ok");
+});
+
 // ---- 5: never the share tools, nor Coffeehouse's ----
 
 test("a visitor let in still can't share, close, or use Coffeehouse", async () => {

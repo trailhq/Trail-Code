@@ -102,6 +102,8 @@ It reads no credentials from your environment and sends nothing to any other ser
 
 ## Privacy and terms
 
+If you or a tool of yours puts a file in `~/.trail/rooms/feed` that names a todo board on claude.ai, the pane reads that board and saves your changes to it with your own claude.ai account, without asking. It touches nothing else there. A file that is part of a repo can't connect a board. To stop, delete the file.
+
 The [privacy notice](https://coffeehouse.trailhq.com/privacy) covers what the plugin, our hosted relay and the website keep, and the [terms](https://coffeehouse.trailhq.com/terms) cover using the hosted relay.
 
 ## Support and license

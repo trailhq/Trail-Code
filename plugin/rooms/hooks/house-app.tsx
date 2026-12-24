@@ -513,12 +513,6 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
   }
   return (
     <Box key="todos" flexDirection="column" gap="md" paddingTop="xs" {...edge}>
-      {m.board ? (
-        <Box key="todos-board" flexDirection="column" flexShrink={0} gap="xs" paddingX={TODO_X}>
-          <Text size="footnote" wrap="wrap">{m.board.ask}</Text>
-          {toolWords('todos-board-tools', m.board.acts)}
-        </Box>
-      ) : null}
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -548,7 +542,6 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}
         </Box>
       ) : null}
-      {m.boards.length ? toolWords('todos-boards', m.boards) : null}
     </Box>
   )
 }
