@@ -36,7 +36,7 @@ import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
-import { forgetWindow, noteWindow, paneRows } from './pane-rows'
+import { forgetWindow, noteWindow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
 import type { Abilities } from './surface'
 import { abilitiesOf, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
@@ -2466,10 +2466,8 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // from before an update: it goes, so one Coffeehouse pane shows.
   await closeEarlierPane($).catch(() => undefined)
   await $.ui.open({ id: PANE, title: TITLE, rows: askedRows, ...(keys ? { focus: true as const } : {}) })
-  // A seat asks for the name at the foot; shared sessions are read from the top.
-  const shows = await read($, view)
-  if (!seated && shows?.kind === 'outside' && shows.sessions) toTop($)
-  else toFoot($)
+  if (opensAtFoot({ seated, view: await read($, view), depth: (await read($, nav)).length, roomOpen: await read($, roomOpen), activityTab: await read($, activityTab) })) toFoot($)
+  else toTop($)
   if (seated) void focusIn($, 'seat-name')
   // Alone in a coffeehouse anyone invited can join: its standing code is
   // made as the pane opens, so the invite is there to copy, not a press

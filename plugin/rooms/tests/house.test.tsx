@@ -4,6 +4,7 @@ import { trailInbox, trailOwn, trailTimer } from './trail-own'
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
 import { arrivalOf, joinedOf } from '../hooks/house-model'
+import { opensAtFoot } from '../hooks/pane-rows'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
 import { roomView } from '../hooks/room-scene'
 import type { Status } from '../hooks/room-scene'
@@ -3966,6 +3967,18 @@ test('in a terminal, answering the last decision keeps the keyboard in the pane,
   expect(moved.at(-1)).toBe('tab-decisions')
   await clock.advance(6000)
   await ui.unmount()
+})
+
+// The pane's rows are few, so where it stands is set. The kit doesn't hear the
+// plugin's scrolls, so what is asked for is checked, not the move.
+test('the pane opens at the top of a list, and at a room’s newest message', () => {
+  const room = { kind: 'room', moves: MOVES } as unknown as Parameters<typeof opensAtFoot>[0]['view']
+  const outside = { kind: 'outside' } as unknown as Parameters<typeof opensAtFoot>[0]['view']
+  const at = (over: Partial<Parameters<typeof opensAtFoot>[0]>) => opensAtFoot({ seated: false, view: room, depth: 1, roomOpen: false, activityTab: false, ...over })
+  // Todos, in a room or not; Decisions; the ways into a room.
+  expect([at({ depth: 2 }), at({ view: outside, depth: 2 }), at({}), at({ view: outside })]).toEqual([false, false, false, false])
+  // A room's messages, Activity, and the seat that asks for a name.
+  expect([at({ roomOpen: true }), at({ activityTab: true }), at({ view: outside, seated: true })]).toEqual([true, true, true])
 })
 
 // Todos and what your sessions ask need no coffeehouse: with either, a folder

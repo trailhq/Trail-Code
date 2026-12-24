@@ -17,6 +17,8 @@
 // above the prompt (statusline.ts) and the pane itself (house.tsx). Nothing
 // measured, the pane asks for what it always did.
 
+import type { RoomView } from '../types'
+
 export const PANE_ROWS = 24
 // The prompt's five rows, the line above it and the pane's border.
 const AROUND = 5 + 1 + 2
@@ -39,4 +41,13 @@ export function paneRows(rows: number | null = windowRows): number {
 // Forgotten as the hooks register: a reload measures again.
 export function forgetWindow(): void {
   windowRows = null
+}
+
+// Which rows show, where the pane holds more than that. As it opens, a list
+// (Todos, Decisions, the ways into a room) is read from its top. A room's
+// messages open at the newest, and a seat asks for the name at the foot.
+export function opensAtFoot(o: { seated: boolean; view: RoomView | null; depth: number; roomOpen: boolean; activityTab: boolean }): boolean {
+  if (o.seated) return true
+  if (o.view?.kind !== 'room' || o.depth > 1) return false
+  return !o.view.moves || Boolean(o.view.visit) || o.roomOpen || o.activityTab
 }
