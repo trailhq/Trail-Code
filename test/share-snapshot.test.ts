@@ -608,6 +608,13 @@ test("talk right after a turn that was left off is left off too, until a turn do
   assert.deepEqual(reads(s), [ABOUT_VISITORS, "run the tests", "Bash", "pass", "great, why did it fail before?", "the guard"]);
 });
 
+test("a visitor's words shown in the sharer's chat aren't on the page, nor in what goes to the others", () => {
+  const row = (content: string) => ({ type: "system", subtype: "informational", content, timestamp: at(6) });
+  const s = buildSnapshot(lines(asks("run the tests"), call("a", "Bash", { command: "npm test" }), row('trail: Bea wrote in your shared session "the crash":'), row("trail: │ is Acme why it is late?"), result("a", "pass"), says("done"), over));
+  assert.deepEqual(reads(s), ["run the tests", "Bash", "done"]);
+  assert.doesNotMatch(JSON.stringify(s) + pageHtml(s, { name: "Anay", title: "x" }), /Acme|Bea/);
+});
+
 test("talk right after a visitor's message shows in the chat is left off too, as it may be about that", () => {
   const session = lines(
     asks("why the guard?", 1), says("it's cheap", 1), over,
