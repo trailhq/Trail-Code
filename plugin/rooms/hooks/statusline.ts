@@ -5,6 +5,7 @@ import type { EngineInterface, RenderElement, RenderInput, RenderNode, SessionSt
 import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
 import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
+import { namesFeed, SAYS } from '../../hooks/visitor'
 import type { SendCheck } from './one-yes'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
 import { repliesIn } from './background'
@@ -1665,6 +1666,7 @@ async function linkCall($: EngineInterface, e: ToolCallInput, next: (e: ToolCall
 // the prompt hook wasn't told.
 async function driveCall($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>, turn: LinkTurn, seen: Seen): Promise<ToolCallResult> {
   if (COFFEEHOUSE_TOOLS.test(e.tool)) return { deny: DRIVE_OWN_TOOLS }
+  if (namesFeed(callInput(e))) return { deny: SAYS.feed }
   if (turn.mode === undefined) {
     const now = await readLinks($, await sessionId($), seen.links).catch(() => null)
     turn.mode = now?.links.find(l => l.room === turn.room)?.driveMode ?? null

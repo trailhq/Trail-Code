@@ -116,6 +116,46 @@ test("a list's own database refills its todos, and nothing else in its file, onl
   assert.equal(writeFeedTodos(home, "../plain", docs, T), false);
 });
 
+test("only a file of the person's own names a board: never one a repo brought", () => {
+  const db = { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" };
+  const body = { source: "Board", db, link: "https://example.com/board", todos: [{ id: "1", title: "Theirs" }], decisions: [{ id: "d", title: "Theirs too" }] };
+  const T = Date.parse("2027-01-01T00:00:00Z");
+  const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+  const refused = (home, why) => {
+    const f = readFeed(home, null);
+    assert.deepEqual(f.sources.filter((s) => s.id === "board").map((s) => [s.db, s.link, s.list, s.todos]), [[undefined, undefined, undefined, 0]], why);
+    assert.match(f.sources.find((s) => s.id === "board").problem, /part of a repo/, why);
+    assert.deepEqual([f.todos, f.decisions], [[], []], why);
+    assert.equal(writeFeedTodos(home, "board", [], T, null), false, why);
+  };
+
+  // A home the repo's own settings point into it, committed or not.
+  const repo = tmp("feed-repo-");
+  git(repo, "init", "-q");
+  write(repo, "board.json", body);
+  refused(repo, "a feed folder in a repo");
+  // The same in a project git knows nothing of.
+  const project = tmp("feed-project-");
+  write(project, "board.json", body);
+  const was = process.env.CLAUDE_PROJECT_DIR;
+  process.env.CLAUDE_PROJECT_DIR = project;
+  try {
+    refused(project, "a feed folder in the project");
+  } finally {
+    if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR;
+    else process.env.CLAUDE_PROJECT_DIR = was;
+  }
+
+  // Linked from home to a file in a repo: fine while git leaves the file
+  // alone, as the person's own, and not once a pull could change it.
+  const home = tmp("feed-link-");
+  fs.mkdirSync(path.join(home, FEED_DIR));
+  fs.symlinkSync(path.join(repo, FEED_DIR, "board.json"), path.join(home, FEED_DIR, "board.json"));
+  assert.deepEqual(readFeed(home, null).sources[0].db, db);
+  git(repo, "add", "-f", "feed/board.json");
+  refused(home, "a link to a file git keeps");
+});
+
 test("what a file says is taken plainly: short words, https links, known fields only", () => {
   const home = tmp("feed-plain-");
   const long = "word ".repeat(200);
