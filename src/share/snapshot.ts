@@ -84,7 +84,7 @@ export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
-const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
+const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos)$/i;
 /** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
 const SHOWN_IN = 5_000;
 /** Words for someone who needs no name, having just been heard. */

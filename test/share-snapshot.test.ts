@@ -564,6 +564,7 @@ const asks = (text: string, minute = 0) => ({ type: "user", timestamp: at(minute
 const says = (text: string, minute = 0) => ({ type: "assistant", timestamp: at(minute), message: { content: [{ type: "text", text }] } });
 const over = { type: "system", subtype: "turn_duration" };
 const heard = (...names: string[]) => new Map(names.map((n) => [n, Date.parse(at(5))]));
+const talkedTo = [asks(talkLine({ from: "Bea", text: "when?", topic: "t", host: "Anay" }), 5), says("Friday.", 5), over];
 const reads = (s: { entries: any[] }) => s.entries.map((e) => e.text ?? e.tool);
 
 test("a turn that reads or answers what visitors wrote is left off whole, other work or not, and the page says so once", () => {
@@ -649,6 +650,13 @@ test("a visitor named while the turn is going, or in a command, leaves the turn 
   assert.deepEqual(reads(s), [ABOUT_VISITORS]);
   const command = buildSnapshot(lines(asks("<command-name>/draft</command-name> <command-args>to Bea</command-args>", 9), says("Hi Bea, Acme", 9), over), { visitors: heard("Bea") });
   assert.deepEqual(reads(command), [ABOUT_VISITORS]);
+});
+
+test("giving a visitor a todo is no work that shows what was said of them", () => {
+  const todo = [call("d", "mcp__trail__shared_todos", { add: ["Test the link"], for: ["Bea"] }), result("d", "Added.")];
+  const s = buildSnapshot(lines(...talkedTo, asks("say yes and give her a todo, Acme can wait", 6), ...todo, says("Done, Acme can wait.", 6), over), { visitors: heard("Bea") });
+  assert.deepEqual(reads(s), ["when?", "Friday.", ABOUT_VISITORS]);
+  assert.deepEqual(reads(buildSnapshot(lines(asks("add a todo", 1), ...todo, says("Added.", 1), over), {})), ["add a todo", "Added."], "nor a step of its own");
 });
 
 test("what a turn about visitors published isn't on the page", () => {
