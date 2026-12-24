@@ -24,13 +24,14 @@ export type Tool = Action
 export type Kit = ReturnType<typeof kitOf>
 
 export function kitOf(el: El, c: Ctx, act: Actions) {
-  const { Box, Text, Button, Input, Svg } = el
+  const { Box, Text, Button, Input, Svg, Image } = el
   const { d, me } = c
   const { can, people } = d
   // Tints, rounded corners and the room a highlight reaches past what it
   // holds: the app's look. The terminal would draw a border as a frame.
   const cards = can.cards
   const Pic = can.pictures && Svg ? Svg : null
+  const Photo = can.photos && Image ? Image : null
   const { narrow } = can
   const keep = (xs: (RenderNode | null | false)[]) => xs.filter((x): x is RenderNode => Boolean(x))
   // A pressed control is drawn under a new key on desktop (pressed.ts says
@@ -461,7 +462,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   const decOwn = (x: Pick<Shown, 'own'>, lines = 2, slim = false) => {
     const own = x.own
     if (!own || !Input) return null
-    const input = <Input key="dec-own" placeholder={own.placeholder} {...(d.decDrawn === null || d.decDrawn === undefined ? {} : { value: d.decDrawn })} rows={cards ? lines : 1} {...(Pic ? {} : { submitLabel: 'Send' })} onInput={value => act.decType(value)} onSubmit={value => own.send(value)} />
+    const input = <Input key="dec-own" placeholder={own.placeholder} {...(d.decDrawn === null || d.decDrawn === undefined ? {} : { value: d.decDrawn })} rows={cards ? lines : 1} {...(Pic ? {} : { submitLabel: 'Send' })} onInput={value => act.decType(value, own.ask)} onSubmit={value => own.send(value)} />
     return (
       <Box key="dec-own-at" flexDirection="row" alignItems={!cards ? 'flex-start' : slim ? 'center' : 'flex-end'} gap={slim ? 0.8 : 'sm'} width="100%" minWidth={0}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -586,5 +587,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, oneLine, decOwn, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, Photo, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, oneLine, decOwn, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }

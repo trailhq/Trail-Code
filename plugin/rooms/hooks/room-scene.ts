@@ -390,7 +390,13 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
       return name ? [{ title: name, done: s.done === true, ...(https(s.link) ? { link: https(s.link)! } : {}), ...(typeof s.session === 'string' && CHAT_ID.test(s.session) ? { session: s.session } : {}) }] : []
     })
     const sessions = list(x.sessions, 8).flatMap(s => (typeof s.id === 'string' && CHAT_ID.test(s.id) ? [{ id: s.id, title: text(s.title, 120) ?? '', ...(s.status === 'running' || s.status === 'needs you' || s.status === 'idle' || s.status === 'done' ? { status: s.status as 'running' | 'needs you' | 'idle' | 'done' } : {}) }] : []))
-    return [{ key, source, title, status, mine: x.mine !== false, ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}), ...broughtOf(x), ...(text(x.by, 40) ? { by: text(x.by, 40)!, mayEdit: x.mayEdit === true } : {}) }]
+    const choices = list(x.choices, 4).flatMap(c => {
+      const name = text(c.title, 40)
+      const p = (c.picture ?? {}) as Record<string, unknown>
+      const picture = typeof p.file === 'string' && /^\/.*\.png$/i.test(p.file) && p.file.length <= 1000 ? { file: p.file, at: num(p.at) ?? 0 } : null
+      return name ? [{ title: name, ...(picture ? { picture } : {}) }] : []
+    })
+    return [{ key, source, title, status, mine: x.mine !== false, ...(choices.length > 1 ? { choices } : {}), ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}), ...broughtOf(x), ...(text(x.by, 40) ? { by: text(x.by, 40)!, mayEdit: x.mayEdit === true } : {}) }]
   })
   const decisions: FeedDecision[] = list(f.decisions, 100).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null

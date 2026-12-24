@@ -387,6 +387,9 @@ const TODO_GAP = 0.8
 const TODO_IN = TODO_X + TODO_RING + TODO_GAP
 // The end of a row: as wide as its tools at least, so nothing moves for them.
 const TODO_END = 8.6
+// A choice's picture: three side by side in a docked pane.
+const PHOTO = 11
+const PHOTO_ROWS = 4
 // A menu opens over the rows under it, or over those above where too few are
 // left under it to hold it.
 const MENU_ROOM = 5
@@ -394,7 +397,7 @@ const MENU_ROOM = 5
 const LIT = 'rgba(128,128,128,0.08)'
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, small, press, pressedKey, pressing, takeView, oneLine, decOwn } = kit
+  const { Pic, Photo, edge, round, small, press, pressedKey, pressing, takeView, oneLine, decOwn } = kit
   const ring = (key: string, state: GroupState) => (
     <Box key={key} width={TODO_RING} flexShrink={0} alignItems="center" paddingTop={0.25}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={15} height={15} /> : <Text dimColor>○</Text>}
@@ -423,6 +426,17 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
         <Box key={`${a.id}-in`} justifyContent="center" minWidth={wide} borderStyle="round" borderColor={CLEAR} paddingX={1.4} paddingY={0.5} backgroundColor={CHIP} hover={{ borderColor: RULE }}>
           <Text size="footnote" wrap="wrap">{a.name}</Text>
+        </Box>
+      </Button>
+    </Box>
+  )
+  // One with a picture: that, over its name.
+  const photo = (a: Action, png: string | undefined) => (
+    <Box key={`${a.id}-chip`} flexShrink={0}>
+      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+        <Box key={`${a.id}-in`} flexDirection="column" alignItems="center" width={PHOTO + 1.6} gap={0.4} borderStyle="round" borderColor={RULE} padding={0.8} hover={{ backgroundColor: CHIP }}>
+          {png && Photo ? <Photo source={{ png }} columns={PHOTO} rows={PHOTO_ROWS} alt=" " /> : <Box height={PHOTO_ROWS} />}
+          <Text size="footnote" wrap="truncate-end">{a.name}</Text>
         </Box>
       </Button>
     </Box>
@@ -476,9 +490,15 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     // something. Over a reply's box, as another way to answer, and whose send
     // would else read as theirs; under subtasks, as what comes once they are done.
     const listed = r.subs.length > 0 || r.subBox !== null
-    const tools = says.length || does.length ? (
+    const seen = Boolean(Photo) && says.some(a => r.pictures[a.id])
+    const photos = seen ? (
+      <Box key={`${r.k}-photos`} flexDirection="row" flexWrap="wrap" gap={0.8} minWidth={0}>
+        {says.map(a => photo(a, r.pictures[a.id]))}
+      </Box>
+    ) : null
+    const tools = (says.length && !seen) || does.length ? (
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" alignItems="center" gap={0.8} minWidth={0}>
-        {says.map(a => choice(a, even(says)))}
+        {seen ? null : says.map(a => choice(a, even(says)))}
         {does.map(a => chip(a, a.id === r.main, even(does)))}
       </Box>
     ) : null
@@ -502,6 +522,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {takeView(`${r.k}-take`, r.take, true)}
         {line(`${r.k}-asks`, r.asks ? `Waiting on you: ${r.asks}` : null)}
         {line(`${r.k}-next`, r.asks || r.subs.length ? null : (r.next ?? r.note), true)}
+        {listed ? null : photos}
         {listed ? null : tools}
         {r.asking?.box && Input ? oneLine(r.asking.box.key, <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={2} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} />, false, false) : null}
         {r.own ? (
@@ -519,6 +540,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           </Box>
         ) : null}
+        {listed ? photos : null}
         {listed ? tools : null}
         {r.moves.length ? (
           <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap={0.8}>
@@ -545,8 +567,11 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     // Red only for what has gone wrong or can't wait: late, urgent, not saved.
     const red = r.hot && r.due !== 'due today'
     const quiet = [r.line, r.saving ? 'still saving' : null].filter(Boolean).join(' · ')
-    const dot = quiet && r.asked && r.due ? ' ·' : ''
     // A teammate's says it is urgent on its line, as its end says since when.
+    // Any says when it is due there while its end can't: open, or put off (a
+    // follow-up has only how long ago it was, which goes with the end).
+    const dueHere = r.due !== null && (r.asked !== null || (r.state !== 'follow' && (r.open || r.put !== null)))
+    const dot = quiet && dueHere ? ' ·' : ''
     const end = r.put ?? r.when ?? r.due
     const list = r.later.length ? r.later : r.menuOpen ? r.menu : []
     const up = under < MENU_ROOM && over >= MENU_ROOM
@@ -558,11 +583,11 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
               {ring(`${r.k}-state`, r.state)}
               <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={0.1}>
                 <Text wrap="wrap">{r.num ? `#${r.num} ${r.title}` : r.title}</Text>
-                {quiet || (r.asked && r.due) ? (
+                {quiet || dueHere ? (
                   <Box flexDirection="row" alignItems="flex-start" gap={0.5} minWidth={0}>
                     {r.asked && Pic ? <Box flexShrink={0} paddingTop={0.2}><Pic source={placeSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'On GitHub' : 'In a room'} width={13} height={13} /></Box> : null}
                     <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text></Box>
-                    {r.asked && r.due ? <Box flexShrink={0}><Text size="footnote" {...(red ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
+                    {dueHere ? <Box flexShrink={0}><Text size="footnote" {...(red ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
                   </Box>
                 ) : null}
               </Box>

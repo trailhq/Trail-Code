@@ -79,19 +79,30 @@
   with a few seconds to undo it in the same place. Otherwise there is one
   next step: Start the review, Post the review, Work on it, or Nudge, which
   has your Claude draft a message to whoever it waits on.
+- **A todo can ask you to pick one.** A list gives it two to four `choices`,
+  each with a small PNG beside the list's file if it has one. The desktop app
+  shows the pictures, and everywhere else shows the names. A press picks: the
+  todo is done, and where a teammate is on it your Claude drafts the message
+  that says which, for you to send.
 - **A todo with every subtask ticked asks to be finished.** Work on it gives
   way to Mark as done, or to Tell Riya it's done where a teammate is on it,
   which has your Claude draft the message for you to send. Add subtask is
   beside it, for when there is more to do.
 - **On it is only for what was asked of everyone.** It tells the others you
   have it. What was asked of you alone no longer has it: your answer says so.
+- **A question to the whole room is in everyone's Todos.** It leaves once
+  somebody answers it, or after a day. Whoever presses On it keeps it for a
+  week.
 - **Mark as done, Remind me later and a menu are on each todo.** In the desktop
   app they show under the pointer; in a terminal they are words in the opened
-  todo. Mark as done on something a teammate asked takes it off your list and
-  tells nobody; on a shared todo it is done for everyone, and says so. Remind
-  me later keeps it in Later for three hours, until tomorrow or until Monday,
-  and it is back sooner if they write about it again. The menu has the rest,
-  such as Open the thread, Move to and Delete.
+  todo. Mark as done on something a teammate asked takes it off your list, in
+  all your projects, until they write about it again, and tells nobody; on a
+  shared todo it is done for everyone, and says so. Remind me later keeps it
+  in Later for three hours, until tomorrow or until Monday, and it is back
+  sooner if they write about it again. The menu has the rest, such as Open
+  the thread, Move to and Delete.
+- **A reply you began is kept.** Open another todo, or tick one off, and your
+  words are in the box when you come back.
 - **A shared session can be carried on in the visitor's own Claude Code.** Its
   page has a message to paste into Claude: it adds Trail, reads what you did,
   and goes on from there on their account (for links anyone can open). In

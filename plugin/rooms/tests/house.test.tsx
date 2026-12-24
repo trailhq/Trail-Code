@@ -2716,6 +2716,91 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
+  // Two teammates' questions in Todos, each with a box of its own.
+  const two = () => ({ ...DECIDING, feed: (FED as unknown as { feed: object }).feed, moves: { ...MOVES, yours: [
+    { ...MOVES.yours[1]!, ask: true, askedAt: 1000, room: 'general', title: QUESTION, draft: HELD },
+    { ...MOVES.yours[1]!, key: 'seq:160|Rushabh', seq: 160, who: 'Rushabh', from: 'Rushabh', ask: true, askedAt: 2000, room: 'general', title: 'Is the post final', line: 'Is the post final', body: 'Is the post final?' },
+  ] } }) as unknown as Status
+  const boxOf = async (ui: Mounted) => String((await ui.find({ type: 'Input', key: 'dec-own' }))?.props.value ?? '').trim()
+  const rowOf = async (ui: Mounted, seq: number) => {
+    const at = (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).find(k => k.startsWith('td-') && k.includes(`_${seq}_`) && k.endsWith('-q'))
+    if (!at) throw new Error(`no todo for #${seq}`)
+    return at.slice(0, -2)
+  }
+
+  test(`words typed to one teammate are there again after another todo was opened, and go as typed (${surface})`, async ($, on) => {
+    const { calls } = await house($, on, surface, true, two())
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const [prats, rushabh] = [await rowOf(ui, 150), await rowOf(ui, 160)]
+    await pressKeyed(ui, `${prats}-q`)
+    expect(await boxOf(ui)).toBe(HELD)
+    await ui.input({ key: 'dec-own', text: 'Billing first', kind: 'change' })
+    await pressKeyed(ui, `${rushabh}-q`)
+    expect(await boxOf(ui)).toBe('')
+    await pressKeyed(ui, `${prats}-q`)
+    expect(await boxOf(ui)).toBe('Billing first')
+    if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
+    else await ui.input({ key: 'dec-own', text: 'Billing first' })
+    expect(calls.filter(c => c.tool === 'send').map(c => c.args)).toMatchObject([{ reply_to: 150, body: 'Billing first' }])
+    await ui.unmount()
+  })
+
+  test(`an opened one ticked off closes, and Undo opens it again with what was typed (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const { calls, kept } = await house($, on, surface, true, two(), {}, HISTORY, {}, { clock: true })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const prats = await rowOf(ui, 150)
+    await pressKeyed(ui, `${prats}-q`)
+    await ui.input({ key: 'dec-own', text: 'Billing first', kind: 'change' })
+    await pressKeyed(ui, `${prats}-done`)
+    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+    await pressKeyed(ui, 'dec-undo')
+    expect(await boxOf(ui)).toBe('Billing first')
+    // Left alone, it is off this computer's lists and nobody is told.
+    await pressKeyed(ui, `${prats}-done`)
+    await clock.advance(6000)
+    expect(calls).toEqual([])
+    expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ask\|mv\|\|general\|seq:150\|Prats#150\|/)])
+    await ui.unmount()
+  })
+
+  if (surface === 'desktop') test('ticking off one todo leaves the open one as it is, words and all, and so does its Undo', async ($, on) => {
+    const clock = mock.clock(on)
+    await house($, on, surface, true, two(), {}, HISTORY, {}, { clock: true })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const [prats, rushabh] = [await rowOf(ui, 150), await rowOf(ui, 160)]
+    await pressKeyed(ui, `${prats}-q`)
+    await ui.input({ key: 'dec-own', text: 'Billing first', kind: 'change' })
+    const still = async () => [(await ui.findAll({ type: 'Input' })).length, await texts(ui).then(t => t.includes('Reply to Prats') || t.length > 0)]
+    const was = await still()
+    await pressKeyed(ui, `${rushabh}-done`)
+    expect(await still()).toEqual(was)
+    await pressKeyed(ui, 'dec-undo')
+    expect(await still()).toEqual(was)
+    expect((await ui.find({ type: 'Input', key: 'dec-own' }))?.props.placeholder).toBe('Reply to Prats')
+    // Closed and opened again: still theirs.
+    await pressKeyed(ui, `${prats}-q`)
+    await pressKeyed(ui, `${prats}-q`)
+    expect(await boxOf(ui)).toBe('Billing first')
+    await clock.advance(6000)
+    await ui.unmount()
+  })
+
+  test(`a late todo says so opened as well as closed (${surface})`, async ($, on) => {
+    await house($, on, surface, true, FED)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const late = async () => (await texts(ui)).filter(x => /\d days? late/.test(x)).length
+    const closed = await late()
+    expect(closed).toBeGreaterThan(0)
+    await pressKeyed(ui, 'td-board_61-q')
+    expect(await late()).toBe(closed)
+    await ui.unmount()
+  })
+
   test(`Start the review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
     const { calls, filled, toasts } = await house($, on, surface, true, { ...DECIDING, moves: { ...MOVES, yours: [MOVES.yours[0]!] } } as unknown as Status)
     const ui = await $.ui.mount({ ...PANE, surface })

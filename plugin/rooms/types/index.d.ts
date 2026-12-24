@@ -116,6 +116,8 @@ export type Move = {
   take?: ReviewTake
   merge?: boolean
   house?: string
+  // The coffeehouse it is in, whatever it is called and wherever it is seen from.
+  houseKey?: string
   // Asked for on GitHub, in no message (hooks/github-asks.ts). `fresh`: since
   // this computer first looked there. `onTodo`: a todo is about it already.
   // `pushed`: nobody asked, but its author pushed since the person's review:
@@ -148,7 +150,7 @@ export type SessionQuestion = { chat: string; ask?: string; about?: string; woke
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
-export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean }
+export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean; choices?: { title: string; picture?: { file: string; at: number } }[] }
 // One of the person's marked done, and when. The rest is for its row once it
 // is put back.
 export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }

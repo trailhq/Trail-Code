@@ -18,6 +18,7 @@
 //                 "priority": 1, "status": "review", "link": "https://...",
 //                 "owners": ["sam"], "mine": true, "steps": { "done": 2, "total": 5 },
 //                 "next": "Try it on a phone",
+//                 "choices": [{ "title": "Team photo", "picture": "team.png" }, { "title": "Illustration" }],
 //                 "subtasks": [{ "title": "Write it", "done": true }, { "title": "Ship it" }] }],
 //     "done": [{ "id": "58", "title": "...", "doneAt": "2026-12-21" }],
 //     "decisions": [{ "id": "msg-1042", "title": "...", "text": "...", "from": "Alex",
@@ -32,6 +33,10 @@
 // decision's `todo` is the number (`num`) of the todo it belongs to, in this
 // file or another. A file with `todos`, even an empty one, is a list a new
 // todo can go on (`list` in what this returns).
+//
+// `choices`: what a todo asks the person to pick from, two to four of them.
+// `picture` is a small PNG beside this file, by its name alone: the pane is
+// given where it is, and reads it only once the todo is opened.
 //
 // `done`: the person's own that are done, for the Done group. The last 20 show.
 //
@@ -76,6 +81,10 @@ const MAX_DECISIONS = 50;
 const MAX_DONE = 21;
 const MAX_LEFT = 10;
 const MAX_SUBTASKS = 60;
+const MAX_CHOICES = 4;
+const PICTURE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,79}\.png$/i;
+// Four of them stay under what one drawing may hold (2 MiB).
+const MAX_PICTURE_BYTES = 480 * 1024;
 const STATUS = new Set(["todo", "doing", "review", "waiting"]);
 // How a session stands on its todo, as the list says it: `done` is finished
 // work, and only `running` or `needs you` says it is on it now.
@@ -120,7 +129,33 @@ function keyOf(file, id, title) {
 const CHAT = /^local_[A-Za-z0-9-]{1,64}$/;
 const chatOf = (v) => (typeof v === "string" && CHAT.test(v) ? v : null);
 
-function todoOf(file, source, t) {
+// Where a choice's picture is: a file in the feed folder itself, never one
+// linked from elsewhere. `at` tells a new picture under the same name.
+function pictureOf(folder, name) {
+  if (!folder || typeof name !== "string" || !PICTURE.test(name)) return null;
+  try {
+    const file = path.join(folder, name);
+    const st = fs.lstatSync(file);
+    return st.isFile() && st.size > 0 && st.size <= MAX_PICTURE_BYTES ? { file, at: Math.floor(st.mtimeMs) } : null;
+  } catch {
+    return null;
+  }
+}
+
+// One is no choice, and more than the pane has room for are none either.
+function choicesOf(folder, given) {
+  const seen = new Set();
+  const all = (Array.isArray(given) ? given : [])
+    .map((x) => ({ title: line(x?.title, 40), name: x?.picture }))
+    .filter((x) => x.title && !seen.has(x.title.toLowerCase()) && seen.add(x.title.toLowerCase()));
+  if (all.length < 2 || all.length > MAX_CHOICES) return [];
+  return all.map(({ title, name }) => {
+    const picture = pictureOf(folder, name);
+    return { title, ...(picture && { picture }) };
+  });
+}
+
+function todoOf(file, source, t, folder = null) {
   if (!t || typeof t !== "object") return null;
   const title = line(t.title, 200);
   if (!title) return null;
@@ -131,6 +166,7 @@ function todoOf(file, source, t) {
     .map((s) => ({ title: line(s?.title, 160), done: s?.done === true, ...(https(s?.link) && { link: https(s.link) }), ...(chatOf(s?.session) && { session: s.session }) }))
     .filter((s) => s.title);
   const sessions = (Array.isArray(t.sessions) ? t.sessions : []).filter((s) => chatOf(s?.id)).slice(0, 8).map((s) => ({ id: s.id, title: line(s.title, 120) ?? "", ...(AGENT_STATUS.has(s.status) && { status: s.status }) }));
+  const choices = choicesOf(folder, t.choices);
   const done = subtasks.length ? subtasks.filter((s) => s.done).length : Number.isInteger(t.steps?.done) ? t.steps.done : null;
   const total = subtasks.length || (Number.isInteger(t.steps?.total) ? t.steps.total : null);
   const left = (subtasks.length ? subtasks.filter((s) => !s.done).map((s) => s.title) : (Array.isArray(t.left) ? t.left : []).map((o) => line(o, 160)).filter(Boolean)).slice(0, MAX_LEFT);
@@ -151,6 +187,7 @@ function todoOf(file, source, t) {
     ...(left.length && { left }),
     ...(subtasks.length && { subtasks }),
     ...(sessions.length && { sessions }),
+    ...(choices.length && { choices }),
   };
 }
 
@@ -348,7 +385,7 @@ export function readFeed(home, from = oldHome()) {
       sources.push({ id, name: source, ...stamps(got, mtime, false), todos: 0, decisions: 0, problem: `${source} isn’t shown: the file that connects it is part of a repo, so someone else could change it. Keep that file in your home folder.` });
       continue;
     }
-    const t = (Array.isArray(got.todos) ? got.todos : []).slice(0, MAX_TODOS).map((x) => todoOf(id, source, x)).filter(Boolean);
+    const t = (Array.isArray(got.todos) ? got.todos : []).slice(0, MAX_TODOS).map((x) => todoOf(id, source, x, path.join(was.dir, FEED_DIR))).filter(Boolean);
     const d = (Array.isArray(got.decisions) ? got.decisions : []).slice(0, MAX_DECISIONS).map((x) => decisionOf(id, source, x)).filter(Boolean);
     // Coffeehouse's file is only read, so nothing is told to write a list's
     // todos there when they are read back from its database.

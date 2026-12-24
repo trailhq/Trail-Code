@@ -862,7 +862,7 @@ test('what a teammate asks of you is a todo and a decision, from every room of y
   const x = decisionsModel(contextOf(data(s, { decFocus: all.find(d => d.who === 'Anay')!.key })), act).focused!
   expect([x.sub, x.todoLine!.text]).toEqual(['Anay · in pricing', 'In your todos'])
   x.todoLine!.act!.run()
-  expect(did.at(-1)).toEqual(['toTodo', m.groups[0]!.rows[0]!.key])
+  expect(did.at(-1)!.slice(0, 2)).toEqual(['toTodo', m.groups[0]!.rows[0]!.key])
 })
 
 test('an opened ask: work on it, open its thread, let your Claude answer them, or tick it off; what was written is in no prompt', () => {
@@ -930,7 +930,36 @@ test('a pull request that is a todo of yours already is that one, and one marked
   // Until it has gone, its row says so with an Undo in its place; then it is off.
   const going = todosOn(asking([ASKED]), { decHidden: [key], decPending: { key, text: 'To Prats: yes' } }).groups[0]!.rows[0]!
   expect([going.going, going.undo!.name, going.tick === null || going.more === null]).toEqual(['To Prats: yes', 'Undo', true])
-  expect(todosOn(asking([ASKED]), { decHidden: [key, offTodos(key)] }).groups).toEqual([])
+  const off = { decHidden: [offTodos(ASKED as never)] }
+  const shown = (s: Status, over: Partial<HouseData>) => [todosOn(s, over).groups.length, collect(contextOf(data(s, over)), recorder().act).length]
+  expect(shown(asking([ASKED]), off)).toEqual([0, 0])
+  // They wrote about it again: back in both.
+  expect(shown(asking([{ ...ASKED, again: 199, nudgedAt: 9 }]), off)).toEqual([1, 1])
+})
+
+test('one ticked off or put off in one project is so in the others, whatever name its room has there', () => {
+  const here = { ...ASKED, houseKey: 'https://relay.example#r1' }
+  const there = { ...here, house: 'pricing' }
+  expect(offTodos(here as never)).toBe(offTodos(there as never))
+  expect(todosOn(asking([], [there]), { decHidden: [offTodos(here as never)] }).groups).toEqual([])
+  const r = todosOn(asking([here])).groups[0]!.rows[0]!
+  const put = { todoLater: { [r.key]: { until: Date.now() + 1e6, mark: r.mark } } }
+  expect(todosOn(asking([], [there]), put).groups.map(g => g.title)).toEqual(['Later'])
+  // Another room's with the same number is another.
+  expect(todosOn(asking([], [{ ...there, houseKey: 'https://relay.example#r2' }]), put).groups.map(g => g.title)).toEqual(['To do'])
+})
+
+test('a todo of yours put off is back once a teammate writes about its pull request, not once their ask is settled', () => {
+  const feed = { ...FEED, decisions: [], todos: [{ key: 'board:9', source: 'Todo board', num: '9', title: 'README', status: 'todo', link: PR37.url, mine: true }] }
+  const on = (x: object[], over: Partial<HouseData> = {}) => todosOn(asking(x, [], { feed }), over).groups
+  const r = on([REVIEWS])[0]!.rows[0]!
+  const put = { todoLater: { [r.key]: { until: Date.now() + 1e6, mark: r.mark } } }
+  expect(on([REVIEWS], put).map(g => g.title)).toEqual(['Later'])
+  expect(on([{ ...REVIEWS, again: 199, nudgedAt: 9 }], put).map(g => g.title)).not.toContain('Later')
+  expect(on([], put).map(g => g.title)).toEqual(['Later'])
+  // One put off before anybody asked.
+  const before = { todoLater: { [r.key]: { until: Date.now() + 1e6, mark: '' } } }
+  expect(on([REVIEWS], before).map(g => g.title)).not.toContain('Later')
 })
 
 test('once your review is posted, the merge they asked for is what is left', () => {
@@ -1360,6 +1389,29 @@ test('groups fold; what waits on others and what is for later start folded, and 
   nudge.run()
   expect(did.at(-1)![0]).toBe('fill')
   expect(String(did.at(-1)![1])).toContain('before you send it')
+})
+
+test('a todo that asks to pick has its choices to press, and picking finishes it', () => {
+  const { did, act } = recorder()
+  const choices = [{ title: 'Team photo', picture: { file: '/f/team.png', at: 1 } }, { title: 'Illustration' }]
+  const row = (over: Record<string, unknown>) => {
+    const t = { key: 'board:1', source: 'Todo board', title: 'Pick the hero image', status: 'todo', mine: true, link: 'https://example.com/hero', choices, ...over }
+    return todosModel(contextOf(data({ ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' }, feed: { ...FEED, decisions: [], todos: [t] } } as unknown as Status, { todoOpen: 'board:1', pictures: { '/f/team.png': 'iVBO' } })), act).groups[0]!.rows[0]!
+  }
+  const alone = row({})
+  expect([alone.choices.map(a => a.name), alone.main, alone.pictures]).toEqual([['Team photo', 'Illustration'], '', { [alone.choices[0]!.id]: 'iVBO' }])
+  // Where the pictures are in full; the work itself is the pick.
+  expect(alone.acts.map(a => a.name)).not.toContain('Work on it')
+  alone.choices[1]!.run()
+  expect(did.map(x => x[0])).not.toContain('fill')
+  expect(did.at(-1)).toMatchObject(['saveTodo', { kind: 'done', key: 'board:1' }])
+  // With someone else on it: a draft that says which, which nothing here sends.
+  did.length = 0
+  row({ owners: ['Shrish', 'Prats'] }).choices[0]!.run()
+  expect(did.map(x => x[0])).toEqual(['fill', 'saveTodo'])
+  expect(String(did[0]![1])).toMatch(/Prats.*“Team photo”.*before you send it/)
+  // Not theirs to settle while it waits on someone else.
+  expect(row({ status: 'waiting', owners: ['Shrish', 'Prats'] }).choices).toEqual([])
 })
 
 test('every subtask ticked: finish it, telling whoever it is with, or add one more', () => {

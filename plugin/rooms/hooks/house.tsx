@@ -36,7 +36,7 @@ import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, re
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf, offTodos } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf, offTodos, askTodoKey } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -49,6 +49,10 @@ const TITLE = 'Trail'
 // pane kept, so one closed there stays closed here.
 const CLOSED = 'roomClosed'
 const POLL_MS = 5000
+// The most of a picture that is read (feed.mjs lists none larger), and how a
+// PNG begins, in base64.
+const PICTURE_BYTES = 480 * 1024
+const PNG_START = 'iVBORw0KGgo'
 const PAGE = 8
 // How long New agent says "In your chat" after it is pressed.
 const MAKING_MS = 8000
@@ -1014,6 +1018,22 @@ async function noteStarted($: EngineInterface, room: string, seq: number, what: 
   await checkInbox($, ['started', room, String(seq), what]).catch(() => undefined)
 }
 
+// The pictures of the opened todo's choices, read once each: a file that
+// changed is read again, and those of the last one opened are let go. One
+// that can't be read, or isn't a PNG, is left out: its name is there to press.
+let picturesRead = new Map<string, string | null>()
+async function picturesOf($: EngineInterface, t: FeedTodo | undefined): Promise<Record<string, string>> {
+  const found = (t?.choices ?? []).flatMap(x => (x.picture ? [x.picture] : []))
+  const kept = new Map<string, string | null>()
+  for (const p of found) {
+    const id = `${p.at}|${p.file}`
+    const png = picturesRead.has(id) ? picturesRead.get(id)! : await $.fs.read(p.file, { as: 'bytes', length: PICTURE_BYTES }).then(({ base64 }) => (base64.startsWith(PNG_START) ? base64 : null), () => null)
+    kept.set(id, png)
+  }
+  picturesRead = kept
+  return Object.fromEntries(found.flatMap(p => { const png = kept.get(`${p.at}|${p.file}`); return png ? [[p.file, png]] : [] }))
+}
+
 async function fill($: EngineInterface, text: string): Promise<void> {
   await $.prompt.fill({ text })
 }
@@ -1588,7 +1608,7 @@ async function openChat($: EngineInterface, id: string): Promise<void> {
 // paths the pane already uses: send's reply, and react.
 const UNDO_MS = 5000
 // `todo`: the todo it was answered from, to open again on Undo.
-type Answering = { token: number; key: string; todo: string | null; typed: string | null; run: () => Promise<void> }
+type Answering = { token: number; key: string; todo: string | null; held: string | null; typed: string | null; run: () => Promise<void> }
 let answering: Answering | null = null
 let answerToken = 0
 // The item a press is being taken for, until it is the one waiting to go.
@@ -1607,7 +1627,9 @@ const ONE_LINE = 34
 const isLong = (text: string) => text.length > ONE_LINE || text.includes('\n')
 
 // The box for your own words, kept as the reply box's is (typeReply, setReply).
-async function typeDec($: EngineInterface, text: string): Promise<void> {
+async function typeDec($: EngineInterface, text: string, ask: string): Promise<void> {
+  if (text.trim()) unsentWords.set(ask, text)
+  else unsentWords.delete(ask)
   await update($, decText, () => text)
   if (!steady() && (await read($, decDrawn)) !== null) await update($, decDrawn, () => null)
   const has = text.trim() !== ''
@@ -1634,8 +1656,8 @@ async function focusFirst($: EngineInterface, keys: string[]): Promise<void> {
 }
 
 // One opens in place, or closes: the page stays where it is.
-// Words typed as an answer that couldn't be sent, by the decision they are
-// for: in its box again when it is opened.
+// Words typed as an answer and not sent, by the decision they are for: in its
+// box again when it is opened, whatever closed it.
 const unsentWords = new Map<string, string>()
 async function decFocus($: EngineInterface, key: string | null, first: string): Promise<void> {
   await update($, decFocusAt, () => key)
@@ -1647,10 +1669,10 @@ async function decFocus($: EngineInterface, key: string | null, first: string): 
 }
 
 // From a decision to its todo, opened.
-async function toTodo($: EngineInterface, key: string): Promise<void> {
+async function toTodo($: EngineInterface, key: string, box?: { ask: string; draft: string }): Promise<void> {
   // One box for your own words at a time: it goes with the todo now.
   await update($, decFocusAt, () => null)
-  await setDec($, '')
+  await setDec($, box ? (unsentWords.get(box.ask) ?? box.draft) : '')
   await update($, todoOpen, () => key)
   await showTab($, 'todos')
   void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
@@ -1698,16 +1720,20 @@ async function holdAnswer($: EngineInterface, key: string, x: Move, how: Answer,
   const token = ++answerToken
   const words = how === 'draft' || how === 'words'
   const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${x.toRoom ? 'the room' : from} you’re on it` : how === 'clear' ? `Done on your list. ${from} isn’t told` : `Marking ${from}’s message done`
+  // In Todos, the one it was pressed on, and what its box held where it was
+  // the one open: another that is open stays as it is, words and all.
+  const todo = current(await read($, nav)).kind === 'todos' ? askTodoKey(x) : null
+  const held = todo !== null && (await read($, todoOpen)) === todo ? await read($, decText) : null
+  const kept = how === 'words' ? text : (unsentWords.get(key) ?? null)
   unsentWords.delete(key)
-  const todo = current(await read($, nav)).kind === 'todos' ? await read($, todoOpen) : null
-  answering = { token, key, todo, typed: how === 'words' ? text : null, run: () => sendAnswer($, key, x, how, text, room, house) }
+  answering = { token, key, todo, held, typed: kept, run: () => sendAnswer($, key, x, how, text, room, house) }
   await update($, decPending, () => ({ token, key, text: line, ...(how === 'done' ? { done: true } : {}) }))
   // It leaves the list while it waits to go, and nothing opens in its place.
   const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => k !== key), key])
   await update($, decFocusAt, () => null)
-  await update($, todoOpen, o => (o === todo ? null : o))
-  await update($, todoParts, l => l.filter(keptPart))
+  if (held !== null) await update($, todoOpen, o => (o === todo ? null : o))
+  await update($, todoParts, l => l.filter(p => keptPart(p) || (todo !== null && !p.endsWith(`|${todo}`))))
   if (how === 'words') await setDec($, '')
   void focusFirst($, current(await read($, nav)).kind === 'todos' ? ['dec-undo', 'tab-todos'] : near)
   void (async () => {
@@ -1733,9 +1759,12 @@ async function decUndo($: EngineInterface): Promise<void> {
   await update($, decPending, () => null)
   if (!w) return
   await update($, decHidden, h => h.filter(k => k !== w.key))
+  if (w.typed) unsentWords.set(w.key, w.typed)
   if (w.todo) {
-    await update($, todoOpen, () => w.todo)
-    await setDec($, w.typed ?? '')
+    if (w.held !== null) {
+      await update($, todoOpen, () => w.todo)
+      await setDec($, w.typed ?? w.held)
+    }
     $.ui.toast('Undone: nothing was sent.', { timeoutMs: 4000 })
     return void focusFirst($, [`${todoKey({ key: w.todo })}-q`, 'tab-todos'])
   }
@@ -1762,7 +1791,7 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: Answer,
     }
     say(why)
   }
-  if (how === 'clear') return offForGood($, key)
+  if (how === 'clear') return offForGood($, key, offTodos(x))
   try {
     if (how === 'seen' || how === 'done') {
       const args = { seq: x.seq, what: how, ...(room ? { room } : {}), ...(house ? { house } : {}) }
@@ -1785,7 +1814,7 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: Answer,
       const v = await read($, view)
       if (!house) await keepReplied($, v, x.seq, v?.kind === 'room' ? (v.members.find(m => m.me)?.name ?? v.me?.who ?? null) : null)
       // A question is settled by it: not shown again while the room catches up.
-      if (x.kind === 'answer') await update($, decHidden, h => [...h.filter(k => k !== offTodos(key)), offTodos(key)])
+      if (x.kind === 'answer') await update($, decHidden, h => [...h.filter(k => k !== offTodos(x)), offTodos(x)])
       say(`Sent to ${from}${there}: ${text.trim()}`, `Sent to ${from}${there}`, 4000)
       await logAnswer($, `To ${from}: ${text}`)
     }
@@ -1795,14 +1824,13 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: Answer,
   }
 }
 
-// Ticked off in Todos: out of both lists on this computer until they ask
-// again, which is a message of its own. Nobody is told.
-async function offForGood($: EngineInterface, key: string): Promise<void> {
-  const ids = [key, offTodos(key)]
+// Ticked off in Todos: out of both lists on this computer, in every project,
+// until there is word of it again (`id` has what there was). Nobody is told.
+async function offForGood($: EngineInterface, key: string, id: string): Promise<void> {
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
-  const kept = (Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && !ids.includes(k))
-  await update($, decHidden, h => [...h.filter(k => !ids.includes(k)), ...ids])
-  await $.store.set(DEC_HIDDEN_KEY, [...kept, ...ids].slice(-300)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+  const kept = (Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id)
+  await update($, decHidden, h => [...h.filter(k => k !== key && k !== id), id])
+  await $.store.set(DEC_HIDDEN_KEY, [...kept, id].slice(-300)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
 // Remind me later: kept across sessions, less those whose time has come.
@@ -1864,6 +1892,7 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   const { id } = i.dismiss
   const answer = given ?? (await read($, decText))
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
+  unsentWords.delete(hiddenItem(i))
   const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-todos']
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
@@ -2906,6 +2935,7 @@ export const houseHooks: Hooks = on => {
     // headings, and the room's faces.
     const pics = 'Svg' in rest ? { Svg: rest.Svg } : {}
     const can = abilitiesOf(e, rest)
+    const photos = can.photos && 'Image' in rest ? { Image: rest.Image } : {}
     drawnOn = can
     // Above the prompt in a terminal: once the window's height is known,
     // or it changed, the pane asks again for the rows that leave the line
@@ -3020,6 +3050,7 @@ export const houseHooks: Hooks = on => {
     // An answer waiting to go that this module no longer holds (a reload
     // dropped it) has no Undo to offer: loadDecisions brings it back.
     const pending = await read($, decPending)
+    const openKey = can.photos ? await read($, todoOpen) : null
     const data: HouseData = {
         can: steady,
         nav: await read($, nav),
@@ -3068,6 +3099,7 @@ export const houseHooks: Hooks = on => {
         decDrawn: await read($, decDrawn),
         decHas: await read($, decHas),
         decLong: await read($, decLong),
+        ...(can.photos ? { pictures: await picturesOf($, v.feed?.todos.find(t => t.key === openKey)) } : {}),
         decLog: await read($, decLog),
         rulesOff: await read($, rulesOff),
         rulesNew: await read($, rulesNew),
@@ -3261,7 +3293,7 @@ export const houseHooks: Hooks = on => {
         toggleOriginal: seq => void update($, originals, o => (o.includes(seq) ? o.filter(x => x !== seq) : [...o, seq])),
         decFocus: (key, first) => void decFocus($, key, first),
         decAnswer: (key, x, how, text) => void decAnswer($, key, x, how, text),
-        decType: text => void typeDec($, text),
+        decType: (text, ask) => void typeDec($, text, ask),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
@@ -3269,7 +3301,7 @@ export const houseHooks: Hooks = on => {
         answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, last) => void feedHide($, key, last),
-        toTodo: key => void toTodo($, key),
+        toTodo: (key, box) => void toTodo($, key, box),
         toDecision: key => void toDecision($, key),
         openTodo: (key, box) => {
           void update($, todoParts, l => l.filter(keptPart))
@@ -3297,7 +3329,7 @@ export const houseHooks: Hooks = on => {
       const runs = m.focused?.options.map(o => o.act.run) ?? []
       decKeys = { order: m.order, focused: m.focused?.key ?? null, firsts: new Map(m.firsts), rows: new Map(m.order.map((key, i) => [key, m.rows[i]!.select.id])), options: runs.length, runs }
     } else decKeys = null
-    return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)
+    return drawHouse({ Box, Text, Button, Markdown, Input, ...pics, ...photos }, data, actions)
   })
 }
 

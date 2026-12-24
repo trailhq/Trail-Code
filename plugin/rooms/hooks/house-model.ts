@@ -29,6 +29,7 @@ export function openInvite(made: MadeInvite | null, joinedLast: number | undefin
 export type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Markdown'> & {
   Input?: Elements['terminal']['Input']
   Svg?: Elements['desktop']['Svg']
+  Image?: Elements['desktop']['Image']
 }
 
 export type Target = { reply?: HouseReply; to?: string }
@@ -182,7 +183,7 @@ export type Actions = {
   decAnswer: (key: string, x: Move, how: Answer, text: string) => void
   // The box for your own words: typed in, sent (what it holds, read when
   // pressed), or given a draft to change.
-  decType: (text: string) => void
+  decType: (text: string, ask: string) => void
   decSendTyped: (key: string, x: Move, typed?: string) => void
   decEditDraft: (text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
@@ -201,7 +202,7 @@ export type Actions = {
   feedHide: (key: string, last?: string) => void
   // From a decision to its todo, and from a teammate's ask in Todos to its
   // decision.
-  toTodo: (key: string) => void
+  toTodo: (key: string, box?: { ask: string; draft: string }) => void
   toDecision: (key: string) => void
   // A todo opened in Todos, or closed again (pressed twice). `box`: a
   // teammate's, which has the box for an answer: whose, and the draft it
@@ -307,6 +308,8 @@ export type HouseData = {
   decHas?: boolean
   // It is more than one line holds.
   decLong?: boolean
+  // The pictures of the opened todo's choices, by their file, as base64 PNGs.
+  pictures?: Record<string, string>
   decLog?: { at: number; text: string; by: 'you' | 'rule' }[]
   rulesOff?: string[]
   rulesNew?: string[]

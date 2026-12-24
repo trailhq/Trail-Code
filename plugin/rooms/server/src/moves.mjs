@@ -225,13 +225,14 @@ const isBot = (r) => r?.bot === true || /\[bot\]$/i.test(r?.login ?? "");
 //   prs: pull request state by ref key (pr-state.mjs), or {} when unread
 //   done: message numbers the person marked ✓ Done
 //   doneBy: Map of message number to who marked it ✓ (any member)
+//   taken: Set of message numbers I said I'm on (👀)
 //   cleared: Set of message numbers of messages to the whole room that I
 //     cleared from For you on this machine (nothing was sent)
 //   drafts: Map of message number to a reply Claude drafted
 //   names, signedIn: for logins (nameOfLogin)
 //   hosts: GitHub hosts the person is signed in to
 // Returns { yours, waiting, closed }, newest move first in each.
-export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set(), doneBy = new Map(), cleared = new Set(), drafts = new Map(), names = [], signedIn = {}, hosts = ["github.com"], now = Date.now() }) {
+export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set(), doneBy = new Map(), taken = new Set(), cleared = new Set(), drafts = new Map(), names = [], signedIn = {}, hosts = ["github.com"], now = Date.now() }) {
   // A review asked for in words counts as the review it was read as when it
   // arrived (reviewOf in review.mjs), a reply that names nobody included.
   const live = messages
@@ -406,13 +407,15 @@ export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set
     if (!it.ref) {
       // A message to the whole room: mine to read until I reply to it, clear
       // it (`cleared`: my own tidying, which nobody is told of), or a day
-      // passes. A question to the room leaves once anyone
+      // passes; a question I said I'm on is mine as long as one asked of me
+      // by name. A question to the room leaves once anyone
       // answers it, or someone other than its asker marks it ✓. Marked
       // `toRoom`, and `asks` for a question, so nothing takes it for one
       // put to me by name.
       if (it.subject.startsWith("room:")) {
         const first = it.msgs[0];
-        if (now - first.ts > ROOM_DAYS * DAY || cleared.has(first.seq) || it.msgs.some((m) => m.from === me)) continue;
+        const days = first.kind === "ask" && taken.has(first.seq) ? ASK_DAYS : ROOM_DAYS;
+        if (now - first.ts > days * DAY || cleared.has(first.seq) || it.msgs.some((m) => m.from === me)) continue;
         // A thread I'm part of has rows of its own (the replies to me).
         if ([...items.values()].some((o) => o.subject === `thread:${first.seq}`)) continue;
         const asks = first.kind === "ask";

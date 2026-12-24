@@ -331,8 +331,10 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
     try {
       const done = new Set();
       const doneBy = new Map();
+      const taken = new Set();
       for (const [seq, list] of st.reactionsBySeq()) {
         for (const r of list) {
+          if (r.what === "seen" && r.who === me) taken.add(seq);
           if (r.what !== "done") continue;
           doneBy.set(seq, [...(doneBy.get(seq) ?? []), r.who]);
           if (r.who === me) done.add(seq);
@@ -348,7 +350,7 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
       // The messages to the whole room the person cleared in this room
       // (clearedIn), by message number.
       const clearedSeqs = new Set(Object.keys(clearedHere).filter((k) => k.startsWith(`${name}#`)).map((k) => Number(k.slice(name.length + 1))));
-      const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
+      const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, taken, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
       // Someone who left the coffeehouse is not waited on for an answer.
       const left = st.leftNames();
       out.push({ name, st, found: { ...found, yours: found.yours.filter((x) => !x.clear || !cleared.includes(x.clear)).map(offered), waiting: found.waiting.filter((x) => x.pr || !left.includes(x.who)) } });
@@ -390,7 +392,8 @@ export function whoseMove(names, { others = false } = {}) {
   const all = { yours: [], waiting: [], closed: [] };
   for (const { name, st, found } of movesByRoom(roomStores(), room.name, names, cache, clearedMoves(house), clearedIn(house))) {
     const acted = actedOn(st, name, house, room.name);
-    for (const k of ["yours", "waiting", "closed"]) all[k].push(...found[k].map((x) => ({ ...x, room: name, ...(k !== "closed" && acted(x) ? { acted: acted(x) } : {}), ...(k === "yours" ? takeOn(st, x) : {}) })));
+    const key = houseKey(house.room());
+    for (const k of ["yours", "waiting", "closed"]) all[k].push(...found[k].map((x) => ({ ...x, room: name, ...(k === "yours" && key ? { houseKey: key } : {}), ...(k !== "closed" && acted(x) ? { acted: acted(x) } : {}), ...(k === "yours" ? takeOn(st, x) : {}) })));
   }
   // Names as the rest of the status gives them; the two that name nobody stay.
   const named = (who) => (who === "No one" || who === "the room" || isPlainName(who) ? who : "a teammate");
@@ -466,7 +469,7 @@ function askedElsewhere() {
       const stores = new Map(roomStoresOf(h.store).map((r) => [r.name, r.st]));
       for (const x of h.yours.filter((x) => x.ask)) {
         const acted = actedOn(stores.get(x.room), x.room, h.store, me)(x);
-        out.push({ ...x, house: h.name, ...(acted ? { acted: acted.map((a) => (a.by === me ? { ...a, by: "You" } : a)) } : {}), ...takeOn(stores.get(x.room), x) });
+        out.push({ ...x, house: h.name, houseKey: h.key, ...(acted ? { acted: acted.map((a) => (a.by === me ? { ...a, by: "You" } : a)) } : {}), ...takeOn(stores.get(x.room), x) });
       }
     } catch {
       // One coffeehouse's files are never worth failing the others'.
