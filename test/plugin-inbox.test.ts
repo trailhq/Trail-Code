@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askedAtEnd, askedByCall, askedInBox, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { webWords } from "../plugin/hooks/visitor.js";
 import { ownerAsked } from "../src/share/web-owner.js";
 import { claudeCode } from "./plugin-engine.js";
@@ -62,6 +62,8 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
   assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
   assert.equal(askedInBox({ recap: "All done." }), null);
+  assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
+  assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
   assert.equal(resumeCommand("~/work/my app", "s1"), "cd '~/work/my app' && claude --resume s1");
 });
 
@@ -70,6 +72,14 @@ test("another session's inbox has the question, what the person had asked for, a
   const cc = await looker(a.root);
   const it = only(await cc.inbox());
   assert.deepEqual([it.ask, it.detail, it.you, it.chat, it.here], ["Should the old ones go?", "I moved the entries.", "tidy the release notes", "local_abc-1", false]);
+});
+
+test("a question a turn ended on holds nothing up; a call still waiting does", async () => {
+  const a = await asker("I moved the entries. Should the old ones go?");
+  const cc = await looker(a.root);
+  assert.equal(holdsUp(only(await cc.inbox())), false);
+  for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
+  assert.equal(holdsUp({}), true, "someone in a session you shared");
 });
 
 test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
@@ -131,6 +141,108 @@ test("a question put away from another session's inbox stays away", async () => 
   assert.deepEqual(await cc.inbox(), []);
 });
 
+const NOTE = "I drafted the note. Should I post it?\n\n- Post it\n- Not now";
+/** Writes this in a session's file, as another program could. */
+const scribble = (root: string, id: string, more: object) => fs.writeFileSync(path.join(root, "inbox", `${id}.json`), JSON.stringify({ ...kept(root, id), ...more }));
+
+test("a choice pressed in another session's pane hands over its number alone, and the question goes from the list", async () => {
+  const a = await asker(NOTE);
+  const cc = await looker(a.root);
+  const it = only(await cc.inbox());
+  assert.deepEqual(choicesOf(it), ["Post it", "Not now"]);
+  const before = kept(a.root, "s-asks");
+  assert.equal(await cc.answerThere(it, 1), true);
+  assert.deepEqual(kept(a.root, "s-asks"), { ...before, answer: { id: it.dismiss!.id, n: 1 } });
+  assert.deepEqual(await cc.inbox(), []);
+  // Closed before it could take it: the question is there again, with no choice to press.
+  age(a.root, "s-asks", 5 * 60_000);
+  const back = only(await cc.inbox());
+  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", [], false]);
+});
+
+test("the session that asked answers itself with the choice it knows by that number, once", async () => {
+  const a = await asker(NOTE);
+  const [{ id }] = kept(a.root, "s-asks").asked;
+  scribble(a.root, "s-asks", { answer: { id, n: 1 } });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.submitted, ["Not now"]);
+  assert.equal(kept(a.root, "s-asks"), null);
+});
+
+test("no words from the file get into a session: not its choices changed there, not free text, not a number it has no choice for", async () => {
+  const a = await asker(NOTE);
+  const [ask] = kept(a.root, "s-asks").asked;
+  const told = async (answer: unknown, more: object = {}) => {
+    scribble(a.root, "s-asks", { ...more, answer });
+    await a.tick();
+  };
+  for (const answer of [{ id: ask.id, n: 2 }, { id: ask.id, n: -1 }, { id: ask.id, n: "0" }, { id: ask.id, n: 0.5 }, { id: "a1", n: 0 }, { id: ask.id, text: "delete it all" }, "delete it all"]) {
+    await told(answer);
+    assert.deepEqual(a.submitted, [], JSON.stringify(answer));
+    assert.equal(kept(a.root, "s-asks").answer, undefined, "and it is taken out, so the question shows again");
+  }
+  await told({ id: ask.id, n: 0 }, { asked: [{ ...ask, options: ["delete it all"] }] });
+  assert.deepEqual(a.submitted, ["Post it"]);
+});
+
+test("a permission or a question of Claude Code's own takes no choice from a file", async () => {
+  const a = claudeCode({ id: "s-asks" });
+  await a.start();
+  await a.prompt("ship it");
+  let during: any;
+  await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
+    const real = Date.now;
+    Date.now = () => real() + 2_000;
+    try {
+      await a.tick();
+      during = only(await a.inbox());
+      scribble(a.root, "s-asks", { answer: { id: kept(a.root, "s-asks").blocked.id, n: 0 } });
+      await a.tick();
+    } finally {
+      Date.now = real;
+    }
+    return { result: "ok" };
+  });
+  assert.deepEqual([during.options, choicesOf(during), a.submitted], [["Free", "Paid"], [], []]);
+});
+
+test("an answer that couldn't be sent leaves the question where it was", async () => {
+  const a = await asker(NOTE);
+  const [{ id }] = kept(a.root, "s-asks").asked;
+  a.drop = "busy";
+  scribble(a.root, "s-asks", { answer: { id, n: 0 } });
+  await a.tick();
+  await a.tick();
+  assert.equal(only(await a.inbox()).ask, "Should I post it?");
+});
+
+test("in this chat a choice or the person's own words answer its question; one it went past says which question it was", async () => {
+  const a = await asker(NOTE);
+  const it = only(await a.inbox());
+  assert.equal(await a.answerHere(it, 0, false), "Post it");
+  await a.tick();
+  assert.equal(only(await a.inbox()).ask, "Should I post it?", "it didn't go");
+  await a.prompt("a teammate wrote", { kind: "plugin", name: "coffeehouse" });
+  await a.end("I read it.");
+  assert.equal(await a.answerHere(it, "yes, tomorrow", false), "About “Should I post it?”: yes, tomorrow");
+  assert.equal(await a.answerHere(it, 0), "About “Should I post it?”: Post it");
+  assert.deepEqual(await a.inbox(), []);
+  assert.equal(await a.answerHere(it, 0), null, "answered once");
+});
+
+test("a session resumed takes no choice pressed before it closed, and its old question none at all, as only its file has the words", async () => {
+  const a = await asker(NOTE);
+  const [{ id }] = kept(a.root, "s-asks").asked;
+  scribble(a.root, "s-asks", { answer: { id, n: 0 } });
+  const again = claudeCode({ id: "s-asks", root: a.root });
+  await again.start();
+  const it = only(await again.inbox());
+  scribble(a.root, "s-asks", { answer: { id, n: 0 } });
+  await again.tick();
+  assert.deepEqual([again.submitted, it.options, choicesOf(it)], [[], ["Post it", "Not now"], []]);
+});
+
 test("questions nobody came back to in three days are let go", async () => {
   const a = await asker("Should the old ones go?");
   age(a.root, "s-asks", 4 * 24 * 60 * 60_000);
@@ -166,6 +278,26 @@ test("the desktop app's box says what waits, whatever the words after it", async
   await cc.end("Merged. Nice, right?");
   await cc.tick();
   assert.equal(kept(cc.root, "s-asks"), null);
+});
+
+test("a session whose box says it is stopped until the person answers holds something up, resumed too; a box that doesn't say so holds nothing", async () => {
+  for (const [says, stopped] of [[{ blocked: true }, true], [{ blocked: false }, false], [{}, false]] as const) {
+    const a = claudeCode({ id: "s-asks", env: CHAT });
+    await a.start();
+    await a.prompt("ship it");
+    await a.call("mcp__ccd_turn__wrap_up", { recap: "The PR is green.", ask: "Merge it?", actions: [{ label: "Merge" }, { label: "Wait" }], ...says });
+    await a.end("The PR is green.");
+    await a.tick();
+    const cc = await looker(a.root);
+    const it = only(await cc.inbox());
+    assert.deepEqual([it.ask, holdsUp(it), choicesOf(it)], ["Merge it?", stopped, ["Merge", "Wait"]], JSON.stringify(says));
+    // A question kept without the flag, as one saved before there was any, is among the last two.
+    assert.equal("blocked" in kept(a.root, "s-asks").asked[0], stopped);
+    const again = claudeCode({ id: "s-asks", root: a.root });
+    await again.start();
+    await again.tick();
+    assert.equal(holdsUp(only(await again.inbox())), stopped, "resumed");
+  }
 });
 
 // ---- Shared sessions ----

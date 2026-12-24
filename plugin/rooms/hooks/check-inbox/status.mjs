@@ -123,6 +123,7 @@ function feedFor(now = Date.now()) {
       feed: {
         sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}) })),
         todos: f.todos,
+        ...(f.done && { done: f.done }),
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
       },
     };
