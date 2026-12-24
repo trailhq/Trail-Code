@@ -36,7 +36,7 @@ const say = (store, m) => {
   return message;
 };
 
-test("another coffeehouse is counted by what its For you lists, read or not, and only what it lists", () => {
+test("another room is counted by what its For you lists, read or not, and only what it lists", () => {
   seq = 0;
   const home = tmp("coffeehouse-on-you-home-");
   const top = tmp("coffeehouse-on-you-");
@@ -70,7 +70,7 @@ test("another coffeehouse is counted by what its For you lists, read or not, and
   assert.equal(count().forMe, 2);
   assert.deepEqual([count().ask.from, count().ask.room], ["Prathamesh", "main"]);
   assert.match(count().ask.quote, /^What are you thinking/);
-  assert.match(told(), /\\"Prathamesh\\" asked your user in the coffeehouse \\"opencore\\"/);
+  assert.match(told(), /\\"Prathamesh\\" asked your user in the room \\"opencore\\"/);
 
   // Read but not answered: still on you, as For you keeps it; no longer
   // quoted as new, and the agent isn't told again.
@@ -91,7 +91,7 @@ test("another coffeehouse is counted by what its For you lists, read or not, and
   assert.equal(count().forMe, 3);
 });
 
-test("this coffeehouse's line leads with what For you lists here, and counts each other room by it", () => {
+test("this team room's line leads with what For you lists here, and counts each other room by it", () => {
   seq = 0;
   const home = tmp("coffeehouse-on-you-home-");
   const here = joined(home, path.join(tmp("coffeehouse-on-you-"), "todos"), { id: "t1" });

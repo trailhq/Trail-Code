@@ -176,7 +176,7 @@ assert.match(posted.url, /^https:\/\/github\.com\/acme\/app\/pull\/12#pullreques
 assert.equal(git(reviewerDir, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the reviewer's checkout is untouched");
 assert.equal(git(reviewerDir, "status", "--porcelain"), "");
 const tmuxLog = fs.readFileSync(path.join(tmuxBin, "tmux.log"), "utf8");
-assert.match(tmuxLog, /-L coffeehouse new-session -d -s coffeehouse-review-acme-app-12 /, "one session, on Coffeehouse's own tmux server");
+assert.match(tmuxLog, /-L room new-session -d -s coffeehouse-review-acme-app-12 /, "one session, on Trail's own tmux server");
 assert.equal(tmuxLog.match(/new-session/g).length, 1);
 console.log("run ok: checked out apart from the reviewer's work, reviewed in a tmux session of its own");
 

@@ -1,6 +1,6 @@
 ---
 name: remove
-description: Remove a member from this project's coffeehouse (owner only).
+description: Remove a member from this project's room (owner only).
 disable-model-invocation: true
 argument-hint: "<name>"
 ---

@@ -70,14 +70,14 @@ install="from https://nodejs.org"
 [ "$(uname -s 2>/dev/null)" = Darwin ] && install='with `brew install node`, or from https://nodejs.org'
 
 if [ -n "$version" ]; then
-  message="Coffeehouse couldn't start: it needs Node $NEED or later, and $app found Node $version ($node).
+  message="Trail couldn't start: it needs Node $NEED or later, and $app found Node $version ($node).
 To fix it:
 1. In a terminal, run \`node --version\`.
 2. If it prints a version older than $NEED, install a newer Node $install.
 3. If it prints $NEED or later, your terminal has a newer Node than $app sees. Start $app from that terminal with \`$run\`.
 4. Restart $app and $again."
 else
-  message="Coffeehouse couldn't start: it needs Node $NEED or later and couldn't find it.
+  message="Trail couldn't start: it needs Node $NEED or later and couldn't find it.
 To fix it:
 1. In a terminal, run \`node --version\`.
 2. If it says \"command not found\", install Node $install.
@@ -92,7 +92,7 @@ fi
 case "$1 $2" in
   */check-inbox.mjs\ session)
     text=$(printf '%s' "$message" | sed 's/\\/\\\\/g; s/"/\\"/g' | awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }')
-    printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Coffeehouse is not running in this session, so its tools are missing. If the person asks for anything Coffeehouse does (a /coffeehouse command, the room, a message to a teammate), show them this message and its steps as they are, and do not try another way to do it:\\n%s"}}\n' "$text" "$text"
+    printf '{"systemMessage":"%s","hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"Trail is not running in this session, so its tools are missing. If the person asks for anything Trail does (a /trail command, the room, a message to a teammate), show them this message and its steps as they are, and do not try another way to do it:\\n%s"}}\n' "$text" "$text"
     exit 0
     ;;
 esac

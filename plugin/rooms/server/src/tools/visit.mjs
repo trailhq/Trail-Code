@@ -1,6 +1,6 @@
 // Visiting a session someone shared: its code joins the coffeehouse made for
 // it, in a folder of its own under <home>/visits, whatever folder the person
-// is in. The project's own coffeehouse isn't looked at or changed. The
+// is in. The project's own room isn't looked at or changed. The
 // visitor's agent reads the session (share-read.mjs) and goes on from there on
 // its own account; no copy of the session, nor its page's key, is kept. Its
 // link is, in visits.json alone, to read it with and for the person's own
@@ -113,7 +113,7 @@ export async function joinShare(parts, given, link = null) {
   // The session that shows the replies: this one, or, when the installer
   // joined, the next one that opens.
   leaveWaiting(home, { room: parts.room, pid: server.server.getClientVersion()?.name === "coffeehouse-cli" ? null : HOST_PID });
-  log(`coffeehouse: visiting ${host}'s shared session in ${folder}`);
+  log(`trail: visiting ${host}'s shared session in ${folder}`);
   const here = view.state().members?.includes(host) === true;
   const ends = expiresAt ?? before?.expiresAt;
   const first = view.messages()[0];
@@ -183,7 +183,7 @@ async function messageSession({ message, share }) {
   // everything it did in the pane and on the page.
   if (got.turn !== undefined) {
     return text(
-      [`${host}'s session ran your message as a turn of its own, and says:`, "", PEER_FRAME, "", got.turn || "(nothing in words)", "", `Everything it did is in the Coffeehouse pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`].join("\n"),
+      [`${host}'s session ran your message as a turn of its own, and says:`, "", PEER_FRAME, "", got.turn || "(nothing in words)", "", `Everything it did is in the Trail pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`].join("\n"),
     );
   }
   const reply = got.message;

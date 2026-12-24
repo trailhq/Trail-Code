@@ -43,20 +43,20 @@ test("installed mid-session (/reload-plugins, no SessionStart): the first prompt
   const prompt = (id) => hook(home, dir, ["prompt", "--features=commands,wake"], { session_id: id, prompt: "hi" });
   const said = JSON.parse(prompt("s-late")).hookSpecificOutput;
   assert.equal(said.hookEventName, "UserPromptSubmit");
-  assert.match(said.additionalContext, /^This repo has a coffeehouse/);
+  assert.match(said.additionalContext, /^This repo has a room/);
   // Said once: the next prompt of that session is quiet.
   assert.equal(prompt("s-late"), "");
   // A session whose start the hooks saw isn't told again on its prompt.
   const { home: h2, dir: d2 } = roomOf(["Me", "Prats"]);
   const started = JSON.parse(hook(h2, d2, ["session", "--features=commands,wake"], { session_id: "s-normal" })).hookSpecificOutput;
-  assert.match(started.additionalContext, /^This project is in a coffeehouse as Me\./);
+  assert.match(started.additionalContext, /^This project is in a room as Me\./);
   const next = hook(h2, d2, ["prompt", "--features=commands,wake"], { session_id: "s-normal", prompt: "hi" });
-  assert.doesNotMatch(next, /This project is in a coffeehouse as/);
+  assert.doesNotMatch(next, /This project is in a room as/);
   // In a room, a late session's first prompt carries the start's lines too.
   const late = JSON.parse(hook(h2, d2, ["prompt", "--features=commands,wake"], { session_id: "s-late2", prompt: "hi" })).hookSpecificOutput;
   assert.equal(late.hookEventName, "UserPromptSubmit");
-  assert.match(late.additionalContext, /This project is in a coffeehouse as Me\. Teammates' Claudes can send you notes/);
-  assert.doesNotMatch(hook(h2, d2, ["prompt", "--features=commands,wake"], { session_id: "s-late2", prompt: "again" }), /This project is in a coffeehouse as/);
+  assert.match(late.additionalContext, /This project is in a room as Me\. Teammates' Claudes can send you notes/);
+  assert.doesNotMatch(hook(h2, d2, ["prompt", "--features=commands,wake"], { session_id: "s-late2", prompt: "again" }), /This project is in a room as/);
 });
 
 test("a repo's own room is offered, to an agent without slash commands in plain words", () => {
@@ -64,7 +64,7 @@ test("a repo's own room is offered, to an agent without slash commands in plain 
   const repo = tmp("coffeehouse-repo-");
   fs.writeFileSync(path.join(repo, ".coffeehouse.json"), JSON.stringify({ invite: encodeInvite(INVITE) }));
   const offered = JSON.parse(hook(home, repo, ["session"])).hookSpecificOutput.additionalContext;
-  assert.match(offered, /This repo has a coffeehouse/);
+  assert.match(offered, /This repo has a room/);
   assert.doesNotMatch(offered, /\/trail:/);
 });
 
@@ -127,7 +127,7 @@ test("a newcomer isn't asked to welcome the people already there, so their hello
   ctx(creator.home, creator.dir);
   creator.store.updateState({ members: ["Me", "Maya"] });
   const said = ctx(creator.home, creator.dir);
-  assert.match(said, /"Maya" joined the coffeehouse for the first time/);
+  assert.match(said, /"Maya" joined the room for the first time/);
   assert.match(said, /don't offer it in the same reply/);
 });
 
@@ -153,7 +153,7 @@ test("the person's next prompt clears the join notice, since their agent offers 
   store.updateState({ members: ["Me", "Maya"] });
   assert.equal(status(home, dir).joined.length, 1);
   // A turn Coffeehouse started itself isn't the person.
-  hook(home, dir, ["prompt"], { prompt: "A new Coffeehouse message from Maya's Claude arrived while this session was idle. Coffeehouse started this turn to read it and draft a reply for your yes; type anything to take over." });
+  hook(home, dir, ["prompt"], { prompt: "A new Trail message from Maya's Claude arrived while this session was idle. Trail started this turn to read it and draft a reply for your yes; type anything to take over." });
   assert.equal(status(home, dir).joined.length, 1);
   hook(home, dir, ["prompt"], { prompt: "fix the login test" });
   assert.deepEqual(status(home, dir).joined, []);

@@ -16,5 +16,5 @@ export function startFailure(err, relayUrl, builtIn) {
   } catch {
     // Named as nothing.
   }
-  return `Coffeehouse couldn't reach its server${host}, so nothing was started. Check your connection and try again.`;
+  return `Trail couldn't reach its server${host}, so nothing was started. Check your connection and try again.`;
 }

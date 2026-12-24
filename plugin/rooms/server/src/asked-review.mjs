@@ -62,12 +62,12 @@ export async function askedReviewFor(store, m, { cache = askedReviewCache(), run
     // With no answer, a pull request they asked others to review is taken
     // for their own.
     if (said ? said.mine : askedOthers(store, pr, me, repo)) {
-      log(`coffeehouse: #${m.seq} asks for a review of ${pr}, which ${said ? "is" : "looks to be"} your own pull request, so no review starts for it`);
+      log(`trail: #${m.seq} asks for a review of ${pr}, which ${said ? "is" : "looks to be"} your own pull request, so no review starts for it`);
       return null;
     }
     return { pr, kind: "request" };
   } catch (err) {
-    log(`coffeehouse: couldn't read a message as a review request: ${err.message}`);
+    log(`trail: couldn't read a message as a review request: ${err.message}`);
     return null;
   }
 }
@@ -92,7 +92,7 @@ async function onGithub(store, pr, { cache, run, log }) {
     cache.prs.set(pr.toLowerCase(), said);
     return said;
   } catch (err) {
-    log(`coffeehouse: couldn't ask GitHub about ${pr}: ${squash(err.stderr || err.message).slice(0, 160)}`);
+    log(`trail: couldn't ask GitHub about ${pr}: ${squash(err.stderr || err.message).slice(0, 160)}`);
     return null;
   }
 }

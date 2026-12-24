@@ -22,7 +22,7 @@ Nothing below changes files, pushes, or sends anything before step 5.
    - **How to try it**: the commands for its checks, how they last ran in one line, and a preview link or seed data if there is one
    Leave out secrets, credentials, customer data and anything the user marked private.
 
-5. **In auto, the command is the yes.** If `status` says "Messages: auto" and the user named the reviewer, go straight to step 6. If it says "not chosen yet", also go to step 6: in Claude Code, Coffeehouse asks them itself; in another agent, ask as below. If you picked the reviewer, or some of their work isn't pushed, ask first as below, in either mode.
+5. **In auto, the command is the yes.** If `status` says "Messages: auto" and the user named the reviewer, go straight to step 6. If it says "not chosen yet", also go to step 6: in Claude Code, Trail asks them itself; in another agent, ask as below. If you picked the reviewer, or some of their work isn't pushed, ask first as below, in either mode.
 
    **In manual, ask the user for a yes in one line.** They wrote the change and don't need it told back to them. The whole of what you show is:
 
@@ -32,6 +32,6 @@ Nothing below changes files, pushes, or sends anything before step 5.
 
    Nothing about what changed, the risks, how long the request is, or how you found the reviewer when they named one. Say more only when something is wrong or theirs to choose, each in a few plain words on a line of its own before the question: you picked the reviewer yourself (who, and why: "Saxena last worked on these files"), the reviewer is away, or some of their work isn't pushed. Use no internal names (function, file or event names) in anything the user reads. If they say "show all", show the whole draft word for word and ask again. If they edit it, send their version.
 
-6. **Send it** with `send`: `kind: "ask"`, `to:` the reviewer, `body:` the draft, and `review: { pr: <link>, commit: <full head commit id>, kind: "request", branch: <branch>, base: <base branch> }`. The `review` field is what makes it a request; never type a `[review request: …]` label in the body, which Coffeehouse writes itself. Asking a reviewer again after a push is the same request at the new head commit, with a body that says what changed since their last review. Then tell the user in one line what happens next: the reviewer's agent reviews it on their computer, the review goes on the pull request as a comment (at once, or once the reviewer says post), and the room gets a line linking to it. If `send` says the reviewer is away or nobody is online, pass that on.
+6. **Send it** with `send`: `kind: "ask"`, `to:` the reviewer, `body:` the draft, and `review: { pr: <link>, commit: <full head commit id>, kind: "request", branch: <branch>, base: <base branch> }`. The `review` field is what makes it a request; never type a `[review request: …]` label in the body, which Trail writes itself. Asking a reviewer again after a push is the same request at the new head commit, with a body that says what changed since their last review. Then tell the user in one line what happens next: the reviewer's agent reviews it on their computer, the review goes on the pull request as a comment (at once, or once the reviewer says post), and the room gets a line linking to it. If `send` says the reviewer is away or nobody is online, pass that on.
 
-What comes back, and what to do with it, is in the coffeehouse skill under "Reviews".
+What comes back, and what to do with it, is in the rooms skill under "Reviews".

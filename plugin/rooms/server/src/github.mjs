@@ -6,6 +6,7 @@
 // key, so the daily re-check needs no one at the keyboard; it is sent only to
 // the relay's sign-in endpoint, never to teammates.
 
+import { relayWords } from "./relay-client.mjs";
 
 const GITHUB = (process.env.COFFEEHOUSE_GITHUB_URL || process.env.UNPAIR_GITHUB_URL || "https://github.com").replace(/\/+$/, "");
 export const SCOPE = "read:org";
@@ -76,7 +77,7 @@ export async function signInToRelay(room, githubToken, fetchImpl = fetch) {
     body: JSON.stringify({ token: room.token, name: room.name, member: room.member, githubToken }),
   });
   if (!res.ok) {
-    const err = new Error((await res.text()) || `the relay refused sign-in (HTTP ${res.status})`);
+    const err = new Error(relayWords(await res.text()) || `the relay refused sign-in (HTTP ${res.status})`);
     err.status = res.status;
     throw err;
   }

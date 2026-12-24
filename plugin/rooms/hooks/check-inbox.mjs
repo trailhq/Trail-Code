@@ -199,7 +199,7 @@ noteQuestion();
 // person there.
 if ((event === "prompt" || event === "tool") && !quiet && !input.agent_id) {
   const held = takeNotices(homeDir(), input.session_id);
-  if (held.length) alsoSay(`coffeehouse: ${held.join(" ")} Tell your user. To show it, take that out and publish it again.`);
+  if (held.length) alsoSay(`trail: ${held.join(" ")} Tell your user. To show it, take that out and publish it again.`);
 }
 const saidLast = () => sayAlso(event === "tool" ? "PostToolUse" : "UserPromptSubmit");
 if (!room) {

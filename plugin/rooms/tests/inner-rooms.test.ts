@@ -8,7 +8,7 @@ import { elsewhereToasts, freshSeen, headline, layout, lineText, toastFor, wakeF
 const ME = { inRoom: true, name: 'Prathamesh', connected: true, others: ['Alex'], active: ['Alex'] }
 const line = (s: object) => lineText(layout(headline(s as never)!))
 
-test('in a coffeehouse with only main, the line says nothing of rooms', () => {
+test('in a team room with only main, the line says nothing of rooms', () => {
   expect(line({ ...ME, room: 'main', elsewhere: [] })).toBe('☕️ ● Active: Alex · all caught up')
   expect(line(ME)).toBe('☕️ ● Active: Alex · all caught up')
 })
@@ -153,12 +153,12 @@ test('alone in a new room, the line says to tell main about it, not to invite so
 test('a newcomer who has said nothing is greeted, with who is around and Say hi', () => {
   const joiner = { inRoom: true, name: 'Vidushi', connected: true, roomName: 'assign', creator: false, saidSomething: false, memberCount: 1 }
   const at = (s: object) => headline({ ...joiner, ...s } as never)!
-  expect(lineText(layout(at({ others: ['JP', 'Shivansh', 'Mushir', 'Nupur', 'Suraj'], active: ['JP', 'Shivansh', 'Mushir', 'Nupur', 'Suraj'] })))).toBe('☕️ You joined assign on Coffeehouse · JP, Shivansh and 3 more are active')
-  expect(lineText(layout(at({ others: ['Maya'], active: ['Maya'] })))).toBe('☕️ You joined assign on Coffeehouse · Maya is active')
-  expect(lineText(layout(at({ others: [], active: [], members: [{ name: 'Vidushi', me: true }, { name: 'Maya', state: 'offline' }] })))).toBe("☕️ You joined assign on Coffeehouse · Maya is offline, they'll see your hello later")
+  expect(lineText(layout(at({ others: ['JP', 'Shivansh', 'Mushir', 'Nupur', 'Suraj'], active: ['JP', 'Shivansh', 'Mushir', 'Nupur', 'Suraj'] })))).toBe('☕️ You joined assign on Trail · JP, Shivansh and 3 more are active')
+  expect(lineText(layout(at({ others: ['Maya'], active: ['Maya'] })))).toBe('☕️ You joined assign on Trail · Maya is active')
+  expect(lineText(layout(at({ others: [], active: [], members: [{ name: 'Vidushi', me: true }, { name: 'Maya', state: 'offline' }] })))).toBe("☕️ You joined assign on Trail · Maya is offline, they'll see your hello later")
   const many = [{ name: 'Vidushi', me: true }, ...Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, state: 'offline' }))]
-  expect(lineText(layout(at({ others: [], active: [], members: many })))).toBe('☕️ You joined assign on Coffeehouse · 12 people, nobody online right now')
-  expect(lineText(layout(at({ others: [], active: [], roomName: null })))).toBe('☕️ You joined Coffeehouse · nobody online right now')
+  expect(lineText(layout(at({ others: [], active: [], members: many })))).toBe('☕️ You joined assign on Trail · 12 people, nobody online right now')
+  expect(lineText(layout(at({ others: [], active: [], roomName: null })))).toBe('☕️ You joined Trail · nobody online right now')
   const h = at({ others: [], active: [] })
   expect(h.action).toBe('Say hi')
   expect(h.hello).toBe(true)
@@ -169,7 +169,7 @@ test('a newcomer who has said nothing is greeted, with who is around and Say hi'
   expect(lineText(layout(at({ others: ['Maya'], active: ['Maya'], saidSomething: true })))).toBe('☕️ ● Active: Maya · all caught up')
 })
 
-test('"Just you so far, invite a teammate" is only for whoever started the coffeehouse', () => {
+test('"Just you so far, invite a teammate" is only for whoever started the room', () => {
   const alone = { inRoom: true, name: 'Me', connected: true, others: [], active: [], memberCount: 1, saidSomething: true }
   expect(headline({ ...alone, creator: true } as never)!.action).toBe('Invite a teammate')
   expect(headline({ ...alone, creator: false } as never)!.action).toBe(undefined)

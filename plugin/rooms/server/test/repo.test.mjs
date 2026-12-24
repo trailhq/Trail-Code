@@ -113,7 +113,7 @@ test("registerRepoRoom and listRepoRooms talk to the relay's /repos", async () =
   assert.equal(sent.url, `https://relay.example.com/repos/${"R".repeat(43)}/rooms`);
   assert.deepEqual(sent.body, { room: INVITE.room, token: INVITE.token, member: "m".repeat(43), label: "acme/payments", sealed: "s".repeat(40) });
   assert.equal(await registerRepoRoom(room, "R".repeat(43), { label: "x" }, async () => new Response("this relay has no repo directory", { status: 404 })), "off");
-  assert.equal(await registerRepoRoom(room, "R".repeat(43), { label: "x" }, async () => new Response("Coffeehouse relay.", { status: 404 })), "unsupported");
+  assert.equal(await registerRepoRoom(room, "R".repeat(43), { label: "x" }, async () => new Response("Trail relay.", { status: 404 })), "unsupported");
   const rooms = [{ room: INVITE.room, visibility: "public", label: "acme/payments", ask: [], sealed: "s".repeat(40) }];
   assert.deepEqual(await listRepoRooms(INVITE.relayUrl, "R".repeat(43), async () => new Response(JSON.stringify({ rooms }))), rooms);
   assert.equal(await listRepoRooms(INVITE.relayUrl, "R".repeat(43), async () => new Response("this relay has no repo directory", { status: 404 })), "off");

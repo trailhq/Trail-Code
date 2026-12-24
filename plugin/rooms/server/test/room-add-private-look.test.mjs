@@ -139,7 +139,7 @@ test("a private room starts with a key of its own, wrapped for this device", asy
   await assert.rejects(decrypt(conn.room.key, send.payload, roomContext(HOUSE, rid)));
 });
 
-test("a private room's messages read only with its key; one sealed with the coffeehouse key is unreadable", async () => {
+test("a private room's messages read only with its key; one sealed with the room key is unreadable", async () => {
   const { conn, store, rooms, meta, room } = setup();
   await rooms();
   const kp = store.room().keyPair;
@@ -217,11 +217,11 @@ test("someone with no key for private rooms isn't added to one", async () => {
   const added = conn.addToInnerRoom(SECRET, "Olive");
   await sentOne("keys");
   await conn.handle(JSON.stringify({ type: "keys", name: "Olive", keys: [], member: true }));
-  await assert.rejects(added, /Olive needs to update Coffeehouse/);
+  await assert.rejects(added, /Olive needs to update Trail/);
   const stranger = conn.addToInnerRoom(SECRET, "Zed");
   for (let i = 0; i < 200 && of("keys").length < 2; i++) await new Promise((r) => setTimeout(r, 5));
   await conn.handle(JSON.stringify({ type: "keys", name: "Zed", keys: [], member: false }));
-  await assert.rejects(stranger, /nobody called Zed is in this coffeehouse/);
+  await assert.rejects(stranger, /nobody called Zed is in this room/);
   assert.equal(of("room_add").length, 0);
 });
 

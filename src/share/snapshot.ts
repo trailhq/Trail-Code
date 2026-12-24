@@ -74,12 +74,12 @@ export interface Built extends Snapshot {
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
-const OWN_TOOL = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
+const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
 /** Reads what visitors wrote and answers them. */
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
 export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
-const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share|share_people|visitor_messages)\b|\bvisitor[ _+]*messages?\b/i;
+const OWN_TOOL_NAMED = /coffeehouse|plugin_trail_rooms__|__(?:share_session|close_share|share_people|visitor_messages)\b|\bvisitor[ _+]*messages?\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
 const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*\/)?(?:trail|graft|trail-code)(?:@\S+)?(?:\s|$)/;

@@ -71,7 +71,7 @@ test("the commit is checked out in a copy of its own, and the reviewer's checkou
   const { folder, store, review, commit } = reviewRoom();
   const before = sh(folder, "status", "--porcelain=v1", "-b");
   const copy = await checkoutReview(store, review, LOCAL);
-  assert.ok(copy.dir.startsWith(fs.realpathSync(reviewsRoot(store)) + path.sep), "under Coffeehouse's own folder, not in the checkout");
+  assert.ok(copy.dir.startsWith(fs.realpathSync(reviewsRoot(store)) + path.sep), "under Trail's own folder, not in the checkout");
   assert.equal(sh(copy.dir, "rev-parse", "HEAD"), commit);
   assert.match(copy.files, /app\.js/);
   assert.match(copy.files, /notes\.md/);
@@ -138,7 +138,7 @@ test("from a folder that isn't the pull request's repository, the checkout finds
   const before = sh(app, "status", "--porcelain=v1", "-b");
   const copy = await checkoutReview(store, review, { roots, cloneUrl: null });
   assert.equal(sh(copy.dir, "rev-parse", "HEAD"), commit);
-  assert.ok(copy.dir.startsWith(fs.realpathSync(reviewsRoot(store)) + path.sep), "the copy is Coffeehouse's, not in the clone");
+  assert.ok(copy.dir.startsWith(fs.realpathSync(reviewsRoot(store)) + path.sep), "the copy is Trail's, not in the clone");
   assert.match(copy.files, /app\.js/);
   assert.equal(sh(app, "status", "--porcelain=v1", "-b"), before, "the clone's branch and files are as they were");
   assert.match(reviewDiff(store, commit), /\+export const greet = \(name\)/);
@@ -156,15 +156,15 @@ test("a clone the person lists in reviewRepos is found wherever it is", async ()
   assert.equal(sh((await checkoutReview(store, review, { roots, cloneUrl: null })).dir, "rev-parse", "HEAD"), commit);
 });
 
-test("with no clone on this machine, the repository is cloned under Coffeehouse's folder, only from a host the person's clones use", async () => {
+test("with no clone on this machine, the repository is cloned under Trail's folder, only from a host the person's clones use", async () => {
   const { origin, store, review, commit, roots } = unrelatedFolder({ clone: false, otherOnHost: true });
   const copy = await checkoutReview(store, review, { roots, cloneUrl: origin });
   assert.equal(sh(copy.dir, "rev-parse", "HEAD"), commit);
-  assert.ok(fs.existsSync(path.join(clonesRoot(store), "github.com", "acme", "app")), "cloned for reviews, under Coffeehouse's folder");
+  assert.ok(fs.existsSync(path.join(clonesRoot(store), "github.com", "acme", "app")), "cloned for reviews, under Trail's folder");
   assert.match(reviewDiff(store, commit), /\+export const greet = \(name\)/);
   // No clone of anything on that host: nothing is cloned from it.
   const stranger = unrelatedFolder({ clone: false });
-  await assert.rejects(checkoutReview(stranger.store, stranger.review, { roots: stranger.roots, cloneUrl: stranger.origin }), /none of your clones uses github\.com, so Coffeehouse didn't clone from it/);
+  await assert.rejects(checkoutReview(stranger.store, stranger.review, { roots: stranger.roots, cloneUrl: stranger.origin }), /none of your clones uses github\.com, so Trail didn't clone from it/);
 });
 
 // Every file in a clone's .git folder, with its size and when it changed.
@@ -187,7 +187,7 @@ function snapshot(dir) {
 // Found in review on 2026-12-10: the checkout fetched into the person's own
 // clones (rewriting FETCH_HEAD) and added its worktree to one. A teammate's
 // request may change nothing outside Coffeehouse's folder.
-test("the person's clones are only read: the commit comes through Coffeehouse's own clone, and an unpushed one clones nothing", async () => {
+test("the person's clones are only read: the commit comes through Trail's own clone, and an unpushed one clones nothing", async () => {
   const room = reviewRoom();
   const parent = tmp("coffeehouse-review-work-");
   const app = path.join(parent, "app");
@@ -208,12 +208,12 @@ test("the person's clones are only read: the commit comes through Coffeehouse's 
   const copy = await checkoutReview(store, room.review, { roots, cloneUrl: room.origin });
   assert.equal(sh(copy.dir, "rev-parse", "HEAD"), room.commit);
   assert.ok(!fs.existsSync(path.join(cached, "objects", "info", "alternates")), "the clone doesn't depend on the person's");
-  assert.equal(sh(cached, "worktree", "list").split("\n").length, 2, "the copy is a worktree of Coffeehouse's clone");
+  assert.equal(sh(cached, "worktree", "list").split("\n").length, 2, "the copy is a worktree of Trail's clone");
   removeCopy(store, room.commit);
   assert.deepEqual(snapshot(app), before, "nothing in the person's clone changed");
 });
 
-test("a later commit comes through the remote this session's clone fetches from, even under another name, into Coffeehouse's clone only", async () => {
+test("a later commit comes through the remote this session's clone fetches from, even under another name, into Trail's clone only", async () => {
   const { folder, origin, store, review } = reviewRoom();
   await checkoutReview(store, review, LOCAL);
   // This clone's remote is a local path here, as an ssh host alias would be:
@@ -350,13 +350,13 @@ test("a review done here because it can't be in tmux says why; one that isn't co
   }
 });
 
-test("an agent can't send the line saying a review is posted, nor any kind of the old review rounds: Coffeehouse sends that line itself", async () => {
+test("an agent can't send the line saying a review is posted, nor any kind of the old review rounds: Trail sends that line itself", async () => {
   const room = reviewRoom();
   const s = await reviewer(room);
   try {
     const posted = await s.call("send", { kind: "answer", reply_to: 1, body: "Reviewed: https://github.com/acme/app/pull/12#pullrequestreview-1", review: { ...room.review, kind: "posted" } });
     assert.equal(posted.isError, true);
-    assert.match(posted.text, /Not sent: Coffeehouse tells the room itself once a review is posted on GitHub/);
+    assert.match(posted.text, /Not sent: Trail tells the room itself once a review is posted on GitHub/);
     for (const kind of ["findings", "fixes", "waiting", "decisions"]) {
       const old = await s.call("send", { kind: "answer", reply_to: 1, body: "x", review: { ...room.review, kind } });
       assert.equal(old.isError, true, kind);
@@ -447,16 +447,16 @@ test("a woken review turn loads a skill only when every file its name could mean
   put(path.join(tmp, "plugins", "pr-tools", "skills", "deep", "SKILL.md"), PLAIN);
   put(path.join(tmp, "plugins", "pr-tools", "skills", "forked", "SKILL.md"), "---\nname: forked\ncontext: fork\n---\nReview.\n");
   put(path.join(configDir, "plugins", "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "pr-tools@market": [{ installPath: path.join(tmp, "plugins", "pr-tools") }] } }));
-  put(path.join(pluginDir, "skills", "coffeehouse", "SKILL.md"), PLAIN);
+  put(path.join(pluginDir, "skills", "rooms", "SKILL.md"), PLAIN);
   fs.mkdirSync(copiesRoot, { recursive: true });
-  const vet = (name) => vetSkill(name, { projectDir, copiesRoot, configDir, own: { name: "coffeehouse", dir: pluginDir } });
+  const vet = (name) => vetSkill(name, { projectDir, copiesRoot, configDir, own: { name: "trail", dir: pluginDir } });
 
-  for (const name of ["my-review", "/my-review", "old-style", "team-review", "above", "pr-tools:deep", "coffeehouse:coffeehouse"]) assert.deepEqual(vet(name), { ok: true }, name);
+  for (const name of ["my-review", "/my-review", "old-style", "team-review", "above", "pr-tools:deep", "trail:rooms"]) assert.deepEqual(vet(name), { ok: true }, name);
   assert.match(vet("loads").why, /runs a command as it loads/);
   assert.match(vet("both").why, /runs a command as it loads/);
   assert.match(vet("pr-tools:forked").why, /agent of its own/);
   // What can't be found can't be shown to be words alone.
-  for (const name of ["code-review", "unknown:skill", "pr-tools:missing", "coffeehouse:missing"]) assert.match(vet(name).why, /wasn't found/, name);
+  for (const name of ["code-review", "unknown:skill", "pr-tools:missing", "trail:missing"]) assert.match(vet(name).why, /wasn't found/, name);
   for (const name of ["../my-review", "a:b:c", "my review", "", "my-review/../../x", 7, undefined]) assert.equal(vet(name).ok, false, String(name));
 
   // The pull request carries a skill of the same name: the same words are
@@ -692,7 +692,7 @@ test("the inbox says where each request's run stands, and lists none that has on
   const s = await reviewer(room);
   try {
     const first = (await s.call("inbox", {})).text;
-    assert.match(first, /Coffeehouse reviewed #3 already: nothing to do for it\./);
+    assert.match(first, /Trail reviewed #3 already: nothing to do for it\./);
     assert.match(first, /The review for #1 is written and kept for your user: it waits for them to read it \(\/kept\/draft-12\.md\) and say post\./);
     assert.match(first, /The review for #2 is held, not posted: it may contain a key or password\. It waits for your user to look \(.*\/result\.json\)\./);
     assert.doesNotMatch(first, /#1(, #\d)* already|#2(, #\d)* already/, "a drafted or held one isn't done");

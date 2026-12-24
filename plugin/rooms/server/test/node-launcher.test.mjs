@@ -51,7 +51,7 @@ function launch(args, { pathDirs = [], env = {} } = {}) {
 
 // What a person reads when there is no Node at all.
 const noNode = (app = "Claude Code", run = "claude", again = "run /trail:start again") =>
-  `Coffeehouse couldn't start: it needs Node 18 or later and couldn't find it.
+  `Trail couldn't start: it needs Node 18 or later and couldn't find it.
 To fix it:
 1. In a terminal, run \`node --version\`.
 2. If it says "command not found", install Node ${INSTALL}.
@@ -92,7 +92,7 @@ test("with a Node too old, it says the version it found, where, and the steps", 
   assert.equal(ran.out, "");
   assert.equal(
     ran.err,
-    `Coffeehouse couldn't start: it needs Node 18 or later, and Claude Code found Node 16.20.2 (${old}/node).
+    `Trail couldn't start: it needs Node 18 or later, and Claude Code found Node 16.20.2 (${old}/node).
 To fix it:
 1. In a terminal, run \`node --version\`.
 2. If it prints a version older than 18, install a newer Node ${INSTALL}.
@@ -134,7 +134,7 @@ test("with no Node, the session hook shows the person the message and gives the 
   // A path with a quote in it still makes JSON.
   const odd = fakeNode(path.join(tmp(), 'a "b" \\c'), "12.0.0");
   const quoted = JSON.parse(launch(["/plugin/hooks/check-inbox.mjs", "session"], { pathDirs: [odd] }).out);
-  assert.ok(quoted.systemMessage.startsWith(`Coffeehouse couldn't start: it needs Node 18 or later, and Claude Code found Node 12.0.0 (${odd}/node).\nTo fix it:\n1. `));
+  assert.ok(quoted.systemMessage.startsWith(`Trail couldn't start: it needs Node 18 or later, and Claude Code found Node 12.0.0 (${odd}/node).\nTo fix it:\n1. `));
 });
 
 test("Codex and Grok start their server and each hook through the launcher, never a bare node", () => {
@@ -157,7 +157,7 @@ test("Codex and Grok start their server and each hook through the launcher, neve
 // no Node.
 test("Claude Code starts the server and each hook through the launcher", () => {
   const trail = path.join(pluginRoot, "..");
-  const server = readJson(path.join(trail, ".claude-plugin", "plugin.json")).mcpServers.coffeehouse;
+  const server = readJson(path.join(trail, ".claude-plugin", "plugin.json")).mcpServers.rooms;
   // The supervisor, which runs server/dist/server.mjs behind it and moves it
   // to a newer version mid-session (swap.test.mjs).
   assert.deepEqual([server.command, ...server.args], ["sh", "${CLAUDE_PLUGIN_ROOT}/rooms/scripts/node.sh", "${CLAUDE_PLUGIN_ROOT}/rooms/server/dist/supervisor.mjs"]);
@@ -167,7 +167,7 @@ test("Claude Code starts the server and each hook through the launcher", () => {
     }
   }
   const skill = fs.readFileSync(path.join(pluginRoot, "..", "skills", "start", "SKILL.md"), "utf8");
-  assert.match(skill, /If Coffeehouse.s `start` tool is missing/, "the line above the prompt sends a person with no Node here");
+  assert.match(skill, /If Trail.s `start` tool is missing/, "the line above the prompt sends a person with no Node here");
   assert.match(skill, /Node 18 or later/);
 });
 

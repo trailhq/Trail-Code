@@ -93,7 +93,7 @@ const olive = await person("olive", {
 const otto = await person("otto", { env: { COFFEEHOUSE_NO_COUNT: "1" } });
 // Alex's second agent: Codex, same machine (same Coffeehouse folder), another project.
 const alexCodex = await person("alex-codex", { home: alex.home, agent: { name: "codex-mcp-client", version: "0.173.0" } });
-assert.deepEqual(alexCodex.install(), alex.install(), "one Coffeehouse folder, one install");
+assert.deepEqual(alexCodex.install(), alex.install(), "one Trail folder, one install");
 
 for (const p of [alex, sam, otto]) assert.ok(Date.now() - Date.parse(p.install().created_at) < 60_000, `${p.name}'s install is made on the first run, before any room`);
 assert.equal(olive.install().created_at, "2026-10-01T09:00:00.000Z", "Olive keeps the time of her own oldest message");

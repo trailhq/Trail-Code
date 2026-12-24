@@ -200,11 +200,11 @@ export async function answerShare({ share, store, send, log = () => {}, ask = as
       shown,
     );
   } catch (err) {
-    log(`coffeehouse: couldn't answer #${question.seq} in the shared session "${share.topic}": ${err.message}`);
+    log(`trail: couldn't answer #${question.seq} in the shared session "${share.topic}": ${err.message}`);
     return false;
   }
   if (!answer) return false;
   await send({ kind: "answer", body: answer, reply_to: question.seq, sentBy: "automatic" });
-  log(`coffeehouse: answered #${question.seq} in the shared session "${share.topic}"`);
+  log(`trail: answered #${question.seq} in the shared session "${share.topic}"`);
   return true;
 }

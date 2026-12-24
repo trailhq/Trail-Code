@@ -31,7 +31,7 @@ export function registerIfShared() {
       // A relay with no repo directory, or older than one: not asked again.
       if (result === "off" || result === "unsupported") tried.at = Infinity;
     })
-    .catch((err) => log(`coffeehouse: couldn't list the room under its repo: ${err.message}`));
+    .catch((err) => log(`trail: couldn't list the room under its repo: ${err.message}`));
 }
 
 // The person said no to the default listing after it was made (Take it off
@@ -66,7 +66,7 @@ export async function unregisterAsked(room, why) {
       await unregisterRepoRoom(room, key);
     } catch (err) {
       gone = false;
-      log(`coffeehouse: couldn't take the room off its repo's list ${why}: ${err.message}`);
+      log(`trail: couldn't take the room off its repo's list ${why}: ${err.message}`);
     }
   }
   return gone;

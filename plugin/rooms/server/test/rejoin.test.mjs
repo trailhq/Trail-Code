@@ -52,7 +52,7 @@ test("leaving tells only the room's own relay, with its own token and member sec
 test("an older relay or a missing one is told apart from a refusal", async () => {
   const { leaveRoom } = await import("../src/relay-client.mjs");
   const answer = (status, body) => async () => new Response(body, { status });
-  assert.equal(await leaveRoom(room, answer(404, "Coffeehouse relay. POST /rooms to create a room.")), "unsupported");
+  assert.equal(await leaveRoom(room, answer(404, "Trail relay. POST /rooms to create a room.")), "unsupported");
   assert.equal(await leaveRoom(room, answer(404, "error code: 1042")), "unreachable");
   await assert.rejects(leaveRoom(room, answer(409, "this name belongs to another member")), /another member/);
 });

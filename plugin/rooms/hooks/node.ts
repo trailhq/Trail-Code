@@ -9,7 +9,7 @@
 // person, what went wrong on the first line and the steps to fix it after.
 export class NoNode extends Error {}
 
-const NO_NODE = /^Coffeehouse couldn't start: it needs Node /
+const NO_NODE = /^Trail couldn't start: it needs Node /
 
 // The launcher's run ended because it found no Node: the error to throw, else
 // undefined.

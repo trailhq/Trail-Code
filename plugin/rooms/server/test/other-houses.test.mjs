@@ -24,7 +24,7 @@ function joined(home, folder, { relayUrl = "https://relay.example", id = "r1", n
   return store;
 }
 
-test("your coffeehouses are one per room on its relay, named by their folder, the shortest path kept", () => {
+test("your rooms are one per room on its relay, named by their folder, the shortest path kept", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "assign"), { relayUrl: "https://other-relay.example", id: "a1" });
@@ -44,7 +44,7 @@ test("your coffeehouses are one per room on its relay, named by their folder, th
   assert.equal(houses.find((h) => h.name === "assign").store.room().relayUrl, "https://other-relay.example");
 });
 
-test("a spare folder, a folder that is gone and a room file without a name are no coffeehouse", () => {
+test("a spare folder, a folder that is gone and a room file without a name are no room", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, ".claude", "spares", "x"), { id: "s1" });
@@ -56,7 +56,7 @@ test("a spare folder, a folder that is gone and a room file without a name are n
   assert.deepEqual(yourHouses(path.join(top, "no-home")), []);
 });
 
-test("two coffeehouses whose folders share a name are told apart by the folder above", () => {
+test("two rooms whose folders share a name are told apart by the folder above", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "work", "api"), { id: "w1" });
@@ -67,14 +67,14 @@ test("two coffeehouses whose folders share a name are told apart by the folder a
     ["side/api", "work/api"],
   );
   // "api" alone could be either: the answer says so instead of guessing.
-  assert.match(findHouse(houses, "api").why, /more than one of your coffeehouses is called "api"/);
+  assert.match(findHouse(houses, "api").why, /more than one of your rooms is called "api"/);
   assert.equal(findHouse(houses, "work/api").house.key, "https://relay.example#w1");
 });
 
 // The repo name the status hook keeps for a folder (see rememberHouseName).
 const named = (store, name) => fs.writeFileSync(path.join(store.dir, "name.json"), JSON.stringify({ name }));
 
-test("a coffeehouse is named after its repo, whichever folder joined it", () => {
+test("a room is named after its repo, whichever folder joined it", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "coffeehouse-npm"), { id: "c1" });
@@ -99,7 +99,7 @@ test("a label from any of its folders wins over the repo's name", () => {
   );
 });
 
-test("old folder names still find a coffeehouse named after its repo", () => {
+test("old folder names still find a room named after its repo", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   named(joined(home, path.join(top, "coffeehouse-npm"), { id: "c1" }), "coffeehouse");
@@ -110,7 +110,7 @@ test("old folder names still find a coffeehouse named after its repo", () => {
   assert.equal(findHouse(houses, "coffeehouse").house?.name, "coffeehouse");
 });
 
-test("two coffeehouses of one repo get distinct names", () => {
+test("two rooms of one repo get distinct names", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   named(joined(home, path.join(top, "a", "web"), { id: "r1" }), "web");
@@ -126,14 +126,14 @@ test("two coffeehouses of one repo get distinct names", () => {
   assert.equal(findHouse(houses, "web").house?.key, "https://relay.example#r1");
 });
 
-test("a name it had before goes to that coffeehouse, its current name first", () => {
+test("a name it had before goes to that room, its current name first", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   // Two of one repo, neither in a folder of the repo's own name.
   named(joined(home, path.join(top, "a", "web-wt"), { id: "r1" }), "web");
   named(joined(home, path.join(top, "b", "web-private"), { id: "r2" }), "web");
   const houses = yourHouses(home);
-  assert.match(findHouse(houses, "web").why, /more than one of your coffeehouses is called "web"/);
+  assert.match(findHouse(houses, "web").why, /more than one of your rooms is called "web"/);
   assert.equal(findHouse(houses, "web-wt").house?.key, "https://relay.example#r1");
   // One whose label names it now, in a folder whose name is another's now.
   const home2 = tmp("coffeehouse-houses-home-");
@@ -158,7 +158,7 @@ test("a label is named as the switcher shows it, and still found as it was typed
   assert.equal(findHouse(houses, "定价").house?.key, "https://relay.example#n1");
 });
 
-test("a coffeehouse is found by its name, its folder's name or its label, any case", () => {
+test("a room is found by its name, its folder's name or its label, any case", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "assign"), { id: "a1", label: "Trail frontend" });
@@ -170,11 +170,11 @@ test("a coffeehouse is found by its name, its folder's name or its label, any ca
   assert.equal(findHouse(houses, "trail frontend").house.name, "Trail frontend");
   const none = findHouse(houses, "pricing");
   assert.equal(none.house, undefined);
-  assert.match(none.why, /you aren't in a coffeehouse called "pricing" on this computer; yours are "coffeehouse", "Trail frontend"/);
-  assert.match(findHouse(houses, "").why, /no coffeehouse named/);
+  assert.match(none.why, /you aren't in a room called "pricing" on this computer; yours are "coffeehouse", "Trail frontend"/);
+  assert.match(findHouse(houses, "").why, /no room named/);
 });
 
-test("your other coffeehouses leave out the one this folder is in, from any of its clones", () => {
+test("your other rooms leave out the one this folder is in, from any of its clones", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "assign"), { relayUrl: "https://other-relay.example", id: "a1" });
@@ -204,14 +204,14 @@ test('"otherHouses": false in settings.json turns them off', () => {
   assert.equal(otherHouses(home, null).length, 1);
 });
 
-test("houseKey is a coffeehouse's relay origin and room id, or null", () => {
+test("houseKey is a room's relay origin and room id, or null", () => {
   assert.equal(houseKey({ relayUrl: "https://relay.example/some/path", room: "r1" }), "https://relay.example#r1");
   assert.equal(houseKey({ relayUrl: "not a url", room: "r1" }), null);
   assert.equal(houseKey({ relayUrl: "https://relay.example" }), null);
   assert.equal(houseKey(null), null);
 });
 
-test("what is new for me across a coffeehouse's rooms: how much is for me, and a question first", () => {
+test("what is new for me across a team room's rooms: how much is for me, and a question first", () => {
   const home = tmp("coffeehouse-houses-home-");
   const house = joined(home, path.join(tmp("coffeehouse-houses-"), "assign"));
   assert.deepEqual(house.news(), { unread: 0, forMe: 0, ask: null });
@@ -234,7 +234,7 @@ test("what is new for me across a coffeehouse's rooms: how much is for me, and a
   assert.deepEqual(house.news(), { unread: 0, forMe: 0, ask: null });
 });
 
-test("a session in another folder doesn't take the coffeehouse's presence from a live session in its own folder", async () => {
+test("a session in another folder doesn't take the room's presence from a live session in its own folder", async () => {
   const home = tmp("coffeehouse-houses-home-");
   const house = joined(home, path.join(tmp("coffeehouse-houses-"), "assign"));
   const room = house.room();
@@ -260,7 +260,7 @@ test("a session in another folder doesn't take the coffeehouse's presence from a
   assert.deepEqual(house.state().members, ["Me", "Rushabh"]);
 });
 
-test("one server on the computer listens to a coffeehouse: the claim is held, refreshed, and freed when its process goes", async () => {
+test("one server on the computer listens to a room: the claim is held, refreshed, and freed when its process goes", async () => {
   const home = tmp("coffeehouse-houses-home-");
   const house = joined(home, path.join(tmp("coffeehouse-houses-"), "assign"));
   const now = Date.now();
@@ -318,7 +318,7 @@ function hook(store, args) {
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: "{}" }).toString() || "{}");
 }
 
-test("the pane's switcher lists every other coffeehouse, quiet ones too, and can show one whole without marking it read or moving a room", () => {
+test("the pane's switcher lists every other room, quiet ones too, and can show one whole without marking it read or moving a room", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const here = joined(home, path.join(top, "coffeehouse"), { id: "c1" });
@@ -411,11 +411,11 @@ test("the pane's switcher lists every other coffeehouse, quiet ones too, and can
   assert.equal(assign.currentRoom(), null);
 
   // A name that isn't one of your other coffeehouses shows nothing, and says why.
-  assert.match(hook(here, ["status", "--pane", "--house=nowhere"]).why, /aren't in a coffeehouse called "nowhere"/);
-  assert.match(hook(here, ["status", "--pane", "--house=coffeehouse"]).why, /aren't in a coffeehouse called "coffeehouse"/);
+  assert.match(hook(here, ["status", "--pane", "--house=nowhere"]).why, /aren't in a room called "nowhere"/);
+  assert.match(hook(here, ["status", "--pane", "--house=coffeehouse"]).why, /aren't in a room called "coffeehouse"/);
 });
 
-test("what is asked of you by name in another coffeehouse is on this one's list, until you answer it there", () => {
+test("what is asked of you by name in another room is on this one's list, until you answer it there", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const here = joined(home, path.join(top, "coffeehouse"), { id: "c1" });
@@ -434,7 +434,7 @@ test("what is asked of you by name in another coffeehouse is on this one's list,
   assert.deepEqual(asked(), []);
 });
 
-test("a share and a visit are told apart from a team's coffeehouse, and stay reachable with the others turned off", () => {
+test("a share and a visit are told apart from a team's room, and stay reachable with the others turned off", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   joined(home, path.join(top, "assign"), { id: "a1" });
@@ -446,7 +446,7 @@ test("a share and a visit are told apart from a team's coffeehouse, and stay rea
   assert.deepEqual(kinds(otherHouses(home)), [["my-topic", "share"], ["their-topic", "visit"]]);
 });
 
-test("a folder's coffeehouse is named after its GitHub repo, worked out once and kept", () => {
+test("a folder's room is named after its GitHub repo, worked out once and kept", () => {
   const home = tmp("coffeehouse-houses-home-");
   const dir = path.join(tmp("coffeehouse-houses-"), "widgets-npm");
   const store = joined(home, dir, { id: "w1" });
@@ -462,7 +462,7 @@ test("a folder's coffeehouse is named after its GitHub repo, worked out once and
 
 // A session names its own coffeehouse too, not only the others: the one
 // coffeehouse no other session tends is the one it is in.
-test("a running session names its own coffeehouse after its repo", async () => {
+test("a running session names its own room after its repo", async () => {
   const home = tmp("coffeehouse-houses-home-");
   const dir = path.join(tmp("coffeehouse-houses-"), "widgets-npm");
   joined(home, dir, { id: "w2", relayUrl: "http://127.0.0.1:9" });
@@ -479,7 +479,7 @@ test("a running session names its own coffeehouse after its repo", async () => {
   }
 });
 
-test("a coffeehouse's own label is its name, and a folder with no repo keeps the folder's", () => {
+test("a room's own label is its name, and a folder with no repo keeps the folder's", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   assert.equal(rememberHouseName(joined(home, path.join(top, "pr-review"), { id: "t1", label: "Trail-Code" })), "Trail-Code");
@@ -506,7 +506,7 @@ function sessionHook(home, pid, args, input = {}) {
   return JSON.parse(execFileSync(process.execPath, [HOOK, ...args], { env, input: JSON.stringify(input) }).toString() || "{}");
 }
 
-test("picking a coffeehouse in the pane moves this session there, and picking this folder's brings it back", () => {
+test("picking a room in the pane moves this session there, and picking this folder's brings it back", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const here = joined(home, path.join(top, "coffeehouse"), { id: "c1" });
@@ -531,7 +531,7 @@ test("picking a coffeehouse in the pane moves this session there, and picking th
   assert.equal(sessionFocus(home, pid), assign.projectDir);
 
   // A name it isn't: says why and changes nothing.
-  assert.match(sessionHook(home, pid, ["focus", "--house=pricing"]).why, /you aren't in a coffeehouse called "pricing"/);
+  assert.match(sessionHook(home, pid, ["focus", "--house=pricing"]).why, /you aren't in a room called "pricing"/);
   assert.equal(sessionFocus(home, pid), assign.projectDir);
 
   // This folder's own, by name: back where it started.
@@ -545,7 +545,7 @@ test("picking a coffeehouse in the pane moves this session there, and picking th
 // The checks the status line runs on a send, and its wake, ask with the
 // session's process id: once moved, they judge the coffeehouse the message
 // goes to, never a question of the same number in the folder's own.
-test("once moved, the checks on a send judge the coffeehouse the message goes to", () => {
+test("once moved, the checks on a send judge the room the message goes to", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const own = joined(home, path.join(top, "app"), { id: "p1" });
@@ -596,7 +596,7 @@ test("a new session never starts moved, and a compacted one stays where it was",
 // A folder of repos may have no coffeehouse of its own. Its pane still
 // lists the coffeehouses of its repos, and once moved, the session can go
 // back to being in none.
-test("a folder in no coffeehouse lists its repos' coffeehouses, and a session moved from it can go back", () => {
+test("a folder in no room lists its repos' rooms, and a session moved from it can go back", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const work = path.join(top, "work");
@@ -635,17 +635,17 @@ test("the next prompt tells the agent once that the pane moved its session, and 
   const said = () => sessionHook(home, pid, ["prompt"], { cwd: here.projectDir, prompt: "what's new?" }).hookSpecificOutput?.additionalContext ?? "";
 
   sessionHook(home, pid, ["focus", "--house=assign"]);
-  assert.match(said(), /moved this session to the coffeehouse "assign".*This folder's own coffeehouse is "coffeehouse"/s);
+  assert.match(said(), /moved this session to the room "assign".*This folder's own room is "coffeehouse"/s);
   assert.doesNotMatch(said(), /moved this session/);
   sessionHook(home, pid, ["focus", "--house="]);
-  assert.match(said(), /moved this session back to this folder's coffeehouse "coffeehouse"/);
+  assert.match(said(), /moved this session back to this folder's room "coffeehouse"/);
   assert.doesNotMatch(said(), /moved this session/);
 });
 
 // Anay's case: the coffeehouse picked was left, and a new one started in its
 // folder. The session doesn't follow the new one: the move is dropped, and
 // the agent hears so once, plainly, at its next prompt.
-test("a picked coffeehouse that is gone drops the move with a plain notice, and a new one in its folder isn't followed", () => {
+test("a picked room that is gone drops the move with a plain notice, and a new one in its folder isn't followed", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   const here = joined(home, path.join(top, "app"), { id: "p1" });
@@ -654,11 +654,11 @@ test("a picked coffeehouse that is gone drops the move with a plain notice, and 
   bindSession(home, pid, here.projectDir);
   const said = () => sessionHook(home, pid, ["prompt"], { cwd: here.projectDir, prompt: "what's new?" }).hookSpecificOutput?.additionalContext ?? "";
   sessionHook(home, pid, ["focus", "--house=web"]);
-  assert.match(said(), /moved this session to the coffeehouse "web"/);
+  assert.match(said(), /moved this session to the room "web"/);
   web.leave();
   joined(home, web.projectDir, { id: "w2" });
   const told = said();
-  assert.match(told, /The coffeehouse this session was moved to, "web", isn't one of your user's coffeehouses on this computer any more, so the move was dropped\. This session is back in this folder's coffeehouse "app"/);
+  assert.match(told, /The room this session was moved to, "web", isn't one of your user's rooms on this computer any more, so the move was dropped\. This session is back in this folder's room "app"/);
   assert.doesNotMatch(told, /Your user moved this session/);
   assert.equal(sessionFocus(home, pid), null);
   assert.equal(sessionHook(home, pid, ["status"]).roomName, "app");
@@ -681,7 +681,7 @@ test("a new Claude Code with a reused process id hears nothing of the earlier on
   assert.equal(sessionHook(home, pid, ["status"]).roomName, "app");
 });
 
-test("the switcher lists the coffeehouses of this folder's repos first, then the rest", () => {
+test("the switcher lists the rooms of this folder's repos first, then the rest", () => {
   const home = tmp("coffeehouse-houses-home-");
   const top = tmp("coffeehouse-houses-");
   // A folder of repos, itself in a coffeehouse of its own (a team's).

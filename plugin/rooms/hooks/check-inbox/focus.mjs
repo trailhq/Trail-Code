@@ -24,7 +24,7 @@ function focusOn(named) {
     focusSession(homeDir(), claudePid, null);
     return emit({ focused: null });
   }
-  const name = cleanLabel(found.house.name) || "another coffeehouse";
+  const name = cleanLabel(found.house.name) || "another room";
   // Its clone in the folder this session works in, when it has one there.
   const inside = (found.house.folders ?? []).find((f) => isWithin(f, ownHouse.projectDir));
   focusSession(homeDir(), claudePid, inside ?? found.house.folder, { key: found.house.key, name });
@@ -42,13 +42,13 @@ export function ownHouseName() {
 // is gone (gone: its name, see focusChange).
 export function movedLine(change) {
   const own = ownHouseName();
-  if (change.to) return `coffeehouse: Your user moved this session to the coffeehouse "${houseName()}" from the Coffeehouse pane, so messages go there now and the inbox and status tools read it. ${own ? `This folder's own coffeehouse is "${own}".` : "This folder isn't in a coffeehouse."}`;
+  if (change.to) return `trail: Your user moved this session to the room "${houseName()}" from the Trail pane, so messages go there now and the inbox and status tools read it. ${own ? `This folder's own room is "${own}".` : "This folder isn't in a room."}`;
   if ("gone" in change) {
     const was = change.gone ? `, "${change.gone}",` : "";
-    const now = own ? `back in this folder's coffeehouse "${own}", and messages go there now` : "back in this folder, which isn't in a coffeehouse, so there is nowhere to send until your user starts or joins one";
-    return `coffeehouse: The coffeehouse this session was moved to${was} isn't one of your user's coffeehouses on this computer any more, so the move was dropped. This session is ${now}. Nothing meant for the old one goes anywhere else without your user's say.`;
+    const now = own ? `back in this folder's room "${own}", and messages go there now` : "back in this folder, which isn't in a room, so there is nowhere to send until your user starts or joins one";
+    return `trail: The room this session was moved to${was} isn't one of your user's rooms on this computer any more, so the move was dropped. This session is ${now}. Nothing meant for the old one goes anywhere else without your user's say.`;
   }
-  return own ? `coffeehouse: Your user moved this session back to this folder's coffeehouse "${own}" from the Coffeehouse pane, so messages go there now.` : "coffeehouse: Your user moved this session back to this folder, which isn't in a coffeehouse.";
+  return own ? `trail: Your user moved this session back to this folder's room "${own}" from the Trail pane, so messages go there now.` : "trail: Your user moved this session back to this folder, which isn't in a room.";
 }
 
 // What changed about the move since the agent last heard (see

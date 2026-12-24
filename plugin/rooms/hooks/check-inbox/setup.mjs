@@ -137,7 +137,7 @@ function lookAt(named, roomNamed) {
   const there = found.house.store;
   const name = roomNameFrom(roomNamed ?? "");
   const inner = name && name !== MAIN_ROOM ? there.rooms().list.find((r) => r.name === name && r.joined) : null;
-  return { name: cleanLabel(found.house.name) || "another coffeehouse", house: there, store: inner ? there.inner(inner.id) : there };
+  return { name: cleanLabel(found.house.name) || "another room", house: there, store: inner ? there.inner(inner.id) : there };
 }
 
 // The shared session a step names, only for a session linked to it and a step

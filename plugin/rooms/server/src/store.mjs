@@ -120,7 +120,7 @@ export function settings(home) {
     return JSON.parse(fs.readFileSync(file, "utf8"));
   } catch (err) {
     if (err.code === "ENOENT") return {};
-    throw new Error(`coffeehouse: ${file} is unreadable: ${err.message}`);
+    throw new Error(`trail: ${file} is unreadable: ${err.message}`);
   }
 }
 
@@ -149,7 +149,7 @@ function readSignIns(home) {
     return JSON.parse(fs.readFileSync(path.join(home, GITHUB_FILE), "utf8")) ?? {};
   } catch (err) {
     if (err.code === "ENOENT") return {};
-    throw new Error(`coffeehouse: ${path.join(home, GITHUB_FILE)} is unreadable: ${err.message}`);
+    throw new Error(`trail: ${path.join(home, GITHUB_FILE)} is unreadable: ${err.message}`);
   }
 }
 
@@ -427,7 +427,7 @@ function sessionFile(home, pid) {
 // seen: the folder and the script its hooks ran with, as scripts/node.sh
 // names them, which tells by it whether Node has to run at all.
 export function bindSession(home, pid, projectDir, pluginVersion = null, pluginRoot = null, seen = null) {
-  if (!/^\d+$/.test(String(pid))) throw new Error(`coffeehouse: CLAUDE_PID is not a process id: ${pid}`);
+  if (!/^\d+$/.test(String(pid))) throw new Error(`trail: CLAUDE_PID is not a process id: ${pid}`);
   const version = isVersion(pluginVersion) ? pluginVersion : null;
   const root = typeof pluginRoot === "string" && path.isAbsolute(pluginRoot) ? pluginRoot : null;
   const was = readClaudeSession(home, pid);
@@ -444,7 +444,7 @@ export function bindSession(home, pid, projectDir, pluginVersion = null, pluginR
 // works in, which the hooks go on recording. null clears it. One session
 // only: others in the same folder stay where they are.
 export function focusSession(home, pid, folder, picked = null) {
-  if (!/^\d+$/.test(String(pid))) throw new Error(`coffeehouse: CLAUDE_PID is not a process id: ${pid}`);
+  if (!/^\d+$/.test(String(pid))) throw new Error(`trail: CLAUDE_PID is not a process id: ${pid}`);
   const { focus: _f, focusKey: _k, focusName: _n, focusAt: _a, ...rest } = readClaudeSession(home, pid);
   const key = typeof picked?.key === "string" && picked.key ? picked.key : null;
   writeSession(home, pid, folder && key ? { ...rest, focus: folder, focusKey: key, focusName: typeof picked.name === "string" ? picked.name : "", focusAt: Date.now() } : rest);
@@ -453,7 +453,7 @@ export function focusSession(home, pid, folder, picked = null) {
 // A new process with this id starts with no move and nothing told about one:
 // what is kept was an earlier process's, which had the same id.
 export function forgetFocus(home, pid) {
-  if (!/^\d+$/.test(String(pid))) throw new Error(`coffeehouse: CLAUDE_PID is not a process id: ${pid}`);
+  if (!/^\d+$/.test(String(pid))) throw new Error(`trail: CLAUDE_PID is not a process id: ${pid}`);
   const saved = readClaudeSession(home, pid);
   if (!["focus", "focusKey", "focusName", "focusAt", "focusTold"].some((k) => k in saved)) return;
   const { focus: _f, focusKey: _k, focusName: _n, focusAt: _a, focusTold: _t, ...rest } = saved;
@@ -552,7 +552,7 @@ export function boundProjectDir(home, pid) {
     return JSON.parse(fs.readFileSync(sessionFile(home, pid), "utf8")).projectDir ?? null;
   } catch (err) {
     if (err.code === "ENOENT") return null;
-    throw new Error(`coffeehouse: ${sessionFile(home, pid)} is unreadable: ${err.message}`);
+    throw new Error(`trail: ${sessionFile(home, pid)} is unreadable: ${err.message}`);
   }
 }
 
@@ -833,7 +833,7 @@ function withLockFile(lock, fn) {
       } catch {
         // Released meanwhile; try again.
       }
-      if (Date.now() > deadline) throw new Error(`coffeehouse: timed out waiting for ${lock}`);
+      if (Date.now() > deadline) throw new Error(`trail: timed out waiting for ${lock}`);
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
     }
   }
@@ -1284,7 +1284,7 @@ export function findHouse(houses, typed) {
     .trim()
     .replace(/^#/, "")
     .toLowerCase();
-  if (!want) return { why: "no coffeehouse named" };
+  if (!want) return { why: "no room named" };
   // Its name now first, then a name it had before (its folder's), then the
   // rest: a label as typed, or a repo name no other coffeehouse shares. Last,
   // a repo name two share, which says there's more than one.
@@ -1292,8 +1292,8 @@ export function findHouse(houses, typed) {
   const hits = tiers.map((t) => houses.filter(t)).find((found) => found.length) ?? [];
   if (hits.length === 1) return { house: hits[0] };
   const all = houses.map((h) => `"${h.name}"`).join(", ");
-  if (hits.length > 1) return { why: `more than one of your coffeehouses is called "${want}": ${hits.map((h) => `"${h.name}" (${h.folder})`).join(", ")}` };
-  return { why: `you aren't in a coffeehouse called "${want}" on this computer${all ? `; yours are ${all}` : ""}` };
+  if (hits.length > 1) return { why: `more than one of your rooms is called "${want}": ${hits.map((h) => `"${h.name}" (${h.folder})`).join(", ")}` };
+  return { why: `you aren't in a room called "${want}" on this computer${all ? `; yours are ${all}` : ""}` };
 }
 
 // How long a listener's claim on a coffeehouse lasts without a refresh: a
@@ -1364,7 +1364,7 @@ export class Store {
     this.houseDir = this.dir;
     this.rid = null;
     if (rid) {
-      if (!isRoomId(rid)) throw new Error("coffeehouse: bad room id");
+      if (!isRoomId(rid)) throw new Error("trail: bad room id");
       this.rid = rid;
       this.dir = path.join(this.houseDir, "rooms", rid);
     }
@@ -1520,7 +1520,7 @@ export class Store {
       return JSON.parse(fs.readFileSync(this.file(name), "utf8"));
     } catch (err) {
       if (err.code === "ENOENT") return fallback;
-      throw new Error(`coffeehouse: ${this.file(name)} is unreadable: ${err.message}`);
+      throw new Error(`trail: ${this.file(name)} is unreadable: ${err.message}`);
     }
   }
 
@@ -1944,7 +1944,7 @@ export class Store {
   // (`to`, a Store for it), for a room saved under the wrong folder.
   moveRoomTo(to) {
     if (this.rid) return this.house().moveRoomTo(to);
-    if (to.room()) throw new Error(`coffeehouse: ${to.projectDir} already has a room`);
+    if (to.room()) throw new Error(`trail: ${to.projectDir} already has a room`);
     fs.mkdirSync(path.dirname(to.dir), { recursive: true, mode: DIR_MODE });
     fs.renameSync(this.dir, to.dir);
     to.saveRoom(to.room());

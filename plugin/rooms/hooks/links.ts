@@ -23,16 +23,16 @@ export function waitStep(e: { tool: string }): string {
   const what = [c.description, c.file_path, c.command].find(x => typeof x === 'string' && x.trim()) as string | undefined
   return what ? `${e.tool}: ${what.trim().slice(0, 160)}` : e.tool
 }
-export const DRIVE_OWN_TOOLS = "coffeehouse: a visitor is using this session, so Coffeehouse's own tools don't run in this turn: they could change who sees what. Reply in plain words; everyone in the share sees them."
+export const DRIVE_OWN_TOOLS = "trail: a visitor is using this session, so Trail's own tools don't run in this turn: they could change who sees what. Reply in plain words; everyone in the share sees them."
 export const DRIVE_MODE =
-  "coffeehouse: a visitor is using this session, and its permission mode allows calls without asking, or Claude Code didn't say which mode it is in, so nothing runs for them. Say so in plain words and stop."
-export const DRIVE_CHECK_FAILED = "coffeehouse: couldn't ask this session's own permission settings about this call, so it doesn't run for a visitor."
+  "trail: a visitor is using this session, and its permission mode allows calls without asking, or Claude Code didn't say which mode it is in, so nothing runs for them. Say so in plain words and stop."
+export const DRIVE_CHECK_FAILED = "trail: couldn't ask this session's own permission settings about this call, so it doesn't run for a visitor."
 
 export const linkFlag = (sid: string, room: string) => `--link=${sid}/${room}`
 
 // In the line of every turn started for a link, the same words as in
 // server/src/wake.mjs.
-export const LINK_SHORT = 'Coffeehouse started this turn for a shared session'
+export const LINK_SHORT = 'Trail started this turn for a shared session'
 
 // A turn submitted and never started stops holding the others back.
 const PENDING_MS = 60_000
@@ -72,7 +72,7 @@ export function linkToasts(now: Links, said: Set<string>): string[] {
 
 export const MESSAGE_TOOL = coffeehouseTool('message_session')
 export const ALWAYS_SHARE = 'Always allow for this shared session'
-export const MESSAGE_DENIED = "coffeehouse: not sent. Your user's own settings refuse Coffeehouse's message_session tool."
+export const MESSAGE_DENIED = "trail: not sent. Your user's own settings refuse Trail's message_session tool."
 
 // What the hook script says about it (its visit-check).
 export type VisitCheck = { mode: 'auto' | 'manual' | null; allow: boolean; secret: boolean; visit: { room: string; host: string; topic: string } | null; why?: string }
@@ -94,8 +94,8 @@ const SEND_TOOL = coffeehouseTool('send')
 export function linkRefusal(turn: LinkTurn, e: { tool: string }): string | undefined {
   if (e.tool === 'ToolSearch') return undefined
   const call = e as { house?: unknown; room?: unknown; kind?: unknown; reply_to?: unknown; review?: unknown }
-  const started = "coffeehouse: this turn was started for a shared session, with nobody at the keyboard, so"
-  if (!LINK_TOOLS.test(e.tool)) return `${started} only Coffeehouse's inbox, history and send run in it (not ${e.tool}).`
+  const started = "trail: this turn was started for a shared session, with nobody at the keyboard, so"
+  if (!LINK_TOOLS.test(e.tool)) return `${started} only Trail's inbox, history and send run in it (not ${e.tool}).`
   if (turn.role === 'visitor' && SEND_TOOL.test(e.tool)) return `${started} send nothing. Show your user the reply, and wait for them.`
   if (call.house !== turn.house) return `${started} it reads and answers only there. Make the call again with house: ${JSON.stringify(turn.house)}.`
   if (typeof call.room === 'string' && call.room.trim()) return `${started} leave the room argument out.`
@@ -106,8 +106,8 @@ export function linkRefusal(turn: LinkTurn, e: { tool: string }): string | undef
 
 // Why an answer the hook script refused isn't sent.
 export function notAnswerable(why: unknown, seq: unknown): string {
-  if (why === 'limit') return "coffeehouse: not sent. This shared session has answered as much as it can this hour, and the visitor is told so. Their question waits; end the turn."
-  if (why === 'passed') return `coffeehouse: not sent. #${seq} was passed to your user, and only they answer it.`
-  if (why === 'to') return 'coffeehouse: not sent. An answer goes back to whoever asked, and to no one else.'
-  return `coffeehouse: not sent. #${seq} isn't a question waiting in this shared session.`
+  if (why === 'limit') return "trail: not sent. This shared session has answered as much as it can this hour, and the visitor is told so. Their question waits; end the turn."
+  if (why === 'passed') return `trail: not sent. #${seq} was passed to your user, and only they answer it.`
+  if (why === 'to') return 'trail: not sent. An answer goes back to whoever asked, and to no one else.'
+  return `trail: not sent. #${seq} isn't a question waiting in this shared session.`
 }

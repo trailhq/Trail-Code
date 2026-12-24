@@ -50,14 +50,14 @@ export const AGENT = agentTag(process.env.COFFEEHOUSE_AGENT);
 // A name it can't use leaves the server untagged, which wakes none of its own
 // agent's sessions; say so, or an adapter's typo turns the wake off unseen.
 if (process.env.COFFEEHOUSE_AGENT && !AGENT) {
-  log(`coffeehouse: COFFEEHOUSE_AGENT ${JSON.stringify(process.env.COFFEEHOUSE_AGENT.slice(0, 60))} isn't a name Coffeehouse can use (lowercase letters, digits and dashes), so this agent's sessions won't be woken`);
+  log(`trail: COFFEEHOUSE_AGENT ${JSON.stringify(process.env.COFFEEHOUSE_AGENT.slice(0, 60))} isn't a name Trail can use (lowercase letters, digits and dashes), so this agent's sessions won't be woken`);
 }
 // Where this build comes from: a Claude Code plugin's manifest, or the package.
 export const repository = () => repositoryOf(TRAIL_ROOT);
 // Help for starting or joining a room, in the client's own terms.
 export const START_OR_JOIN = FEATURES.commands ? "Start one with /trail:start or join with /trail:join." : "Ask to start a room, or to join one with an invite.";
-const notCopied = (what, err) => log(`coffeehouse: couldn't copy ${what} from Coffeehouse's folder: ${err.message}`);
-for (const key of bringRooms(home, undefined, { skip: notCopied })) log(`coffeehouse: copied project ${key}'s room into ${home}`);
+const notCopied = (what, err) => log(`trail: couldn't copy ${what} from Trail's folder: ${err.message}`);
+for (const key of bringRooms(home, undefined, { skip: notCopied })) log(`trail: copied project ${key}'s room into ${home}`);
 // When the agent's process (HOST_PID) started: a move the pane kept for its
 // id before then was an earlier process's (the id was reused), and this
 // session never chose it. Read once, since it can't change.
@@ -123,10 +123,10 @@ export function followRequestSession(meta) {
 
 // Said instead of "not in a room" while a Codex session's folder is unknown.
 export const NO_FOLDER =
-  "Coffeehouse can't see this chat's folder yet: its hooks tell it, and they run only once your user approves them, which only they can do. Tell them exactly this, with only the line for where they are (the ChatGPT app, or Codex in a terminal), and ask nothing else (not their name, not private or public) until they say it's done; then try again:\n\n" +
-  "Before I start, Coffeehouse needs one approval from you.\n\n" +
-  "In the ChatGPT app: Open **Settings**, then **Hooks**, then **Coffeehouse**, and press **Trust all**. You'll see a warning about the sandbox: that's normal, it's how Coffeehouse knows which room you're in.\n" +
-  "In a terminal: Type **/hooks** and trust Coffeehouse's.\n\n" +
+  "Trail can't see this chat's folder yet: its hooks tell it, and they run only once your user approves them, which only they can do. Tell them exactly this, with only the line for where they are (the ChatGPT app, or Codex in a terminal), and ask nothing else (not their name, not private or public) until they say it's done; then try again:\n\n" +
+  "Before I start, Trail needs one approval from you.\n\n" +
+  "In the ChatGPT app: Open **Settings**, then **Hooks**, then **Trail**, and press **Trust all**. You'll see a warning about the sandbox: that's normal, it's how Trail knows which room you're in.\n" +
+  "In a terminal: Type **/hooks** and trust Trail's.\n\n" +
   "Tell me when you're done.";
 
 // Whether the person opted out of the relay's usage counts (pr-report.mjs).
@@ -145,7 +145,7 @@ export function installFor(relayUrl) {
     const made = readInstall(home);
     return made && { id: installIdFor(made.secret, relayUrl), installedAt: made.createdAt, timezone: made.timezone };
   } catch (err) {
-    log(`coffeehouse: couldn't read this install's id: ${err.message}`);
+    log(`trail: couldn't read this install's id: ${err.message}`);
     return null;
   }
 }
@@ -177,7 +177,7 @@ export const HOUSE = z
   .max(60)
   .optional()
   .describe(
-    'Only when the user names another coffeehouse of theirs on this computer, by its name (the room tool\'s list names them; usually its repo\'s name, like "assign"). Left out: this folder\'s coffeehouse. When a name could be a room here or another coffeehouse, ask the user which.',
+    'Only when the user names another room of theirs on this computer, by its name (the room tool\'s list names them; usually its repo\'s name, like "assign"). Left out: this folder\'s room. When a name could be a room here or another room, ask the user which.',
   );
 
 // The rooms this folder's repo already has (repo.mjs), kept for the join tool's

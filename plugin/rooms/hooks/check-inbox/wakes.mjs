@@ -111,7 +111,7 @@ function forgetSession() {
 // `sid`: the session that claims it. One that nobody is at must be refused
 // before the claim is written, so that another session still wakes for it.
 export function claim(seq, sid = args[3] ?? "", rules = typeof args[2] === "string" && args[2] ? args[2] : null) {
-  if (!Number.isInteger(seq) || seq < 1) throw new Error(`coffeehouse: wake needs a message number, got ${args[1]}`);
+  if (!Number.isInteger(seq) || seq < 1) throw new Error(`trail: wake needs a message number, got ${args[1]}`);
   // Refused before anything is written: the person's own session still wakes.
   if (!room || nobodyThere(homeDir(), sid)) {
     return { claimed: false, review: false };

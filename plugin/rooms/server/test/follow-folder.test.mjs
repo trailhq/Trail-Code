@@ -148,7 +148,7 @@ test("a focus moves the session and survives the hooks rebinding it", () => {
   assert.equal(boundProjectDir(home, 4242), plain);
 });
 
-test("a focus on a coffeehouse you left is ignored", () => {
+test("a focus on a room you left is ignored", () => {
   const { home, a, plain } = world();
   bindSession(home, 4242, plain);
   focusSession(home, 4242, a, picked(home, a));
@@ -178,7 +178,7 @@ test("clearing the focus brings the session back to its own folder", () => {
 // A move is to the coffeehouse picked, not to whatever is in its folder: once
 // that one is left and another started there, the move is dropped, the agent
 // is told once in plain words, and the session never follows the new one.
-test("a move whose coffeehouse was left and another started in its folder is dropped, said once, and not followed", () => {
+test("a move whose room was left and another started in its folder is dropped, said once, and not followed", () => {
   const { home, a, plain } = world();
   bindSession(home, 4242, plain);
   focusSession(home, 4242, a, picked(home, a));
@@ -193,7 +193,7 @@ test("a move whose coffeehouse was left and another started in its folder is dro
   assert.equal(boundProjectDir(home, 4242), plain);
 });
 
-test("a move with no coffeehouse picked is no move", () => {
+test("a move with no room picked is no move", () => {
   const { home, a, plain } = world();
   bindSession(home, 4242, plain);
   focusSession(home, 4242, a);
@@ -262,7 +262,7 @@ test("a server run for another process follows that session's move (COFFEEHOUSE_
 // Found on 2026-12-22: a session that started before its folder was in a
 // coffeehouse had its hooks tell of messages there once another session
 // joined, while its own tools went on saying it was in none.
-test("a session that started in no coffeehouse is in the one its folder joins later", async () => {
+test("a session that started in no room is in the one its folder joins later", async () => {
   const home = tmp("coffeehouse-home-");
   const folder = tmp("coffeehouse-late-");
   const relay = net.createServer((s) => s.on("error", () => {})).listen(0, "127.0.0.1");

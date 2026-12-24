@@ -621,7 +621,7 @@ export function preview(body: string): string {
 
 // How every text /house prints for a phone starts, so the computer, which
 // shares the transcript, can tell those rows apart and not draw them.
-export const CARD = '☕ **Coffeehouse**'
+export const CARD = '**Trail**'
 
 // The surfaces that draw the pane, where the room's text would only repeat
 // it. Any other, the phone's `mobile` and a client this code doesn't know,

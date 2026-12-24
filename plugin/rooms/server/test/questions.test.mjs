@@ -13,7 +13,7 @@ import { WAKE_SHORT } from "../src/wake.mjs";
 const HOOK = path.join(path.dirname(new URL(import.meta.url).pathname), "..", "..", "hooks", "check-inbox.mjs");
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-questions-"));
 const CHAT = "local_11111111-2222";
-const WOKEN = `A new Coffeehouse message arrived while this session was idle. ${WAKE_SHORT} to read it.`;
+const WOKEN = `A new Trail message arrived while this session was idle. ${WAKE_SHORT} to read it.`;
 const asks = (home, now) => sessionQuestions(home, now).map((x) => x.ask ?? (x.woken ? "(woken)" : null));
 
 test("a session's question stands through turns that aren't the person's, and goes when they write or its next box asks nothing", () => {
@@ -53,7 +53,7 @@ test("a session woken with nothing asked before it says so, until the person wri
   assert.deepEqual(asks(home), []);
 });
 
-test("the hooks keep it in the desktop app, in a folder in no coffeehouse too, and the pane's status has it", () => {
+test("the hooks keep it in the desktop app, in a folder in no room too, and the pane's status has it", () => {
   const home = tmp();
   const folder = tmp();
   const hook = (args, input, env = {}) => execFileSync(process.execPath, [HOOK, ...args, "--features=commands,wake"], { env: { PATH: process.env.PATH, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, ...env }, input: JSON.stringify(input) }).toString();

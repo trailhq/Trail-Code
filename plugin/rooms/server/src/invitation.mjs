@@ -43,7 +43,7 @@ async function oneTimeCode() {
 // { unreachable } (no relay at the room's address), or { notYet } while the
 // connection isn't in.
 const UNREACHABLE = (relayUrl) =>
-  `no Coffeehouse relay answers at this room's address, ${relayUrl}. If your team's relay moved, ask a member which address the room is at now.`;
+  `no Trail relay answers at this room's address, ${relayUrl}. If your team's relay moved, ask a member which address the room is at now.`;
 const STALE_INVITE = "this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite";
 
 // Calls at the same time (start's reply, and the one made once connected)
@@ -103,7 +103,7 @@ export async function invitation({ youreIn } = {}) {
   } catch (err) {
     got = { failed: err.message };
   }
-  const caveat = isPrivate ? "Send it by DM. It's for one person: it works once, within 12 hours." : "Send it by DM: anyone with it can read the coffeehouse.";
+  const caveat = isPrivate ? "Send it by DM. It's for one person: it works once, within 12 hours." : "Send it by DM: anyone with it can read the room.";
   if (got.stale) return `No invite was made: ${STALE_INVITE}. Once the repo is pulled, ask again.`;
   // A full invite would name the same dead address, so give none.
   if (got.unreachable) return `No invite was made: ${UNREACHABLE(room.relayUrl)}`;
@@ -119,7 +119,7 @@ export async function invitation({ youreIn } = {}) {
   }
   if (isPrivate) {
     const why = got.notYet ? "the relay hasn't let this session in yet; try again in a moment" : got.failed;
-    return `Couldn't make an invite: ${why}. A private coffeehouse has no other kind of invite.`;
+    return `Couldn't make an invite: ${why}. A private room has no other kind of invite.`;
   }
   const why = got.unsupported
     ? "This relay doesn't support short codes yet, so here is the full invite."

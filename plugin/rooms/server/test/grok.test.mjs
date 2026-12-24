@@ -144,7 +144,7 @@ test("the status line command prints the room's line for the folder the agent na
   const home = tmp("coffeehouse-grok-line-home-");
   const folder = roomAskedOf(home);
   const line = run(STATUS_SCRIPT, { home, input: JSON.stringify({ session_id: "t", workspace: { current_dir: folder }, model: { display_name: "Grok 4.7" } }) });
-  assert.match(line, /^coffeehouse: Alex · /);
+  assert.match(line, /^trail: Alex · /);
   assert.match(line, /1 question for you · Priya asks: which relay do we use\?/);
 });
 
@@ -208,7 +208,7 @@ test("with the switch on, Grok's hooks name its sessions; with it off they don't
   assert.ok(store.hookState().sessions.g1);
 });
 
-test("in a woken Grok turn, Coffeehouse's tools pass under Grok's names, and nothing else does", () => {
+test("in a woken Grok turn, Trail's tools pass under Grok's names, and nothing else does", () => {
   const home = tmp("coffeehouse-grok-wake-home-");
   const folder = roomAskedOf(home);
   const store = new Store(path.join(home, ".trail", "rooms"), folder);
@@ -256,12 +256,12 @@ const runWake = (grokHome, session, prompt) =>
 test("Grok's wake sends the prompt to the window that has the session open, on the account's default model", async () => {
   const grok = await fakeGrok();
   try {
-    const { code } = await runWake(grok.home, "s-1", "A new Coffeehouse message arrived");
+    const { code } = await runWake(grok.home, "s-1", "A new Trail message arrived");
     assert.equal(code, 0);
     assert.deepEqual(grok.calls.map((c) => c.method), ["HasSession", "SendMessage"]);
     assert.deepEqual(grok.calls[1].body, {
       sessionId: "s-1",
-      text: "A new Coffeehouse message arrived",
+      text: "A new Trail message arrived",
       modelId: "grok-4.7",
       requestedModel: { modelId: "grok-4.7", parameters: [{ id: "context", value: "256k" }] },
     });

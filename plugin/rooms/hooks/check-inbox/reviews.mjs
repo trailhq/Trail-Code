@@ -51,7 +51,7 @@ export function reviewLater(fresh, waits = false) {
   if (waits) return ` ${seqs.join(" and ")} ${seqs.length === 1 ? "asks" : "ask"} your user to review a pull request. Don't start that review unless your user asks you to: tell them in the same line that it waits for them.`;
   return (
     ` ${seqs.join(" and ")} ${seqs.length === 1 ? "asks" : "ask"} your user to review a pull request. Don't start that review in this turn unless your user asks you to: ` +
-    `once this turn ends, Coffeehouse starts a turn of its own in this session to review it, even though it was read. Tell your user so in the same line. ` +
+    `once this turn ends, Trail starts a turn of its own in this session to review it, even though it was read. Tell your user so in the same line. ` +
     `If they say to skip it, mark it ✓ done with the react tool: that closes it, and no review starts.`
   );
 }

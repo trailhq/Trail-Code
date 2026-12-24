@@ -38,7 +38,7 @@ test("a visitor's question is theirs, marked as talk, and a turn they drive is t
 });
 
 test("a turn a plugin submitted is read without Claude Code's wrapping, and a visitor's as theirs", () => {
-  const wrap = (t) => `The coffeehouse plugin sent a message:\n${t}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
+  const wrap = (t) => `The room plugin sent a message:\n${t}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
   const line = 'Utkarsh: add a bullet\n\n(Utkarsh wrote this in "the page", the session Anay shared. Anay sees it.)';
   const s = buildSnapshot(lines({ type: "user", message: { content: wrap(line) } }, { type: "user", message: { content: "typed by me" } }), { repoDir: "/x/repo", host: "Anay" });
   assert.deepEqual(s.entries.map((e) => [e.by, e.text]), [["Utkarsh", "add a bullet"], ["Anay", "typed by me"]]);
@@ -212,15 +212,15 @@ test("ordinary text that mentions keys and tokens is kept", () => {
 // A shared page shows the session's work, never the person's coffeehouses:
 // their other rooms, teammates' messages, invites.
 
-test("Coffeehouse's own steps aren't shared: what the room said, and the person's rooms, stay with them", () => {
+test("Trail's own steps aren't shared: what the room said, and the person's rooms, stay with them", () => {
   const s = buildSnapshot(
     lines(
       { type: "user", message: { content: "fix the parser" } },
-      call("a", "mcp__plugin_trail_coffeehouse__inbox", { house: "team" }),
+      call("a", "mcp__plugin_trail_rooms__inbox", { house: "team" }),
       result("a", "#12 TELL from Prats: the launch slips to Friday"),
       call("b", "mcp__coffeehouse__history", {}),
       result("b", "#13 ASK from Shrish: can you look at billing?"),
-      call("c", "ToolSearch", { query: "select:mcp__plugin_trail_coffeehouse__send" }),
+      call("c", "ToolSearch", { query: "select:mcp__plugin_trail_rooms__send" }),
       result("c", "loaded"),
       call("d", "Bash", { command: "cat ~/.coffeehouse/houses/team/room.json" }),
       result("d", '{"room":"abc","token":"t"}'),
@@ -285,11 +285,11 @@ test("paths name the repo's files from its top and the home folder as ~, so the 
   assert.doesNotMatch(JSON.stringify(s), /\/home\/me/);
 });
 
-test("Coffeehouse's wake prompts aren't shown as if the person typed them", async () => {
+test("Trail's wake prompts aren't shown as if the person typed them", async () => {
   const { WAKE_MARK } = await import("../src/wake.mjs");
   const s = buildSnapshot(
     lines(
-      { type: "user", message: { content: `The coffeehouse plugin sent a message: 1 message ${WAKE_MARK}.` } },
+      { type: "user", message: { content: `The room plugin sent a message: 1 message ${WAKE_MARK}.` } },
       { type: "user", message: { content: `A review request ${WAKE_MARK}: review it.` } },
       { type: "user", message: { content: "what's next?" } },
     ),
@@ -299,13 +299,13 @@ test("Coffeehouse's wake prompts aren't shown as if the person typed them", asyn
   assert.equal(s.removed.context, 2);
 });
 
-test("a turn Coffeehouse started to answer a visitor is left out whole: its answer is in the room already", async () => {
+test("a turn Trail started to answer a visitor is left out whole: its answer is in the room already", async () => {
   const { WAKE_MARK } = await import("../src/wake.mjs");
   const s = buildSnapshot(
     lines(
       { type: "user", message: { content: "write notes" } },
       { type: "assistant", message: { content: [{ type: "text", text: "Wrote them." }] } },
-      { type: "user", message: { content: `A question from "Utkarsh" ${WAKE_MARK}. Coffeehouse started this turn.` } },
+      { type: "user", message: { content: `A question from "Utkarsh" ${WAKE_MARK}. Trail started this turn.` } },
       call("a", "Bash", { command: "cat notes.md" }),
       result("a", "notes"),
       { type: "assistant", message: { content: [{ type: "text", text: "Sent to Utkarsh (#4): I can't change notes.md." }] } },
@@ -384,7 +384,7 @@ test("a failed publish and a subagent's have no artifact, and take no number", (
   assert.deepEqual(s.entries.map((e) => e.artifact?.id), [undefined, "a1"]);
 });
 
-test("one published in a turn Coffeehouse woke isn't on the page", async () => {
+test("one published in a turn Trail woke isn't on the page", async () => {
   const { WAKE_MARK } = await import("../src/wake.mjs");
   const s = buildSnapshot(lines({ type: "user", message: { content: `${WAKE_MARK} go` } }, pub("a"), published("a", "KEYone", "1-a")), { repoDir: "/x/repo" });
   assert.deepEqual(s.entries, []);
@@ -405,7 +405,7 @@ test("the turn that asked to share is left out, unless it also did work", () => 
   const user = (text) => ({ type: "user", message: { content: [{ type: "text", text }] } });
   const said = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
   const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
-  const share = call("s", "mcp__plugin_trail_coffeehouse__share_session", { topic: "t" });
+  const share = call("s", "mcp__plugin_trail_rooms__share_session", { topic: "t" });
   const asked = buildSnapshot(lines(user("fix it"), said("fixed"), end, user("share this session"), said("Sharing it."), share), { repoDir: "/x/repo" });
   assert.equal(beforeShareTurn(asked), 2);
   assert.deepEqual(firstEntries(asked, beforeShareTurn(asked)).entries.map((e) => e.text), ["fix it", "fixed"]);

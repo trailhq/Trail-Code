@@ -21,14 +21,14 @@ export function autoJoin() {
   try {
     plan = autoJoinPlan({ home, projectDir: store.projectDir });
   } catch (err) {
-    log(`coffeehouse: couldn't check this folder's repo room: ${err.message}`);
+    log(`trail: couldn't check this folder's repo room: ${err.message}`);
     return;
   }
   if (!plan) return;
   const target = store;
   setAutoJoining(target);
   joinPublished(target, plan)
-    .catch((err) => log(`coffeehouse: couldn't join this repo's room by itself: ${err.message}`))
+    .catch((err) => log(`trail: couldn't join this repo's room by itself: ${err.message}`))
     .finally(() => {
       if (autoJoining === target) setAutoJoining(null);
     });
@@ -57,7 +57,7 @@ async function joinPublished(target, { published, name, member }) {
         break;
       } catch (err) {
         if (!err.transient) return note("failed", "the code the repo publishes didn't work");
-        log(`coffeehouse: couldn't look up this repo's room code yet (${err.message}); trying again in ${Math.round(wait / 1000)}s`);
+        log(`trail: couldn't look up this repo's room code yet (${err.message}); trying again in ${Math.round(wait / 1000)}s`);
       }
       await new Promise((r) => setTimeout(r, wait).unref?.());
       if (store !== target || target.room()) return; // the session moved on, or joined, meanwhile
@@ -71,7 +71,7 @@ async function joinPublished(target, { published, name, member }) {
   target.saveRoom(room);
   connect(room);
   quietSignIn(room);
-  log(`coffeehouse: joining ${target.projectDir}'s repo room as ${name}, by itself`);
+  log(`trail: joining ${target.projectDir}'s repo room as ${name}, by itself`);
   // The session may move to another folder meanwhile: then the room stays
   // saved for this one, as a join there would have left it.
   const here = () => store === target && connection !== null;
@@ -80,7 +80,7 @@ async function joinPublished(target, { published, name, member }) {
     setConnection(null);
     target.leave();
     note("failed", why);
-    log(`coffeehouse: didn't join this repo's room by itself: ${why}`);
+    log(`trail: didn't join this repo's room by itself: ${why}`);
   };
   await new Promise((r) => setTimeout(r, 1500));
   if (!here()) return;

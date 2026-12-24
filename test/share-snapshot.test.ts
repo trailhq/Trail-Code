@@ -223,11 +223,11 @@ test("Coffeehouse's own steps aren't shared: what the room said, and the person'
   const s = buildSnapshot(
     lines(
       { type: "user", message: { content: "fix the parser" } },
-      call("a", "mcp__plugin_coffeehouse_coffeehouse__inbox", { house: "team" }),
+      call("a", "mcp__plugin_trail_rooms__inbox", { house: "team" }),
       result("a", "#12 TELL from Prats: the launch slips to Friday"),
       call("b", "mcp__coffeehouse__history", {}),
       result("b", "#13 ASK from Shrish: can you look at billing?"),
-      call("c", "ToolSearch", { query: "select:mcp__plugin_coffeehouse_coffeehouse__send" }),
+      call("c", "ToolSearch", { query: "select:mcp__plugin_trail_rooms__send" }),
       result("c", "loaded"),
       call("d", "Bash", { command: "cat ~/.coffeehouse/houses/team/room.json" }),
       result("d", '{"room":"abc","token":"t"}'),
