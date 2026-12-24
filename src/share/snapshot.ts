@@ -73,6 +73,8 @@ export interface Built extends Snapshot {
   settled: number;
   /** The entries whose words had a secret taken out. */
   held: Set<number>;
+  /** The entries of visitors' own turns, which nobody read before they went. */
+  theirs: Set<number>;
   /** The visitors' questions in whose turn the person typed: what Claude said from there on is left out, as it answers them. */
   typedOver: Set<number>;
 }
@@ -173,6 +175,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const counts: Removed[] = [];
   const turnEnds: number[] = [];
   const held = new Set<number>();
+  const theirs = new Set<number>();
   const typedOver = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
@@ -239,6 +242,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (entry.kind === 'tool' && entry.tool !== 'ToolSearch') turn.works = true;
     counts.push({ ...removed });
     entries.push(entry);
+    if (turn.asked !== null) theirs.add(entries.length - 1);
     if (goes(entry.at) && turn.works && !turn.about) turn.out = entries.length;
     return entries.length - 1;
   };
@@ -396,13 +400,13 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held }, typedOver: { value: typedOver } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held }, theirs: { value: theirs }, typedOver: { value: typedOver } }) as Built;
 }
 
 /** Words as the page would show them, to match what a visitor wrote with the turn it became. */
 export const asShown = (text: unknown, where: Where): string => shortener(where.repoDir ?? null, where.home ?? null)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
 
-function deep<T>(v: T, fn: (s: string) => string): T {
+export function deep<T>(v: T, fn: (s: string) => string): T {
   if (typeof v === 'string') return fn(v) as T;
   if (Array.isArray(v)) return v.map((x) => deep(x, fn)) as T;
   return v && typeof v === 'object' ? (Object.fromEntries(Object.entries(v).map(([k, x]) => [k, deep(x, fn)])) as T) : v;

@@ -401,6 +401,18 @@ test("the same question asked again gets its own turn's answer, not the last one
   assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => [m.replyTo, m.body]), [[6, "still building"], [8, "done"]]);
 });
 
+test("an email address the page doesn't show is taken out of a visitor's turn on the page and in the room, as in their answer", async () => {
+  const s = sharing(said("user", "before") + turnEnd + said("user", asked("who has it?"), at(1000)) + said("assistant", "Ask anay@team.example.", at(2000)) + call("r", "Read", { file_path: "for cy@team.example" }) + turnEnd + said("user", "write to di@team.example", at(3000)) + said("assistant", "ok", at(4000)) + turnEnd);
+  s.asks(6, "who has it?");
+  const sent: any[] = [];
+  let page: any = null;
+  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: T + 5000 });
+  const all = JSON.stringify(sent) + JSON.stringify(await openSnapshot(page, s.pageKey));
+  assert.doesNotMatch(all, /anay@|cy@/);
+  assert.equal(sent.find((m) => m.kind === "answer").body, (await openSnapshot(page, s.pageKey)).entries[2].text, "the same words in both");
+  assert.match(all, /di@team\.example/, "the person's own turn is as they wrote it");
+});
+
 test("where the person types into a visitor's turn the answer ends, and what Claude says to them goes nowhere", async () => {
   const typed = (text: string, ms: number) => line({ type: "attachment", timestamp: at(ms), attachment: { type: "queued_command", commandMode: "prompt", prompt: text } });
   const stopped = typed("stop, don't mention the Acme delay", 3000) + said("assistant", "Understood, I'll leave the Acme delay out.", at(4000)) + turnEnd;

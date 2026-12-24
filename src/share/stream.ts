@@ -24,12 +24,12 @@ import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
 import type { Outgoing } from './connection.js';
 import { firstHeard } from './replies.js';
-import { readPage, withoutEmails } from './page.js';
+import { emailsOut, readPage, withoutEmails } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';
 import { openRoom } from './room.js';
 import { sealSnapshot } from './seal.js';
-import { asShown, buildSnapshot, type Built, type Entry } from './snapshot.js';
+import { asShown, buildSnapshot, deep, type Built, type Entry } from './snapshot.js';
 import { untagged } from './visitor-turn.js';
 import { waitsOf } from './visitors.js';
 
@@ -186,7 +186,9 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   } catch (err) {
     log(`trail share: couldn't keep what "${share.topic}" published: ${(err as Error).message}`);
   }
-  const entries = snapshot.entries.slice(0, snapshot.settled);
+  // A visitor's turn goes to the page as its answer goes to them.
+  const clean = emailsOut(share.folder);
+  const entries = snapshot.entries.slice(0, snapshot.settled).map((e, i) => (snapshot.theirs.has(i) ? deep(e, clean) : e));
   const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, roomSeq: openRoom(share.folder).state().lastSeq });
   // Kept before it is sent, so that what fails half way goes on from there.
   const pageDue = out.upload || stream.pageDue === true;
