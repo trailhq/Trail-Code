@@ -608,6 +608,24 @@ test("talk right after a turn that was left off is left off too, until a turn do
   assert.deepEqual(reads(s), [ABOUT_VISITORS, "run the tests", "Bash", "pass", "great, why did it fail before?", "the guard"]);
 });
 
+test("talk right after a visitor's message shows in the chat is left off too, as it may be about that", () => {
+  const session = lines(
+    asks("why the guard?", 1), says("it's cheap", 1), over,
+    asks("ugh, Acme again. ignore it", 6), says("Ignoring the Acme question.", 6), over,
+    asks("why did it fail before?", 7), says("no guard", 7), over,
+    asks("run the tests", 8), call("a", "Bash", { command: "npm test" }), says("pass", 8), over,
+    asks("and why now?", 9), says("the guard", 9), over,
+  );
+  const shown = (...waits: [number, number][]) => reads(buildSnapshot(session, { waits }));
+  const from = (minute: number) => Date.parse(at(minute));
+  const rest = ["run the tests", "Bash", "pass", "and why now?", "the guard"];
+  assert.deepEqual(shown([from(5), Infinity]), ["why the guard?", "it's cheap", ABOUT_VISITORS, ...rest], "until a turn does some work");
+  assert.deepEqual(shown([from(5), from(6) - 1]), ["why the guard?", "it's cheap", ABOUT_VISITORS, ...rest], "answered from elsewhere or not");
+  assert.equal(shown().length, 11);
+  // One that came while the tests ran was in the chat for what is said next.
+  assert.deepEqual(shown([from(8) + 1, Infinity]).slice(-2), ["pass", ABOUT_VISITORS]);
+});
+
 test("a visitor named while the turn is going, or in a command, leaves the turn off too", () => {
   const typed = { type: "attachment", timestamp: at(9), attachment: { type: "queued_command", commandMode: "prompt", prompt: "and tell Bea it's Acme" } };
   const s = buildSnapshot(lines(asks("run it", 9), call("a", "Bash", { command: "npm test" }), typed, says("Bea should hear Friday"), over), { visitors: heard("Bea") });

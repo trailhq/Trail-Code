@@ -10,8 +10,9 @@
  * Thinking and subagents aren't shared. Secrets go (clean.ts). So do the steps
  * that made the share, and any that read trail's or Coffeehouse's own folder.
  * A step on a file outside the repo is flagged for the person, not dropped.
- * A turn about a visitor goes whole, and so does talk right after it: what the
- * person tells their agent about someone reading along is between those two.
+ * A turn about a visitor goes whole, and so does talk right after it, or right
+ * after a visitor's message shows in the chat: what the person tells their
+ * agent about someone reading along is between those two.
  *
  * Pure: it reads only the transcript text it is given.
  */
@@ -78,6 +79,8 @@ export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
 const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
+/** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
+const SHOWN_IN = 5_000;
 /** Reads what visitors wrote and answers them. */
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
@@ -173,18 +176,26 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // what they wrote, or the person's own words in it name one. That may show
   // only at its end, so while a message waits for an answer (`held`) none of a
   // turn goes out before then. `out`: up to where it may have gone already.
-  const start = () => ({ out: entries.length, works: false, held: false, about: false });
+  const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false });
   let turn = start();
   // Whether the last turn was left out: talk right after it ("make it shorter")
   // is about the same thing, for all anyone can tell, until a turn does work.
   let leftOut = false;
+  // So is talk right after a visitor's message shows ("no, ignore that"): one
+  // that came since the turn before this one began.
+  let began = -Infinity;
+  const showed = (at: string | null | undefined): boolean => {
+    const [before, now] = [began, Date.parse(at ?? '')];
+    if (now > began) began = now;
+    return waits.some(([from]) => from + SHOWN_IN > before && now >= from);
+  };
   const goes = (at: string | null | undefined): boolean => {
     const when = Date.parse(at ?? '');
     turn.held ||= waits.some(([from, until]) => !(when < from) && !(when >= until));
     return since !== undefined && !(when < since) && !turn.held;
   };
   const turnOver = () => {
-    if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || (leftOut && !turn.works);
+    if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || ((turn.showed || leftOut) && !turn.works);
     if (leftOut && entries.length > turn.out) {
       const { at } = entries[turn.out]!;
       entries.length = counts.length = turn.out;
@@ -200,6 +211,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (entry.kind === 'user') {
       woken = false;
       turnOver();
+      turn.showed = showed(entry.at);
     }
     if (woken) {
       removed.coffeehouse++;
