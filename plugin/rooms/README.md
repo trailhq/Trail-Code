@@ -22,6 +22,26 @@ trail init
 
 Claude drafts every message and shows it to you before it goes. `/trail:status` shows who is online, and `/trail:leave` leaves the room.
 
+## Your todos
+
+If no tool of yours gives Trail a todo list, the Todos tab keeps one for you, in `~/.trail/rooms/todos.json`.
+
+It doesn't start empty. The first time you run `trail init`, your own Claude Code looks through the last two weeks of the Slack and email your Claude is connected to, and adds up to five things that are still open for you. With neither connected, it looks at your task tools, your open pull requests and review requests (with `gh` signed in), and the Claude Code sessions you left unfinished. Each todo says where it came from, and opens its link.
+
+- It can only read there: it can't send, change or delete anything, or run commands. It has one other tool, to add those todos.
+- It happens once per person, takes a minute or two, and is stopped after three. Nothing it reads is sent to Trail.
+- It doesn't happen in CI, or if you already have a list that Trail shows. `trail init --plain` leaves it out.
+
+A todo you delete never comes back. To add more later, ask Claude: "bring in my todos from Slack".
+
+If a scheduled task of yours collects todos already, add this sentence to it:
+
+> Then add the todos you found to my Trail list with the add_todos tool, each with its link and where it is from.
+
+A todo that is there already is skipped, and so is one you have finished or deleted, so the task can run every day. It has to run in Claude Code on this computer, with Trail on. Run it once yourself and choose "don't ask again" for `add_todos`, so later runs don't wait for your yes.
+
+If your todos are on another list that Trail shows, such as a board on claude.ai, that one stays your list: `add_todos` says so, and adds nothing.
+
 ## What it runs
 
 - **An MCP server**, `server/dist/server.mjs`, started with `node`. It needs Node 18 or later on the PATH, and an agent opened from the Dock often has none: the line above your prompt then says so, and `/trail:start` gives the steps to fix it. An older Node is refused as the server and each hook start, with the same steps. (Codex and Grok Build start it through `scripts/node.sh`, which checks for Node and says the same.) It holds the room tools (`send`, `inbox`, `status` and the rest). Claude Code starts it through `server/dist/supervisor.mjs`, which runs the server behind it and moves an open session to a newer version once one is installed (a reload's new version folder, or the same folder rewritten in place), at a moment when no call is being answered and nothing waits for your yes. Claude Code never restarts it: the session keeps its tools, and a tool a newer version adds comes with the next session. The server it moved from is kept running until the new one has answered a tool call and three minutes have passed (half an hour at most), and if the new one stops on its own in that time, the session goes back to the old one and stays on it. A newer version that keeps stopping after that is refused too: the session goes back to the version before it if that version's folder is still there, and otherwise the call that saw it stop says how to start Trail again. `COFFEEHOUSE_NO_SWAP=1` runs the server without it (see Troubleshooting in `docs/guide.md`); Codex and Grok Build run `server/dist/server.mjs` directly. `server/dist` is a bundle of `server/src` and its dependencies, built with `npm run build` in `server/` and committed; the readable source is next to it.
