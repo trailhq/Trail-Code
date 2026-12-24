@@ -46,6 +46,7 @@ async function relay({ over = null, answer: replies = null, page = null } = {}) 
   server.on("upgrade", (req, socket, head) => {
     const u = new URL(req.url, "http://x");
     const name = u.searchParams.get("name") ?? req.headers["x-coffeehouse-name"];
+    if (seen.closed) return void socket.end("HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n");
     if (name === "Taken") return void socket.end("HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n");
     wss.handleUpgrade(req, socket, head, async (ws) => {
       const room = u.pathname.split("/")[2];
@@ -503,6 +504,17 @@ test("a todo given to the visitor is on their list, is theirs to finish and not 
     assert.deepEqual([no.isError, no.text], [true, "Nothing changed: only Anay can take #1 off."]);
     assert.equal((await call("session_todos", { number: 1, status: "done" })).isError, false);
     assert.equal(r.seen.sent.length, 2);
+  });
+});
+
+test("once the share is closed, nothing goes, and it is said of the shared session", async () => {
+  await visiting(null, async (call, { r, p }) => {
+    r.seen.closed = true;
+    await withServer(p, r, async (later) => {
+      const no = await later("session_todos", { add: ["Too late"] });
+      assert.deepEqual([no.isError, no.text], [true, "Nothing changed: this shared session was closed."]);
+    });
+    assert.deepEqual(r.seen.sent, []);
   });
 });
 

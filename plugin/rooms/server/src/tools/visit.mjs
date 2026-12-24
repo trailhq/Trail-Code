@@ -17,7 +17,7 @@ import { dropHouse, houseReady, useHouse } from "../houses.mjs";
 import { REPO_ROOM_FILES, newRoomRelay } from "../invite.mjs";
 import { historySettled } from "../joining.mjs";
 import { turnReply } from "../share-work.mjs";
-import { forVisitor, isAutomaticLine, isOverLine, liveShare, timeLeft } from "../live-share.mjs";
+import { forVisitor, isAutomaticLine, isOverLine, liveShare, overWords, timeLeft } from "../live-share.mjs";
 import { nameOffers, refusedNameAnswer } from "../names.mjs";
 import { fetchCode } from "../relay-client.mjs";
 import { BUILT_IN_RELAY } from "../relays.mjs";
@@ -167,7 +167,7 @@ async function openVisit(share) {
     if (!found) throw new Error("what this computer kept of it is gone; join it again");
     const open = useHouse(found);
     await houseReady(open);
-    return open.conn.refused ? { why: `Not sent: ${open.conn.refused}.` } : { visit, open };
+    return open.conn.refused ? { why: `Not sent: ${overWords(open.conn.refused)}.` } : { visit, open };
   } catch (err) {
     return { why: `Not sent: ${err.message}.` };
   }
@@ -212,7 +212,7 @@ async function messageSession({ message, share }) {
   if (!visitsFrom(home, room, HOST_PID)) leaveWaiting(home, { room, pid: HOST_PID });
   const got = await replyTo(open, host, seq, REPLY_WAIT_MS);
   if (!got) {
-    if (open.conn.refused) return text(`Sent, but no answer came: ${open.conn.refused}.`);
+    if (open.conn.refused) return text(`Sent, but no answer came: ${overWords(open.conn.refused)}.`);
     return text(`Sent. ${host}'s session hasn't answered yet; the reply will show here when it does.`);
   }
   // A turn of that session ran for this message: its own last words, with
