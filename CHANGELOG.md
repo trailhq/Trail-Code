@@ -82,7 +82,7 @@
 - **A todo can ask you to pick one.** A list gives it two to four `choices`,
   each with a small PNG beside the list's file if it has one. The desktop app
   shows the pictures, and everywhere else shows the names. A press picks: the
-  todo is done, and where a teammate is on it your Claude drafts the message
+  todo is done, Done says which, and where a teammate is on it your Claude drafts the message
   that says which, for you to send.
 - **A todo with every subtask ticked asks to be finished.** Work on it gives
   way to Mark as done, or to Tell Riya it's done where a teammate is on it,

@@ -20,7 +20,8 @@
 //                 "next": "Try it on a phone",
 //                 "choices": [{ "title": "Team photo", "picture": "team.png" }, { "title": "Illustration" }],
 //                 "subtasks": [{ "title": "Write it", "done": true }, { "title": "Ship it" }] }],
-//     "done": [{ "id": "58", "title": "...", "doneAt": "2026-12-21" }],
+//     "done": [{ "id": "58", "title": "...", "doneAt": "2026-12-21",
+//                "picked": "Illustration" }],   which of its choices (optional)
 //     "decisions": [{ "id": "msg-1042", "title": "...", "text": "...", "from": "Alex",
 //                     "where": "chat #design", "link": "https://...", "at": "2026-12-21T09:12:00Z",
 //                     "todo": "61", "due": "2026-12-22" }]
@@ -199,7 +200,7 @@ function doneOf(file, source, done) {
   return newest((Array.isArray(done) ? done : []).filter((t) => t && typeof t === "object" && line(t.title, 200)).map((t) => {
     const title = line(t.title, 200);
     const at = doneWhen(t.doneAt);
-    return { key: keyOf(file, t.id ?? t.num, title), source, ...(numberOf(t.num) && { num: numberOf(t.num) }), title, ...(https(t.link) && { link: https(t.link) }), ...(typeof t.due === "string" && DAY.test(t.due) && { due: t.due }), ...(at !== null && { at }) };
+    return { key: keyOf(file, t.id ?? t.num, title), source, ...(numberOf(t.num) && { num: numberOf(t.num) }), title, ...(https(t.link) && { link: https(t.link) }), ...(typeof t.due === "string" && DAY.test(t.due) && { due: t.due }), ...(at !== null && { at }), ...(line(t.picked, 40) && { picked: line(t.picked, 40) }) };
   }));
 }
 
@@ -259,7 +260,7 @@ const doneFromDocs = (docs, me) =>
   docs
     .map((x) => x?.data)
     .filter((t) => t && typeof t === "object" && t.done === true && line(t.title, 200) && Array.isArray(t.owners) && t.owners.includes(me))
-    .map((t) => ({ id: numberOf(t.num), num: numberOf(t.num), title: line(t.title, 200), ...(t.doneAt && { doneAt: t.doneAt }), ...(t.link && { link: t.link }) }));
+    .map((t) => ({ id: numberOf(t.num), num: numberOf(t.num), title: line(t.title, 200), ...(t.doneAt && { doneAt: t.doneAt }), ...(t.picked && { picked: t.picked }), ...(t.link && { link: t.link }) }));
 
 // Whether it was written. `at` is when the documents were read. A file that
 // is a link stays one: what it points at is written, whole or not at all.

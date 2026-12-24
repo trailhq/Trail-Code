@@ -2717,9 +2717,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 
   // Two teammates' questions in Todos, each with a box of its own.
+  // As a real one is: long enough that a cut key would be both rows' own.
+  const AT = `https://coffeehouse.trailhq.com#${'0123456789abcdef'.repeat(4)}`
   const two = () => ({ ...DECIDING, feed: (FED as unknown as { feed: object }).feed, moves: { ...MOVES, yours: [
-    { ...MOVES.yours[1]!, ask: true, askedAt: 1000, room: 'general', title: QUESTION, draft: HELD },
-    { ...MOVES.yours[1]!, key: 'seq:160|Rushabh', seq: 160, who: 'Rushabh', from: 'Rushabh', ask: true, askedAt: 2000, room: 'general', title: 'Is the post final', line: 'Is the post final', body: 'Is the post final?' },
+    { ...MOVES.yours[1]!, ask: true, houseKey: AT, askedAt: 1000, room: 'general', title: QUESTION, draft: HELD },
+    { ...MOVES.yours[1]!, key: 'seq:160|Rushabh', seq: 160, who: 'Rushabh', from: 'Rushabh', ask: true, houseKey: AT, askedAt: 2000, room: 'general', title: 'Is the post final', line: 'Is the post final', body: 'Is the post final?' },
   ] } }) as unknown as Status
   const boxOf = async (ui: Mounted) => String((await ui.find({ type: 'Input', key: 'dec-own' }))?.props.value ?? '').trim()
   const rowOf = async (ui: Mounted, seq: number) => {
@@ -2762,7 +2764,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, `${prats}-done`)
     await clock.advance(6000)
     expect(calls).toEqual([])
-    expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ask\|mv\|\|general\|seq:150\|Prats#150\|/)])
+    expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ask\|mv\|https:.*\|general\|seq:150\|Prats#150\|/)])
     await ui.unmount()
   })
 

@@ -223,8 +223,9 @@ export type Actions = {
 // todo added, marked done, moved, or in review and moved on; a subtask added,
 // ticked or unticked; a todo deleted. `title` is the todo's, `sub` the subtask's and `n` its
 // place in the list, `text` what the agent that saves it is asked to do.
+// `picked`: on one marked done, which of its choices they picked.
 // `give`: to `who`, the person among them or not (`mine`), on a shared list.
-export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
+export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; picked?: string; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
 // `batch` is the one trip it goes to the list in, from `sentAt`; `num` the
 // number a new todo got there.
 // `by` is the session it was made in. `failed`: an add that isn't on the list,
@@ -373,6 +374,22 @@ export type Ctx = {
 
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
+// The same, no longer than a row's key may be. A long name keeps its end,
+// where a message's number is, behind a code of all of it: cut alone, two
+// names that begin the same (one room's address) would be one key, and a press
+// on one row could reach the other.
+const KEY_MOST = 64
+export function rowKeyOf(s: string): string {
+  const k = keyOf(s)
+  if (k.length <= KEY_MOST) return k
+  let [a, b] = [0xdeadbeef, 0x41c6ce57]
+  for (let i = 0; i < s.length; i++) {
+    a = Math.imul(a ^ s.charCodeAt(i), 2654435761)
+    b = Math.imul(b ^ s.charCodeAt(i), 1597334677)
+  }
+  const code = `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}-`
+  return code + k.slice(code.length - KEY_MOST)
+}
 
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d

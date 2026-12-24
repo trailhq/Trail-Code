@@ -656,7 +656,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
             <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap={TODO_GAP} minWidth={0} flexShrink={0} {...round} paddingX={TODO_X} paddingY={0.35}>
               <Box width={TODO_RING} flexShrink={0} alignItems="center">{Pic ? <Pic source={doneSvg} alt="Done" width={15} height={15} /> : <Text dimColor>●</Text>}</Box>
-              <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{r.num ? `#${r.num} ${r.title}` : r.title}</Text></Box>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{[r.num ? `#${r.num} ${r.title}` : r.title, r.picked].filter(Boolean).join(' · ')}</Text></Box>
               {r.when ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.when}</Text></Box> : null}
               {chip(r.back)}
             </Box>

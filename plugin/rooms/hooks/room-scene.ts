@@ -422,7 +422,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const n = text(x.num, 20)
     const link = https(x.link)
     const at = num(x.at)
-    return [{ key, source, title, ...(n ? { num: n } : {}), ...(link ? { link } : {}), ...(dayOf(x.due) ? { due: dayOf(x.due)! } : {}), ...(at !== null ? { at } : {}), ...broughtOf(x) }]
+    return [{ key, source, title, ...(n ? { num: n } : {}), ...(link ? { link } : {}), ...(dayOf(x.due) ? { due: dayOf(x.due)! } : {}), ...(at !== null ? { at } : {}), ...(text(x.picked, 40) ? { picked: text(x.picked, 40)! } : {}), ...broughtOf(x) }]
   })
   return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }

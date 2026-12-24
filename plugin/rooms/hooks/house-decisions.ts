@@ -54,7 +54,7 @@ import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
-import { action, backAction, keyOf, mainActOf } from './house-model'
+import { action, backAction, keyOf, mainActOf, rowKeyOf } from './house-model'
 import { initialsOf, seatOf } from './house-scene'
 import { preview } from './room-scene'
 import { githubAsks, githubAsksOn, githubChoices, githubLine, githubReview, githubSays, githubShort, githubTwice, onGitHub } from './house-github'
@@ -470,7 +470,7 @@ const agoOfMs = (ms: number): string => {
   return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.floor(m / 60)}h ago` : `${Math.floor(m / 1440)}d ago`
 }
 // The same thing asked again is a new row.
-export const itemKey = (i: Item) => `dc-ag-${keyOf(i.key).slice(0, 64)}`
+export const itemKey = (i: Item) => `dc-ag-${rowKeyOf(i.key)}`
 export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
 const BESIDE = 'This chat, beside the pane'
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
@@ -531,7 +531,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   }
 }
 
-export const feedKey = (f: FeedDecision) => `dc-fd-${keyOf(f.key).slice(0, 64)}`
+export const feedKey = (f: FeedDecision) => `dc-fd-${rowKeyOf(f.key)}`
 export const hiddenFeed = (f: FeedDecision) => `fd|${f.key}`
 
 // A list by its name and where it lives, for the person's Claude to find it
@@ -697,7 +697,7 @@ const optionsOf = (choices: Choice[]): DecOption[] => choices.slice(0, MAX_OPTIO
 // they start in the prompt, for the person's Claude to carry there.
 export const reviewId = (t: FeedTodo) => `td:${t.key}`
 function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decision {
-  const k = `dc-td-${keyOf(t.key).slice(0, 64)}`
+  const k = `dc-td-${rowKeyOf(t.key)}`
   const key = `fd|${reviewId(t)}`
   const name = `my todo${t.num ? ` #${t.num}` : ''} “${t.title}”`
   const at = t.link ? ` (${t.link})` : ''
@@ -1036,7 +1036,7 @@ export type TodosModel = { done: DoneModel | null; create: Action | null; box: {
 // Where a todo can stand, as its group's heading and Move to both say it.
 export const GROUPS: Record<TodoState, string> = { todo: 'To do', doing: 'Working on', review: 'Needs your review', waiting: 'Waiting on others' }
 
-export const todoKey = (t: { key: string }) => `td-${keyOf(t.key).slice(0, 64)}`
+export const todoKey = (t: { key: string }) => `td-${rowKeyOf(t.key)}`
 // What a session started on it is kept by.
 export const todoWork = (t: FeedTodo) => `td|${t.key}`
 
@@ -1454,13 +1454,14 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const opens = page && (isGitHub(page) ? 'Open in GitHub' : openWords(page))
     const page_ = page && opens ? action(`${k}-open`, `${opens}, for “${t.title}”`, opens, undefined, () => act.openLink(page)) : null
     const from = sourceOf(feed ?? null, t)
-    const tick = action(`${k}-done`, from?.shared ? `Mark “${t.title}” done, for everyone it is shared with` : `Mark “${t.title}” done`, from?.shared ? 'Mark done for everyone' : 'Mark as done', 'tick', () => {
+    const tick = action(`${k}-done`, from?.shared ? `Mark “${t.title}” done, for everyone it is shared with` : `Mark “${t.title}” done`, from?.shared ? 'Mark done for everyone' : 'Mark as done', 'tick', () => finishIt())
+    function finishIt(picked?: string) {
       // Its review is dealt with too, so no row of its own comes back for it.
       const did = didFor(c, t)
       if (did) act.readHandled(handledKey(did), did)
       settle(c, act, t)
-      act.saveTodo({ kind: 'done', title: t.title, key: t.key, text: `Mark my todo${t.num ? ` #${t.num}` : ''} “${t.title}” done in ${listOf(c, t.source, t.link)}` })
-    })
+      act.saveTodo({ kind: 'done', title: t.title, key: t.key, text: `Mark my todo${t.num ? ` #${t.num}` : ''} “${t.title}” done in ${listOf(c, t.source, t.link)}${picked ? `, and note on it that I picked “${picked}”` : ''}`, ...(picked ? { picked } : {}) })
+    }
     // The person's own can go for good, and what they put on a shared list.
     const del = (from?.shared ? t.mayEdit : t.mine) ? action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', undefined, () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })) : null
     // Its name to the agent that saves a change to it.
@@ -1540,12 +1541,13 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const tell = toTell.length ? action(`${k}-tell`, `Tell ${toTell.join(' and ')} “${t.title}” is done: your Claude drafts the message, and you send it`, `Tell ${toTell.length === 1 ? toTell[0] : 'them'} it’s done`, undefined, () => act.fill(`Draft a short message to ${toTell.join(' and ')} saying ${nameOf(t)} is done, with what came of it. Show it to me before you send it.`)) : null
     const finish = action(`${k}-finish`, tick.label, tick.name, undefined, tick.run)
     // It asks them to pick: that is the next step, and it is done with it.
-    // Whoever else it is with hears which, as a draft in the chat.
+    // Which is kept with it, for Done to say, and whoever else it is with hears
+    // as a draft in the chat.
     const asked = open && t.mine && !from?.shared && !again && !post && !live && at_ !== 'waiting' ? (t.choices ?? []) : []
     const picks = asked.map((x, i) =>
       action(`${k}-pick-${i + 1}`, `Pick “${x.title}” for “${t.title}”: it’s done${mates.length ? `, and your Claude drafts a message to ${mates.join(' and ')} for you to send` : ''}`, x.title, undefined, () => {
         if (mates.length) act.fill(`Draft a short message to ${mates.join(' and ')}: for “${t.title}”, I picked “${x.title}”. Show it to me before you send it.`)
-        tick.run()
+        finishIt(x.title)
       }),
     )
     const pictures = Object.fromEntries(asked.flatMap((x, i) => (x.picture && d.pictures?.[x.picture.file] ? [[picks[i]!.id, d.pictures[x.picture.file]!]] : [])))

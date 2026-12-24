@@ -1391,6 +1391,15 @@ test('groups fold; what waits on others and what is for later start folded, and 
   expect(String(did.at(-1)![1])).toContain('before you send it')
 })
 
+test('no two rows share a key, however long the address of the room they are from', () => {
+  const houseKey = `https://coffeehouse.trailhq.com#${'0123456789abcdef'.repeat(4)}`
+  const asks = [150, 151, 1150].map(seq => ({ ...ASKED, key: `seq:${seq}|Prats`, seq, houseKey }))
+  const rows = todosOn(asking([asks[0]!, asks[1]!], [{ ...asks[2]!, house: 'pricing' }])).groups.flatMap(g => g.rows)
+  const ids = rows.flatMap(r => [r.k, r.tick!.id])
+  expect([rows.length, new Set(ids).size]).toEqual([3, 6])
+  for (const r of rows) expect(r.k).toMatch(/^td-[\w-]{1,64}$/)
+})
+
 test('a todo that asks to pick has its choices to press, and picking finishes it', () => {
   const { did, act } = recorder()
   const choices = [{ title: 'Team photo', picture: { file: '/f/team.png', at: 1 } }, { title: 'Illustration' }]
@@ -1404,7 +1413,8 @@ test('a todo that asks to pick has its choices to press, and picking finishes it
   expect(alone.acts.map(a => a.name)).not.toContain('Work on it')
   alone.choices[1]!.run()
   expect(did.map(x => x[0])).not.toContain('fill')
-  expect(did.at(-1)).toMatchObject(['saveTodo', { kind: 'done', key: 'board:1' }])
+  expect(did.at(-1)).toMatchObject(['saveTodo', { kind: 'done', key: 'board:1', picked: 'Illustration' }])
+  expect(String((did.at(-1)![1] as { text: string }).text)).toContain('picked “Illustration”')
   // With someone else on it: a draft that says which, which nothing here sends.
   did.length = 0
   row({ owners: ['Shrish', 'Prats'] }).choices[0]!.run()

@@ -283,3 +283,9 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   assert.deepEqual(s.feed.done.map((t) => t.title), ["Two"]);
   assert.equal(s.feed.decisions[0].ago, "2h ago");
 });
+
+test("a done todo keeps which of its choices was picked", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "feed-picked-"));
+  write(home, "plain.json", { source: "Plain", todos: [], done: [{ id: "a", title: "Pick one", picked: "Illustration" }, { id: "b", title: "Not a choice", picked: { a: 1 } }] });
+  assert.deepEqual(readFeed(home).done.map((t) => t.picked), ["Illustration", undefined]);
+});

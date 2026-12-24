@@ -31,7 +31,7 @@ function feedFrom(list: OwnList, more: object = {}) {
       return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.choices ? { choices: t.choices } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
     }),
     decisions: [],
-    done: list.todos.filter(t => t.done === true).map(t => ({ key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), at: Date.parse(String(t.doneAt)) })).sort((a, b) => b.at - a.at),
+    done: list.todos.filter(t => t.done === true).map(t => ({ key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(t.picked ? { picked: t.picked } : {}), at: Date.parse(String(t.doneAt)) })).sort((a, b) => b.at - a.at),
   }
 }
 
@@ -138,7 +138,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect([...reads].sort()).toEqual(['/feed/gone.png', '/feed/not.png', '/feed/team.png'])
     }
     await press(ui, 'td-_todos_1-pick-1')
-    expect(of(disk, 1)).toMatchObject({ done: true })
+    expect(of(disk, 1)).toMatchObject({ done: true, picked: 'Team photo' })
+    // Done says which, and one put back has nothing picked.
+    await press(ui, 'todos-done')
+    expect(JSON.stringify(await ui.findAll({ type: 'Text' }))).toContain('Picked Team photo')
+    await press(ui, 'tdn-_todos_1-back')
+    expect(of(disk, 1)).toMatchObject({ done: false, picked: null })
     await ui.unmount()
   })
 }
