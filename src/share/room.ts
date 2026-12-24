@@ -37,6 +37,8 @@ export interface Message {
   web: boolean;
   /** Written by whoever shared the session, but in a browser: the relay's word, never the message's own. It goes by the session's name. */
   owner?: true;
+  /** When it got here, by this computer's clock, as the session's own lines are dated. `ts` is the relay's. */
+  heard?: number;
 }
 
 interface State {
@@ -88,7 +90,7 @@ export function openRoom(folder: string) {
     append: (m: Message): boolean =>
       change((s) => {
         if (m.seq <= s.lastSeq) return false;
-        appendPrivateFile(at('messages.jsonl'), `${JSON.stringify(m)}\n`);
+        appendPrivateFile(at('messages.jsonl'), `${JSON.stringify({ ...m, heard: Date.now() })}\n`);
         s.lastSeq = m.seq;
         return true;
       }),

@@ -9,7 +9,7 @@ import { story } from "../src/share/story.js";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { beforeShareTurn, buildSnapshot, cutOutput, dropEntries, firstEntries } from "../src/share/snapshot.js";
+import { ABOUT_VISITORS, beforeShareTurn, buildSnapshot, cutOutput, dropEntries, firstEntries } from "../src/share/snapshot.js";
 import { blank } from "../src/share/clean.js";
 import { driveLine } from "../src/share/visitor-turn.js";
 
@@ -555,4 +555,56 @@ test("the title is the session's own, the one its person gave it first, else the
   const given = { type: "custom-title", customTitle: "Parser  work" };
   const title = (...rows: any[]) => buildSnapshot(lines(...rows), { topic: "the crash", host: "Anay" }).title;
   assert.deepEqual([title(), title(ai), title(given, ai)], ["the crash", "Fix the parser", "Parser work"]);
+});
+
+// ---- Turns about visitors ----
+
+const at = (minute: number) => new Date(Date.UTC(2027, 0, 1, 9, minute)).toISOString();
+const asks = (text: string, minute = 0) => ({ type: "user", timestamp: at(minute), message: { content: text } });
+const says = (text: string, minute = 0) => ({ type: "assistant", timestamp: at(minute), message: { content: [{ type: "text", text }] } });
+const over = { type: "system", subtype: "turn_duration" };
+const heard = (...names: string[]) => new Map(names.map((n) => [n, Date.parse(at(5))]));
+const reads = (s: { entries: any[] }) => s.entries.map((e) => e.text ?? e.tool);
+
+test("a turn that reads or answers what visitors wrote is left off whole, other work or not, and the page says so once", () => {
+  const s = buildSnapshot(
+    lines(
+      asks("fix the parser"), says("fixed"), over,
+      asks("Read README.md, then tell them Monday. Keep the Acme reason to yourself."), call("a", "Read", { file_path: "/x/repo/README.md" }), result("a", "x"), call("v", "mcp__trail__visitor_messages", {}), result("v", "Bea: when?"), says("Sent. I left Acme out."), over,
+      asks("and what else did they write?"), call("w", "mcp__trail__visitor_messages", {}), says("Nothing."), over,
+      asks("now the tests"), says("they pass"), over,
+    ),
+    { repoDir: "/x/repo", host: "Anay" },
+  );
+  assert.deepEqual(reads(s), ["fix the parser", "fixed", ABOUT_VISITORS, "now the tests", "they pass"]);
+  assert.deepEqual(s.entries[2], { kind: "user", text: ABOUT_VISITORS, at: at(0), by: "Anay" }, "a prompt, which every page and every reader knows");
+  assert.deepEqual([s.counts.length, s.turnEnds], [5, [2, 3, 3, 5]]);
+  assert.ok(!JSON.stringify(s).includes("Acme"));
+});
+
+test("a turn whose prompt names a visitor who has written is left off, and one from before they wrote is not", () => {
+  const s = (prompt: string, names = ["Bea"], minute = 9) => reads(buildSnapshot(lines(asks(prompt, minute), says("a draft", minute), over), { visitors: heard(...names) }));
+  assert.deepEqual(s("Draft me an answer to Bea but don't send it. Between us, Acme hasn't signed."), [ABOUT_VISITORS]);
+  assert.deepEqual(s("what does bea's message mean"), [ABOUT_VISITORS], "in any case, and as a word before its 's");
+  assert.deepEqual(s("answer priya", ["Priya Shah"]), [ABOUT_VISITORS], "by first name");
+  assert.deepEqual(s("fix the bug Bea found", ["Bea"], 1), ["fix the bug Bea found", "a draft"], "a teammate then, no visitor yet");
+  assert.deepEqual(s("list the beans and the beacon"), ["list the beans and the beacon", "a draft"], "only as a word of its own");
+  assert.deepEqual(s("tell Cy"), ["tell Cy", "a draft"], "someone who hasn't written");
+  assert.deepEqual(s("will it run on dev?", ["Will", "dev"]), ["will it run on dev?", "a draft"], "a name that is an everyday word counts with its capital only");
+  assert.deepEqual([s("tell Will no", ["Will"]), s("Dev asked why", ["dev"])], [[ABOUT_VISITORS], [ABOUT_VISITORS]]);
+});
+
+test("a visitor named while the turn is going, or in a command, leaves the turn off too", () => {
+  const typed = { type: "attachment", timestamp: at(9), attachment: { type: "queued_command", commandMode: "prompt", prompt: "and tell Bea it's Acme" } };
+  const s = buildSnapshot(lines(asks("run it", 9), call("a", "Bash", { command: "npm test" }), typed, says("Bea should hear Friday"), over), { visitors: heard("Bea") });
+  assert.deepEqual(reads(s), [ABOUT_VISITORS]);
+  const command = buildSnapshot(lines(asks("<command-name>/draft</command-name> <command-args>to Bea</command-args>", 9), says("Hi Bea, Acme", 9), over), { visitors: heard("Bea") });
+  assert.deepEqual(reads(command), [ABOUT_VISITORS]);
+});
+
+test("what a turn about visitors published isn't on the page", () => {
+  const publish = [call("p", "mcp__claude-artifacts__publish_version", { title: "For Bea", content: "<p>hi</p>" }), result("p", JSON.stringify({ url: "https://claude.ai/artifact/KEY", version: "1" }))];
+  const s = buildSnapshot(lines(asks("make Bea a page", 9), ...publish, over, asks("go on", 9), ...publish, over), { visitors: heard("Bea") });
+  assert.deepEqual(s.publishes.map((p) => p.entry), [null, 2]);
+  assert.deepEqual(reads(s), [ABOUT_VISITORS, "go on", "mcp__claude-artifacts__publish_version"]);
 });

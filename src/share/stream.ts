@@ -1,8 +1,9 @@
 /**
  * A shared session's work, sent to its room as it happens.
  *
- * A turn's words wait for its first step, or its end: one that only answers a
- * visitor isn't sent (snapshot.ts, `settled`).
+ * A turn goes out as it happens, from its first step on, until someone has
+ * written in the share. From then on each waits for its end: whether it is
+ * about a visitor, and so isn't sent, may show only there (snapshot.ts, `settled`).
  *
  * The session's transcript, the one it was shared from and no other, is made
  * fit to share exactly as the page is (snapshot.ts), and the entries that are
@@ -22,6 +23,7 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
 import type { Outgoing } from './connection.js';
+import { firstHeard } from './needs.js';
 import { readPage } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';
@@ -116,8 +118,8 @@ export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }
   // nothing goes until it ends, and then from the entry after it.
   if (s.skipTurn) {
     if (turnEnds.length <= s.turns) return none;
-    const after = Math.max(s.sent, turnEnds[s.turns]!);
-    s = { ...s, sent: after, start: Math.max(s.start ?? 0, after), turns: s.turns + 1, skipTurn: false };
+    const after = turnEnds[s.turns]!;
+    s = { ...s, sent: after, start: after, turns: s.turns + 1, skipTurn: false };
   }
   if (roomSeq >= WORK_STOP_AT) return { bodies: [JSON.stringify({ entries: [], stop: 'full' })], stream: { ...s, stopped: true, turns }, upload: false };
   const ended = turns > s.turns;
@@ -163,7 +165,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   }
   // A last line still being written waits for the next look.
   const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-  const snapshot = buildSnapshot(whole, { repoDir: stream.repoDir, home: homedir(), host: share.name });
+  const snapshot = buildSnapshot(whole, { repoDir: stream.repoDir, home: homedir(), host: share.name, visitors: firstHeard(share), since: share.createdAt });
   if (stream.skipTurn) {
     // What is published in the rest of the turn that shared is left out with
     // it. Noted before any is kept: each is looked at once.
@@ -173,9 +175,11 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
     stream = { ...stream, withheld };
     save({ withheld });
   }
+  // What a turn published goes when the turn does.
+  const waits = snapshot.publishes.findIndex((p) => p.entry !== null && p.entry >= snapshot.settled);
   // A copy that couldn't be made never holds up the work itself.
   try {
-    keepPublishes({ ...share, stream }, snapshot.publishes, now);
+    keepPublishes({ ...share, stream }, waits < 0 ? snapshot.publishes : snapshot.publishes.slice(0, waits), now);
   } catch (err) {
     log(`trail share: couldn't keep what "${share.topic}" published: ${(err as Error).message}`);
   }

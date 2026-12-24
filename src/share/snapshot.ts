@@ -10,6 +10,8 @@
  * Thinking and subagents aren't shared. Secrets go (clean.ts). So do the steps
  * that made the share, and any that read trail's or Coffeehouse's own folder.
  * A step on a file outside the repo is flagged for the person, not dropped.
+ * A turn about a visitor goes whole: what the person tells their agent about
+ * someone reading along is between those two.
  *
  * Pure: it reads only the transcript text it is given.
  */
@@ -65,11 +67,23 @@ export interface Built extends Snapshot {
   publishes: Publish[];
   /** How many entries there were as each turn ended. */
   turnEnds: number[];
-  /**
-   * How many of the entries are here to stay. The rest are words of a turn
-   * still going, with no step yet: one that only answers a visitor is left out.
-   */
+  /** How many of the entries are here to stay. The rest are of a turn still going, which may turn out to be about a visitor. */
   settled: number;
+}
+
+/** Stands for the turns left out because they were about visitors, one for any number in a row. A prompt, so every reader of a page knows it. */
+export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
+/** Names that are everyday words too: one counts only with its capital, or half a session would seem to name its visitor. */
+const EVERYDAY = new Set('will mark may art bill grace hope joy rose grant chase dean frank guy max pat rob sue drew ray dev test guest user host admin me'.split(' '));
+
+/** What names a visitor in a prompt: their name or its first word, as a word of its own and in any case. */
+function naming(name: string): RegExp[] {
+  const words = [...new Set([name.trim(), name.trim().split(/\s+/)[0]!])].filter(Boolean);
+  return words.map((w) => {
+    const everyday = w.length < 2 || EVERYDAY.has(w.toLowerCase());
+    const as = (everyday ? w[0]!.toUpperCase() + w.slice(1).toLowerCase() : w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?<![\\p{L}\\p{N}_])${as}(?![\\p{L}\\p{N}_])`, everyday ? 'u' : 'iu');
+  });
 }
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
@@ -129,6 +143,12 @@ function outputOf(content: any): string | null {
   return content.map((c) => c.text ?? '').join('\n');
 }
 
+/** What the person typed while a turn was going, which Claude Code keeps beside the turn, not in it. */
+function typedMeanwhile(a: any): string {
+  if (a?.type !== 'queued_command' || a.commandMode !== 'prompt' || a.isMeta) return '';
+  return typeof a.prompt === 'string' ? a.prompt : Array.isArray(a.prompt) ? a.prompt.map((b: any) => b?.text ?? '').join('\n') : '';
+}
+
 export interface Where {
   /** The repo's folder: its files are named from its top. */
   repoDir?: string | null;
@@ -136,8 +156,18 @@ export interface Where {
   home?: string | null;
 }
 
-/** The page is called what the session is, else `topic`. `host`: the name the person's words are under. */
-export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null }: Where & { topic?: string | null; host?: string | null } = {}): Built {
+export interface Shared {
+  /** What the page is called when the session has no title. */
+  topic?: string | null;
+  /** The name the person's words are under. */
+  host?: string | null;
+  /** Who has written in the share, and when each was first heard from (needs.ts). */
+  visitors?: ReadonlyMap<string, number>;
+  /** Since when what the session does is sent as it happens. Absent for a page that isn't out yet. */
+  since?: number;
+}
+
+export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null, visitors = new Map(), since }: Where & Shared = {}): Built {
   const removed: Removed = { context: 0, secrets: 0, coffeehouse: 0 };
   const entries: Entry[] = [];
   const counts: Removed[] = [];
@@ -145,13 +175,30 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
-  // The turn being read. One that did nothing but answer visitors is left out:
-  // they get the reply itself, and what the person told their agent to say, or
-  // decided not to, is between those two. One that also did work is kept.
-  let turn = { start: 0, answers: false, works: false };
+  // Who has written, from when, and what names them. A prompt from before that names a teammate, not a visitor.
+  const writers = [...visitors].map(([name, heard]) => ({ heard, looks: naming(name) }));
+  const firstHeard = Math.min(...writers.map((w) => w.heard));
+  const namesOne = (words: string, at: string | null) => writers.some((w) => !(Date.parse(at ?? '') < w.heard) && w.looks.some((re) => re.test(words)));
+  // The turn being read, and whether it is about visitors: it read or answered
+  // what they wrote, or the person's own words in it name one. That may show
+  // only at its end, so once anyone has written none of a turn goes out before
+  // then. `out`: up to where it may have gone, before anyone had.
+  let turn = { out: 0, works: false, about: false };
+  const goesAtOnce = (at: string | null | undefined) => {
+    const when = Date.parse(at ?? '');
+    return since !== undefined && !(when < since) && (firstHeard === Infinity || when < firstHeard);
+  };
   const turnOver = () => {
-    if (turn.answers && !turn.works) entries.length = counts.length = turn.start;
-    turn = { start: entries.length, answers: false, works: false };
+    if (turn.about && entries.length > turn.out) {
+      const { at } = entries[turn.out]!;
+      entries.length = counts.length = turn.out;
+      for (const p of [...publishes, ...publishing.values()]) if (p.entry !== null && p.entry >= turn.out) p.entry = null;
+      if (entries.at(-1)?.text !== ABOUT_VISITORS) {
+        entries.push({ kind: 'user', text: ABOUT_VISITORS, at, ...(host && { by: host }) });
+        counts.push({ ...removed });
+      }
+    }
+    turn = { out: entries.length, works: false, about: false };
   };
   const add = (entry: Entry): number | null => {
     if (entry.kind === 'user') {
@@ -165,7 +212,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     // Looking a tool up is no work: it comes before answering a visitor too.
     if (entry.kind === 'tool' && entry.tool !== 'ToolSearch') turn.works = true;
     counts.push({ ...removed });
-    return entries.push(entry) - 1;
+    entries.push(entry);
+    if (turn.works && !turn.about && goesAtOnce(entry.at)) turn.out = entries.length;
+    return entries.length - 1;
   };
   const inputs = new Map<Entry, any>();
   // Claude Code's title for the session, and the one its person gave it, which wins.
@@ -241,6 +290,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const said = (o: any, given: unknown, at: string | null) => {
     const words = o.type === 'user' ? unwrapPluginPrompt(String(given ?? '')) : String(given ?? '');
     if (o.type === 'user' && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
+      if (COMMAND.test(words) && namesOne(words, at)) turn.about = true;
       if (words.includes(WOKEN)) woken = true;
       removed.context++;
       return;
@@ -250,14 +300,13 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (!text) return;
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
     add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
+    if (o.type === 'user' && !visitor && namesOne(words, at)) turn.about = true;
   };
 
   const step = (o: any, b: any, at: string | null) => {
     const tool = String(b.name ?? 'tool');
     if (isOwnStep(tool, b.input, home)) {
-      if (ANSWERS.test(tool)) turn.answers = true;
-      // The turn that shares is left out by whoever shares it, who counts its entries.
-      else if (isShareTool(tool)) turn.works = true;
+      if (ANSWERS.test(tool)) turn.about = true;
       removed.coffeehouse++;
       return;
     }
@@ -284,13 +333,14 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       turnOver();
       turnEnds.push(entries.length);
     }
+    const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
+    if (o?.type === 'attachment' && namesOne(typedMeanwhile(o.attachment), at)) turn.about = true;
     if (o?.type === 'attachment' || o?.type === 'system') removed.context++;
     if ((o?.type !== 'user' && o?.type !== 'assistant') || o.isSidechain) continue;
     if (o.isMeta || o.isCompactSummary || o.isApiErrorMessage) {
       removed.context++;
       continue;
     }
-    const at = typeof o.timestamp === 'string' ? o.timestamp : null;
     const content = o.message?.content;
     const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
     for (const b of blocks) {
@@ -300,6 +350,8 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
   }
 
+  // A page not out yet waits for no turn's end.
+  if (since === undefined) turnOver();
   const own = [given, aiTitle].map((t) => local(blank(t ?? '').text).replace(/\s+/g, ' ').trim().slice(0, 120)).find(Boolean);
   const snapshot: Snapshot = {
     version: 1,
@@ -308,7 +360,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.works ? entries.length : turn.start } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out } }) as Built;
 }
 
 function deep<T>(v: T, fn: (s: string) => string): T {

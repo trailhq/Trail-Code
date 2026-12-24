@@ -20,8 +20,13 @@ export interface Need {
   owner?: true;
 }
 
-/** Those who wrote there. */
-export const writersOf = (share: Share): string[] => [...new Set(openRoom(share.folder).messages().map((m) => m.from))].filter((name) => name !== share.name);
+/** Those who wrote there, and when this computer first heard from each. */
+export function firstHeard(share: Share): Map<string, number> {
+  const by = new Map<string, number>();
+  for (const m of openRoom(share.folder).messages()) if (m.from !== share.name && !by.has(m.from)) by.set(m.from, m.heard ?? m.ts);
+  return by;
+}
+export const writersOf = (share: Share): string[] => [...firstHeard(share).keys()];
 
 export function needsOf(share: Share): Need[] {
   const by = new Map<string, Need>();

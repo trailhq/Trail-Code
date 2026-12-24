@@ -26,7 +26,11 @@
   (for links anyone can open). A message they send you waits under Decisions:
   tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
   once you approve its exact words. Visitors can't make changes in your
-  session any more.
+  session any more. What you tell Claude about them stays with you: a turn
+  that reads or answers their messages, or in which you name one of them, is
+  left off the page, which says a part isn't shown. To tell which those are,
+  a turn goes to the page once it ends from the first message on; until then
+  the page shows each step as it happens.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

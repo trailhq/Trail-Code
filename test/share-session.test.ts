@@ -235,6 +235,8 @@ test("a session is shared, watched, written to, answered by its person, and clos
     const video = Buffer.alloc(4_000_000, 7);
     c.publish("K1", 2, "The plan", { "index.html": "<h1>two</h1>", "v.mp4": video });
     c.publish("K3", 1, "With a key", { "index.html": `hf_${"a1".repeat(15)}` });
+    // Bea has written, so a turn goes out once it is over.
+    c.add(c.end);
     const items = await until("the artifacts", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l.length === 2 && l; });
     assert.deepEqual(items.map((i: any) => [i.title, i.state]), [["The plan", "ok"], ["With a key", "held"]]);
     assert.equal(String(await bea.file(items[0], "index.html")), "<h1>two</h1>");

@@ -15,6 +15,7 @@ import { savePage } from "../src/share/page.js";
 import { saveShare, shares, updateShare } from "../src/share/records.js";
 import { openRoom } from "../src/share/room.js";
 import { newKey, openSnapshot } from "../src/share/seal.js";
+import { buildSnapshot } from "../src/share/snapshot.js";
 import { MAX_PIECES, WORK_EVERY_MS, WORK_MAX_CHARS, WORK_STOP_AT, nextWork, splitText, streamShare } from "../src/share/stream.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-stream-")));
@@ -113,7 +114,7 @@ function sharing(transcript: string) {
   const file = path.join(home, "t.jsonl");
   fs.writeFileSync(file, transcript);
   const pageKey = newKey();
-  saveShare(home, <any>{ room: ROOM, folder, session: "s", name: "Anay", topic: "t", expiresAt: T + 3_600_000, pageKey, stream: { transcript: file, start: 1, sent: 1, sentAt: 0, turns: 0, withheld: [] } });
+  saveShare(home, <any>{ room: ROOM, folder, session: "s", name: "Anay", topic: "t", createdAt: 0, expiresAt: T + 3_600_000, pageKey, stream: { transcript: file, start: 1, sent: 1, sentAt: 0, turns: 0, withheld: [] } });
   const room = openRoom(folder);
   return { home, folder, file, room, pageKey, share: () => shares(home)[0]! };
 }
@@ -204,35 +205,85 @@ test("what is published in the rest of the turn that shared is kept off the page
   assert.ok(!sent.some((m) => m.body.includes("Skipped")), "nor in the room");
 });
 
-test("answering a visitor shows them the reply alone: not what the person told their agent, nor what it said back", async () => {
-  const s = sharing(said("user", "before") + turnEnd);
+// Looked at after every line, as the live share is.
+function looking(s: ReturnType<typeof sharing>) {
   updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, start: 1, sent: 1, turns: 1 } }));
   const sent: any[] = [];
   let page: any = null;
   let now = T;
-  const look = async (more: string) => {
-    fs.appendFileSync(s.file, more);
-    await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: (now += 60_000) });
-    return sent.flatMap((m) => JSON.parse(m.body).entries.map((e: any) => e.text ?? e.tool));
+  let seq = 0;
+  return {
+    /** What the room has been sent, with `more` done by the session. */
+    look: async (more: string) => {
+      fs.appendFileSync(s.file, more);
+      await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: (now += 60_000) });
+      return sent.flatMap((m) => JSON.parse(m.body).entries.map((e: any) => e.text ?? e.tool));
+    },
+    page: async () => openSnapshot(page, s.pageKey),
+    hears: (from: string) => s.room.append({ seq: ++seq, from, ts: T, id: `m${seq}`, kind: "ask", body: "when?", replyTo: null, web: false }),
   };
-  // Looked up by words that don't name it, it is still no work.
-  const answer = call("t", "ToolSearch", { query: "reply to someone" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." });
-  // Looked at after every line, as the live share is.
-  assert.deepEqual(await look(said("user", "tell Bea no, but nicely")), []);
-  assert.deepEqual(await look(answer), []);
-  assert.deepEqual(await look(result("v", "On its way to Bea.") + said("assistant", "Your reply is on its way to Bea.")), []);
-  assert.deepEqual(await look(turnEnd), []);
-  assert.deepEqual((await openSnapshot(page, s.pageKey)).entries.map((e) => e.text), ["before"]);
-  // A turn stopped half way is over once the person writes again.
-  assert.deepEqual(await look(said("user", "tell Bea again") + answer + said("user", "what is left?")), []);
-  assert.deepEqual(await look(said("assistant", "nothing") + turnEnd), ["what is left?", "nothing"]);
-  // One that also does work is shown, from its first step on.
-  assert.deepEqual(await look(said("user", "tell Bea yes, then test")), ["what is left?", "nothing"]);
-  const all = ["what is left?", "nothing", "tell Bea yes, then test", "ToolSearch", "Bash", "passed"];
-  assert.deepEqual(await look(answer + call("b", "Bash", { command: "npm test" }) + result("b", "ok")), all.slice(0, 5));
-  assert.deepEqual(await look(said("assistant", "passed") + turnEnd), all);
-  const opened = await openSnapshot(page, s.pageKey);
-  assert.deepEqual([opened.entries.length, opened.streamed], [7, 6], "the page and the room agree");
+}
+const LEFT_OFF = "(a part about visitors isn't shown)";
+const stamped = (type: string, text: string) => said(type, text, new Date(T + 3_000_000).toISOString());
+/** Lines from before anyone wrote. */
+const earlier = (lines: string) => lines.replace(/^\{/gm, '{"timestamp":"2026-01-01T09:00:00.000Z",');
+const answering = call("t", "ToolSearch", { query: "reply to someone" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." }) + result("v", "On its way to Bea.");
+
+test("a turn about a visitor never goes out: not to the room while it runs, nor to the page after it", async () => {
+  const s = sharing(said("user", "before") + turnEnd);
+  const live = looking(s);
+  live.hears("Bea");
+  // What it is about shows only at its last step.
+  assert.deepEqual(await live.look(stamped("user", "read the README, then tell them Monday; the reason is Acme")), []);
+  assert.deepEqual(await live.look(call("r", "Bash", { command: "cat README.md" }) + result("r", "hi")), []);
+  assert.deepEqual(await live.look(answering + stamped("assistant", "Sent. I kept Acme out.")), []);
+  assert.deepEqual(await live.look(turnEnd), [LEFT_OFF]);
+  // A draft that is never sent, by the visitor's name alone.
+  assert.deepEqual(await live.look(stamped("user", "draft an answer to bea, don't send it") + stamped("assistant", "Hi Bea, Acme hasn't signed.")), [LEFT_OFF]);
+  assert.deepEqual(await live.look(turnEnd), [LEFT_OFF], "said once for the two");
+  // Any other turn goes once it is over, whole.
+  assert.deepEqual(await live.look(stamped("user", "run the tests") + call("b", "Bash", { command: "npm test" }) + result("b", "ok")), [LEFT_OFF]);
+  const all = [LEFT_OFF, "run the tests", "Bash", "passed"];
+  assert.deepEqual(await live.look(stamped("assistant", "passed") + turnEnd), all);
+  const page = await live.page();
+  assert.deepEqual(page.entries.map((e) => e.text ?? e.tool), ["before", ...all]);
+  assert.equal(page.streamed, 4, "the page and the room agree");
+  assert.ok(!JSON.stringify(page).includes("Acme"));
+});
+
+test("while nobody has written, a turn goes out as it happens; the first to write holds back the rest of it", async () => {
+  const s = sharing(said("user", "before") + turnEnd);
+  const live = looking(s);
+  assert.deepEqual(await live.look(earlier(said("user", "run it"))), [], "until it does a step, it may be one that only looks for messages");
+  assert.deepEqual(await live.look(earlier(call("b", "Bash", { command: "npm test" }) + result("b", "ok"))), ["run it", "Bash"]);
+  live.hears("Bea");
+  assert.deepEqual(await live.look(stamped("assistant", "passed")), ["run it", "Bash"]);
+  assert.deepEqual(await live.look(answering + stamped("assistant", "Told Bea about Acme.") + turnEnd), ["run it", "Bash", LEFT_OFF]);
+  assert.deepEqual(await live.look(stamped("user", "and lint") + stamped("assistant", "clean") + turnEnd), ["run it", "Bash", LEFT_OFF, "and lint", "clean"]);
+  assert.deepEqual((await live.page()).entries.map((e) => e.text ?? e.tool), ["before", "run it", "Bash", LEFT_OFF, "and lint", "clean"], "nothing lost, nothing twice");
+});
+
+test("what a turn publishes waits for its end too, once someone has written, and one about a visitor isn't shown", async () => {
+  const s = sharing(said("user", "before") + turnEnd);
+  const live = looking(s);
+  live.hears("Bea");
+  await live.look(stamped("user", "make a page") + pageCall);
+  assert.deepEqual(keptState(s.share()).items, []);
+  await live.look(turnEnd);
+  assert.deepEqual(keptState(s.share()).items.map((i) => i.v), [1]);
+  await live.look(stamped("user", "put what Bea asked on it") + pageCall + turnEnd);
+  assert.deepEqual(keptState(s.share()).items.map((i) => i.v), [1], "the version made for Bea stays here");
+});
+
+test("sharing again in a turn about a visitor leaves that turn out, and the stream starts right after it", async () => {
+  const s = sharing(said("user", "before") + turnEnd + said("user", "share it with Cy, and tell Bea; the reason is Acme") + call("c", "Bash", { command: "ls" }) + result("c", "a") + answering);
+  const first = buildSnapshot(fs.readFileSync(s.file, "utf8"), { host: "Anay" });
+  assert.deepEqual(first.entries.map((e) => e.text), ["before", LEFT_OFF], "nor on the first page");
+  updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, start: first.entries.length, sent: first.entries.length, turns: 1, skipTurn: true } }));
+  const sent: any[] = [];
+  fs.appendFileSync(s.file, said("assistant", "The link: …") + turnEnd + said("user", "next") + said("assistant", "done") + turnEnd);
+  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T });
+  assert.deepEqual(sent.flatMap((m) => JSON.parse(m.body).entries.map((e) => e.text)), ["next", "done"]);
 });
 
 // ---- Sent once, whatever fails ----

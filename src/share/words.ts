@@ -32,7 +32,7 @@ export function sharedText({ snapshot, link, name, hours, who = {} }: { snapshot
   const { said, left, files, published } = countOf(snapshot);
   return [
     `Shared. Visitors see the user as "${name}". The link: ${link}`,
-    `The page shows ${said}${left.length ? `; left out: ${left.join(', ')}` : ''}. From here, what this session does goes to the page live, the artifacts it publishes included.`,
+    `The page shows ${said}${left.length ? `; left out: ${left.join(', ')}` : ''}. From here, what this session does goes to the page live, the artifacts it publishes included; once someone has written, a turn at a time, when it ends. A turn about them (it reads or answers what they wrote, or the user names them) is left off.`,
     published.length && `It also shows the artifacts this session published, as they were published, email addresses and paths in them included: ${published.join(', ')}.`,
     files.length && `It has steps on files from outside this repo (their names, not what they hold): ${files.join(', ')}. If that's more than the user meant, /trail:close-share takes it down.`,
     `${whoOpens(who)} can read the page${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. A message they send from there runs nothing here: it waits for the user, who sees it in Claude Code and replies by saying so ("tell Bea …").`,
@@ -53,7 +53,7 @@ export function previewText({ snapshot, name, topic, hours, page, who = {} }: { 
     left.length && `- Left out: ${left.join('; ')}.`,
     files.length && `- Files used from outside this repo: ${files.join(', ')}. The page says the steps on them were taken, not what the files hold, but anything Claude wrote about them stays. To leave those steps out, call again with drop_outside: true.`,
     `- ${whoOpens(who)} can read it${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. Nothing they write runs here: it waits for the user, and a reply goes out only once they say yes to its exact words.`,
-    `- While it is open, everything this session does goes to the page, live, the user's own turns included: what is said, each step, and commands with the start of their output, with the same cleaning.`,
+    `- While it is open, everything this session does goes to the page, live, the user's own turns included: what is said, each step, and commands with the start of their output, with the same cleaning. Once someone has written, a turn goes when it ends, and one about them is left off: it reads or answers what they wrote, or the user names them in it.`,
     `- The artifacts it publishes show on the page as they are, email addresses and paths in them included, until the share closes. One whose text looks like it holds a key isn't shown, and the user is told; pictures and videos can't be checked.`,
     `- Visitors see each other's messages.`,
     `- It closes by itself after ${plural(hours, 'hour')}, or when the user closes it: the page and the code stop working then.`,
