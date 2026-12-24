@@ -4168,9 +4168,39 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-for (const [kind, says] of [['asked', false], ['question', true]] as const)
-  test(`the line above the prompt ${says ? 'says' : 'doesn’t say'} another session waits when it ${says ? 'is stopped at a question' : 'finished on one'}`, async ($, on) => {
-    await house($, on, 'terminal', true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind, message: 'Should the old entries go?' }] } as unknown as Status)
+// One that is stopped until you answer is in Decisions, with the same choices.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a session stopped until you answer is in Decisions, where a press on a choice answers it (${surface})`, async ($, on) => {
+    const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, blocked: true }] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    await pressKeyed(ui, 'tab-decisions')
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-sess-7') && k.endsWith('-q'))!)
+    expect((await texts(ui)).some(x => x.startsWith('Your Claude is stopped until you answer'))).toBe(true)
+    await pressKeyed(ui, 'dec-o2')
+    expect(inbox.get('sess-7.json').answer).toEqual({ id: 'a1', n: 1 })
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    expect(toasts).toEqual(['Sent to that session: Not now'])
+    await ui.unmount()
+  })
+  test(`this chat’s own that is stopped is answered from Decisions in your words (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined, blocked: true }] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-s1') && k.endsWith('-q'))!)
+    expect(await texts(ui)).toContain('This is from the chat beside the pane: Claude is stopped until you answer.')
+    await ui.input({ key: 'dec-own', text: 'yes, post it' })
+    expect(ran).toEqual(['yes, post it'])
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    await ui.unmount()
+  })
+}
+
+for (const [kind, blocked, says] of [['asked', false, false], ['asked', true, true], ['question', false, true]] as const)
+  test(`the line above the prompt ${says ? 'says' : 'doesn’t say'} another session waits when it ${kind === 'question' ? 'is stopped at a question' : blocked ? 'ended on one it is stopped by' : 'finished on one'}`, async ($, on) => {
+    await house($, on, 'terminal', true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind, blocked, message: 'Should the old entries go?' }] } as unknown as Status)
     const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } } as never)
     expect((await texts(ui)).includes('Waiting on you elsewhere:')).toBe(says)
     await ui.unmount()

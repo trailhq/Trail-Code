@@ -19,8 +19,8 @@ export const trailTimer = (e: unknown): boolean => (e as { ms?: number }).ms ===
 
 // The inbox's files (../../hooks/inbox.ts): one for each of the person's
 // sessions a status says is waiting.
-export function trailInbox(on: any, waits: readonly { session: string; kind: string; message: string; path?: string; chat?: string; options?: string[]; title?: string }[] = [], env: Record<string, string> = {}, id = 's1'): Map<string, any> {
-  const files = new Map<string, any>(waits.map(w => [`${w.session}.json`, { v: 1, session: w.session, ...(w.chat ? { chat: w.chat } : {}), ...(w.title ? { title: w.title } : {}), folder: (w.path ?? '/work').replace(/^~/, '/home'), seenAt: Date.now(), ...(w.kind === 'asked' ? { asked: [{ id: 'a1', kind: w.kind, ask: w.message, ...(w.options ? { options: w.options } : {}), at: Date.now() - 5 * 60_000 }] } : { blocked: { id: 'now', kind: w.kind, ask: w.message, at: Date.now() - 5 * 60_000 }, asked: [] }) }]))
+export function trailInbox(on: any, waits: readonly { session: string; kind: string; message: string; path?: string; chat?: string; options?: string[]; title?: string; blocked?: boolean }[] = [], env: Record<string, string> = {}, id = 's1'): Map<string, any> {
+  const files = new Map<string, any>(waits.map(w => [`${w.session}.json`, { v: 1, session: w.session, ...(w.chat ? { chat: w.chat } : {}), ...(w.title ? { title: w.title } : {}), folder: (w.path ?? '/work').replace(/^~/, '/home'), seenAt: Date.now(), ...(w.kind === 'asked' ? { asked: [{ id: 'a1', kind: w.kind, ask: w.message, ...(w.options ? { options: w.options } : {}), ...(w.blocked ? { blocked: true } : {}), at: Date.now() - 5 * 60_000 }] } : { blocked: { id: 'now', kind: w.kind, ask: w.message, at: Date.now() - 5 * 60_000 }, asked: [] }) }]))
   on('session.id', () => ({ value: id }))
   on('env.get', (_: unknown, e: { name?: string }) => ({ value: { HOME: '/home', ...env }[String(e.name)] }))
   on('fs.exists', (_: unknown, e: { path: string }) => ({ value: e.path.endsWith('/.trail/inbox') || files.has(e.path.split('/').at(-1)!) }))

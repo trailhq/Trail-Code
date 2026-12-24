@@ -1182,6 +1182,36 @@ test('a session that finished on a question is a todo to follow up, first in the
   expect(groups[0]!.rows.map(r => r.title)).toEqual(['Merge it?', 'Which copy goes first?'])
 })
 
+test('a session that is stopped until you answer what it ended on is a decision, answered there, and no follow-up', () => {
+  const { did, act } = recorder()
+  const at = (i: NonNullable<HouseData['items']>[number]) => {
+    const c = contextOf(data(QUIET, { items: [i, FOLLOW], decFocus: hiddenItem(i) }))
+    const m = decisionsModel(c, act)
+    return { m, x: m.focused!, follow: todosModel(c, act).groups[0]!.rows.map(r => r.title) }
+  }
+  const stopped = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', options: ['Merge', 'Wait'], blocked: true, open: true, chat: 'local_8', title: 'Release' }
+  const { m, x, follow } = at(stopped)
+  expect([m.count, listed(m), follow]).toEqual([1, ['Merge it?'], ['Which copy goes first?']])
+  expect(x.context).toEqual(['Your Claude is stopped until you answer, in web.', 'Both are written.', 'You last wrote there: “draft the copy”'])
+  expect(x.options.map(o => [o.n, o.act.id, o.act.name, o.recommended])).toEqual([[1, 'dec-o1', 'Merge', false], [2, 'dec-o2', 'Wait', false]])
+  x.options[1]!.act.run()
+  expect(did.at(-1)).toEqual(['answerAsk', stopped, 1])
+  expect([x.own, x.stub, x.where, x.chat!.name, x.first]).toEqual([null, null, 'That session is “Release”, in ~/code/web.', 'Open the session', 'dec-o1'])
+  expect(m.keys).toContain('1–2 answer')
+  // This chat's own is answered here: with a choice, or in the box where it has none.
+  const mine = at({ ...stopped, here: true }).x
+  expect([mine.context[0], mine.options.length, mine.own, mine.stub]).toEqual(['This is from the chat beside the pane: Claude is stopped until you answer.', 2, null, null])
+  const free = { ...stopped, here: true, options: undefined }
+  const bare = at(free).x
+  expect([bare.options, bare.stub, bare.first]).toEqual([[], null, 'dec-own'])
+  bare.own!.send('yes, merge it')
+  expect(did.at(-1)).toEqual(['answerAsk', free, 'yes, merge it'])
+  // Closed, it has no choice to press, and says the way back.
+  const closed = at({ ...stopped, open: false, chat: undefined }).x
+  expect([closed.options, closed.context.includes('Its choices: Merge · Wait'), closed.links.map(l => l.id)]).toEqual([[], true, ['dec-copy', 'dec-hide']])
+  expect(closed.stub).toContain('That session is closed')
+})
+
 test('a follow-up needs no list set up, and Decisions says where it went', () => {
   const at = (items: HouseData['items']) => contextOf(data(QUIET, { items }))
   const m = decisionsModel(at([FOLLOW]), recorder().act)

@@ -60,6 +60,8 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
   assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
   assert.equal(askedInBox({ recap: "All done." }), null);
+  assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
+  assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
   assert.equal(resumeCommand("~/work/my app", "s1"), "cd '~/work/my app' && claude --resume s1");
 });
 
@@ -273,6 +275,26 @@ test("the desktop app's box says what waits, whatever the words after it", async
   await cc.end("Merged. Nice, right?");
   await cc.tick();
   assert.equal(kept(cc.root, "s-asks"), null);
+});
+
+test("a session whose box says it is stopped until the person answers holds something up, resumed too; a box that doesn't say so holds nothing", async () => {
+  for (const [says, stopped] of [[{ blocked: true }, true], [{ blocked: false }, false], [{}, false]] as const) {
+    const a = claudeCode({ id: "s-asks", env: CHAT });
+    await a.start();
+    await a.prompt("ship it");
+    await a.call("mcp__ccd_turn__wrap_up", { recap: "The PR is green.", ask: "Merge it?", actions: [{ label: "Merge" }, { label: "Wait" }], ...says });
+    await a.end("The PR is green.");
+    await a.tick();
+    const cc = await looker(a.root);
+    const it = only(await cc.inbox());
+    assert.deepEqual([it.ask, holdsUp(it), choicesOf(it)], ["Merge it?", stopped, ["Merge", "Wait"]], JSON.stringify(says));
+    // A question kept without the flag, as one saved before there was any, is among the last two.
+    assert.equal("blocked" in kept(a.root, "s-asks").asked[0], stopped);
+    const again = claudeCode({ id: "s-asks", root: a.root });
+    await again.start();
+    await again.tick();
+    assert.equal(holdsUp(only(await again.inbox())), stopped, "resumed");
+  }
 });
 
 // ---- Shared sessions ----

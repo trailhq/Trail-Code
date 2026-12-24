@@ -19,6 +19,8 @@ export type Ask = {
   buried?: boolean
   /** Asked before its session was closed and resumed, so all that is known of it came from its file. */
   before?: boolean
+  /** The session said it can't go on until the person answers. Only the desktop app's box says so. */
+  blocked?: boolean
 }
 
 // One session's file in ~/.trail/inbox/.
@@ -70,9 +72,10 @@ export type Item = {
 
 /**
  * Whether anything stands still until the person answers. A turn that ended on
- * a question is over: it is theirs to come back to, not something they hold up.
+ * a question is over: it is theirs to come back to, not something they hold up,
+ * unless its session said it is stopped until they answer.
  */
-export const holdsUp = (i: Pick<Item, 'kind'>): boolean => i.kind !== 'asked'
+export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>): boolean => i.kind !== 'asked' || i.blocked === true
 
 /**
  * The choices a press in the pane can answer with. Only a question a turn ended
@@ -138,12 +141,12 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
 
 /** The desktop app's next-step box, which says what a turn leaves to the person better than its text does. */
 export const BOX_TOOL = /(?:^|__)wrap_up$/
-export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[] } | null {
+export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[]; blocked?: true } | null {
   const ask = line(str(input.ask))
   if (!ask) return null
   const options = (Array.isArray(input.actions) ? input.actions : []).map((a) => cut(str((a as { label?: unknown } | null)?.label), 80)).filter(Boolean)
   const detail = line(str(input.recap))
-  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...(options.length && { options }) }
+  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...(options.length && { options }), ...(input.blocked === true && { blocked: true }) }
 }
 
 /** What a call that waits for the person asks of them. */
@@ -199,7 +202,7 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
     // One answered from a pane is on its way there.
-    for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: false, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
+    for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }
