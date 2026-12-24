@@ -22,6 +22,7 @@ import { useEnvironmentProxy } from "./proxy.mjs";
 import { FEATURES, HOST_PID, NO_FOLDER, PLUGIN_ROOT, VERSION, autoJoining, connection, drafted, fail, followRequestSession, home, log, server, sessionDir, signIn, standingCodeRun, store } from "./context.mjs";
 import { connect, markOffline, safeFollow } from "./connection.mjs";
 import { dropHouse, others } from "./houses.mjs";
+import { FOR_FIRST } from "./first-todos.mjs";
 import { autoJoin } from "./joining.mjs";
 import { watchForWake } from "./wake-command.mjs";
 import { registerBadge } from "./tools/badge.mjs";
@@ -87,7 +88,7 @@ const define = (name, config, handler) => {
 };
 for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
-for (const name of ordered) tool(name, ...defined.get(name));
+for (const name of ordered) if (!FOR_FIRST || name === "add_todos") tool(name, ...defined.get(name));
 
 // On exit, also your other coffeehouses this session listened to or used:
 // offline the same way, and the claim to listen given up, so another

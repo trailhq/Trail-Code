@@ -20,9 +20,9 @@ const LAUNCH = { title: "Reply to Dana about the launch", link: SLACK, from: "Sl
 const TAXES = { title: "Send the tax form", link: "https://mail.google.com/mail/u/0/#inbox/1", from: "Gmail" };
 
 // A session as Claude Code starts it, in a folder with no room.
-async function session(t, home) {
+async function session(t, home, env = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "bring-proj-"));
-  const s = await startServer({ home: path.dirname(home), cwd, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", CLAUDE_CODE_SESSION_ATTENDED: "0", CLAUDE_CONFIG_DIR: path.join(cwd, "claude") }, client: { name: "claude-code", version: "2.1.357" } });
+  const s = await startServer({ home: path.dirname(home), cwd, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", CLAUDE_CODE_SESSION_ATTENDED: "0", CLAUDE_CONFIG_DIR: path.join(cwd, "claude"), ...env }, client: { name: "claude-code", version: "2.1.357" } });
   t.after(() => s.client.close());
   return s;
 }
@@ -49,11 +49,23 @@ test("a second run adds nothing, whatever was done, moved or renamed since", asy
   const before = fs.readFileSync(file(home), "utf8");
   const said = await s.call("add_todos", { todos: [{ ...LAUNCH, title: "Answer Dana" }, TAXES, { title: " call  THE bank" }] });
   assert.equal(said.isError, false);
-  assert.match(said.text, /^Nothing new to add\.\nSkipped 3, there already:/);
+  assert.match(said.text, /^Nothing new to add\.\nSkipped 3:/);
   assert.match(said.text, /“Answer Dana”: same link as #1, which is done/);
   assert.match(said.text, /“Send the tax form”: same link as #2\n/);
   assert.match(said.text, /“call THE bank”: same title as #3$/);
   assert.equal(fs.readFileSync(file(home), "utf8"), before);
+});
+
+test("one the person deleted never comes back, by its link or its title, and its number isn't given again", async (t) => {
+  const home = tmp();
+  const s = await session(t, home);
+  await s.call("add_todos", { todos: [LAUNCH, { title: "Call the bank" }] });
+  for (const num of [1, 2]) assert.deepEqual(changeOwnTodos(home, { op: "delete", num, version: 1 }), { ok: true });
+  const said = await s.call("add_todos", { todos: [{ ...LAUNCH, title: "Answer Dana" }, { title: "call the  Bank" }, TAXES] });
+  assert.match(said.text, /^Added 1 todo to [^\n]*\n#3 Send the tax form\nSkipped 2:\n“Answer Dana”: same link as one your user deleted\n“call the Bank”: same title as one your user deleted$/);
+  // Typed again by hand, it is theirs, and there once.
+  changeOwnTodos(home, { op: "add", data: { title: "Call the bank", createdAt: "2" } });
+  assert.match((await s.call("add_todos", { todos: [{ title: "Call the bank" }] })).text, /same title as #4$/);
 });
 
 test("only what is new is added, and one the person typed counts as there", () => {

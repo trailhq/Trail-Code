@@ -59,6 +59,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { lookingIn } from "./first-todos.mjs";
 import { oldHome } from "./old-home.mjs";
 import { ownTodos } from "./own-todos.mjs";
 
@@ -364,6 +365,8 @@ function ownSource(home, sources, now = Date.now()) {
     .filter(Boolean)
     .map((t) => ({ ...t, ...brought.get(t.num) }));
   if (!alone && !todos.length && !got.damaged) return null;
+  // Trail is looking for this person's first todos.
+  const looking = lookingIn(home, now);
   let updatedAt;
   try {
     updatedAt = fs.statSync(got.file).mtimeMs;
@@ -371,5 +374,5 @@ function ownSource(home, sources, now = Date.now()) {
     // None yet: empty as of this minute.
     updatedAt = Math.floor(now / 60_000) * 60_000;
   }
-  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos };
+  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(alone && looking !== null && { looking }), ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos };
 }
