@@ -419,6 +419,23 @@ test('an older status script that only says it is outside a room still gets the 
   expect(await band($)).toBe('☕️ Trail · Your todos and decisions, and rooms with your team')
 })
 
+// A review asked of the person on GitHub comes with the status, and needs no
+// room (github-asks.ts).
+test('a review asked for on GitHub is said on the line and once as a toast, until your Claude was started on it', async ($, on) => {
+  const asked = { key: 'gh|github.com/acme/app#12@1012', who: 'maya', title: 'Fix the login page', ago: 'just now', askedAt: 1012, pr: { url: 'https://github.com/acme/app/pull/12', number: 12, repo: 'app' }, fresh: true }
+  const none = { inRoom: false, dir: '/work/app', offer: null }
+  let started: unknown
+  on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'houseWorkStarted' ? started : undefined }))
+  const shown = engine(on, [none, { ...none, reviewsAsked: [asked] }, { ...none, reviewsAsked: [asked] }], 2, { roomShown: true })
+  await start($)
+
+  expect(await band($)).toBe('☕️ ↩ maya asked you: "Review app PR 12 · Fix the login page"')
+  expect(shown.toasts).toEqual(['maya asked for your review of app PR 12: "Fix the login page"'])
+  started = [{ key: `mv|||${asked.key}`, chat: 'local_ab-12', at: 1 }]
+  await start($)
+  expect(await band($)).toBe('☕️ Trail · Your todos and decisions, and rooms with your team')
+})
+
 // Hide takes the line away for that folder, in this session and later ones,
 // so it never nags; another folder still has it.
 test('Hide removes the outside-a-room line for that folder for good, and says how to get back', async ($, on) => {
