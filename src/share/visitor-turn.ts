@@ -42,7 +42,9 @@ export function driveOf(given: unknown): { by: string; text: string; talk?: true
   return { by: m[1]!, text: prompt.slice(m[1]!.length + 2, m.index), ...(m[2] === 'asked' && { talk: true as const }) };
 }
 
-const PRIVATE = "Leave out the person's own private learnings, their CLAUDE.md and other repositories, and never put secrets, credentials or .env contents in a reply. ";
+const PRIVATE =
+  "Leave out what the person said in this session about any visitor, and every draft or reply to one that they changed or chose not to send. Asked about those, say only that they are the person's to tell. " +
+  "Leave out the person's own private learnings, their CLAUDE.md and other repositories, and never put secrets, credentials or .env contents in a reply. ";
 
 /** What the agent is told in a talker's turn. What runs is the plugin's to decide, not this text's. */
 export function talkRules({ host, from, topic }: Omit<Said, 'text'>): string {
