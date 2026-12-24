@@ -35,7 +35,7 @@
 - **Your first todos are there when you open Trail.** The first `trail init`
   has your own Claude Code look through the last two weeks of the Slack and
   email it is connected to, and adds up to five things still open for you.
-  With neither, it looks at your task tools, open pull requests and
+  With neither, it looks at your task tools, your own open pull requests and
   unfinished Claude Code sessions. It can only read there, runs once per
   person beside the rest of init, and is stopped after three minutes. Not in
   CI, with `--plain`, or for anyone who has a list already.

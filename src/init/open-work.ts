@@ -1,9 +1,11 @@
 /**
  * What is still open for the person on this computer, for the first todos
  * (first-todos.ts) of someone whose Claude has neither Slack nor email: their
- * open pull requests and the reviews asked of them, as their own `gh` tells
- * it, and the Claude Code sessions they left before the work was done. Read
- * here, by init, so the run that picks from them needs no shell.
+ * open pull requests, as their own `gh` tells it, and the Claude Code sessions
+ * they left before the work was done. Read here, by init, so the run that
+ * picks from them needs no shell. The reviews asked of them aren't looked up:
+ * Todos lists those itself, and takes each off once it is given
+ * (plugin/rooms/server/src/github-asks.mjs).
  */
 import { execFile } from "node:child_process";
 import { closeSync, fstatSync, readSync } from "node:fs";
@@ -23,23 +25,20 @@ const MOST = 10;
 
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** Their open pull requests and the reviews asked of them, one line each; none without a signed-in `gh`. */
-export async function openPullRequests(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
-  const ask = (which: string, says: string) =>
-    new Promise<string[]>((done) => {
-      const args = ["search", "prs", which, "--state=open", "--sort=updated", `--limit=${MOST}`, "--json", "title,url,repository,updatedAt"];
-      execFile("gh", args, { env, timeout: GH_MS, encoding: "utf8", windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
-        if (err) return done([]);
-        try {
-          const prs = JSON.parse(out) as { title?: string; url?: string; repository?: { nameWithOwner?: string }; updatedAt?: string }[];
-          done(prs.filter((p) => /^https:\/\/\S+$/.test(p.url ?? "")).map((p) => `${says}: "${flatLine(p.title, 160)}" in ${flatLine(p.repository?.nameWithOwner, 80)}, last changed ${flatLine((p.updatedAt ?? "").slice(0, 10))}: ${p.url}`));
-        } catch {
-          done([]);
-        }
-      });
+/** Their own open pull requests, one line each; none without a signed-in `gh`. */
+export function openPullRequests(env: NodeJS.ProcessEnv = process.env): Promise<string[]> {
+  return new Promise((done) => {
+    const args = ["search", "prs", "--author=@me", "--state=open", "--sort=updated", `--limit=${MOST}`, "--json", "title,url,repository,updatedAt"];
+    execFile("gh", args, { env, timeout: GH_MS, encoding: "utf8", windowsHide: true, maxBuffer: 4 * 1024 * 1024 }, (err, out) => {
+      if (err) return done([]);
+      try {
+        const prs = JSON.parse(out) as { title?: string; url?: string; repository?: { nameWithOwner?: string }; updatedAt?: string }[];
+        done(prs.filter((p) => /^https:\/\/\S+$/.test(p.url ?? "")).map((p) => `"${flatLine(p.title, 160)}" in ${flatLine(p.repository?.nameWithOwner, 80)}, last changed ${flatLine((p.updatedAt ?? "").slice(0, 10))}: ${p.url}`));
+      } catch {
+        done([]);
+      }
     });
-  const [asked, own] = await Promise.all([ask("--review-requested=@me", "My review is asked for"), ask("--author=@me", "My own, still open")]);
-  return [...asked, ...own];
+  });
 }
 
 /** How a transcript ended, when that was before the work was done; null when it was done, or can't be told. */

@@ -26,7 +26,7 @@ Claude drafts every message and shows it to you before it goes. `/trail:status` 
 
 If no tool of yours gives Trail a todo list, the Todos tab keeps one for you, in `~/.trail/rooms/todos.json`.
 
-It doesn't start empty. The first time you run `trail init`, your own Claude Code looks through the last two weeks of the Slack and email your Claude is connected to, and adds up to five things that are still open for you. With neither connected, it looks at your task tools, your open pull requests and review requests (with `gh` signed in), and the Claude Code sessions you left unfinished. Each todo says where it came from, and opens its link.
+It doesn't start empty. The first time you run `trail init`, your own Claude Code looks through the last two weeks of the Slack and email your Claude is connected to, and adds up to five things that are still open for you. With neither connected, it looks at your task tools, your own open pull requests (with `gh` signed in), and the Claude Code sessions you left unfinished. Each todo says where it came from, and opens its link.
 
 - It can only read there: it can't send, change or delete anything, or run commands. It has one other tool, to add those todos.
 - It happens once per person, takes a minute or two, and is stopped after three. Nothing it reads is sent to Trail.

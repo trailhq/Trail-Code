@@ -221,9 +221,9 @@ export function askFor(connected: Connected[], here: { prs: string[]; sessions: 
         ]
       : [
           ...(names ? [`Look in my ${names} for what is assigned to me and still open. Be quick: a search or two, and small results.`] : []),
-          ...block("My pull requests on GitHub:", here.prs),
+          ...block("My own open pull requests on GitHub:", here.prs),
           ...block("Claude Code sessions of mine that ended before the work was done:", here.sessions),
-          "Pick what is plainly still mine to do. A review asked of me is, and so is a pull request of my own that is still open. Leave out a session whose work something here shows was done later, or that was only a question.",
+          "Pick what is plainly still mine to do. A pull request of my own that is still open is. Leave out a session whose work something here shows was done later, or that was only a question.",
         ]),
     "Take what is late first, then what is due soonest, then what someone has waited on longest. Fewer than five is fine, and so is none: never guess one, and never fill up to five.",
     [
