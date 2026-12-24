@@ -523,6 +523,13 @@ test("a visitor can't write the file that names the board synced with the owner'
 
 // ---- 5: never the share tools, nor Coffeehouse's ----
 
+test("a visitor can't read the owner's todos or add to them, whichever way they were let in", async () => {
+  for (const way of ["work", "talk"] as const) {
+    const { cc } = await visited({ way, rules: { mcp__plugin_trail_rooms__add_todos: "allow", mcp__plugin_trail_rooms__list_todos: "allow" } });
+    for (const t of ["add_todos", "list_todos"]) denied(await cc.call(`mcp__plugin_trail_rooms__${t}`, { todos: [{ title: "x" }] }), way === "talk" ? /talk but not/ : /or their todos don't run in this turn/);
+  }
+});
+
 test("a visitor let in still can't share, close, or use Coffeehouse", async () => {
   const tools = [SHARE, CLOSE, "mcp__plugin_trail_rooms__send", "mcp__plugin_trail_rooms__inbox", "mcp__plugin_coffeehouse_coffeehouse__send", "mcp__coffeehouse__inbox"];
   const { cc } = await visited({ rules: Object.fromEntries(tools.map((t) => [t, "allow"])) });

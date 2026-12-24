@@ -73,7 +73,7 @@ export const SAYS = {
   talk: "trail: not run: this session's owner lets this visitor talk but not make changes. Answer in plain words from what this session already knows. If it needs more, say that the owner can let them make changes.",
   ownerWeb: "trail: not run: this was written on the web page, and changes are asked for in Claude Code. Answer in plain words, and say that they can ask for it there.",
   unanswered: "trail: not run: this session's owner hasn't said whether this visitor can make changes. Tell the visitor so in plain words, and that they can ask again. Don't try another tool in this turn.",
-  shareTools: "trail: not run: visitors can't share a session, close it or change who may use it. Tools that share it, close a share, let visitors in or reach the owner's teammates don't run in this turn. Reply in plain words.",
+  shareTools: "trail: not run: visitors can't share a session, close it or change who may use it. Tools that share it, close a share, let visitors in, or reach the owner's teammates or their todos don't run in this turn. Reply in plain words.",
   feed: "trail: not run: visitors can't touch the files that connect this session's owner to their todo lists. Tell the visitor so in plain words.",
   later: "trail: not run: visitors can't start work that goes on outside this session. Nobody could tell it was theirs.",
   mode: "trail: not run: this session now makes changes without asking its owner, so visitors can't make any. Tell the visitor exactly that, in plain words, and that it works again once the owner switches Claude Code to a mode that asks (Shift+Tab). Then stop.",
