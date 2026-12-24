@@ -13,6 +13,8 @@ test("only Trail's own server passes, now that its tools have plain names", () =
   for (const other of ['mcp__coffeehouse-mail__inbox', 'mcp__plugin_tools_coffeehouse_helper__inbox', 'mcp__mail__inbox', 'mcp__plugin_trail_rooms__pair_inbox']) {
     expect(allowedWhenWoken(other)).toBe(false)
   }
+  // Nor does one read the person's todos or add to them, whatever a teammate's message says.
+  for (const todos of ['list_todos', 'add_todos']) expect(allowedWhenWoken(`mcp__plugin_trail_rooms__${todos}`)).toBe(false)
   // A turn Coffeehouse started never messages a shared session.
   expect(allowedWhenWoken('mcp__plugin_trail_rooms__message_session')).toBe(false)
   expect(MESSAGE_TOOL.test('mcp__plugin_trail_rooms__message_session')).toBe(true)

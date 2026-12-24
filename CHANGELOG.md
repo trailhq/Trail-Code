@@ -25,6 +25,17 @@
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
   folder, and every session there shows it. It needs no account, network or
   model. Anyone with a list from another tool keeps that one.
+- **Your first todos are there when you open Trail.** The first `trail init`
+  has your own Claude Code look through the last two weeks of the Slack and
+  email it is connected to, and adds up to five things still open for you.
+  With neither, it looks at your task tools, open pull requests and
+  unfinished Claude Code sessions. It can only read there, runs once per
+  person beside the rest of init, and is stopped after three minutes. Not in
+  CI, with `--plain`, or for anyone who has a list already.
+- **Claude can add to your todos.** Ask it to, or have a scheduled task do it,
+  with the new `add_todos` tool. Each todo says where it came from and opens
+  its link. One that is there already, or that you finished or deleted, is
+  never added again.
 - **Todos has Follow up, for sessions that finished on a question.** When
   Claude ends its turn by asking you something, nothing is stopped, so it is
   first in Todos and no longer in Decisions. It opens back to that session,

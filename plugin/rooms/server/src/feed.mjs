@@ -62,6 +62,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { lookingIn } from "./first-todos.mjs";
 import { oldHome } from "./old-home.mjs";
 import { ownTodos } from "./own-todos.mjs";
 
@@ -82,7 +83,7 @@ const AGENT_STATUS = new Set(["running", "needs you", "idle", "done"]);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // One line of plain text, cut to `max` at a word where it can be.
-function line(v, max) {
+export function line(v, max) {
   if (typeof v !== "string" && typeof v !== "number") return "";
   const one = String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   if (one.length <= max) return one;
@@ -94,7 +95,7 @@ function line(v, max) {
 // 61 are the same one.
 const numberOf = (v) => line(v ?? "", 12).replace(/^#\s*/, "");
 
-function https(v) {
+export function https(v) {
   if (typeof v !== "string" || v.length > 2000) return null;
   try {
     const u = new URL(v);
@@ -161,7 +162,7 @@ function doneOf(file, source, done) {
   return newest((Array.isArray(done) ? done : []).filter((t) => t && typeof t === "object" && line(t.title, 200)).map((t) => {
     const title = line(t.title, 200);
     const at = doneWhen(t.doneAt);
-    return { key: keyOf(file, t.id ?? t.num, title), source, ...(numberOf(t.num) && { num: numberOf(t.num) }), title, ...(https(t.link) && { link: https(t.link) }), ...(at !== null && { at }) };
+    return { key: keyOf(file, t.id ?? t.num, title), source, ...(numberOf(t.num) && { num: numberOf(t.num) }), title, ...(https(t.link) && { link: https(t.link) }), ...(typeof t.due === "string" && DAY.test(t.due) && { due: t.due }), ...(at !== null && { at }) };
   }));
 }
 
@@ -383,11 +384,16 @@ function ownSource(home, sources, now = Date.now()) {
     // There, and it can't be opened: said, never shown as an empty list.
     return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [], done: [] };
   }
+  // Where one came from is said only of this list's, which Trail writes itself.
+  const brought = new Map(got.list.todos.filter((t) => t.brought === true).map((t) => [String(t.num), { brought: true, ...(line(t.from, 30) && { from: line(t.from, 30) }) }]));
   const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
     .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
-    .filter(Boolean);
-  const done = doneOf(OWN, OWN_NAME, got.list.todos.filter((t) => t.done === true).reverse());
+    .filter(Boolean)
+    .map((t) => ({ ...t, ...brought.get(t.num) }));
+  const done = doneOf(OWN, OWN_NAME, got.list.todos.filter((t) => t.done === true).reverse()).map((t) => ({ ...t, ...brought.get(t.num) }));
   if (!alone && !todos.length && !done.length && !got.damaged) return null;
+  // Trail is looking for this person's first todos.
+  const looking = lookingIn(home, now);
   let updatedAt;
   try {
     updatedAt = fs.statSync(got.file).mtimeMs;
@@ -395,5 +401,5 @@ function ownSource(home, sources, now = Date.now()) {
     // None yet: empty as of this minute.
     updatedAt = Math.floor(now / 60_000) * 60_000;
   }
-  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos, done };
+  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(alone && looking !== null && { looking }), ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos, done };
 }

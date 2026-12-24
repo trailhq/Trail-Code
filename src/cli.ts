@@ -68,6 +68,7 @@ import { costLabel, listNotes, noteName, notePlace, noteTargets, readingTokens, 
 import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
 import { beginLookBack, finishLookBack, type FoundSkill, type SessionsKept } from "./init/run.js";
+import { beginFirstTodos, findFirstTodos } from "./init/first-todos.js";
 import { PANE_LINE, planEnding, sayEnding, tryLines, type Ending } from "./init/first-minute.js";
 import { discoverOffThread } from "./init/discover-worker.js";
 import { keepCommand } from "./init/keep.js";
@@ -317,7 +318,7 @@ function parseTabs(raw: string | undefined): VizTab[] | undefined {
  * not editorialize on stderr at startup (`mcp` runs its own upkeep at boot, and
  * internal helpers must not schedule another copy of themselves).
  */
-const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "mcp"]);
+const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "_first-todos", "mcp"]);
 
 /**
  * What runs in the turn of a visitor to a shared session: reading the map and
@@ -438,6 +439,14 @@ program
   .description("internal: POST the queued anonymous usage events")
   .action(async () => {
     await runFlush();
+  });
+
+// Hidden too: started by init, once per person, and it outlives init. By hand it does nothing.
+program
+  .command("_first-todos", { hidden: true })
+  .description("internal: find a new person's first todos")
+  .action(async () => {
+    await findFirstTodos();
   });
 
 grouped(program.command("telemetry"), GROUP.setup)
@@ -1884,6 +1893,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       ? beginLookBack(repo, { plain: opts.plain === true, again: opts.lookBack === true, pair: pair !== null, ...(claudeExport !== undefined ? { claudeExport } : {}) })
       : null;
     for (const line of lookBack?.lines ?? []) console.error(line);
+    // A new person's first todos, found beside the rest of init and after it. They show in the plugin's pane.
+    const person = lookBack?.reads.person.ok === true;
+    const firstTodos = lookBack && opts.global !== false ? await beginFirstTodos({ asked: person || pair !== null, person, plain: opts.plain === true, cliPath }) : null;
+    if (firstTodos) console.error(firstTodos.line);
     if (pair) {
       const sessions = lookBack?.reads.sessions;
       if (sessions) {
@@ -2162,6 +2175,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       pair.handOff(repo);
       console.error(`✓ Trail has what it found · review it in the browser: ${pair.url}`);
     }
+    for (const l of plugin.on ? (firstTodos?.ending() ?? []) : []) console.error(l);
     // The last lines: how to add the plugin by hand when it didn't go in, and what to do next. --verbose's epilogue has the prompt.
     for (const l of [...(plugin.on ? [] : plugin.lines), ...tryLines(verbose ? null : ending, plugin.on)]) console.error(l);
     if (pair && !process.stdout.isTTY)

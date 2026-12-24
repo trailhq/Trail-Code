@@ -136,15 +136,16 @@ export type SessionQuestion = { chat: string; ask?: string; about?: string; woke
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
-export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[] }
-// One of the person's marked done, and when.
-export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link'> & { at?: number }
+export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string }
+// One of the person's marked done, and when. The rest is for its row once it
+// is put back.
+export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }
 export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
 // `own`: the list Trail itself keeps on this computer (own-todos.mjs), which
 // the pane writes to at once. `problem`: what went wrong with its file.
-export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
+export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; looking?: string; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
 // `done`: the last todos marked done, the newest first.
 export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[]; done?: FeedDone[] }
 // What answers for the person here, for the room pane's Rules: the people

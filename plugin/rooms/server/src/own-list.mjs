@@ -9,10 +9,14 @@
 //                 "subtasks": [{ "title": "Write the test", "done": true }],
 //                 "agents": [{ "sessionId": "local_…", "title": "…", "status": "running" }] }] }
 //
+// One brought in from the person's other tools (bring-todos.mjs) also has
+// `brought`, and `from`, where it was: "Slack".
+//
 // A todo has the same fields as one on a claude.ai board, so one set of rules
 // (fieldsOf in house-board.ts) says what a change writes to either. `last` is
 // the highest number given so far: one freed by a delete is never given
-// again. `version` goes up with every change to that todo, and a change names
+// again. `dropped` is what was deleted, by title and link, so nothing Claude
+// brings puts one back. `version` goes up with every change to that todo, and a change names
 // the one it read, so two sessions never write over each other. Done todos
 // stay in it, for the pane's Done group.
 
@@ -29,11 +33,19 @@ export function isList(v) {
 // Its highest number, counting what is on it.
 export const lastOf = (list) => Math.max(isNum(list.last) ? list.last : 0, ...list.todos.map((t) => t.num));
 
+// The same title, whatever its case and spacing.
+const plain = (title) => title.replace(/\s+/g, " ").trim().toLowerCase();
+
+// The deleted ones kept in mind, the latest of them.
+const DROPPED = 500;
+const droppedOf = (list) => (Array.isArray(list.dropped) ? list.dropped.filter((d) => typeof d?.title === "string") : []);
+
 // One change, or one look: the list after it (absent where nothing changed)
 // and what the pane is told.
 //
 //   { op: "find", num } or { op: "find", title, createdAt }   → { todo }, null when it isn't there
 //   { op: "add", data }                                       → { num }
+//   { op: "bring", todos: [data] }                            → { added, skipped }
 //   { op: "update", num, version, data }                      → { ok }
 //   { op: "delete", num, version }                            → { ok }
 //
@@ -48,9 +60,32 @@ export function change(list, ask) {
     const num = lastOf(list) + 1;
     return { next: { ...list, last: num, todos: [...todos, { ...ask.data, num, version: 1 }] }, said: { num } };
   }
+  if (ask.op === "bring") {
+    // One there already, done or not, isn't added again, nor is one the person
+    // deleted: by its link, or its title. Two that come together may share a
+    // link: one message, two todos.
+    const [next, added, skipped, dropped] = [[...todos], [], [], droppedOf(list)];
+    let last = lastOf(list);
+    for (const data of ask.todos) {
+      const byLink = data.link && todos.find((t) => t.link === data.link);
+      const there = byLink || next.find((t) => plain(t.title) === plain(data.title));
+      if (there) {
+        skipped.push({ title: data.title, num: there.num, done: there.done === true, by: byLink ? "link" : "title" });
+        continue;
+      }
+      const goneByLink = data.link && dropped.some((d) => d.link === data.link);
+      if (goneByLink || dropped.some((d) => plain(d.title) === plain(data.title))) {
+        skipped.push({ title: data.title, deleted: true, by: goneByLink ? "link" : "title" });
+        continue;
+      }
+      next.push({ ...data, num: ++last, version: 1 });
+      added.push({ num: last, title: data.title });
+    }
+    return { ...(added.length && { next: { ...list, last, todos: next } }), said: { added, skipped } };
+  }
   const was = todos.find((t) => t.num === ask.num);
   if (!was || (was.version ?? 0) !== ask.version) return { said: { ok: false } };
-  if (ask.op === "delete") return { next: { ...list, last: lastOf(list), todos: todos.filter((t) => t !== was) }, said: { ok: true } };
+  if (ask.op === "delete") return { next: { ...list, last: lastOf(list), todos: todos.filter((t) => t !== was), dropped: [...droppedOf(list), { title: was.title, ...(was.link && { link: was.link }) }].slice(-DROPPED) }, said: { ok: true } };
   if (ask.op === "update") return { next: { ...list, last: lastOf(list), todos: todos.map((t) => (t === was ? { ...t, ...ask.data, num: t.num, version: ask.version + 1 } : t)) }, said: { ok: true } };
   throw new Error(`unknown change: ${ask.op}`);
 }
