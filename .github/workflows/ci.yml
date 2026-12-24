@@ -3,8 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
-    branches: [main]
+    branches: [main, claude/trail-rooms]
 
 permissions:
   contents: read
