@@ -21,8 +21,8 @@ import { namer } from './visitor-name.js';
 import { changeSharePeople, members, shareChoices, sharePeople, type Choices } from './audience.js';
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
-import { arrivals, openMessages, queueReply, waitingMessages } from './replies.js';
-import type { Message } from './room.js';
+import { openMessages, queueReply } from './replies.js';
+import { isNotice } from './room.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, type Turn } from './turns.js';
 
@@ -111,10 +111,11 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
      * person's own words (`typed`) name them: they can be written to.
      */
     messages: ({ session, typed = '' }: { session: string; typed?: string }): WaitingMessage[] =>
-      of(roomsOf(home, session)).flatMap((s) => {
-        const as = (m: Message, more: Pick<WaitingMessage, 'notice'> = {}): WaitingMessage => ({ room: s.room, topic: s.topic, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }), ...more });
-        return [...waitingMessages(s).map((m) => as(m)), ...arrivals(s).filter((m) => namer(m.from)(typed)).map((m) => as(m, { notice: true }))];
-      }),
+      of(roomsOf(home, session)).flatMap((s) =>
+        openMessages(s)
+          .filter((m) => !isNotice(m) || namer(m.from)(typed))
+          .map((m) => ({ room: s.room, topic: s.topic, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }), ...(isNotice(m) && { notice: true as const }) })),
+      ),
     /** The person's reply to one, in the words they said yes to. Why it can't go, or null once it is on its way. */
     reply({ session, room, seq, text }: { session: string; room: string; seq: number; text: string }): string | null {
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;

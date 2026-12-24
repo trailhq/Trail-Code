@@ -341,6 +341,19 @@ test("a number the person didn't say is Claude's own, and the reply still answer
   assert.deepEqual(waits(), [2]);
 });
 
+test("someone who had the context first and asked after is answered at what they asked last", async () => {
+  const cc = claudeCode();
+  const share = cc.share();
+  await cc.start();
+  for (const body of ["I got the context", "when does it ship?", "can I use the guard?"]) share.says(body);
+  await cc.tick();
+  await cc.prompt("tell Bea it ships Monday");
+  cc.answer = () => YES;
+  await cc.call(MESSAGES, { visitor: "Bea", number: 2, reply: "It ships Monday." });
+  assert.match(cc.asked[0].question, /It answers 2 of their messages/);
+  assert.deepEqual(waitingMessages(share.record()), []);
+});
+
 test("an earlier message the person names by its number is the one answered, and the later ones wait on", async () => {
   const { cc, waits } = await written("Bea", "Bea");
   cc.answer = () => YES;

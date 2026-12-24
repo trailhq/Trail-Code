@@ -32,11 +32,8 @@ export function openMessages(share: Share): Message[] {
     .filter(({ m, answer }) => !answer && !going.some((r) => r.to === m.from && r.seq >= m.seq) && (m.owner || !share.removed?.includes(m.from)))
     .map(({ m }) => m);
 }
-/** Those that wait for the person. */
+/** Those that wait for the person: one that only says someone has the context doesn't. */
 export const waitingMessages = (share: Share): Message[] => openMessages(share).filter((m) => !isNotice(m));
-/** Those that only say someone has the context: they wait for nothing, and can be written back to. */
-export const arrivals = (share: Share): Message[] => openMessages(share).filter(isNotice);
-
 /** Those who wrote there, and when this computer first heard from each. */
 export function firstHeard(share: Share): Map<string, number> {
   const by = new Map<string, number>();
