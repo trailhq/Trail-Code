@@ -11,6 +11,12 @@
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
   lists it. Already on Trail? `trail upgrade` adds it from this version on;
   until then, run `trail init` once.
+- **`trail init` no longer asks which agents your team uses.** Where Claude
+  Code is on your computer it sets that up, and one line names the other
+  agents it found with the command that adds them. It still says what usage
+  stats Trail collects and how to turn them off. Running it again takes no
+  agent out. `--dry-run` lists what plain `init` would write; add `--yes` for
+  every agent found. Where Claude Code isn't found, `init` still asks.
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
