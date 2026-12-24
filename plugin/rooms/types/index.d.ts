@@ -114,7 +114,10 @@ export type Move = {
   house?: string
   // Asked for on GitHub, in no message (hooks/github-asks.ts). `fresh`: since
   // this computer first looked there. `onTodo`: a todo is about it already.
+  // `pushed`: nobody asked, but its author pushed since the person's review:
+  // how many commits, or 0 where the ones there were only written again.
   askedOn?: 'github'
+  pushed?: number
   fresh?: boolean
   onTodo?: boolean
 }

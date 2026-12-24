@@ -1,6 +1,7 @@
 // Reviews asked of the person on GitHub, with no message about them in any
-// room (../src/github-asks.mjs): which ones count, when they go, and that a
-// pull request is one row. Every gh here is a fake one.
+// room, and those that are theirs again since the author pushed
+// (../src/github-asks.mjs): which ones count, when they go, and that a pull
+// request is one row. Every gh here is a fake one.
 
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -10,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newKey } from "../src/crypto.mjs";
-import { asksDone, asksFrom, asksQuery, asksWaiting, noteAskDone } from "../src/github-asks.mjs";
+import { asksDone, asksFrom, asksQuery, asksWaiting, noteAskDone, pushedFrom, pushedQuery } from "../src/github-asks.mjs";
 import { changeOwnTodos } from "../src/own-todos.mjs";
 import { readCache, refresh } from "../src/pr-state.mjs";
 import { Store } from "../src/store.mjs";
@@ -81,31 +82,98 @@ test("what GitHub says is data: a link is made only of plain names, and a title 
   assert.deepEqual(asksFrom("github.com", said(null)), []);
 });
 
-// A gh for refresh(): `on` maps a host to what its search says, or to an error.
-function fakeRun(on) {
+// A pull request of Maya's that Sam reviewed three hours ago, with a commit
+// from before that and `commits` since, each made so long ago.
+const commit = (ago, over = {}, now = NOW) => ({ commit: { authoredDate: new Date(now - ago).toISOString(), committedDate: new Date(now - ago).toISOString(), parents: { totalCount: 1 }, author: { name: "Maya", user: { login: "maya-gh" } }, committer: { user: { login: "maya-gh" } }, ...over } });
+const review = (state, ago = 3 * HOUR, now = NOW) => ({ nodes: [{ state, submittedAt: new Date(now - ago).toISOString() }] });
+const reviewed = (number, state, commits, over = {}, now = NOW) => ({
+  number,
+  title: `Change ${number}`,
+  state: "OPEN",
+  repository: { name: "app", isArchived: false, owner: { login: "acme" } },
+  author: user("maya-gh"),
+  last: review(state, 3 * HOUR, now),
+  verdict: state === "COMMENTED" ? { nodes: [] } : review(state, 3 * HOUR, now),
+  commits: { nodes: [commit(5 * HOUR, {}, now), ...commits] },
+  ...over,
+});
+const back = (...nodes) => pushedFrom("github.com", said(...nodes)).map((a) => [a.number, a.pushed]);
+
+test("a review of mine that didn't approve is mine again once its author has pushed since", () => {
+  const [one, ...more] = pushedFrom("github.com", said(reviewed(12, "CHANGES_REQUESTED", [commit(2 * HOUR), commit(HOUR)], { title: "Fix the login page" })));
+  assert.deepEqual([one, more], [{ key: "github.com/acme/app#12", url: "https://github.com/acme/app/pull/12", repo: "app", number: 12, title: "Fix the login page", by: "maya-gh", at: NOW - HOUR, pushed: 2 }, []]);
+  assert.deepEqual(back(reviewed(1, "COMMENTED", [commit(HOUR)])), [[1, 1]]);
+  // Nothing since, and what my last review came after.
+  assert.deepEqual(back(reviewed(1, "CHANGES_REQUESTED", []), reviewed(2, "CHANGES_REQUESTED", [commit(HOUR)], { last: review("COMMENTED", HOUR / 2) })), []);
+});
+
+test("one I approved doesn't come back, though I commented since, nor one whose review was dismissed", () => {
+  const more = [commit(HOUR)];
+  assert.deepEqual(back(reviewed(1, "APPROVED", more), reviewed(2, "COMMENTED", more, { verdict: review("APPROVED", 4 * HOUR) }), reviewed(3, "DISMISSED", more)), []);
+  // Changes asked for after an approval: that is what stands.
+  assert.deepEqual(back(reviewed(4, "CHANGES_REQUESTED", more)), [[4, 1]]);
+});
+
+test("a merge, a bot's commit and my own are no push of theirs; their other account's and their agent's are", () => {
+  const merge = commit(HOUR, { parents: { totalCount: 2 } });
+  const by = (name, login) => ({ author: { name, user: login ? { login } : null }, committer: { user: login ? { login } : null } });
+  assert.deepEqual(back(reviewed(1, "CHANGES_REQUESTED", [merge])), []);
+  assert.deepEqual(back(reviewed(2, "CHANGES_REQUESTED", [merge, commit(HOUR)])), [[2, 1]]);
+  assert.deepEqual(back(reviewed(3, "CHANGES_REQUESTED", [commit(HOUR, by("Sam", "Sam-GH")), commit(HOUR, by("format-helper[bot]")), commit(HOUR, { committer: { user: { login: "sam-gh" } } })])), []);
+  assert.deepEqual(back(reviewed(4, "CHANGES_REQUESTED", [commit(HOUR, by("Maya at work", "maya-work")), commit(HOUR, by("Some agent", "agent")), commit(HOUR, by("maya@laptop"))])), [[4, 3]]);
+});
+
+test("commits only written again since, by a rebase or a fix folded in, are a push with no number", () => {
+  const again = commit(HOUR, { authoredDate: new Date(NOW - 5 * HOUR).toISOString() });
+  assert.deepEqual(back(reviewed(1, "CHANGES_REQUESTED", [again, again]), reviewed(2, "CHANGES_REQUESTED", [again, commit(HOUR)])), [[1, 0], [2, 1]]);
+});
+
+test("closed, merged and archived ones, my own and a bot's don't come back", () => {
+  assert.match(pushedQuery("sam-gh", NOW), /is:open archived:false reviewed-by:@me -author:@me updated:>=2026-12-06 /);
+  const more = [commit(HOUR)];
+  const archived = reviewed(3, "COMMENTED", more, { repository: { name: "app", isArchived: true, owner: { login: "acme" } } });
+  assert.deepEqual(back(reviewed(1, "COMMENTED", more, { state: "MERGED" }), reviewed(2, "COMMENTED", more, { state: "CLOSED" }), archived, reviewed(4, "COMMENTED", more, { author: user("Sam-GH") }), reviewed(5, "COMMENTED", more, { author: bot("update-helper") }), reviewed(6, "COMMENTED", more, { author: null })), []);
+  assert.deepEqual(back(null, { state: "OPEN" }), []);
+  for (const nothing of [null, {}, { viewer: { login: "sam-gh" }, search: null }]) assert.equal(pushedFrom("github.com", nothing), null);
+});
+
+test("one pushed to more than 14 days ago is left out, none is said to be new, and one asked for again is the ask", () => {
+  const pushed = (number, ago) => pushedFrom("github.com", said(reviewed(number, "COMMENTED", [], { last: review("COMMENTED", 20 * DAY), commits: { nodes: [commit(ago)] } })));
+  const cache = { asks: { "github.com": asksFrom("github.com", said(pull(2))) }, asksSince: { "github.com": NOW - 10 * DAY }, pushed: { "github.com": [...pushed(1, HOUR), ...pushed(2, HOUR), ...pushed(3, 15 * DAY)] } };
+  const left = (done) => asksWaiting(cache, { done, now: NOW }).map((a) => [a.number, a.pushed, a.fresh ?? false]);
+  assert.deepEqual(left(), [[1, 1, false], [2, undefined, true]]);
+  // Its ask was dealt with before the push.
+  assert.deepEqual(left({ "github.com/acme/app#2": NOW - 2 * HOUR }), [[1, 1, false], [2, 1, false]]);
+});
+
+// A gh for refresh(): `on` maps a host to what its search for asks says, or to
+// an error, and `pushed` to what the one for reviews of mine does.
+function fakeRun(on, pushed = {}) {
   const ran = [];
   const run = async (args) => {
     const host = args[args.indexOf("--hostname") + 1];
-    ran.push(args[0] === "api" && args[1] === "graphql" ? (args.at(-1).includes("user-review-requested") ? `asks ${host}` : `prs ${host}`) : args.slice(0, 2).join(" "));
+    const reads = args.at(-1).includes("user-review-requested") ? "asks" : args.at(-1).includes("reviewed-by") ? "pushed" : "prs";
+    ran.push(args[0] === "api" && args[1] === "graphql" ? `${reads} ${host}` : args.slice(0, 2).join(" "));
     if (args[0] === "auth") return Object.keys(on).map((h) => `${h}\n  ✓ Logged in to ${h} account sam-gh\n`).join("");
     if (args[1] === "user") return "sam-gh\n";
-    if (on[host] instanceof Error) throw on[host];
-    return JSON.stringify({ data: args.at(-1).includes("user-review-requested") ? on[host] : {} });
+    const says = { asks: on[host], pushed: pushed[host] ?? said() }[reads] ?? {};
+    if (says instanceof Error) throw says;
+    return JSON.stringify({ data: says });
   };
-  return { ran, run, on };
+  return { ran, run, on, pushed };
 }
 
-test("one more query a host at each read, and those already there the first time aren't new", async () => {
+test("two more queries a host at each read, and those already there the first time aren't new", async () => {
   const home = tmp("github-asks-");
   const gh = fakeRun({ "github.com": said(pull(1)), "ghe.example.com": said() });
   await refresh(home, [], { run: gh.run, now: NOW });
-  assert.deepEqual(gh.ran, ["auth status", "api user", "asks github.com", "asks ghe.example.com"]);
+  assert.deepEqual(gh.ran, ["auth status", "api user", "asks github.com", "pushed github.com", "asks ghe.example.com", "pushed ghe.example.com"]);
   assert.deepEqual(asksWaiting(readCache(home), { now: NOW }).map((a) => [a.number, a.fresh]), [[1, false]]);
   gh.ran.length = 0;
   const later = NOW + HOUR;
   gh.on["github.com"] = said(pull(2, { timelineItems: { nodes: [event(user("lee-gh"), 60_000, user("sam-gh"), later)] } }), pull(1));
   await refresh(home, [], { run: gh.run, now: later });
-  assert.deepEqual(gh.ran, ["asks github.com", "asks ghe.example.com"]);
+  assert.deepEqual(gh.ran, ["asks github.com", "pushed github.com", "asks ghe.example.com", "pushed ghe.example.com"]);
   assert.deepEqual(asksWaiting(readCache(home), { now: later }).map((a) => [a.number, a.fresh]), [[2, true], [1, false]]);
 });
 
@@ -138,6 +206,24 @@ test("GitHub out of reach leaves what it last said; signed out, or with no gh, t
   assert.deepEqual(asksWaiting(readCache(none), { now: NOW }), []);
 });
 
+test("no answer about what was pushed leaves what was last said of it, and the asks as they are", async () => {
+  const home = tmp("github-asks-");
+  const gh = fakeRun({ "github.com": said(pull(1)) }, { "github.com": said(reviewed(2, "COMMENTED", [commit(HOUR)])) });
+  await refresh(home, [], { run: gh.run, now: NOW });
+  const left = () => asksWaiting(readCache(home), { now: NOW }).map((a) => a.number);
+  assert.deepEqual(left(), [2, 1]);
+  gh.pushed["github.com"] = new Error("something went wrong");
+  gh.on["github.com"] = said();
+  gh.ran.length = 0;
+  await refresh(home, [], { run: gh.run, now: NOW });
+  assert.deepEqual(gh.ran, ["asks github.com", "pushed github.com"]);
+  assert.deepEqual(left(), [2]);
+  // Reviewed again, or approved: gone at the next read.
+  gh.pushed["github.com"] = said(reviewed(2, "APPROVED", [commit(HOUR)]));
+  await refresh(home, [], { run: gh.run, now: NOW });
+  assert.deepEqual(left(), []);
+});
+
 test("Done is kept on this computer until it is asked for again", () => {
   const home = tmp("github-asks-");
   const cache = (at) => ({ asks: { "github.com": [{ key: "github.com/acme/app#1", number: 1, at }] } });
@@ -154,7 +240,7 @@ echo "$*" >> "$GH_DIR/log"
 case "$1 $2" in
   "auth status") cat "$GH_DIR/auth" 2>/dev/null || { echo "You are not logged into any GitHub hosts." >&2; exit 1; } ;;
   "api user") echo sam-gh ;;
-  "api graphql") case "$*" in *user-review-requested*) cat "$GH_DIR/asks" ;; *) echo '{"data":{}}' ;; esac ;;
+  "api graphql") case "$*" in *user-review-requested*) cat "$GH_DIR/asks" ;; *reviewed-by*) cat "$GH_DIR/pushed" 2>/dev/null ;; *) echo '{"data":{}}' ;; esac ;;
 esac
 `;
 function computer({ inRoom = true, signedIn = true } = {}) {
@@ -185,6 +271,11 @@ function computer({ inRoom = true, signedIn = true } = {}) {
     // What GitHub says from now on, and the read of it a status would start.
     github: (...nodes) => {
       fs.writeFileSync(path.join(bin, "asks"), JSON.stringify({ data: said(...nodes) }));
+      hook("prs");
+    },
+    // The same for the ones I reviewed.
+    pushed: (...nodes) => {
+      fs.writeFileSync(path.join(bin, "pushed"), JSON.stringify({ data: said(...nodes) }));
       hook("prs");
     },
     cache: (change) => {
@@ -270,4 +361,49 @@ test("one asked since the first read is marked as new", () => {
   c.cache((kept) => ({ ...kept, asksSince: { "github.com": Date.now() - HOUR } }));
   c.github(asked(1), asked(2, 60_000));
   assert.deepEqual(c.hook("status", "--pane").reviewsAsked.map((x) => [x.pr.number, x.fresh ?? false]), [[2, true], [1, false]]);
+});
+
+// Sam asked for changes three hours ago, and Maya has pushed since, last so
+// long ago.
+const pushedTo = (number, ago = HOUR, over = {}) => reviewed(number, "CHANGES_REQUESTED", [commit(ago, {}, Date.now())], over, Date.now());
+
+test("the status carries one that is mine again: whose it is, how many commits, and since when", () => {
+  const c = computer();
+  c.github();
+  c.pushed(pushedTo(12, HOUR, { title: "Fix the login page" }));
+  const [x, ...more] = c.hook("status", "--pane").reviewsAsked;
+  assert.deepEqual([x.who, x.title, x.pushed, x.ago, x.fresh, more], ["Maya", "Fix the login page", 1, "1h ago", undefined, []]);
+  // Asked for again as well: one row, and Done on it is for both.
+  c.github(asked(12, 2 * HOUR));
+  const [y, ...others] = c.hook("status", "--pane").reviewsAsked;
+  assert.deepEqual([y.pushed, y.ago, others], [undefined, "2h ago", []]);
+  assert.deepEqual(c.hook("ask-done", y.key), { ok: true });
+  assert.deepEqual(c.asks(), []);
+  c.pushed(pushedTo(12, 0));
+  assert.deepEqual(c.asks(), [12]);
+});
+
+test("Done on one that is mine again holds until its author pushes again", () => {
+  const c = computer({ inRoom: false });
+  const first = pushedTo(1);
+  c.github();
+  c.pushed(first);
+  const [x] = c.hook("status", "--pane").reviewsAsked;
+  assert.deepEqual(c.hook("ask-done", x.key), { ok: true });
+  c.pushed(first);
+  assert.deepEqual(c.asks(), []);
+  c.pushed(pushedTo(1, HOUR / 2));
+  assert.deepEqual(c.asks(), [1]);
+});
+
+test("the review I posted from here settles what was pushed before it, and not what comes after", () => {
+  const c = computer();
+  c.github();
+  c.pushed(pushedTo(12));
+  assert.deepEqual(c.asks(), [12]);
+  // GitHub was last read before the review went up.
+  c.say({ from: "Sam", kind: "note", body: "Reviewed it.", to: ["Maya"], review: { pr: "https://github.com/acme/app/pull/12", commit: "a".repeat(40), kind: "posted" } });
+  assert.deepEqual(c.asks(), []);
+  c.pushed(pushedTo(12, -1000));
+  assert.deepEqual(c.asks(), [12]);
 });

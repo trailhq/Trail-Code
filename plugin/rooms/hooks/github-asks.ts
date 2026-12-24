@@ -1,6 +1,7 @@
-// Reviews asked of the person on GitHub, with no message about them in any
-// room (server/src/github-asks.mjs): as the status gives them, for the pane's
-// lists (house-github.ts) and the line above the prompt.
+// Reviews asked of the person on GitHub, or theirs again since its author
+// pushed, with no message about them in any room (server/src/github-asks.mjs):
+// as the status gives them, for the pane's lists (house-github.ts) and, where
+// they were asked, the line above the prompt.
 
 import type { Move } from '../types'
 
@@ -20,7 +21,7 @@ export function reviewsAskedOf(s: { reviewsAsked?: unknown }): Move[] {
     const who = text(x.who, 60)
     const title = text(x.title, 200)
     if (typeof x.key !== 'string' || !KEY.test(x.key) || !repo || !who || !title || typeof x.askedAt !== 'number') return []
-    return [{ key: x.key, seq: NO_MESSAGE, askedOn: 'github', kind: 'review', ask: true, who, from: who, title, line: title, ago: text(x.ago, 20), askedAt: x.askedAt, pr: { url, repo, number: Number(number), state: 'open' }, ...(x.fresh === true ? { fresh: true } : {}), ...(x.onTodo === true ? { onTodo: true } : {}) }]
+    return [{ key: x.key, seq: NO_MESSAGE, askedOn: 'github', kind: 'review', ask: true, who, from: who, title, line: title, ago: text(x.ago, 20), askedAt: x.askedAt, pr: { url, repo, number: Number(number), state: 'open' }, ...(Number.isInteger(x.pushed) && (x.pushed as number) >= 0 ? { pushed: x.pushed as number } : {}), ...(x.fresh === true ? { fresh: true } : {}), ...(x.onTodo === true ? { onTodo: true } : {}) }]
   })
 }
 

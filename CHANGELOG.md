@@ -27,6 +27,14 @@
   so. The line above the prompt says when a new one comes in. It goes by
   itself once you have reviewed, or the request is withdrawn, merged or
   closed. Requests to a team, or from a bot, are left out.
+- **A review you gave comes back once its author pushes.** Ask for changes, or
+  only comment, on someone's pull request, and it is under Needs your review
+  again when new commits come in, whether or not they ask you again. The todo
+  that links to it moves there from Waiting on others and says so ("Maya
+  pushed 2 commits since your review"); with no todo, it gets a row of its
+  own. Move it back or mark it done, and it stays there until the next push.
+  Starting the review tells your Claude it is a second look. One you approved
+  doesn't come back, and a merge from the main branch doesn't count as a push.
 - **Todos work with nothing set up.** Someone whose tools list no todos has a
   list of their own on the Todos tab: New todo, groups, subtasks, delete with
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
