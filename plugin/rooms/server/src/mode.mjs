@@ -3,7 +3,8 @@
 //
 //   auto    what they ask for is sent without a second question, and
 //           teammates' questions are answered from what their agent knows
-//   manual  every message is a draft first, and one yes sends it
+//   manual  every message is a draft first, and one yes sends it, except to
+//           the people always allowed (people.mjs)
 //   unset   they haven't chosen: the first send asks (Always allow, Allow
 //           once, Don't send). Nobody is put in auto without choosing it.
 //

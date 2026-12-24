@@ -1396,6 +1396,10 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
 export type RuleRow = { k: string; name: string; scope: string; on: boolean; fresh: boolean; toggle: Action | null }
 export type RulesModel = { back: Action; rows: RuleRow[]; note: string; readOnly: string | null }
 
+// What manual means, with who it doesn't hold back: the people always allowed.
+export const manualSays = (names: string[]): string =>
+  `every message is a draft first, and your yes sends it${names.length ? `, except what you ask to send ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}` : ''}`
+
 export function rulesModel(c: Ctx, act: Actions): RulesModel {
   const { d } = c
   const v = d.view
@@ -1403,19 +1407,20 @@ export function rulesModel(c: Ctx, act: Actions): RulesModel {
   const auto = v.mode === 'auto'
   const listed = v.rules?.people ?? []
   const off = (d.rulesOff ?? []).filter(n => !listed.some(p => p.name === n))
+  const manual = manualSays(listed.map(p => p.name))
   const fresh = d.rulesNew ?? []
   const switchOf = (k: string, on: boolean, what: string, run: () => void) => (looking ? null : action(k, `${on ? 'Turn off' : 'Turn on'}: ${what}`, on ? 'On' : 'Off', undefined, run))
   const everyone: RuleRow = {
     k: 'rule-everyone',
     name: 'Answer everyone',
     scope: !auto
-      ? 'Off: every message is a draft first, and your yes sends it.'
+      ? `Off: ${manual}.`
       : v.rules?.published && v.autoAnswer !== true
         ? 'Auto, but not in this coffeehouse: anyone who can open its repo can ask, so answers here wait for you.'
         : 'Auto: what you ask for goes without a second question, and teammates’ questions are answered from what your Claude knows.',
     on: auto,
     fresh: false,
-    toggle: switchOf('rule-everyone', auto, auto ? 'every message is a draft first, and your yes sends it' : 'auto, for everyone in all your coffeehouses', () => act.setRule(null, !auto)),
+    toggle: switchOf('rule-everyone', auto, auto ? manual : 'auto, for everyone in all your coffeehouses', () => act.setRule(null, !auto)),
   }
   const person = (name: string, on: boolean, login?: string, acts?: boolean): RuleRow => ({
     k: `rule-p-${keyOf(name)}`,

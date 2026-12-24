@@ -96,7 +96,7 @@ It reads no credentials from your environment and sends nothing to any other ser
 
 ## Settings
 
-- `/trail:mode auto` sends what you ask for without asking again and answers teammates' questions from what your Claude knows; `/trail:mode manual` makes every message a draft first. Until you choose, the first message asks. `/trail:auto-answer` is an older name for it.
+- `/trail:mode auto` sends what you ask for without asking again and answers teammates' questions from what your Claude knows; `/trail:mode manual` makes every message a draft first, except what you ask to send teammates you always allow. Until you choose, the first message asks. `/trail:auto-answer` is an older name for it.
 - `/trail:follow` chooses whether every room message can interrupt you or only those meant for you.
 - `"autoJoin": false` in `~/.coffeehouse/settings.json` stops a session joining its repo's published room by itself; the room is offered instead.
 - `"otherHouses": false` in `~/.coffeehouse/settings.json` keeps each session to its own folder's coffeehouse: no listening to your others, and no reaching them by name.

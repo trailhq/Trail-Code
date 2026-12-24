@@ -199,6 +199,22 @@ test("the mode tool adds and removes people, and status lists them", async () =>
   }
 });
 
+test("manual says who it doesn't hold back, and nobody when nobody is always allowed", async () => {
+  const r = room();
+  r.store.appendMessage(ask(1));
+  r.store.appendMessage(ask(2, { from: "Sam" }));
+  const { client, call } = await startServer({ home: r.userHome, cwd: r.folder });
+  try {
+    assert.match((await call("mode", { mode: "manual" })).text, /Every message is a draft first, and your yes sends it \(/);
+    await call("mode", { answer_for: ["Priya"] });
+    assert.match((await call("mode", { mode: "manual" })).text, /and your yes sends it, except what you ask to send Priya, who is always allowed \(/);
+    await call("mode", { answer_for: ["Sam"] });
+    assert.match((await call("mode")).text, /except what you ask to send Priya and Sam, who are always allowed \(/);
+  } finally {
+    await client.close();
+  }
+});
+
 // --- A send to them, and an answer to them ---
 
 test("a send's check says when everyone it goes to is always allowed, and whom the first dialog may offer", () => {

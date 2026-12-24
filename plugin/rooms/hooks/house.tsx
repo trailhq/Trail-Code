@@ -34,7 +34,7 @@ import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -1789,12 +1789,13 @@ async function setRule($: EngineInterface, name: string | null, turnOn: boolean)
     await update($, rulesOff, n => [...n.filter(x => x !== name), name])
     await update($, rulesNew, n => n.filter(x => x !== name))
   }
+  const v = await read($, view)
   const said =
     name !== null
       ? `${name} is no longer always allowed: their questions wait for you.`
       : turnOn
         ? 'Auto is on: what you ask for goes without a second question, and teammates’ questions are answered from what your Claude knows.'
-        : 'Manual: every message is a draft first, and your yes sends it.'
+        : `Manual: ${manualSays(v?.kind === 'room' ? (v.rules?.people ?? []).map(p => p.name) : [])}.`
   $.ui.log(said)
   $.ui.toast(said, { timeoutMs: 6000 })
   await poll($)

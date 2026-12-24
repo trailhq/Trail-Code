@@ -231,6 +231,10 @@ test('Rules: answering everyone and each teammate, with a switch each, and what 
     ['Always allow Rushabh', true],
     ['Always allow Prats', false],
   ])
+  // Off still sends what goes to someone always allowed without a draft.
+  expect(m.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it, except what you ask to send Rushabh.')
+  const nobody = rulesModel(contextOf(data({ ...STATUS, rules: { people: [], nameable: [], published: false } } as unknown as Status)), act)
+  expect(nobody.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it.')
   expect(m.rows[1]!.scope).toBe('Rushabh’s questions are answered from what your Claude knows, signed in as rnagda.')
   expect(m.note).toContain('decides something, grants a permission or gives access')
   m.rows[0]!.toggle!.run()
