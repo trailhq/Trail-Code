@@ -224,8 +224,6 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   // These tests were written for the pane with Activity and Rooms beside
   // Decisions: they have it unless a test keeps a choice of its own.
   if (!('houseAllTabs' in kept)) kept.houseAllTabs = true
-  // Likewise a board has been said yes to.
-  if (opts.board && !('houseBoardsOk' in kept)) kept.houseBoardsOk = { '00000000-0000-4000-8000-000000000001/todos': true }
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const filled: string[] = []
   const switched: string[] = []
@@ -1184,7 +1182,7 @@ test('How to use is a page of its own, and each Try it only starts a draft, with
   const promise = (name: string) => HOW_TO_PROMISES.find(p => p.name === name)!.line
   expect(promise('Nothing is sent without your yes.')).toContain('Your agent asks before anything goes')
   expect(promise('Nothing is sent without your yes.')).not.toContain('every message')
-  expect(promise('End-to-end encrypted.')).toContain("so the relay can't read them")
+  expect(promise('End-to-end encrypted.')).toContain("so the server that passes them on can't read them")
   expect(promise('End-to-end encrypted.')).toContain('It does see names')
   // For anyone unsure where to start: a casual hello, drafted for them to see first.
   expect(HOW_TO_HELLO.title).toBe('Say hello')
@@ -3724,24 +3722,29 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`a board is asked about once, by name, before anything of it is read; No leaves it unread, and either can be changed (${surface})`, async ($, on) => {
-    const spawned: unknown[] = []
-    ;(on as any)('agent.spawn', (_: unknown, e: unknown) => (spawned.push(e), { model: 'm' }))
-    const { calls, kept } = await house($, on, surface, true, BOARD, { ...FIRST_TIME, houseBoardsOk: undefined }, HISTORY, {}, { board: true, server: boardOf([NOTES]) })
+  test(`a board the person connected is read at once, with nothing asked (${surface})`, async ($, on) => {
+    const { calls, kept } = await house($, on, surface, true, BOARD, { ...FIRST_TIME }, HISTORY, {}, { board: true, server: boardOf([NOTES]) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
-    expect(calls).toEqual([])
-    expect((await texts(ui)).some(x => x.startsWith('Let Trail read and save “Todo board” with your claude.ai account?') && x.includes(DB.artifact))).toBe(true)
-    await pressKeyed(ui, 'board-no')
-    expect(await ui.find({ type: 'Button', key: 'board-yes' })).toBeFalsy()
-    // A change is an agent's to save then, as for any other list.
+    expect(calls.length).toBeGreaterThan(0)
+    const said = await texts(ui)
+    expect(said.some(x => x.startsWith('Synced with Todo board'))).toBe(true)
+    expect(said.some(x => /account|artifact|collection/.test(x))).toBe(false)
+    expect(kept.houseBoardsOk).toBe(undefined)
+    await ui.unmount()
+  })
+
+  test(`someone who said No to a board keeps it: nothing is read or written there (${surface})`, async ($, on) => {
+    const spawned: unknown[] = []
+    ;(on as any)('agent.spawn', (_: unknown, e: unknown) => (spawned.push(e), { model: 'm' }))
+    const { calls } = await house($, on, surface, true, BOARD, { ...FIRST_TIME, houseBoardsOk: { [`${DB.artifact}/todos`]: false } }, HISTORY, {}, { board: true, server: boardOf([NOTES]) })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    // A change is an agent's to save, as for any other list.
     await pressKeyed(ui, 'todo-new')
     await ui.input({ key: 'todo-title', text: 'Plan the launch' })
     expect(spawned).toHaveLength(1)
     expect(calls).toEqual([])
-    await pressKeyed(ui, 'board-set-1')
-    expect(calls.length).toBeGreaterThan(0)
-    expect(kept.houseBoardsOk).toEqual({ [`${DB.artifact}/todos`]: true })
     await ui.unmount()
   })
 

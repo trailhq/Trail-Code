@@ -196,7 +196,6 @@ export type Actions = {
   // Settings: Rooms or Activity beside Todos and Decisions, or not.
   setTab: (tab: 'rooms' | 'activity', on: boolean) => void
   // Their yes or no to one board being read and saved to with their account.
-  allowBoard: (board: string, yes: boolean) => void
   // Rules: always allow a teammate (from a decision of theirs), and turn a
   // rule on or off (null: answering everyone, the mode).
   alwaysAllow: (name: string) => void

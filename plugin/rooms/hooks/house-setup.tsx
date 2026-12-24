@@ -523,7 +523,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
             </Box>
             {d.asPublic ? (
               <Box key="setup-relay" {...(app ? { backgroundColor: 'rgba(128,128,128,0.10)', paddingX: 1, paddingY: 'sm' as const } : {})}>
-                <Text dimColor size="footnote" wrap="wrap">This one will be public. Your team's relay can't run private rooms yet.</Text>
+                <Text dimColor size="footnote" wrap="wrap">This one will be public. Your team's server can't run private rooms yet.</Text>
               </Box>
             ) : null}
             <Box key="setup-open-at" flexDirection="column" gap="sm">
