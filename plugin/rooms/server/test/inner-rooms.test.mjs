@@ -98,6 +98,34 @@ test("I'm not waiting on someone who left the coffeehouse, and am again if they 
   assert.deepEqual(waitingOn(store), [["Maya"], ["Maya", "Alex"]]);
 });
 
+test("a question answered in another room of the coffeehouse is no longer waited on", () => {
+  const { store } = house();
+  store.saveRooms([listed(RID, "pricing"), listed(OTHER, "design", { joined: false })]);
+  store.updateState({ members: ["Me", "Alex", "Sam"] });
+  const inner = store.inner(RID);
+  const t = Date.now() - 60_000;
+  const waits = (s) => headlineItems(s).waitingOn.map((w) => w.who);
+  // Each room numbers its own messages, so what came after goes by time.
+  inner.appendMessage({ seq: 1, id: "p1", from: "Sam", kind: "tell", to: ["Me"], body: "from before the question", ts: t });
+  store.appendMessage({ seq: 13, id: "m13", from: "Me", kind: "ask", to: ["Sam"], body: "Which page size?", ts: t + 1 });
+  store.appendMessage({ seq: 14, id: "m14", from: "Me", kind: "ask", to: ["Alex"], body: "Which region?", ts: t + 1 });
+  assert.deepEqual(waits(store), [["Sam"], ["Alex"]]);
+  inner.appendMessage({ seq: 2, id: "p2", from: "Me", kind: "ask", to: ["Sam"], body: "Which page size?", ts: t + 2 });
+  // Not answers: passed to his user, a question back, a note to the room.
+  inner.appendMessage({ seq: 3, id: "p3", from: "Sam", kind: "answer", to: ["Me"], reply_to: 2, passed: true, body: "Passed on.", ts: t + 3 });
+  inner.appendMessage({ seq: 4, id: "p4", from: "Sam", kind: "ask", to: ["Me"], body: "Are you in today?", ts: t + 4 });
+  inner.appendMessage({ seq: 5, id: "p5", from: "Sam", kind: "tell", body: "Prices are up.", ts: t + 5 });
+  assert.deepEqual(waits(store), [["Sam"], ["Alex"]]);
+  inner.appendMessage({ seq: 6, id: "p6", from: "Sam", kind: "answer", reply_to: 2, body: "Forty.", ts: t + 6 });
+  assert.deepEqual(waits(store), [["Alex"]]);
+  assert.deepEqual(waits(inner), []);
+  // And the other way: asked in a room, answered in main.
+  inner.appendMessage({ seq: 7, id: "p7", from: "Me", kind: "ask", to: ["Alex"], body: "Which region?", ts: t + 7 });
+  assert.deepEqual(waits(inner), [["Alex"]]);
+  store.appendMessage({ seq: 15, id: "m15", from: "Alex", kind: "answer", reply_to: 14, body: "Both.", ts: t + 8 });
+  assert.deepEqual([waits(inner), waits(store)], [[], []]);
+});
+
 test("a coffeehouse from before rooms needs no migration: it is in main, with no rooms", () => {
   const { store } = house();
   store.appendMessage({ seq: 1, id: "m1", from: "Alex", body: "hello" });
