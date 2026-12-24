@@ -99,16 +99,15 @@ const ROWS_MAX = 12
 // A visitor's words as rows for the person's terminal: nothing in them moves
 // the cursor or turns the text around, and no row holds a line break, which
 // Claude Code draws as a broken character.
-function rowsOf(text: string): string[] {
-  const lines = text.split(/\r\n?|[\n\u2028\u2029]/).map(l => l.replace(/\t/g, '  ').replace(/(?!\u200d)[\p{Cf}\p{Cc}]/gu, '').trimEnd()).filter(Boolean)
-  const rows = lines.slice(0, ROWS_MAX).map(l => (l.length > ROW_MAX ? `${l.slice(0, ROW_MAX)}…` : l))
-  return lines.length > ROWS_MAX || lines.some(l => l.length > ROW_MAX) ? [...rows, '(cut here: ask Claude for the whole message)'] : rows
-}
+const linesOf = (text: string): string[] => text.split(/\r\n?|[\n\u2028\u2029]/).map(l => l.replace(/\t/g, '  ').replace(/(?!\u200d)[\p{Cf}\p{Cc}]/gu, '').trimEnd()).filter(Boolean)
+const rowsOf = (text: string): string[] => linesOf(text).slice(0, ROWS_MAX).map(l => (l.length > ROW_MAX ? `${l.slice(0, ROW_MAX)}…` : l))
+const cut = (text: string): boolean => linesOf(text).length > ROWS_MAX || linesOf(text).some(l => l.length > ROW_MAX)
 
 // Messages for the person, each shown once in their chat as it comes, a row a
 // line. They are only shown: Claude doesn't read them and no turn starts, so
-// nothing runs on their account for a visitor. Claude Code puts the plugin's
-// name before every row, so none passes for a line of its own.
+// nothing runs on their account for a visitor. Every row of a visitor's has a
+// bar before it, which no line of Trail's own has: what they write can't pass
+// for what Trail says.
 export function chatRows(now: Look, said: Set<string>): string[] {
   const out: string[] = []
   for (const s of now.shares) {
@@ -116,12 +115,12 @@ export function chatRows(now: Look, said: Set<string>): string[] {
       const key = `wrote ${s.room} ${m.seq}`
       if (m.text === undefined || said.has(key)) continue
       said.add(key)
-      const [first = '', ...rest] = rowsOf(m.text)
-      out.push(`${m.owner ? 'You, on the web page' : m.from} (your shared session "${s.topic}"): ${first}`, ...rest.map(r => `  ${r}`))
+      out.push(`${m.owner ? 'You wrote, on the web page of' : `${m.from} wrote in`} your shared session "${s.topic}":`, ...rowsOf(m.text).map(r => `│ ${r}`))
+      if (cut(m.text)) out.push('Cut here: ask Claude for the whole message.')
       const how = `how ${s.room} ${m.from}`
       if (m.owner || said.has(how)) continue
       said.add(how)
-      out.push(`  To answer, tell Claude: "tell ${m.from} …"`)
+      out.push(`To answer, tell Claude: "tell ${m.from} …"`)
     }
   }
   return out

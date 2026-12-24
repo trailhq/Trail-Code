@@ -45,8 +45,8 @@ type State = {
   typed: boolean
   // A visitor's words came into this turn, and the person hasn't typed since.
   heard: boolean
-  /** What the person typed while a turn ran, which may start a turn of its own once that one ends. */
-  queued: string[]
+  /** What came while a turn ran, and may start a turn of its own once that one ends; `person`: they typed it. */
+  queued: { text: string; person: boolean }[]
   /** A prompt came to an idle session: the next turn is its own, not a queued one's. */
   started: boolean
   previewed: boolean
@@ -374,6 +374,21 @@ async function attend($: EngineInterface): Promise<void> {
   })
 }
 
+// Whether the turn that starts with `text` is one the person typed while the
+// turn before ran. Only when nothing else that came then says the same. What
+// was queued before it has had its turn; when it matches nothing, all of it
+// goes: a mark kept too long would pass for the person's own word later.
+function typedEarlier(text: string): boolean {
+  const { queued, started } = s
+  Object.assign(s, { queued: [], started: false })
+  if (started) return false
+  const together = queued.length > 1 && queued.map(q => q.text).join('\n') === text
+  const same = together ? queued : queued.filter(q => q.text === text)
+  if (!same.length || !same.every(q => q.person)) return false
+  if (!together) s.queued = queued.slice(queued.indexOf(same[0]!) + 1)
+  return true
+}
+
 // What the inbox (inbox.ts) and the pane ask of this module.
 const shell: Shell = {
   visitor: () => s.visitor?.from ?? null,
@@ -386,7 +401,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
     if (e.turnId === undefined) s.started = true
-    if (person) s.queued = e.turnId === undefined ? [] : [...s.queued, e.text]
+    else s.queued.push({ text: e.text, person })
     const from = visitorOf(e.text)
     // Coffeehouse's own shared sessions use the same line, and it holds their
     // turns itself. Nobody typed those either.
@@ -418,8 +433,7 @@ export const register: Register = on => {
       turnBegan()
       // Typed while the turn before ran, it was told of then, and that turn's
       // end cleared it: it is the person's all the same.
-      if (!s.started && s.queued.length && (s.queued.includes(e.text) || e.text === s.queued.join('\n'))) Object.assign(s, { known: true, typed: true, heard: false, visitor: null, queued: [] })
-      s.started = false
+      if (typedEarlier(e.text)) Object.assign(s, { known: true, typed: true, heard: false, visitor: null })
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
         // Queued while another prompt went first, whose end cleared this: it
