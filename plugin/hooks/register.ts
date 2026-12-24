@@ -526,10 +526,18 @@ export const register: Register = on => {
       const turn = await started($, e.text).catch(() => null)
       return next({ ...e, context: [...(e.context ?? []), turn?.rules || plainRules(from)] })
     }
-    // Something else arriving in the middle of a visitor's turn (a task that
-    // finished, a teammate's message) leaves it theirs. The person typing
-    // takes it over.
-    if (e.turnId !== undefined && !person) return next(e)
+    // Whatever arrives in the middle of a visitor's turn (a task that finished,
+    // a teammate's message, the person's own words) leaves it theirs, with no
+    // tool, to its end: it may still be doing what the visitor asked. The person
+    // is answered in words there, or in a turn after it, which is theirs
+    // (typedEarlier).
+    if (e.turnId !== undefined) {
+      if (!person) return next(e)
+      if (await visitorNow($).catch(() => true)) {
+        personTyped(e.text)
+        return next(e)
+      }
+    }
     const was = s.visitor !== null || !s.known
     s.known = true
     s.visitor = null
@@ -599,7 +607,7 @@ export const register: Register = on => {
       // One the person started goes on with its work beside a visitor's turn.
       if (whose === 'person') return SHARE_TOOL.test(e.tool) ? { deny: SAYS.subagent } : MESSAGES_TOOL.test(e.tool) ? { deny: SAYS.notTheirs } : TODOS_TOOL.test(e.tool) ? { deny: SAYS.notTheirTodos } : PEOPLE_TOOL.test(e.tool) ? { deny: SAYS.notTheirPeople } : next(e)
     }
-    if (await visitorNow($)) return { deny: SAYS.talk }
+    if (await visitorNow($)) return { deny: s.queued.some(q => q.person) ? SAYS.still : SAYS.talk }
     if (MESSAGES_TOOL.test(e.tool)) return messagesCall($, e)
     if (TODOS_TOOL.test(e.tool)) return todosCall($, e)
     if (s.heard && e.agentId === undefined && e.tool !== 'ToolSearch') return { deny: SAYS.heard }

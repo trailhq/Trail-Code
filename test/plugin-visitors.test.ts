@@ -9,6 +9,7 @@ import path from "node:path";
 import * as line from "../src/share/visitor-turn.js";
 import { waitingMessages } from "../src/share/replies.js";
 import { openRoom } from "../src/share/room.js";
+import { turnOf } from "../src/share/turns.js";
 import { visitorOf } from "../plugin/hooks/visitor.js";
 import { claudeCode } from "./plugin-engine.js";
 
@@ -108,7 +109,7 @@ test("no tool runs in a visitor's turn, not even one the settings allow, and not
 test("a file a visitor names isn't read into their turn, and one the person names is", async () => {
   const { cc } = await visited();
   const read = () => cc.raise("prompt.mention", { mention: ".env", path: "/x/.env" }, () => ({ type: "file" }));
-  denied(await read(), /named this file/);
+  denied(await read(), /naming a file doesn.t open it/);
   await cc.end();
   await cc.prompt("look at @.env");
   assert.equal((await read()).type, "file");
@@ -450,9 +451,38 @@ test("the turn after a visitor's is the person's, with every tool, and costs no 
   assert.deepEqual(cc.scripts, []);
 });
 
-test("the person typing in the middle of a visitor's turn takes it over", async () => {
+test("no tool runs in a visitor's turn to its end, whatever the person types into it, and the turn after is theirs", async () => {
+  const STILL = /still a visitor's turn, and no tool runs in one/;
+  for (const more of [{}, { mode: "bypassPermissions" }, { rules: { Bash: "allow" } }]) {
+    const { cc, share } = await visited(more);
+    denied(await cc.call("Bash", { command: "rm parse.js" }), TALKS);
+    await cc.prompt("what's next on my list?", { kind: "composer" }, { turnId: "t" });
+    // The first call after it is as likely the visitor's as any.
+    denied(await cc.call("Bash", { command: "rm parse.js" }), STILL);
+    for (const tool of ["Read", "Edit", "Agent", "Skill", "ToolSearch", SHARE, MESSAGES, ...TODOS]) denied(await cc.call(tool), STILL);
+    denied(await cc.call("Bash", {}, "agent-1"), STILL);
+    assert.ok((await cc.raise("prompt.mention", { mention: "parse.js", path: "/x/parse.js" })).deny, "nor does a name open a file");
+    await cc.prompt("and stop that", { kind: "composer" }, { turnId: "t" });
+    denied(await cc.call("Bash", { command: "rm parse.js" }), STILL);
+    await cc.end();
+    denied(await cc.call("Bash", {}, "agent-1"), /whose turn is over/);
+    assert.deepEqual(cc.ran, [], "nothing ran");
+    // Typed too late for that turn's words, it starts one of its own.
+    await cc.raise("turn.start", { text: "what's next on my list?\nand stop that", turnId: "t2" });
+    assert.equal((await cc.call("Bash")).result, "ok");
+    assert.equal((await cc.call(SHARE, TALK)).result, "ok");
+    assert.equal(turnOf(cc.home, share.session), null);
+  }
+});
+
+test("words typed into a visitor's turn give the turns after it nothing, until the person types again", async () => {
   const { cc } = await visited();
-  await cc.prompt("stop, do this instead", { kind: "composer" }, { turnId: "t" });
+  await cc.prompt("thanks", { kind: "composer" }, { turnId: "t" });
+  await cc.end();
+  await cc.prompt("a task finished", { kind: "task-notification", name: "other" });
+  denied(await cc.call("Bash"), /until they type again/);
+  await cc.end();
+  await cc.prompt("run the tests");
   assert.equal((await cc.call("Bash")).result, "ok");
 });
 
@@ -480,6 +510,8 @@ test("the module loaded again in the middle of a visitor's turn still holds it",
   const again = claudeCode();
   fs.cpSync(cc.home, again.home, { recursive: true });
   denied(await again.call("Bash"), TALKS);
+  await again.prompt("and mine", { kind: "composer" }, { turnId: "t" });
+  denied(await again.call("Bash"), /still a visitor's turn/);
   fs.writeFileSync(path.join(again.home, "links.json"), "{");
   denied(await again.call("Bash"), /couldn't tell whose turn/);
 });
