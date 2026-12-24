@@ -239,7 +239,7 @@ function errorText(err: unknown): string {
 // A pane newer than its server (mid-update) says what is known, that it isn't
 // sent, and promises nothing. `what` is what wasn't sent: "Your reply to Ana".
 export function notSentYet(said: string, what: string): string | null {
-  return said.startsWith('Queued') ? `${what} isn't sent yet: Trail isn't connected to the relay. Look in the room before you try again.` : null
+  return said.startsWith('Queued') ? `${what} isn't sent yet: Trail isn't connected right now. Look in the room before you try again.` : null
 }
 
 // Reply starts the answer in the prompt box, naming whose message it is and
