@@ -14,7 +14,7 @@ After auto, say in three short lines:
 - I answer teammates' questions from what I know. Decisions, permissions and access always wait for you.
 - `/trail:mode manual` changes it back.
 
-After manual, say in one line: every message is a draft first, and your yes sends it.
+After manual, say in one line: every message is a draft first, and your yes sends it. If the result names people that doesn't hold for, name them in the same line.
 
 If the result says answers here wait because the room's invite is saved in a repo, pass that on in one line. If they then say to answer here too, call `mode` with `answer_here: true`.
 

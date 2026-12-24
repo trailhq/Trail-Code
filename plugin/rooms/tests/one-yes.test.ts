@@ -532,11 +532,11 @@ for (const words of ['fix the dark mode toggle', 'run the auto formatter', 'swit
   })
 }
 
-test('the first-send dialog is the message and three short lines on what an always choice adds and never does', () => {
+test('the first-send dialog is the message and three short lines on what an always choice adds and what an answer is made from', () => {
   const q = firstSend({ to: ['Anay'], body: 'Please review PR 193.' })
-  expect(q).toBe(`Message to Anay:\n\n"Please review PR 193."\n\nAlways allow sends what you ask and answers teammates' questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /trail:mode.\n\nSend it?`)
+  expect(q).toBe(`Message to Anay:\n\n"Please review PR 193."\n\nAlways allow sends what you ask and answers teammates' questions without you.\nClaude answers from the chat so far. It opens no files and runs no commands.\nChange with /trail:mode.\n\nSend it?`)
   const named = firstSend({ to: ['Anay'], body: 'x' }, null, ['Anay'])
-  expect(named).toBe(`Message to Anay:\n\n"x"\n\nAlways allow sends what you ask and answers their questions without you.\nAnswers are words only: no commands or file changes while you're away.\nChange with /trail:mode.\n\nSend it?`)
+  expect(named).toBe(`Message to Anay:\n\n"x"\n\nAlways allow sends what you ask and answers their questions without you.\nClaude answers from the chat so far. It opens no files and runs no commands.\nChange with /trail:mode.\n\nSend it?`)
   // Claude Code's own prompt is a toast after an always choice, not a
   // sentence in the box.
   for (const text of [q, named, firstLater({ to: ['Anay'], about: 'PR 193' })]) expect(text).not.toContain('Claude Code')

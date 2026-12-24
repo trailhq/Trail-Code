@@ -365,6 +365,8 @@ export class RelayConnection {
     // Private rooms' keys, unwrapped with this device's key pair: rid -> key.
     this.roomKeys = new Map();
     this.keysWaiters = new Map(); // name skeleton -> [resolve], answers to "keys"
+    this.checkingLeft = false; // noteLeft is asking the relay
+    this.checkLeftAgain = false; // and presence changed meanwhile
     this.sentKey = false; // this device's public key went out on this connection
     this.sentLook = undefined; // the look last sent on this connection, as JSON
   }
@@ -626,6 +628,8 @@ export class RelayConnection {
       const looks = await this.readLooks(frame.looks, members);
       if (this.mayOwnState()) this.store.updateState({ members, active, presenceKnown: true, signedIn, requireSignIn: frame.requireSignIn === true, connected: true, owner: this.instance, ownerPid: process.pid, looks });
       this.reportTurn();
+      // Not awaited: the relay's answers come through here too.
+      this.noteLeft().catch((err) => this.log(`Couldn't see who left the room: ${err.message}`));
       return;
     }
     if (frame.type === "error") {
@@ -1213,6 +1217,41 @@ export class RelayConnection {
       this.keysWaiters.set(skeleton, waiting);
       this.ws.send(JSON.stringify({ type: "keys", name }));
     });
+  }
+
+  // Someone who left the coffeehouse only looks offline in a presence frame,
+  // and will never answer. So for each person a question of mine waits on who
+  // isn't online, the relay is asked whether they are still a member; the
+  // ones who aren't are no longer waited on (see pending in store.mjs). A
+  // name the relay can't be asked about stays as it was.
+  async noteLeft() {
+    if (this.checkingLeft) {
+      this.checkLeftAgain = true;
+      return;
+    }
+    this.checkingLeft = true;
+    try {
+      do {
+        this.checkLeftAgain = false;
+        if (this.closed || !this.stillHere() || !this.mayOwnState()) return;
+        const rooms = [this.store, ...this.store.rooms().list.filter((r) => r.joined).map((r) => this.store.inner(r.id))];
+        const awaited = rooms.flatMap((s) => {
+          const open = new Set(s.pending(Date.now(), []).awaiting);
+          return open.size ? s.messages().flatMap((m) => (open.has(m.seq) && Array.isArray(m.to) ? m.to : [])) : [];
+        });
+        const before = this.store.leftNames();
+        const left = [];
+        for (const name of new Set(awaited)) {
+          if (!isPlainName(name) || this.members.includes(name)) continue;
+          const member = await this.askKeys(name).then((a) => a.member, () => !before.includes(name));
+          if (!member) left.push(name);
+        }
+        if (this.closed || JSON.stringify(left) === JSON.stringify(before)) continue;
+        this.store.updateState({ left });
+      } while (this.checkLeftAgain);
+    } finally {
+      this.checkingLeft = false;
+    }
   }
 
   // A member's public key from its sealed form, or null when it doesn't

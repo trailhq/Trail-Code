@@ -68,6 +68,10 @@ export type Status = {
   freshUpTo?: number | null
   // Every new message's number (absent from older versions of the script).
   freshSeqs?: number[]
+  // The answers to me the line above the prompt still says came; the notes
+  // to me that are none have no number (absent from older scripts).
+  replies?: { seq?: number }[]
+  notesForMe?: { seq?: number }[]
   // Each away teammate's note, by name.
   awayNotes?: Record<string, string>
   // Who spoke this week and is offline now, with their last words (absent
@@ -515,13 +519,14 @@ export function roomView(s: Status): RoomView {
     freshCount: s.freshCount ?? (s.fresh ?? []).length,
     freshUpTo: s.freshUpTo ?? ((s.fresh ?? []).length ? Math.max(...(s.fresh ?? []).map(m => m.seq)) : null),
     freshSeqs: s.freshSeqs ?? (s.fresh ?? []).map(m => m.seq),
+    answers: [...(s.replies ?? []), ...(s.notesForMe ?? [])].map(a => a?.seq).filter((n): n is number => typeof n === 'number'),
     // From a script before Needs you, its questions stand in.
     needsYou: s.needsYou ?? asks.map(a => ({ ...a, kind: 'ask', to: s.name ? [s.name] : [], ago: a.ago ?? '', mine: null, reactions: [] })),
     // What teammates are good for and doing, by name. Empty from an older
     // script.
     work: s.work && typeof s.work === 'object' ? s.work : {},
     ...(Array.isArray(s.joined) && s.joined.length ? { arrived: [...new Set(s.joined.map(j => j?.name).filter((n): n is string => typeof n === 'string' && n !== ''))] } : {}),
-    ...(Array.isArray(s.joined) && s.joined.some(j => Number.isFinite(j?.at)) ? { arrivedAt: Math.min(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))) } : {}),
+    ...(Array.isArray(s.joined) && s.joined.some(j => Number.isFinite(j?.at)) ? { arrivedAt: Math.min(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))), arrivedLast: Math.max(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))) } : {}),
     ...(typeof s.invitedBy === 'string' && s.invitedBy.trim() ? { invitedBy: s.invitedBy.trim().slice(0, 40) } : {}),
     moves: s.moves && Array.isArray(s.moves.yours) ? { yours: s.moves.yours, ...(Array.isArray(s.moves.handled) ? { handled: s.moves.handled } : {}), ...(Array.isArray(s.moves.elsewhere) ? { elsewhere: s.moves.elsewhere } : {}), waiting: s.moves.waiting ?? [], closed: s.moves.closed ?? [], github: s.moves.github === 'on' ? 'on' : 'off' } : null,
     sentForYou: (Array.isArray(s.sentForYou) ? s.sentForYou : []).filter(m => typeof m?.seq === 'number' && typeof m.body === 'string').map(m => ({ seq: m.seq, to: (m.to ?? []).map(String), body: m.body, ago: String(m.ago ?? '') })),

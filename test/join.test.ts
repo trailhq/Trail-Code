@@ -89,6 +89,7 @@ test("the invite is looked at, the name asked, then Trail installed, and the roo
   assert.match(p.asked[0]!, /^Your name, as teammates will see it/);
   assert.match(said, /^✓ You're in Maya's room, Infra team, as Asha\.$/m);
   assert.match(said, /open Claude Code in this folder \(.*acme-app\)/);
+  assert.match(said, /^  An agent answers from its chat so far\. It doesn't read the repo to find an answer\.$/m);
   assert.doesNotMatch(said, /coffeehouse/i);
 });
 
