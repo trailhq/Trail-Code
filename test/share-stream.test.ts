@@ -438,6 +438,43 @@ test("where the person types into a visitor's turn the answer ends, and what Cla
   assert.equal(nextMessage(s.home, s.share(), "s", T + 3_600_000), null, "and no other turn's");
 });
 
+test("a visitor's turn the person stopped sends nothing, then or later, and its question is theirs", async () => {
+  const esc = (ms: number, why = "") => said("user", `[Request interrupted by user${why}]`, at(ms));
+  const typed = line({ type: "attachment", timestamp: at(2500), attachment: { type: "queued_command", commandMode: "prompt", prompt: "wait" } });
+  const begun = said("assistant", "The Acme delay is", at(2000));
+  const denied = line({ type: "assistant", timestamp: at(1500), message: { content: [{ type: "tool_use", id: "b", name: "Bash", input: { command: "cat acme.md" } }] } }) + line({ type: "user", timestamp: at(1600), message: { content: [{ type: "tool_result", tool_use_id: "b", is_error: true, content: "trail: not run: visitors can talk here but not make changes." }] } });
+  for (const [name, turn] of Object.entries({ "in the words": begun + esc(3000), "after a step": denied + begun + esc(3000), "in a step": begun + denied + esc(3000, " for tool use"), "before a word": esc(3000), "typed into first": begun + typed + said("assistant", "About Acme?", at(2800)) + esc(3000) })) {
+    const s = sharing(said("user", "before") + turnEnd + said("user", asked("when?"), at(1000)));
+    s.asks(6, "when?");
+    const sent: any[] = [];
+    let page: any = null;
+    const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now });
+    // Line by line, as Claude Code writes them, each look a while after the last.
+    let now = T + 1000;
+    for (const l of turn.trimEnd().split("\n")) {
+      fs.appendFileSync(s.file, l + "\n");
+      await look((now += WORK_EVERY_MS));
+    }
+    assert.deepEqual(leftToPerson(s.share(), now).map((m) => m.seq), [6], `${name}: theirs at once`);
+    fs.appendFileSync(s.file, said("user", "now fix the parser", at(60_000)) + call("e", "Edit", { file_path: "a.ts" }) + result("e", "ok") + said("assistant", "Fixed.", at(61_000)) + turnEnd);
+    await look((now += 60_000));
+    assert.deepEqual(sent.filter((m) => m.kind === "answer"), [], name);
+    const shown = (await openSnapshot(page, s.pageKey)).entries.map((e: any) => e.text ?? e.tool);
+    assert.deepEqual(shown, ["before", "when?", "now fix the parser", "Edit", "Fixed."], name);
+    assert.doesNotMatch(JSON.stringify(sent), /[Aa]cme|interrupted/, name);
+    assert.equal(nextMessage(s.home, s.share(), "s", now + 3_600_000), null, `${name}: and no other turn's`);
+  }
+});
+
+test("a question asked again after its turn was stopped is answered as its own", async () => {
+  const s = sharing(said("user", "before") + turnEnd + said("user", asked("when?"), at(1000)) + said("assistant", "The", at(2000)) + said("user", "[Request interrupted by user]", at(3000)) + said("user", asked("when?"), at(60_000)) + said("assistant", "Friday.", at(61_000)) + turnEnd);
+  s.asks(6, "when?");
+  s.asks(8, "when?", "Batman", T + 59_000);
+  const sent: any[] = [];
+  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T + 70_000 });
+  assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => [m.replyTo, m.body]), [[8, "Friday."]]);
+});
+
 test("a turn still going isn't taken for the answer", async () => {
   const s = sharing(said("user", "before") + turnEnd + said("user", asked("why?"), at(1000)) + said("assistant", "Let me think.", at(2000)));
   s.asks(6, "why?");

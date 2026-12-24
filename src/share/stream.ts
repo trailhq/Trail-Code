@@ -264,13 +264,14 @@ const CLOCK_MS = 1000;
  * session said it, in the person's terminal and on the page alike. Never words
  * a key was taken out of: the question then waits for another turn. Where the
  * person typed into that turn, the answer ends there: the rest answers them.
- * With nothing said before, the question is theirs to answer.
+ * With nothing said before, the question is theirs to answer. So is one whose
+ * turn they stopped, and none of what it had said goes to anyone.
  */
 async function answerTalk({ share, snapshot, where, send, now }: { share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send']; now: number }): Promise<void> {
   const room = openRoom(share.folder);
-  const asks = room.asked(share.name).flatMap(({ m, answer }) => (answer ? [] : [m]));
+  const asks = room.asked(share.name).flatMap(({ m, answer }) => (answer || room.claimOf(m.seq)?.left ? [] : [m]));
   if (!asks.length) return;
-  const { entries, turnEnds, held, typedOver } = snapshot;
+  const { entries, turnEnds, held, typedOver, stopped } = snapshot;
   for (const [i, e] of entries.entries()) {
     if (e.kind !== 'user' || !e.talk) continue;
     // The turn of this question, not of one asked before in the same words.
@@ -278,11 +279,20 @@ async function answerTalk({ share, snapshot, where, send, now }: { share: Share;
       const claim = room.claimOf(m.seq);
       return m.from === e.by && claim !== null && (!e.at || Date.parse(e.at) >= claim.at - CLOCK_MS) && asShown(untagged(m.body), where) === e.text;
     });
+    if (!ask) continue;
+    const leave = () => {
+      asks.splice(asks.indexOf(ask), 1);
+      room.leave(ask.seq, now);
+    };
+    if (stopped.has(i)) {
+      leave();
+      continue;
+    }
     const ended = turnEnds.find((n) => n > i);
-    if (!ask || ended === undefined) continue;
+    if (ended === undefined) continue;
     const next = entries.findIndex((x, j) => j > i && x.kind === 'user');
     const said = entries.slice(i + 1, next === -1 ? ended : Math.min(next, ended)).flatMap((x, j) => (x.kind === 'assistant' ? [{ text: x.text!, held: held.has(i + 1 + j) }] : []));
-    if (!said.length && typedOver.has(i)) room.leave(ask.seq, now);
+    if (!said.length && typedOver.has(i)) leave();
     if (!said.length || said.some((x) => x.held)) continue;
     // One message holds so much: a longer answer is in the stream whole.
     const answer = withoutEmails(said.map((x) => x.text).join('\n\n'), share.folder);

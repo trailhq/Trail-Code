@@ -77,6 +77,8 @@ export interface Built extends Snapshot {
   theirs: Set<number>;
   /** The visitors' questions in whose turn the person typed: what Claude said from there on is left out, as it answers them. */
   typedOver: Set<number>;
+  /** The visitors' questions whose turn the person stopped (Esc). What Claude had said by then is left out. */
+  stopped: Set<number>;
 }
 
 /** Stands for the turns left out because they were about visitors, one for any number in a row. A prompt, so every reader of a page knows it. */
@@ -111,6 +113,8 @@ const REMINDER = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 /** A command the person typed (/clear) and its output, as Claude Code records them. */
 const COMMAND = /^\s*<(?:command-name|command-message|local-command-[a-z-]+)>/;
 const NOTICE = /^\s*<task-notification>/;
+/** What Claude Code writes where the person pressed Esc. No turn's end follows it. */
+const STOPPED = /^\s*\[Request interrupted by user/;
 /** The inputs that name a step on the page, and those that say what it did, which are cut like an output. */
 const NAMES_STEP = ['description', 'file_path', 'notebook_path', 'skill'];
 const KEPT_INPUT = ['command', 'old_string', 'new_string', 'content', 'pattern', 'url', 'query'];
@@ -179,6 +183,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const held = new Set<number>();
   const theirs = new Set<number>();
   const typedOver = new Set<number>();
+  const stopped = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
@@ -192,6 +197,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // `asked`: in a visitor's own turn, where their question is.
   const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false, asked: null as number | null });
   let turn = start();
+  // The visitor's question whose turn is still going, whoever typed into it
+  // since: the person may yet stop it, so nothing of it goes out before its end.
+  let open: number | null = null;
   // Whether the last turn was left out: talk right after it ("make it shorter")
   // is about the same thing, for all anyone can tell, until a turn does work.
   let leftOut = false;
@@ -215,6 +223,11 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     turn.held ||= waits.some(([from, until]) => !(when < from) && !(when >= until));
     return since !== undefined && !(when < since) && !turn.held;
   };
+  const drop = (from: number) => {
+    for (const some of [held, theirs]) for (const i of some) if (i >= from) some.delete(i);
+    entries.length = counts.length = from;
+    for (const p of [...publishes, ...publishing.values()]) if (p.entry !== null && p.entry >= from) p.entry = null;
+  };
   const turnOver = () => {
     // A visitor's own turn is for them to see, and what is about them stays so after it.
     if (turn.asked !== null) {
@@ -226,9 +239,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (turn.works) visited = false;
     if (leftOut && entries.length > turn.out) {
       const { at } = entries[turn.out]!;
-      for (const i of held) if (i >= turn.out) held.delete(i);
-      entries.length = counts.length = turn.out;
-      for (const p of [...publishes, ...publishing.values()]) if (p.entry !== null && p.entry >= turn.out) p.entry = null;
+      drop(turn.out);
       if (entries.at(-1)?.text !== ABOUT_VISITORS) {
         entries.push({ kind: 'user', text: ABOUT_VISITORS, at, ...(host && { by: host }) });
         counts.push({ ...removed });
@@ -236,11 +247,19 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
     turn = start();
   };
+  const stop = (question: number, at: string | null) => {
+    stopped.add(question);
+    drop(question + 1);
+    ended = Date.parse(at ?? '');
+    open = null;
+    turn = start();
+  };
   const add = (entry: Entry, visitor = false): number | null => {
     if (entry.kind === 'user') {
       woken = false;
       turnOver();
       visited ||= visitor;
+      open = visitor ? entries.length : null;
       if (visitor) turn.asked = entries.length;
       else turn.showed = showed(entry.at) || Date.parse(entry.at ?? '') - ended < TYPED_IN || (visited && SOMEONE.test(entry.text ?? ''));
     }
@@ -330,6 +349,11 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const said = (o: any, given: unknown, at: string | null) => {
     const words = o.type === 'user' ? unwrapPluginPrompt(String(given ?? '')) : String(given ?? '');
     const visitor = o.type === 'user' ? driveOf(words) : null;
+    if (open !== null && o.type === 'user' && !visitor && STOPPED.test(words)) {
+      stop(open, at);
+      removed.context++;
+      return;
+    }
     if (o.type === 'user' && !visitor && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
       if (COMMAND.test(words) && namesOne(words, at)) turn.about = true;
       if (words.includes(WOKEN)) woken = true;
@@ -375,6 +399,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (o?.type === 'system' && o.subtype === 'turn_duration') {
       if (at) last = Date.parse(at);
       turnOver();
+      open = null;
       turnEnds.push(entries.length);
     }
     if (o?.type === 'attachment') {
@@ -403,7 +428,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   }
 
   // A page not out yet waits for no turn's end.
-  if (since === undefined) turnOver();
+  if (since === undefined) {
+    turnOver();
+    open = null;
+  }
   const own = [given, aiTitle].map((t) => local(blank(t ?? '').text).replace(/\s+/g, ' ').trim().slice(0, 120)).find(Boolean);
   const snapshot: Snapshot = {
     version: 1,
@@ -412,7 +440,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held }, theirs: { value: theirs }, typedOver: { value: typedOver } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: open ?? turn.out }, held: { value: held }, theirs: { value: theirs }, typedOver: { value: typedOver }, stopped: { value: stopped } }) as Built;
 }
 
 /** Words as the page would show them, to match what a visitor wrote with the turn it became. */

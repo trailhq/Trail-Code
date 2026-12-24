@@ -644,6 +644,18 @@ test("a visitor's own turn always shows, and what the person says of them after 
   assert.deepEqual(s(asks("draft an answer to Bea", 6), says("Acme hasn't signed.", 6), over, theirs("and when?", 7), says("Friday.", 7), over, asks("make it shorter", 8), says("No Acme yet.", 8), over), [ABOUT_VISITORS, "and when?", "Friday.", ABOUT_VISITORS]);
 });
 
+test("a visitor's turn the person stopped keeps its question only, and none of it is settled before its end", () => {
+  const theirs = asks(talkLine({ from: "Bea", text: "when?", topic: "t", host: "Anay" }), 5);
+  const s = (...more: any[]) => buildSnapshot(lines(asks("first", 1), says("done", 1), over, theirs, ...more), { visitors: heard("Bea"), since: 0 });
+  const going = s(call("b", "Bash", { command: "ls" }), says("It ships", 5));
+  assert.deepEqual([going.settled, reads(going).length], [2, 5]);
+  const stopped = s(call("b", "Bash", { command: "ls" }), says("It ships", 5), asks("[Request interrupted by user]", 5));
+  assert.deepEqual([reads(stopped), stopped.settled, [...stopped.stopped]], [["first", "done", "when?"], 3, [2]]);
+  const after = s(says("It ships", 5), asks("[Request interrupted by user]", 5), asks("no, say Monday", 5), says("Noted.", 5), over);
+  assert.doesNotMatch(reads(after).join(), /ships|Monday|Noted|interrupted/, "nor what the person says of it right after");
+  assert.ok(reads(buildSnapshot(lines(asks("fix it"), asks("[Request interrupted by user]")), {})).length === 2, "the person's own turns read as before");
+});
+
 test("a visitor named while the turn is going, or in a command, leaves the turn off too", () => {
   const typed = { type: "attachment", timestamp: at(9), attachment: { type: "queued_command", commandMode: "prompt", prompt: "and tell Bea it's Acme" } };
   const s = buildSnapshot(lines(asks("run it", 9), call("a", "Bash", { command: "npm test" }), typed, says("Bea should hear Friday"), over), { visitors: heard("Bea") });
