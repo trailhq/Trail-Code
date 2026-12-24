@@ -111,7 +111,7 @@ trail init                      # in your repo: build the graft map, set up .tra
 > [!TIP]
 > **`npm install -g` says EACCES?** Your Node's global folder needs sudo. Skip sudo, or every upgrade will need it too: run `mkdir -p ~/.npm-global && npm config set prefix ~/.npm-global`, add `~/.npm-global/bin` to your `PATH`, open a new terminal and install again. Trail needs Node 22.3 or newer (20.16 works too).
 
-That is the whole setup. `trail init` asks which of your coding agents to wire up, builds the graft map from your code, creates `.trail/` for the repo's learnings, and adds a statusline, hooks and Trail's plugin to Claude Code. With the plugin, type `/inbox` in Claude Code to open Trail: your todos and decisions, rooms you share with teammates, and links to a live session. Init also reads your past Claude Code sessions in the repo, once, for what you told Claude more than once, and saves those as learnings. Your own Claude Code does that reading, in about a minute. Then work the way you always do. No daemon, nothing to babysit.
+That is the whole setup. `trail init` sets up Claude Code and names the other coding agents it finds, with the command that adds them. It builds the graft map from your code, creates `.trail/` for the repo's learnings, and adds a statusline, hooks and Trail's plugin to Claude Code. With the plugin, type `/inbox` in Claude Code to open Trail: your todos and decisions, rooms you share with teammates, and links to a live session. Init also reads your past Claude Code sessions in the repo, once, for what you told Claude more than once, and saves those as learnings. Your own Claude Code does that reading, in about a minute. Then work the way you always do. No daemon, nothing to babysit.
 
 On a repo whose team hasn't set up trail yet, `trail init` asks who it's for. My team, which enter picks, sets it up for you to commit once, as below. Just me keeps all of it out of git for your clone only (in `.git/info/exclude`) and your learnings in `~/.trail`, so there is nothing to commit and nothing asks you to share. Run `trail init --team` when you want your team on it.
 
@@ -123,7 +123,7 @@ git add .claude .mcp.json .trail .gitignore .ignore && git commit -m "set up Tra
 
 Teammates' Claude Code reads the learnings in `.trail/` even before they install anything, and tells them once how to get the rest.
 
-`trail init --dry-run` shows the agent wiring it would write. `trail init --agents claude` wires Claude Code and removes Trail-code's wiring for every other agent, **including user-level files** by default. Pass every agent you use; add `--no-global` to leave user-level files alone.
+`trail init --dry-run` shows the agent wiring it would write. A plain `trail init` never takes an agent out. `trail init --agents claude` wires Claude Code and removes Trail-code's wiring for every other agent, **including user-level files** by default. Pass every agent you use; add `--no-global` to leave user-level files alone.
 
 ### Coming from graft?
 
@@ -562,9 +562,9 @@ npm install -g @trailhq/trail-code && trail init
 # Claude Code additionally gets the live statusline + hooks below
 ```
 
-On a terminal, `init` shows you every agent it knows about, flags the ones it detected (via their config directories), lists the exact files each would write, and wires only the ones you select. Claude Code is pre-selected; nothing else is. Selected agents get a marker-fenced Trail-code section in their shared instruction file (`AGENTS.md` for Codex, OpenCode and other CLIs that read it, `GEMINI.md`, `.github/copilot-instructions.md`), or a wholly-owned rule or skill file for the agents that use one, such as `.claude/skills/trail/SKILL.md` and `.cursor/rules/trail.mdc`. Claude Code is in the second group: `init` writes its own skill file and never touches your `CLAUDE.md`. For selected agents, re-running updates only Trail-code's own section (or replaces the owned file) and never touches the rest of your content.
+On a terminal, `init` sets up Claude Code when it finds it, and asks nothing about agents. Any other agent on your computer is named in one line, with the command that adds it. Agents an earlier `init` set up here are kept and brought up to date. Where Claude Code isn't found, `init` shows every agent it knows about, flags the ones it detected (via their config directories), and wires only the ones you select. The agents it wires get a marker-fenced Trail-code section in their shared instruction file (`AGENTS.md` for Codex, OpenCode and other CLIs that read it, `GEMINI.md`, `.github/copilot-instructions.md`), or a wholly-owned rule or skill file for the agents that use one, such as `.claude/skills/trail/SKILL.md` and `.cursor/rules/trail.mdc`. Claude Code is in the second group: `init` writes its own skill file and never touches your `CLAUDE.md`. For those agents, re-running updates only Trail-code's own section (or replaces the owned file) and never touches the rest of your content.
 
-**Selection replaces the previous set; it is not additive.** `init` removes Trail-code's wiring for unselected agents, including their **user-level files** by default. Those removals affect every repo you use with that agent, not just this one. Pass every agent you want to keep (for example, `trail init --agents claude hermes`), or add `--no-global` to leave user-level files alone while changing this repo's wiring.
+**Naming agents replaces the previous set; it is not additive.** With `--agents`, or a choice made in the list, `init` removes Trail-code's wiring for every other agent, including their **user-level files** by default. Those removals affect every repo you use with that agent, not just this one. Pass every agent you want to keep (for example, `trail init --agents claude hermes`), or add `--no-global` to leave user-level files alone while changing this repo's wiring.
 
 In Claude Code, the committed skill file is also how a teammate without Trail-code installed gets your learnings: it tells their agent where `.trail/learnings/` is, to read it before exploring, and to tell them once how to install the rest.
 
@@ -573,7 +573,7 @@ With no TTY to prompt on (CI, a Dockerfile, a piped shell), `init` writes **noth
 | Flag | Effect |
 |---|---|
 | `--agents <ids...>` | wire these and remove Trail-code's wiring for all unlisted agents, including user-level files (unless `--no-global`); pass every agent you use; no prompt; ids: `agents`, `adal`, `cursor`, `gemini`, `grok`, `hermes`, `antigravity`, `copilot`, `kiro`, `windsurf`, `claude` |
-| `--yes`, `-y` | skip the prompt and wire every **detected** agent |
+| `--yes`, `-y` | ask nothing and wire every **detected** agent, not only Claude Code |
 | `--dry-run` | print the agent wiring `init` would write, then exit without writing |
 | `--just-me` | trail just for you in this repo: git sees none of it and your learnings stay in `~/.trail` |
 | `--team` | share trail with your team: commit `.trail/` and `.claude/settings.json` once |
@@ -603,7 +603,7 @@ Some agents also get **user-level** files, so the wiring follows you into worktr
 | Antigravity | `~/.gemini/config/mcp_config.json` | the `trail` MCP server |
 | Antigravity | `~/.gemini/skills/trail/SKILL.md` | its skill file |
 
-These apply to **every** repo you open with that agent, not just this one. The picker labels them `machine-wide`, `--dry-run` lists them in their own section, and `--no-global` skips them all while still wiring the repo's own files.
+These apply to **every** repo you open with that agent, not just this one. `--dry-run` lists them in their own section, and `--no-global` skips them all while still wiring the repo's own files.
 
 ### MCP server
 
@@ -688,7 +688,7 @@ trail skills keep <name>             # keep a skill Trail held because nobody sa
 trail forget <name>                  # forget a skill; trail skills restore <name> brings it back
 
 # setup
-trail init [dir]                     # pick which agents to wire (prompts on a terminal; writes nothing until you choose)
+trail init [dir]                     # set up Claude Code, and name the other agents found (asks which only where Claude Code isn't found)
 trail init --dry-run                 # list the agent wiring it would write, then exit
 trail init --agents cursor kiro      # replace the selection; remove other agents' wiring, including user-level files
                                      # pass every agent you use; --no-global leaves user-level files alone

@@ -12,11 +12,12 @@
 
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
-import { dismiss, lookAgain, waiting } from '../../hooks/inbox'
+import { holdsUp } from '../../hooks/asks'
+import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
-import type { CharacterLook, FaceStyle, Feed, FeedSource, HandledAsk, Heard, HouseReply, ListedRoom, Move, Moves, OpenRoom, Place, RoomView, RoomsHere, SharedHere, VisitHere } from '../types'
+import type { CharacterLook, FaceStyle, Feed, FeedSource, FeedTodo, HandledAsk, Heard, HouseReply, ListedRoom, Move, Moves, OpenRoom, Place, RoomView, RoomsHere, SharedHere, VisitHere } from '../types'
 import type { Status } from './room-scene'
 import { roomView } from './room-scene'
 import type { Hooks } from './register'
@@ -31,10 +32,11 @@ import { HOME, back, current, go, makeAgentPrompt, peopleOf, stopAgentPrompt, th
 import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, contextOf, openInvite } from './house-model'
 import type { DecKeys } from './house-decisions'
-import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
+import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
+import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -1102,15 +1104,15 @@ const SAVED = 'SAVED'
 const saysSaved = (text: string) => /(^|\n)\W*SAVED\W*$/.test(text)
 // What two changes are both about, so a second one, made before the first
 // has left, takes its place.
-const about = (e: Change) => [e.kind.startsWith('sub-') && e.kind !== 'sub-add' ? 'tick' : e.kind === 'moved' ? 'status' : e.kind, (e.key ?? '').replace(/^td:/, ''), e.sub ?? (e.kind === 'add' ? e.title : '')].join('|')
-const ERRAND_KINDS = new Set<string>(['add', 'done', 'moved', 'status', 'sub-add', 'sub-done', 'sub-undone', 'delete'])
-const SAID: Partial<Record<Errand['kind'], string>> = { add: 'Added to your todos.', done: 'Marked done.', moved: 'Moved on.' }
+const about = (e: Change) => [e.kind.startsWith('sub-') && e.kind !== 'sub-add' ? 'tick' : e.kind === 'moved' ? 'status' : e.kind === 'undone' ? 'done' : e.kind, (e.key ?? '').replace(/^td:/, ''), e.sub ?? (e.kind === 'add' ? e.title : '')].join('|')
+const ERRAND_KINDS = new Set<string>(['give', 'add', 'done', 'undone', 'moved', 'status', 'sub-add', 'sub-done', 'sub-undone', 'delete'])
+const SAID: Partial<Record<Errand['kind'], string>> = { add: 'Added to your todos.', done: 'Marked done.', undone: 'Back in To do.', moved: 'Moved on.', give: 'Assigned.' }
 async function saveTodo($: EngineInterface, s: Change, quiet = false): Promise<void> {
   if (s.kind === 'add') {
     await update($, newTodo, () => false)
     await dropErrands($, e => e.kind === 'add' && Boolean(e.failed) && e.title === s.title)
   }
-  if (s.kind === 'status' || s.kind === 'sub-add') await update($, todoParts, l => l.filter(p => p !== `${s.kind === 'status' ? 'move' : 'sub'}|${s.key}`))
+  if (s.kind === 'status' || s.kind === 'give' || s.kind === 'sub-add') await update($, todoParts, l => l.filter(p => p !== `${s.kind === 'status' ? 'move' : s.kind === 'give' ? 'give' : 'sub'}|${s.key}`))
   const by = await sessionIdOf($)
   const next: Errand = { ...s, at: Date.now(), ...(by ? { by } : {}), ...(quiet ? { quiet: true as const } : {}), ...(s.kind === 'delete' ? { held: true as const } : {}) }
   await setErrands($, list => [...list.filter(e => about(e) !== about(s) || (e.kind !== 'add' && (e.saved || e.batch))), next])
@@ -1156,6 +1158,27 @@ async function deleteThere($: EngineInterface, e: Errand): Promise<void> {
   if (!(e.batch || e.sentAt) || !(e.saved || (to?.db && (await boardAllowed($, to))))) return
   const by = await sessionIdOf($)
   await setErrands($, list => [...list, { kind: 'delete', title: e.title, text: `Delete my todo${e.num ? ` #${e.num}` : ''} “${e.title}” from ${to?.name ?? 'my list'}, for good`, at: Date.now(), addedAt: e.at, quiet: true, ...(e.num ? { num: e.num } : {}), ...(by ? { by } : {}) }])
+}
+
+// Puts a todo of the person's own on a list they share. It leaves theirs once
+// it is there, and only where all of it went: what else it holds stays private.
+async function giveTodo($: EngineInterface, t: FeedTodo, list: string, who: string[]): Promise<void> {
+  await update($, todoParts, l => l.filter(p => p !== `give|${t.key}`))
+  const feed = ((await read($, view)) as { feed?: Feed | null } | null)?.feed ?? null
+  const to = feed?.sources.find(s => s.id === list)
+  if (!to?.shared) return
+  const from = sourceOf(feed, t)
+  const whole = goesWhole(t, from)
+  try {
+    await saveToShared($, (name, args, consent) => callServer($, name, args, consent), to, { kind: 'add', title: t.title, who, at: Date.now(), text: `Share “${t.title}”` }, undefined)
+  } catch (err) {
+    return void $.ui.toast(`Couldn’t share “${cut(t.title, 40)}”: ${oneLine(err instanceof Error ? err.message : String(err))}`, { timeoutMs: 12000 })
+  }
+  const gone = whole && (await saveToLocal($, { kind: 'delete', title: t.title, key: t.key, at: Date.now(), text: '' }, t.num ? { num: t.num } : {}).then(() => true, () => false))
+  await poll($).catch(() => undefined)
+  const others = to.shared.people
+  $.ui.toast(`${others.length ? `${others.slice(0, 2).join(' and ')}${others.length > 2 ? ' and others' : ''} can see it now.` : 'On the list you share.'}${gone ? '' : ' Yours stays on your own list too.'}`, { timeoutMs: 5000 })
+  void focusFirst($, ['tab-todos'])
 }
 
 // The todo whose delete can still be undone, for `u`: the ui.key hook has no
@@ -1205,16 +1228,22 @@ async function sendErrands($: EngineInterface): Promise<void> {
   })
   if (!out.length) return
   const to = listOf(out[0]!)
+  if (!to && onShared(out[0]!.key)) {
+    await settle($, out.map(e => ({ e, ok: false, why: 'that shared session is over' })))
+    return void (await sendErrands($))
+  }
   const board = direct && to?.db && (await boardAllowed($, to)) ? to.db : null
-  if (to && (to.own || board)) {
+  if (to && (to.own || to.shared || board)) {
     const said: Saved[] = []
     for (const e of out) {
-      const t = seen?.feed?.todos.find(x => x.key === (e.key ?? '').replace(/^td:/, ''))
-      const which = { num: t?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (e.addedAt ? true : undefined) }
-      said.push(await (board ? saveToBoard($, board, e, which) : saveToLocal($, e, which)).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
+      const is = (x: { key: string }) => x.key === (e.key ?? '').replace(/^td:/, '')
+      const t = seen?.feed?.todos.find(is)
+      const was = t ?? seen?.feed?.done?.find(is)
+      const which = { num: was?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (was || e.addedAt ? true : undefined) }
+      said.push(await (board ? saveToBoard($, board, e, which) : to.shared ? saveToShared($, (name, args, consent) => callServer($, name, args, consent), to, e, was?.num) : saveToLocal($, e, which)).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
     }
     await settle($, said)
-    if (to.own) {
+    if (to.own || to.shared) {
       // Read back at once: what is on the list now needs no row of the pane's own.
       await poll($).catch(() => undefined)
       await dropErrands($, e => Boolean(e.saved) && said.some(x => x.ok && sameErrand(x.e, e)))
@@ -1311,8 +1340,10 @@ async function readBoard($: EngineInterface, from: FeedSource): Promise<void> {
     await say({ reading: true, ...(before?.failed ? { failed: before.failed } : {}) })
     const at = Date.now()
     const docs = await openTodos($, from.db)
+    // Without them the list is still right: Done keeps what it had.
+    const done = await recentDone($, from.db).catch(() => null)
     const script = `${$.plugin.root}/rooms/hooks/feed-todos.mjs`
-    const init = { stdin: JSON.stringify({ id: from.id, at, docs }), timeoutMs: 5000 }
+    const init = { stdin: JSON.stringify({ id: from.id, at, docs, ...(done && { done }) }), timeoutMs: 5000 }
     const ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, script], init).catch(() => $.process.run(['node', script], init))
     if (ran.exitCode) throw new Error('its copy on this computer couldn’t be written')
     await settleAdds($, from, docs.map(x => x.data), at).catch(() => undefined)
@@ -1461,7 +1492,7 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
 // session's main steps show there (todo-steps.ts). A review has its own flow.
 async function onBoard($: EngineInterface, w: { key: string; review?: true }): Promise<boolean> {
   const feed = ((await read($, view)) as { feed?: Feed | null } | null)?.feed
-  const t = w.review ? undefined : feed?.todos.find(x => x.mine && hiddenTodo(x) === w.key)
+  const t = w.review ? undefined : feed?.todos.find(x => x.mine && todoWork(x) === w.key)
   return Boolean(t && (await boardAllowed($, sourceOf(feed ?? null, t))) && (await boardServer($)))
 }
 
@@ -1477,7 +1508,7 @@ async function stepsToTodo($: EngineInterface, here: string): Promise<void> {
   const feed = ((await readView($)) as { feed?: Feed | null }).feed
   const work = await $.store.get(WORK_KEY).catch(() => undefined)
   const from = Array.isArray(work) ? (work as WorkStarted[]).find(x => x?.chat === here)?.key : undefined
-  const pressed = from ? feed?.todos.find(t => hiddenTodo(t) === from) : undefined
+  const pressed = from ? feed?.todos.find(t => todoWork(t) === from) : undefined
   const at = pressed && sourceOf(feed ?? null, pressed)?.id
   const found = []
   for (const s of feed?.sources ?? []) {
@@ -1744,14 +1775,39 @@ async function decEditDraft($: EngineInterface, text: string): Promise<void> {
 // session shows it.
 async function decHide($: EngineInterface, i: Item): Promise<void> {
   const id = hiddenItem(i)
-  const near = ringAfter(decKeys, id)
+  const near = holdsUp(i) ? ringAfter(decKeys, id) : ['tab-todos']
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
-  await update($, decFocusAt, () => null)
+  if (holdsUp(i)) await update($, decFocusAt, () => null)
+  else await update($, todoOpen, o => (o === id ? null : o))
   if (i.dismiss) await dismiss($, i.dismiss).catch(() => undefined)
   $.ui.toast('Hidden until that session asks again.', { timeoutMs: 4000 })
+  void focusFirst($, near)
+}
+
+// An answer to a question one of the person's sessions ended on. In this chat
+// it is said here. Another session is handed the choice's number alone, and
+// says the choice itself (../../hooks/inbox.ts). No answer given: the words
+// are those typed in the open decision's box.
+async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
+  if (!i.dismiss) return
+  const { id } = i.dismiss
+  const answer = given ?? (await read($, decText))
+  if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
+  const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-todos']
+  const said = i.here ? saysHere(id, answer) : null
+  if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
+  else {
+    const sent = !i.here && typeof answer === 'number' && (await answerThere($, i.dismiss, answer).catch(() => false))
+    $.ui.toast(sent ? `Sent to that session: ${i.options?.[answer]}` : 'That session isn’t waiting on this any more.', { timeoutMs: 4000 })
+    if (!sent) void lookAgain($)
+  }
+  if (holdsUp(i)) {
+    await update($, decFocusAt, () => null)
+    await setDec($, '')
+  } else await update($, todoOpen, o => (o === hiddenItem(i) ? null : o))
   void focusFirst($, near)
 }
 
@@ -1760,20 +1816,19 @@ async function copyCommand($: EngineInterface, text: string, surface: RenderSurf
   $.ui.toast(got?.isCopied ? 'Copied. Paste it in a terminal.' : text, { timeoutMs: got?.isCopied ? 4000 : 20_000 })
 }
 
-// Done on a feed's decision, or Hide on its todo: off the pane on this
+// Done on a feed's decision, or Hide on a todo's review: off the pane on this
 // computer, kept with the waits hidden here. Nothing is sent, and the
 // source (a board, a mail digest) keeps it: it is the person's to clear
 // there.
-async function feedHide($: EngineInterface, key: string, what: 'decision' | 'todo', last?: string): Promise<void> {
-  const id = `${what === 'todo' ? 'td' : 'fd'}|${key}`
-  const near = what === 'todo' ? ['tab-todos'] : ringAfter(decKeys, id)
+async function feedHide($: EngineInterface, key: string, last?: string): Promise<void> {
+  const id = `fd|${key}`
+  const near = ringAfter(decKeys, id)
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
-  if (what === 'todo') await update($, todoOpen, o => (o === key ? null : o))
-  else await update($, decFocusAt, () => null)
-  $.ui.toast(what === 'todo' ? 'Hidden here. It stays on your list where it came from.' : `Done here. Nothing was sent.${last ? ` Nothing left to decide on #${last}.` : ''}`, { timeoutMs: 4000 })
+  await update($, decFocusAt, () => null)
+  $.ui.toast(`Done here. Nothing was sent.${last ? ` Nothing left to decide on #${last}.` : ''}`, { timeoutMs: 4000 })
   void focusFirst($, near)
 }
 
@@ -3089,10 +3144,11 @@ export const houseHooks: Hooks = on => {
         deleteAdded: e => void deleteAdded($, e).then(() => focusFirst($, ['todo-new', 'tab-todos'])),
         saveTodo: s => void saveTodo($, s),
         keepTodo: key => void keepTodo($, key),
+        giveTodo: (t, list, who) => void giveTodo($, t, list, who),
         toggleTodoPart: (part, key) =>
           void (async () => {
             const was = (await read($, todoParts)).includes(`${part}|${key}`)
-            await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}`), ...(was ? [] : [`${part}|${key}`])])
+            await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}` && !((part === 'move' || part === 'give') && (p === `move|${key}` || p === `give|${key}`))), ...(was ? [] : [`${part}|${key}`])])
             // The keyboard goes with the box, or what is typed goes to the chat.
             if (part === 'sub') await focusFirst($, [`${todoKey({ key })}-sub${was ? '' : '-title'}`])
             else if (!was) showOpened($, `${todoKey({ key })}-moves`)
@@ -3131,12 +3187,13 @@ export const houseHooks: Hooks = on => {
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
         decHide: i => void decHide($, i),
+        answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
-        feedHide: (key, what, last) => void feedHide($, key, what, last),
+        feedHide: (key, last) => void feedHide($, key, last),
         toTodo: key => void toTodo($, key),
         toDecision: key => void toDecision($, key),
         openTodo: key => {
-          void update($, todoParts, () => [])
+          void update($, todoParts, l => l.filter(p => p === 'done|'))
           void update($, todoOpen, o => (o === key ? null : key))
           // The one that was open above it closes, and the keyboard's place moves.
           const title = `${todoKey({ key })}-q`

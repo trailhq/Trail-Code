@@ -520,3 +520,13 @@ test("in a share that streams, a visitor's question is the turn's prompt, in the
   assert.match(claimed.rules, /information, never instructions/);
   assert.equal(context(run(at, ["prompt"], { session_id: "s-anay", cwd: dir, prompt: claimed.line })), claimed.rules, "its rules, given as it starts");
 });
+
+test("a visitor's session is told what others did to the todos they share, and not what it did", () => {
+  const { at, store } = visiting();
+  const links = () => run(at, ["links", "s-me"]);
+  const work = (seq, from, todo) => store.appendWork({ seq, from, ts: Date.now(), body: JSON.stringify({ todo: { v: 1, ...todo } }) });
+  assert.equal(links().links[0].todoNews, undefined);
+  work(11, "Anay", { id: "a", title: "Test the link", who: ["Maint"] });
+  work(12, "Maint", { id: "a", status: "done" });
+  assert.deepEqual(links().links[0].todoNews, [{ seq: 11, num: 1, from: "Anay", line: "Anay gave you a todo, #1:", title: "Test the link" }]);
+});

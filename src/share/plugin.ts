@@ -11,8 +11,8 @@
  * The rules a plugin has to keep are here where it calls:
  *  - noteShareCall and reply only from something the person did, and a reply
  *    only in the exact words they said yes to.
- *  - Nothing a visitor writes starts a turn. One that a prompt carrying a
- *    visitor's line starts all the same is theirs (turnOf), and no tool runs
+ *  - A visitor's message is submitted as claimNext gives it, only while the
+ *    session is idle. The turn it starts is theirs (turnOf), and no tool runs
  *    in it.
  */
 import { catchFiles, takeNotices } from './artifact-keep.js';
@@ -21,7 +21,10 @@ import { changeSharePeople, members, shareChoices, sharePeople, type Choices } f
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
 import { queueReply, waitingMessages } from './replies.js';
+import { openRoom } from './room.js';
+import { changeTodos, todoNews, todosOf, type ShareTodos, type TodoAsk } from './todos.js';
 import { endShare } from './share-session.js';
+import { claimNext, giveBack, leftToPerson, nextMessage, type Claimed } from './visitors.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, type Turn } from './turns.js';
 
 export { driveOf } from './visitor-turn.js';
@@ -35,8 +38,14 @@ export interface LinkedShare {
   host: string;
   link: string;
   expiresAt: number;
-  /** Messages with no reply yet; what one says, unless it is for someone else there. */
+  /** Whether a visitor's message is due a turn here (claimNext). */
+  next: boolean;
+  /** Messages with no answer that no turn will give one: what each says, unless it is for someone else there. */
   waiting: { seq: number; from: string; text?: string; owner?: true }[];
+  /** An older Trail still sends for this share: visitors get no answers until the session is restarted. */
+  outdated?: true;
+  /** What visitors did to the shared todos: a line of Trail's, and the todo's own words. */
+  todoNews: { seq: number; num: number; from: string; line: string; title: string }[];
 }
 export interface Look {
   shares: LinkedShare[];
@@ -94,12 +103,17 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     look({ session, pid }: { session: string; pid: number | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated() && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
       };
     },
+
+    /** Takes the next message for a turn of this session, whose prompt it is. Null when there is none, or another process took it. */
+    claimNext: ({ session, room }: { session: string; room: string }): Claimed | null => claimNext(home, session, room),
+    /** That turn couldn't be started. */
+    giveBack: ({ session, room, seq }: { session: string; room: string; seq: number }): void => giveBack(home, session, room, seq),
 
     /** What visitors wrote to this session's shares that has no reply yet. */
     messages: ({ session }: { session: string }): WaitingMessage[] =>
@@ -108,6 +122,14 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     reply({ session, room, seq, text }: { session: string; room: string; seq: number; text: string }): string | null {
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
       return share ? queueReply(share, seq, text) : 'the share is over';
+    },
+
+    /** The todos this session's shares keep with their visitors. */
+    todos: ({ session }: { session: string }): ShareTodos[] => of(roomsOf(home, session)).map(todosOf),
+    /** One change to a share's todos, asked by the person or pressed in their pane, from any session of theirs. Why it can't be made, or null. */
+    changeTodos({ room, ask }: { room: string; ask: TodoAsk }): string | null {
+      const share = shareOf(home, room);
+      return share && Date.now() < share.expiresAt ? changeTodos(share, ask) : 'the share is over';
     },
 
     /** At every prompt: the visitor's turn it starts, whose `rules` are to be told to the agent, or null when it is the person's own. */

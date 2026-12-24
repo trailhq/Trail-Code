@@ -3,6 +3,7 @@
  * rules are tested where there is no `claude`: the hooks module as it ships,
  * its calls answered by the real share engine on a folder of its own.
  */
+import { bodyOf } from "../plugin/rooms/server/src/shared-todos.mjs";
 import { buildSync } from "esbuild";
 import fs from "node:fs";
 import os from "node:os";
@@ -25,9 +26,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { dismiss, lookAgain, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, dismiss, lookAgain, waiting } = await import(pathToFileURL(built).href);
+const { register, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
@@ -138,8 +139,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       if (more.turnId === undefined) await raise("turn.start", { text: origin.kind === "plugin" ? wrap(text, origin.name) : text, turnId: "t" });
       return (got.context ?? []).join("\n");
     },
-    /** A turn carrying a visitor's words, as Trail before 0.33 started one. */
-    visitorTurn: (text = "which fix?", from = "Bea") => api.prompt(talkLine({ from, text, host: "Anay", topic: "the crash" }), { kind: "plugin", name: "trail" }),
+    /** The turn of what was submitted last, or one carrying a visitor's words. */
+    visitorTurn: (text = "which fix?", from = "Bea") => api.prompt(cc.submitted.shift() ?? talkLine({ from, text, host: "Anay", topic: "the crash" }), { kind: "plugin", name: "trail" }),
     end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
     /** What waits on the person, as the pane is given it (plugin/rooms/hooks/house.tsx draws it), read again now. */
     async inbox(): Promise<Item[]> {
@@ -148,6 +149,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
+    /** Presses choice `n` of another session's question, as its pane does. */
+    answerThere: (i: Item, n: number): Promise<boolean> => answerThere($, i.dismiss, n),
+    /** Answers this session's own question; `went`: whether the chat took it. */
+    async answerHere(i: Item, answer: number | string, went = true): Promise<string | null> {
+      const said = saysHere(i.dismiss!.id, answer);
+      if (said) await answerHere($, i.dismiss!.id, async () => went);
+      return said;
+    },
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };
@@ -165,7 +174,13 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       linkSession(home, { session, room: ROOM, pid: PID });
       const room = openRoom(folder);
       let seq = 0;
-      return { says: (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message), record: () => shareOf(home, ROOM)! };
+      const says = (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message);
+      /** One whose turns all came to nothing, which is the person's to answer. */
+      const leaves = (body: string, from?: string, over?: Partial<Message>) => {
+        says(body, from, over);
+        for (let i = 0; i < 3; i++) room.release(seq), room.claim(seq, now - 3_600_000);
+      };
+      return { says, leaves, todo: (change: any, from = "Bea") => room.appendTodo({ seq: ++seq, from, ts: Date.now(), body: bodyOf(change) }), record: () => shareOf(home, ROOM)! };
     },
   });
   return api;

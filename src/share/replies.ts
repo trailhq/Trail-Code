@@ -1,6 +1,6 @@
 /**
- * What visitors wrote that waits for the person who shared, and the person's
- * replies on their way out, in the share's own folder:
+ * What visitors wrote that has no answer yet, and the replies of the person who
+ * shared on their way out, in the share's own folder:
  *
  *   replies.json  [{ seq, to, body }], each until the relay has it
  *

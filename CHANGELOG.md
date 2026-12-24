@@ -11,6 +11,12 @@
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
   lists it. Already on Trail? `trail upgrade` adds it from this version on;
   until then, run `trail init` once.
+- **`trail init` no longer asks which agents your team uses.** Where Claude
+  Code is on your computer it sets that up, and one line names the other
+  agents it found with the command that adds them. It still says what usage
+  stats Trail collects and how to turn them off. Running it again takes no
+  agent out. `--dry-run` lists what plain `init` would write; add `--yes` for
+  every agent found. Where Claude Code isn't found, `init` still asks.
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
@@ -19,14 +25,44 @@
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
   folder, and every session there shows it. It needs no account, network or
   model. Anyone with a list from another tool keeps that one.
-- **A shared session is carried on in the visitor's own Claude Code, not in
-  yours.** Visitors' messages used to start turns in your session, on your
-  plan. Now the page is for reading, and has a message to paste into Claude:
-  it adds Trail, reads what you did, and goes on from there on their account
-  (for links anyone can open). A message they send you shows in your chat:
-  tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
-  once you approve its exact words. Visitors can't make changes in your
-  session any more.
+- **Todos has Follow up, for sessions that finished on a question.** When
+  Claude ends its turn by asking you something, nothing is stopped, so it is
+  first in Todos and no longer in Decisions. It opens back to that session,
+  or gives you the command that resumes one you closed. Decisions, and the
+  line above the prompt that says another session waits, keep to what is
+  stopped until you answer: a permission, a question with choices, a plan, or
+  a session that says it can't go on without you, answered there too.
+- **A question in Follow up is answered from its row.** Each of its choices is
+  a button. A press sends that choice as your answer, in this chat or in the
+  other session it came from, and the row goes. A question with no choices has
+  a box to answer it, when it is from this chat. The row says when it is from
+  the chat beside the pane. For another session it has Open the session in the
+  desktop app, and in a terminal it says which session and folder that is.
+- **What you marked done stays in Todos.** A Done line at the bottom has the
+  count. It opens to the last 20, the newest first, each with Put back. It has
+  the todos of Trail's own list, and those of a connected board that are yours.
+- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
+  are there, and a todo hidden before shows again. Questions and decisions
+  keep it.
+- **An opened todo's buttons have pictures in the desktop app.** Open the
+  session and Work on it keep their words. Move to, Mark done and Delete are
+  a picture each, with the name under the pointer.
+- **A shared session can be carried on in the visitor's own Claude Code.** Its
+  page has a message to paste into Claude: it adds Trail, reads what you did,
+  and goes on from there on their account (for links anyone can open).
+- **A shared session answers its visitors in words only.** What one writes, on
+  the page or from their Claude, starts a turn in your session once it is
+  idle, on your plan, and the answer goes back to them: 30 an hour at most.
+  No tool runs in that turn, and nobody can be let in to make changes any
+  more. What it couldn't answer shows in your chat: tell Claude what to say
+  ("tell Bea it ships Friday"), and it goes out once you approve its words.
+  A session that was open while Trail updated says so and answers nobody
+  until you restart it.
+- **A shared session has todos you both see.** Everyone in it has one list,
+  in Todos beside their own, which stays theirs. Assign one to someone there
+  or take it back, move it on, mark it done, or put one of yours on it; or
+  tell Claude ("ask Bea to test the link"). What others change shows in your
+  chat. Nothing on your own list is shared until you share it.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

@@ -230,6 +230,11 @@ test("a visitor, a subagent or an untyped turn can't choose or change who opens 
   refused(await cc.call(SHARE, { ...TALK, audience: "link" }), /not run/);
   await cc.end();
   await cc.prompt("a task finished", { kind: "task-notification" });
+  refused(await cc.call(PEOPLE, { add: ["李雷"] }), /until they type again/);
+  await cc.end();
+  await cc.prompt("thanks");
+  await cc.end();
+  await cc.prompt("a task finished", { kind: "task-notification" });
   refused(await cc.call(PEOPLE, { add: ["李雷"] }), /only the user's to say/);
   await cc.end();
   await cc.prompt("add lei");
@@ -242,7 +247,7 @@ test("the tool for it is there only with a share it is for", async () => {
   cc.share();
   await cc.start();
   await cc.tick();
-  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_messages"]);
+  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_messages", "shared_todos"]);
 });
 
 test("a member's own name can't hide or stand in for the email beside it", () => {

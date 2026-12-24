@@ -52,8 +52,11 @@ export interface Share {
   expiresAt: number;
   pageKey: string;
   stream: Stream;
-  /** The messages whose visitors were told the session is closed. */
+  /** When each turn of the last hour was started for a visitor. */
+  answered?: number[];
+  /** The questions whose visitors were told the session is closed, and when they were last told of the limit. */
   told?: number[];
+  limitToldAt?: number;
   /** Who can open it. Absent when it was made with no Trail account. */
   audience?: Audience;
   /** Its registration with Trail: its id there, the Trail, and the workspace's id and name. */

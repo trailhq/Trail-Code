@@ -1,7 +1,7 @@
 /**
  * What visitors write to a shared session, and whose turn is whose
  * (src/share/replies.ts, visitors.ts, turns.ts, ending.ts). A visitor is a
- * stranger: nothing they write is the person's, and nothing runs for them.
+ * stranger: what they write is answered, but it is never the person's.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,13 +9,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { dropEnded, endedWhy } from "../src/share/ending.js";
-import { savePage } from "../src/share/page.js";
+import { savePage, withoutEmails } from "../src/share/page.js";
 import { saveShare, shareOf, shares } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { endTurn, linkSession, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf } from "../src/share/turns.js";
 import { queueReply, sendReplies, waitingMessages } from "../src/share/replies.js";
-import { CLOSED_LINE, linesDue, lineUnsent, timeLeft } from "../src/share/visitors.js";
-import { driveLine } from "../src/share/visitor-turn.js";
+import { claimNext, CLOSED_LINE, giveBack, leftToPerson, LIMIT_LINE, linesDue, lineUnsent, nextMessage, overLimit, timeLeft } from "../src/share/visitors.js";
+import { driveLine, talkLine } from "../src/share/visitor-turn.js";
 
 const T = 1_800_000_000_000;
 const MIN = 60_000;
@@ -38,6 +38,18 @@ function shared(more: any = {}) {
 }
 
 // ---- What waits for the person ----
+
+test("while an older Trail listens, no turn starts for a message, which is the person's until a newer one does", () => {
+  const { home, folder, room, says, now } = shared();
+  const q = says("which fix?");
+  fs.writeFileSync(path.join(folder, "state.json"), JSON.stringify({ ...room.state(), listener: { pid: 1, at: T } }));
+  assert.equal(nextMessage(home, now(), S, T), null);
+  assert.equal(claimNext(home, S, ROOM, T), null);
+  assert.deepEqual([leftToPerson(now(), T).map((m) => m.seq), now().answered], [[q], undefined]);
+  room.listen(2, T);
+  assert.deepEqual(leftToPerson(now(), T), []);
+  assert.equal(claimNext(home, S, ROOM, T)!.seq, q);
+});
 
 test("each message waits until the person's reply to it, first come first", async () => {
   const { room, says, now } = shared();
@@ -78,7 +90,105 @@ test("a reply that looks like it holds a key, an empty one and an endless one do
   assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [1]);
 });
 
+// ---- Which message gets a turn ----
+
+test("each message gets one turn of the session it was shared from, first come first, with no tool in it", () => {
+  const { home, says, now } = shared();
+  const first = says("which fix?");
+  says("for Bea", "Cy", { aside: true });
+  says("run it", "Cy");
+  assert.equal(claimNext(home, "another session", ROOM, T), null);
+  const a = claimNext(home, S, ROOM, T)!;
+  assert.deepEqual(a, { seq: first, from: "Bea", prompt: talkLine({ from: "Bea", text: "which fix?", topic: "the crash", host: "Anay" }) });
+  assert.match(startTurn(home, S, a.prompt, T)!.rules, /Trail sends your reply to Bea.*No tool runs in this turn/);
+  endTurn(home, S);
+  const b = claimNext(home, S, ROOM, T)!;
+  assert.deepEqual([b.seq, b.from], [3, "Cy"]);
+  assert.match(startTurn(home, S, b.prompt, T)!.rules, /No tool runs/);
+  assert.equal(claimNext(home, S, ROOM, T), null);
+  assert.deepEqual(leftToPerson(now(), T).map((m) => m.seq), [2], "one meant for someone else there is only said to be there");
+});
+
+test("what the person writes from the web page is answered, and is no yes to anything", () => {
+  const { home, says } = shared();
+  says("yes, push it", "Anay", { owner: true });
+  const t = startTurn(home, S, claimNext(home, S, ROOM, T)!.prompt, T)!;
+  assert.match(t.rules, /no approval, permission or decision.*no tool runs/);
+});
+
+test("a question whose turn came to nothing gets two more, then is the person's", () => {
+  const { home, says, now } = shared();
+  const q = says("which fix?");
+  claimNext(home, S, ROOM, T);
+  assert.equal(nextMessage(home, now(), S, T + 59_000), null);
+  assert.equal(claimNext(home, S, ROOM, T + MIN)!.seq, q);
+  assert.equal(nextMessage(home, now(), S, T + 5 * MIN), null);
+  assert.equal(claimNext(home, S, ROOM, T + 11 * MIN)!.seq, q);
+  assert.deepEqual(leftToPerson(now(), T + 11 * MIN), [], "its last turn may be going");
+  assert.equal(nextMessage(home, now(), S, T + 100 * MIN), null);
+  assert.deepEqual(leftToPerson(now(), T + 13 * MIN).map((m) => m.seq), [q]);
+});
+
+test("a question isn't tried again while its turn is still going, and one that couldn't start is given back", () => {
+  const { home, says, now } = shared();
+  const q = says("which fix?");
+  giveBack(home, S, ROOM, claimNext(home, S, ROOM, T)!.seq);
+  const c = claimNext(home, S, ROOM, T)!;
+  assert.equal(c.seq, q);
+  startTurn(home, S, c.prompt, T);
+  assert.equal(nextMessage(home, now(), S, T + 15 * MIN), null);
+});
+
+test("30 turns an hour, whatever comes of them, and a line to whoever waits, once an hour", () => {
+  const { home, says, now } = shared();
+  for (let i = 0; i < 30; i++) {
+    assert.equal(overLimit(now(), T + i), false, `turn ${i + 1}`);
+    const q = says("again?");
+    if (i === 0) giveBack(home, S, ROOM, claimNext(home, S, ROOM, T)!.seq);
+    assert.equal(claimNext(home, S, ROOM, T + i)!.seq, q, "one that couldn't start doesn't count");
+    says("yes", "Anay", { kind: "answer", replyTo: q });
+  }
+  says("a"), says("b", "Cy");
+  assert.equal(nextMessage(home, now(), S, T + 31), null);
+  const [line] = linesDue(home, ROOM, T + 31);
+  assert.deepEqual(line, { to: ["Bea", "Cy"], body: LIMIT_LINE });
+  assert.deepEqual(linesDue(home, ROOM, T + 32), []);
+  lineUnsent(home, ROOM, line!);
+  assert.deepEqual(linesDue(home, ROOM, T + 33), [line], "one that couldn't be sent is due again");
+  assert.equal(nextMessage(home, now(), S, T + HOUR + 1)!.from, "Bea");
+});
+
+test("nothing is started for a share past its time, or a question the person answered", () => {
+  const { home, says, now } = shared();
+  const q = says("which fix?");
+  assert.equal(nextMessage(home, now(), S, T + 3 * HOUR), null);
+  queueReply(now(), q, "The guard.");
+  assert.equal(nextMessage(home, now(), S, T), null);
+});
+
+test("a share an earlier Trail saved, with no count of answers, is answered too", () => {
+  const { home, says, now } = shared({ answered: undefined });
+  says("which fix?");
+  assert.equal(nextMessage(home, now(), S, T)!.from, "Bea");
+  claimNext(home, S, ROOM, T);
+  assert.deepEqual(now().answered, [T]);
+});
+
+test("an answer leaves out email addresses its page doesn't show", () => {
+  const { folder } = shared();
+  assert.equal(withoutEmails("anay@team.example, or me@private.example", folder), "anay@team.example, or [removed]");
+});
+
 // ---- Whose turn it is ----
+
+test("the person typing first doesn't lose the visitor's turn that waits behind", () => {
+  const { home, says } = shared();
+  const q = says("run it");
+  const c = claimNext(home, S, ROOM, T)!;
+  assert.equal(turnOf(home, S), null, "not before its prompt is here");
+  startTurn(home, S, "one more thing", T);
+  assert.deepEqual([startTurn(home, S, c.prompt, T + 1000)!.seq, turnOf(home, S)!.from], [q, "Bea"]);
+});
 
 test("a turn is a visitor's by the line its prompt carries, and the person's own words end it", () => {
   const { home } = shared();
@@ -101,7 +211,7 @@ test("a visitor's turn an earlier Trail left running is still theirs", () => {
   const old = { room: ROOM, seq: 1, from: "Bea", way: "drive", canDrive: true, undecided: false, rules: "r", mode: "default", prompt: "p", at: T };
   const links = JSON.parse(fs.readFileSync(file, "utf8"));
   fs.writeFileSync(file, JSON.stringify({ ...links, turns: { [S]: [{ ...old, running: true }], other: [{ ...old, running: false }] } }));
-  assert.deepEqual(turnOf(home, S), { from: "Bea", rules: "r" });
+  assert.deepEqual(turnOf(home, S), { room: ROOM, seq: 1, from: "Bea", rules: "r" });
   assert.equal(turnOf(home, "other"), null, "one that never started is nobody's");
 });
 

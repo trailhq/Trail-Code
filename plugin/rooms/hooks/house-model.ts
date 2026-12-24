@@ -8,7 +8,7 @@
 // principle 7).
 
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
-import type { CharacterLook, FaceStyle, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
+import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
 import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
@@ -129,6 +129,8 @@ export type Actions = {
   saveTodo: (s: Change) => void
   // Undo of a delete, by the todo's key.
   keepTodo: (key: string) => void
+  // Puts a todo of their own on a shared list, for these people.
+  giveTodo: (t: FeedTodo, list: string, who: string[]) => void
   // Part of an opened todo: where to move it, or the box for a new subtask.
   toggleTodoPart: (part: TodoPart, key: string) => void
   // The box for a new todo, opened or put away.
@@ -179,12 +181,16 @@ export type Actions = {
   decUndo: () => void
   // Hide what one of your own sessions waits on, until it asks again.
   decHide: (i: Item) => void
+  // Answer a question one of your own sessions ended on: with one of its
+  // choices, by its number, or with your own words, in this chat alone. With
+  // no answer, the words are what is typed in the open decision's box.
+  answerAsk: (i: Item, answer?: number | string) => void
   // A command to paste in a terminal, copied.
   copyCommand: (text: string) => void
   // Done on a feed's decision, or Hide on its todo (server/src/feed.mjs):
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
-  feedHide: (key: string, what: 'decision' | 'todo', last?: string) => void
+  feedHide: (key: string, last?: string) => void
   // From a decision to its todo, and from a teammate's ask in Todos to its
   // decision.
   toTodo: (key: string) => void
@@ -206,7 +212,8 @@ export type Actions = {
 // todo added, marked done, moved, or in review and moved on; a subtask added,
 // ticked or unticked; a todo deleted. `title` is the todo's, `sub` the subtask's and `n` its
 // place in the list, `text` what the agent that saves it is asked to do.
-export type Change = { kind: 'add' | 'done' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
+// `give`: to `who`, the person among them or not (`mine`), on a shared list.
+export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
 // `batch` is the one trip it goes to the list in, from `sentAt`; `num` the
 // number a new todo got there.
 // `by` is the session it was made in. `failed`: an add that isn't on the list,
@@ -219,7 +226,8 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 // The sessions' names in the app, and the ones it no longer lists.
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
-export type TodoPart = 'move' | 'sub'
+// What is opened on a todo; `done`, on none: the Done group.
+export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -371,7 +379,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a

@@ -29,6 +29,9 @@ const ENDED = { "this shared session expired": "expired", "this room was closed"
 
 // Whether these are the relay's words for a shared session that is over.
 export const isOverLine = (why) => Object.hasOwn(ENDED, why);
+// Why nothing went, in words the person knows: what they joined is a shared
+// session, and never was a room or a coffeehouse to them.
+export const overWords = (why) => (ENDED[why] === "closed" ? "this shared session was closed" : why);
 
 export function savePage(folder, snapshot) {
   fs.writeFileSync(path.join(folder, PAGE_FILE), JSON.stringify(snapshot), { mode: 0o600 });

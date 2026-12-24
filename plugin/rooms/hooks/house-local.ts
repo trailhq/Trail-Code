@@ -62,7 +62,9 @@ export async function saveToLocal($: EngineInterface, e: Errand, seen: { num?: s
     if (!todo && e.kind === 'delete') return undefined
     if (!todo) throw new Error('it isn’t on your list any more')
     const at = { num: todo.num, version: todo.version ?? 0 }
-    const data = e.kind === 'delete' ? null : fieldsOf(e, todo, Date.now())
+    const said = e.kind === 'delete' ? null : fieldsOf(e, todo, Date.now())
+    // When, to the second, so Done has the last one first.
+    const data = said && e.kind === 'done' ? { ...said, doneAt: madeAt(e.at) } : said
     if (!data && e.kind !== 'delete') return undefined
     if ((await ask($, data ? { op: 'update', ...at, data } : { op: 'delete', ...at })).ok) return undefined
   }

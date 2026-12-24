@@ -1,6 +1,6 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept } from './asks'
 import { callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
@@ -10,7 +10,11 @@ import { callInput } from './visitor'
 //
 // Each session writes what it asks the person in a file of its own,
 // ~/.trail/inbox/<session>.json, and takes it out once they have answered.
-// Any session reads them all. Nothing is answered from here: it opens the
+// Any session reads them all. A question a turn ended on can be answered from
+// another session's pane by one of its own choices: that session writes the
+// choice's number in this file, and the one that asked sends itself the words
+// it knows by that number. No words are taken from the file, so whatever else
+// can write there has no say in a session. Anything else is answered in the
 // session that asks. Nothing leaves the computer.
 
 const TICK_MS = 3_000
@@ -76,6 +80,9 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   // Put away from another session's pane: gone from the file, so gone here.
   if (s.wrote) s.asked = s.asked.filter(a => !s.written.has(a.id) || there?.asked.some(x => x.id === a.id))
   s.asked = s.asked.filter(a => now - a.at < KEPT_MS)
+  // One from before this session was resumed is let go: the person is here now.
+  const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer) : null
+  if (pressed) void answerHere($, pressed.ask.id, async () => (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined)
   const blocked = await waitsNow($, now)
   if (!blocked && !s.asked.length) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
@@ -86,7 +93,7 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   const chat = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
   const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
   const text = JSON.stringify(kept)
-  if (text === s.wrote && now - s.wroteAt < BEAT_MS) return
+  if (text === s.wrote && now - s.wroteAt < BEAT_MS && !there?.answer) return
   await $.fs.write(file, JSON.stringify({ ...kept, seenAt: now }))
   Object.assign(s, { wrote: text, wroteAt: now, written: new Set(s.asked.map(a => a.id)) })
 }
@@ -101,6 +108,38 @@ async function waitsNow($: EngineInterface, now: number): Promise<Ask | undefine
   return !state || state.status === 'waiting' ? first : undefined
 }
 
+// Off this session's list at once; the files say the same from the next look.
+function offList($: EngineInterface, { session, id }: { session: string; id: string }): void {
+  s.items = s.items.filter(i => i.dismiss?.session !== session || i.dismiss.id !== id)
+  $.ui.invalidate('ui.render')
+}
+
+/** Hands choice `n` of another session's question to that session. False where it is closed or asks it no more. */
+export async function answerThere($: EngineInterface, { session, id }: { session: string; id: string }, n: number): Promise<boolean> {
+  const file = fileOf(await folder($), session)
+  const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
+  if (!kept || Date.now() - kept.seenAt >= OPEN_MS || !kept.asked.some(a => a.id === id)) return false
+  await $.fs.write(file, JSON.stringify({ ...kept, answer: { id, n } }))
+  offList($, { session, id })
+  return true
+}
+
+/** Answers a question of this session's own by what `send` puts in its chat: off the list at once, and back on it if that didn't go. */
+export async function answerHere($: EngineInterface, id: string, send: () => Promise<boolean>): Promise<void> {
+  const session = s.session
+  const ask = s.asked.find(a => a.id === id)
+  s.asked = s.asked.filter(a => a.id !== id)
+  offList($, { session, id })
+  if (!(await send()) && ask && s.session === session) s.asked = [...s.asked, ask].sort((a, b) => a.at - b.at)
+}
+
+/** The words that answer this session's own question: a choice by its number, as this session knows it, or what the person typed. */
+export function saysHere(id: string, answer: number | string): string | null {
+  if (typeof answer === 'number') return answerTo(s.asked, { id, n: answer })?.text ?? null
+  const ask = s.asked.find(a => a.id === id)
+  return ask && answer.trim() ? answering(ask, answer.trim()) : null
+}
+
 // Any session's pane may put a question away; the session that asked reads it.
 export async function dismiss($: EngineInterface, { session, id }: { session: string; id: string }): Promise<void> {
   const file = fileOf(await folder($), session)
@@ -111,6 +150,7 @@ export async function dismiss($: EngineInterface, { session, id }: { session: st
     else await $.fs.remove(file)
   }
   if (session === s.session) s.asked = s.asked.filter(a => a.id !== id)
+  offList($, { session, id })
 }
 
 async function look($: EngineInterface, now: number): Promise<void> {
@@ -147,12 +187,13 @@ async function tick($: EngineInterface): Promise<void> {
 }
 
 // A session resumed goes on with the questions it closed on.
+const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
   Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', wrote: '', written: new Set() })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
-  Object.assign(s, { asked: had.asked, you: had.you ?? '', title: had.title ?? '', wrote: 'before', written: new Set(had.asked.map(a => a.id)) })
+  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
 /** What waits on the person now, as last read. */
@@ -223,7 +264,7 @@ export function inbox(on: On): void {
     const kept = s.wrote && (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
     if (kept) {
       const asked = e.reason === 'clear' || e.reason === 'prompt_input_exit' ? [] : kept.asked
-      const { blocked: _, ...rest } = kept
+      const { blocked: _, answer: _pressed, ...rest } = kept
       await (asked.length ? $.fs.write(file, JSON.stringify({ ...rest, asked, seenAt: 0 })) : $.fs.remove(file)).catch(() => undefined)
     }
     return next(e)

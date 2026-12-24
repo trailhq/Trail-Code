@@ -46,6 +46,7 @@ async function relay({ over = null, answer: replies = null, page = null } = {}) 
   server.on("upgrade", (req, socket, head) => {
     const u = new URL(req.url, "http://x");
     const name = u.searchParams.get("name") ?? req.headers["x-coffeehouse-name"];
+    if (seen.closed) return void socket.end("HTTP/1.1 410 Gone\r\nContent-Length: 0\r\n\r\n");
     if (name === "Taken") return void socket.end("HTTP/1.1 409 Conflict\r\nContent-Length: 0\r\n\r\n");
     wss.handleUpgrade(req, socket, head, async (ws) => {
       const room = u.pathname.split("/")[2];
@@ -348,7 +349,7 @@ test("a message goes to the session as it is, and its answer comes back once", a
 test("with no answer in time, it says the reply will show later", async () => {
   await visiting(null, async (call, { r }) => {
     const said = await call("message_session", { message: "Which fix?" });
-    assert.equal(said.text, "Sent. Anay sees it in their session, and their reply will show here.");
+    assert.equal(said.text, "Sent. Anay's session hasn't answered yet; the reply will show here when it does.");
     assert.equal(r.seen.sent.length, 1);
   });
 });
@@ -366,7 +367,7 @@ test("a session that is closed, or passes the question on, is said at once", asy
 
 test("an answer to someone else isn't taken for this one", async () => {
   await visiting(() => [{ kind: "answer", reply_to: 99, to: ["Bea"], body: "for Bea" }], async (call) => {
-    assert.match((await call("message_session", { message: "Which fix?" })).text, /their reply will show here/);
+    assert.match((await call("message_session", { message: "Which fix?" })).text, /the reply will show here/);
   });
 });
 
@@ -413,7 +414,7 @@ test("an answer that came too late for one message is shown with the next one's"
   let first;
   const answer = (m, seq) => (first ? [{ kind: "answer", reply_to: first, body: "Late one." }, { kind: "answer", reply_to: seq, body: "Second one." }] : ((first = seq), []));
   await visiting(answer, async (call) => {
-    assert.match((await call("message_session", { message: "one?" })).text, /their reply will show here/);
+    assert.match((await call("message_session", { message: "one?" })).text, /the reply will show here/);
     assert.match((await call("message_session", { message: "two?" })).text, /Late one\.[\s\S]*Second one\./);
   });
 });
@@ -475,4 +476,52 @@ test("an open session clears a visit whose time is up, though the relay can't be
   } finally {
     r.close();
   }
+});
+
+// --- session_todos ---
+
+const todoOf = (m) => (m.kind === "work" ? JSON.parse(m.body).todo : null);
+
+test("the visitor sees the todos they share, adds one, takes one and finishes it, and each goes to the session", async () => {
+  await visiting(null, async (call, { r }) => {
+    assert.equal((await call("session_todos", {})).text, 'Shared todos of Anay\'s session "the crash":\nNo shared todos yet.');
+    const added = await call("session_todos", { add: ["Check the copy"], for: ["Anay"] });
+    assert.equal(added.isError, false, added.text);
+    assert.match(added.text, /^Added\. Everyone in the shared session sees it\.\n#1 "Check the copy": to do, for Anay, added by you$/);
+    assert.match((await call("session_todos", { number: 1, for: ["me"], status: "doing" })).text, /#1 "Check the copy": working on it, for you/);
+    assert.match((await call("session_todos", { number: 1, status: "done" })).text, /: done, for you/);
+    assert.deepEqual(r.seen.sent.map(todoOf).map((t) => [t.title, t.status, t.who]), [["Check the copy", "todo", ["Anay"]], [undefined, "doing", ["Maint"]], [undefined, "done", undefined]]);
+    assert.match((await call("session_todos", { number: 1, remove: true })).text, /^#1 is off the list\.$/);
+  });
+});
+
+test("a todo given to the visitor is on their list, is theirs to finish and not to take off, and is said when the session is read", async () => {
+  const given = { kind: "work", body: JSON.stringify({ todo: { v: 1, id: "h1", title: "Test the link", status: "todo", who: ["Maint"] } }) };
+  await visiting(() => [given], async (call, { r }) => {
+    await call("message_session", { message: "hi" });
+    assert.match((await call("session_todos", {})).text, /#1 "Test the link": to do, for you, added by Anay$/);
+    const no = await call("session_todos", { number: 1, remove: true });
+    assert.deepEqual([no.isError, no.text], [true, "Nothing changed: only Anay can take #1 off."]);
+    assert.equal((await call("session_todos", { number: 1, status: "done" })).isError, false);
+    assert.equal(r.seen.sent.length, 2);
+  });
+});
+
+test("once the share is closed, nothing goes, and it is said of the shared session", async () => {
+  await visiting(null, async (call, { r, p }) => {
+    r.seen.closed = true;
+    await withServer(p, r, async (later) => {
+      const no = await later("session_todos", { add: ["Too late"] });
+      assert.deepEqual([no.isError, no.text], [true, "Nothing changed: this shared session was closed."]);
+    });
+    assert.deepEqual(r.seen.sent, []);
+  });
+});
+
+test("a todo that looks like it holds a key doesn't go, nor one for somebody who isn't there", async () => {
+  await visiting(null, async (call, { r }) => {
+    assert.match((await call("session_todos", { add: ["the password: hunter22222"] })).text, /^Nothing changed: it looks like it holds a key/);
+    assert.match((await call("session_todos", { add: ["Test it"], for: ["Priya"] })).text, /^Nothing changed: nobody called "Priya"/);
+    assert.equal(r.seen.sent.length, 0);
+  });
 });

@@ -14,6 +14,7 @@ import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
+import { sharedLists } from "../../server/src/shared-lists.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
 import { wakeSince } from "./checks.mjs";
@@ -115,13 +116,17 @@ function questionsAsked(now = Date.now()) {
 // Todos and Decisions. Absent when the folder is empty or missing.
 function feedFor(now = Date.now()) {
   try {
-    const f = readFeed(homeDir());
-    if (!f) return {};
+    const own = readFeed(homeDir());
+    if (!own) return {};
+    const both = sharedLists(homeDir(), now);
+    const done = [...(own.done ?? []), ...both.done].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
+    const f = { sources: [...own.sources, ...both.sources], todos: [...own.todos, ...both.todos], decisions: own.decisions, ...(done.length && { done }) };
     const since = (t) => ({ ago: ago(Math.max(0, now - t)), minutes: Math.max(0, Math.round((now - t) / 60000)) });
     return {
       feed: {
         sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}) })),
         todos: f.todos,
+        ...(f.done && { done: f.done }),
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
       },
     };

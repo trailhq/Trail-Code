@@ -9,12 +9,12 @@
 //   with none to show. (Today's surfaces that draw this pane all do.)
 
 import type { RenderNode } from 'claude-code'
-import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel } from './house-model'
+import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
-import type { AgentOn, DecisionsModel, SubRow, TodoRow, TodoState, TodosModel } from './house-decisions'
+import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
 import { GROUPS } from './house-decisions'
-import { CARD, CHIP, ROW_IN, RULE, TL_COL, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, ICON, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 // Activity: who's here as a grid of faces, then For you, what you wait on,
@@ -376,15 +376,17 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
 // and at the right how far along it is, when it's due and who else is on
 // it. A press opens it in place: the whole title, its subtasks left (or,
 // with none, what comes next) and what can be done.
-const STATE_WORDS = GROUPS
+const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up' }
 // A row's own padding, in cells: the heading's and the opened card's too, so
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
-export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
+// What an opened todo's pictures say without words: the rest have both.
+const BARE: ReadonlySet<ToolIcon> = new Set(['move', 'done', 'delete'])
+export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
-  const ring = (key: string, state: TodoState, top = false) => (
+  const ring = (key: string, state: GroupState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
     </Box>
@@ -393,8 +395,35 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
   const chip = (a: Action, words: string, main = false) => (
     <Box key={`${a.id}-chip`} flexShrink={0}>
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-        <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
+        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" gap="xs" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
+          {Pic && a.icon ? <Pic source={toolSvg(a.icon)} alt="" width={13} height={13} /> : null}
           <Text size="footnote" {...(main ? { weight: 'medium' as const } : {})}>{words}</Text>
+        </Box>
+      </Button>
+    </Box>
+  )
+  // The same press with its picture alone, as tall as one with words (the
+  // empty text is a line's height). Its name shows over it under the pointer.
+  const bare = (a: Action) => (Pic && a.icon ? (
+    <Box key={`${a.id}-chip`} flexShrink={0}>
+      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" borderStyle="round" borderColor={RULE} paddingX="xs" paddingY={0.1} hover={{ backgroundColor: CHIP }}>
+          <Pic source={toolSvg(a.icon)} alt="" width={13} height={13} />
+          <Text size="footnote">{'\u200b'}</Text>
+        </Box>
+      </Button>
+      <Box position="absolute" top={-1.7} left={0} width={a.name.length + 2} justifyContent="center" display="none" hover={{ display: 'flex' }} backgroundColor="inverseText" borderStyle="single" borderColor={RULE}>
+        <Text size="footnote">{a.name}</Text>
+      </Box>
+    </Box>
+  ) : chip(a, a.name))
+  const isBare = (a: Action) => Boolean(Pic && a.icon && BARE.has(a.icon))
+  // A question's choices, each a press that answers it. A long one wraps.
+  const choice = (a: Action) => (
+    <Box key={`${a.id}-chip`} minWidth={0}>
+      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+        <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} backgroundColor={CHIP} hover={{ borderColor: 'text' }}>
+          <Text size="footnote" weight="medium" wrap="wrap">{a.name}</Text>
         </Box>
       </Button>
     </Box>
@@ -428,6 +457,10 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
       {s.agent ? <Box key={`${s.k}-on`} flexShrink={0} paddingLeft={1}>{s.agent.open ? press(s.agent.open.id, s.agent.open.label, s.agent.open.run, doing(s.k, s.agent)) : doing(s.k, s.agent)}</Box> : null}
     </Box>
   )
+  // The way to the session that asks: its chat, or where that can't be opened,
+  // which session it is.
+  const chatOf = (r: TodoRow) => (can.linksOpen ? (r.asking?.chat ?? null) : null)
+  const awayOf = (r: TodoRow) => (chatOf(r) ? null : (r.asking?.away ?? null))
   const opened = (r: TodoRow) => (
     <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
       {r.agents.flatMap((a, i) => {
@@ -443,6 +476,9 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
       })}
       {r.said ? <Text key={`${r.k}-said`} size="footnote" wrap="wrap">{r.said}</Text> : null}
       {takeView(`${r.k}-take`, r.take)}
+      {r.asking?.choices.length ? <Box key={`${r.k}-choices`} flexDirection="row" flexWrap="wrap" gap="sm" minWidth={0}>{r.asking.choices.map(choice)}</Box> : null}
+      {r.asking?.box && Input ? <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} /> : null}
+      {awayOf(r) ? <Text key={`${r.k}-away`} size="footnote" dimColor wrap="wrap">{awayOf(r)!.line}</Text> : null}
       {r.asks ? <Text key={`${r.k}-asks`} size="footnote" wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
       {r.asked ? <Text key={`${r.k}-asked`} size="footnote" dimColor wrap="wrap">{r.asked.line}</Text> : null}
       {!r.asks && !r.subs.length && (r.next || r.note) ? <Text key={`${r.k}-next`} size="footnote" dimColor wrap="wrap">{r.next ?? r.note}</Text> : null}
@@ -453,11 +489,12 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
         {r.addSub && !r.subBox ? <Box key={`${r.k}-more`} flexDirection="row">{quiet(r.addSub, `+ ${r.addSub.name}`)}</Box> : null}
       </Box>}
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
-        {r.acts.map(a => chip(a, a.name, a.id === r.main))}
+        {[chatOf(r), awayOf(r)?.act, ...r.acts.filter(a => !isBare(a))].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+        {r.acts.filter(isBare).map(bare)}
       </Box>
       {r.moves.length ? (
         <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-          <Text size="footnote" dimColor>Move to</Text>
+          <Text size="footnote" dimColor>{r.moveTo ?? 'Move to'}</Text>
           {r.moves.map(a => chip(a, a.name))}
         </Box>
       ) : null}
@@ -486,10 +523,12 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           </Box>
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
+          {r.asking ? <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.asking.from}</Text></Box> : null}
           {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
           {r.priority !== null ? <Box flexShrink={0}><Text size="footnote" dimColor>{`P${r.priority}`}</Text></Box> : null}
           {r.steps && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{`${r.steps.done}/${r.steps.total}`}</Text></Box> : null}
           {r.due ? <Box flexShrink={0}><Text size="footnote" {...(r.hot ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
+          {r.shared && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>shared</Text></Box> : null}
           {r.state === 'waiting' && r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>{`on ${r.others[0]!.name}`}</Text></Box> : null}
           {r.state === 'waiting' && !r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>nobody named</Text></Box> : null}
           {r.others.slice(0, 2).map((o, i) => face(`${r.k}-with-${i}`, o, 18))}
@@ -527,6 +566,30 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>
         </Box>
       ))}
+      {m.done ? (
+        <Box key="td-g-done" flexDirection="column" gap="xs" flexShrink={0}>
+          {press(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, (
+            <Box key="td-g-done-h" flexDirection="row" alignItems="center" minWidth={0} backgroundColor={CARD} paddingX={TODO_X} paddingY={0.2} {...round}>
+              <Box width={3} flexShrink={0} alignItems="center">{Pic ? <Pic source={tickSvg(true)} alt="Done" width={14} height={14} /> : <Text dimColor>●</Text>}</Box>
+              <Text size="footnote" weight="semibold">Done</Text>
+              <Text size="footnote" dimColor>{`\u2002${m.done.count}`}</Text>
+              <Box flexGrow={1} />
+              {Pic ? <Pic source={chevronSvg(m.done.open, m.done.open)} alt="" width={ICON} height={ICON} /> : <Text dimColor>{m.done.open ? '▴' : '▾'}</Text>}
+            </Box>
+          ))}
+          {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
+            <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
+              <Box flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Box width={3} flexShrink={0} />
+                {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
+                <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{r.title}</Text></Box>
+              </Box>
+              {r.when ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.when}</Text></Box> : null}
+              {chip(r.back, r.back.name)}
+            </Box>
+          ))}</Box> : null}
+        </Box>
+      ) : null}
       {m.sources ? (
         <Box key="todos-from-row" flexDirection="column" flexShrink={0}>
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
