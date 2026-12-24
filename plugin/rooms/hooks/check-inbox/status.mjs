@@ -17,7 +17,8 @@ import { readFeed } from "../../server/src/feed.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
 import { wakeSince } from "./checks.mjs";
-import { allOtherHouses, otherHousesNews, wasCleared, whoseMove, workNow } from "./for-you.mjs";
+import { allOtherHouses, otherHousesNews, prsDue, wasCleared, whoseMove, workNow } from "./for-you.mjs";
+import { reviewsAsked } from "./github-asks.mjs";
 import { handOverStatus } from "./hand-over.mjs";
 import { sharedSessions } from "./links.mjs";
 import { lateReview, markToStart, reviewsNow } from "./reviews.mjs";
@@ -144,12 +145,15 @@ function reviewsFor(roomId) {
 }
 
 // What waits on the person from outside any room: said in every folder.
-function waitsNow() {
+// `moves` and `names`: whose move in the room this folder is in, and who is there.
+function waitsNow(moves = null, names = []) {
   const waiting = agentsWaiting();
-  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...feedFor() };
+  const listed = feedFor();
+  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...listed, ...reviewsAsked({ moves, feed: listed.feed, names }) };
 }
 
 function printStatus() {
+  prsDue();
   const sessions = sharedSessions(homeDir());
   if (!room) {
     // Outside a room the line says Coffeehouse is here: the folder (what a
@@ -233,7 +237,7 @@ function printStatus() {
     // The person's own sessions on this computer that wait on them for a
     // permission or a choice (server/src/waiting.mjs), longest first, for
     // the pane's Decisions. Absent when none does, and from an older script.
-    ...waitsNow(),
+    ...waitsNow(moves, others),
     // What answers for the person here, for the pane's Rules: the people
     // always allowed who count here (people.mjs), the teammates who could be
     // named, and whether a repo publishes this coffeehouse (where answering
