@@ -25,6 +25,7 @@ import type { SessionActions } from './house-sessions'
 import { drawSessions } from './house-sessions'
 import { listedRoomNote, startNote } from './room'
 import type { Abilities } from './surface'
+import { keysLine } from './surface'
 
 // The longest name the server takes for a coffeehouse (start's house_name).
 export const HOUSE_NAME_MAX = 40
@@ -156,7 +157,7 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
     ) : null
   // In a terminal, one dim line at the foot: how the keyboard gets in and
   // out of the pane, as on the pane's other screens.
-  const keysHint = d.can.keys ? <Text key="keys-hint" dimColor size="footnote" wrap="truncate-end">{d.can.keys === 'in' ? 'Tab moves · Esc goes back · ctrl+x tab: to the prompt' : 'Keyboard: ctrl+x tab, twice from the prompt'}</Text> : null
+  const keysHint = d.can.keys ? <Text key="keys-hint" dimColor size="footnote" wrap="truncate-end">{keysLine(d.can.keys)}</Text> : null
   const frame = (children: (RenderNode | null | false)[]) => (
     <Box flexDirection="column" gap="lg" {...(graphic ? { paddingX: 'sm' as const } : {})}>
       {keep([...children, keysHint])}
@@ -436,7 +437,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
       </Box>
     )
   }
-  const keysHint = d.can.keys ? <Text key="keys-hint" dimColor size="footnote" wrap="truncate-end">{d.can.keys === 'in' ? 'Tab moves · Esc goes back · ctrl+x tab: to the prompt' : 'Keyboard: ctrl+x tab, twice from the prompt'}</Text> : null
+  const keysHint = d.can.keys ? <Text key="keys-hint" dimColor size="footnote" wrap="truncate-end">{keysLine(d.can.keys)}</Text> : null
   // The café across the pane's whole width, past its margin at the sides
   // (BLEED cells, as measured in the desktop app). Not above its top: the
   // pane hides what goes past it, and the café's top row would go.

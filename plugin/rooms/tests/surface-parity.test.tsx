@@ -109,8 +109,8 @@ const HELD_ACTIVITY = {
 const WAITS = [{ session: 'sess-1', kind: 'permission', message: 'Claude needs your permission to use Bash', folder: 'web', path: '~/code/web', chat: 'local_def-456', at: 5, ago: '5m ago', minutes: 5 }]
 const DECIDING = { ...HELD_ACTIVITY, mode: 'manual', autoAnswer: false, agentsWaiting: WAITS, rules: { people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Rushabh', 'Prats'], published: false } } as unknown as Status
 // The person's own list and what waits on them elsewhere, from a feed (a
-// todo board, a mail digest), on the pane as it opens: Todos and Decisions,
-// without Activity and Rooms (`__kept`: what the plugin's store holds).
+// todo board, a mail digest), on the pane as it opens: Todos, Decisions and
+// Rooms, without Activity (`__kept`: what the plugin's store holds).
 const FEED = {
   sources: [{ id: 'board', name: 'Todo board', updatedAt: 1, ago: '5m ago', minutes: 5, todos: 2, decisions: 1 }],
   todos: [
@@ -129,12 +129,12 @@ const MANY = {
     todos: [{ ...FEED.todos[1]!, next: 'Draft them', left: ['Draft them', 'Send them'] }],
     decisions: Array.from({ length: 8 }, (_, i) => ({ key: `x:${i + 1}`, source: 'Digest', title: `Thing ${i + 1}`, ...(i < 6 ? { todo: '62' } : {}), at: 1, ago: `${20 - i}h ago`, minutes: (20 - i) * 60 })),
   },
-  __kept: { houseAllTabs: false },
+  __kept: { houseAllTabs: undefined },
 } as unknown as Status
-const TWO_TABS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: false } } as unknown as Status
+const AS_IT_OPENS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: undefined } } as unknown as Status
 // The same asks, by name: in Todos as well as Decisions.
-const ASKS = { ...TWO_TABS, moves: { ...MOVES, yours: MOVES.yours.slice(0, 2).map((x, i) => ({ ...x, ask: true, askedAt: 1, ...(i ? { looksDone: 9 } : { urgent: true }) })) } } as unknown as Status
-const SUBTASKS = { ...TWO_TABS, sessionQuestions: [{ chat: 'local_t', ask: 'Which plan first?', about: 'Two plans are written.', at: 1, ago: '2h' }], feed: { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, subtasks: [{ title: 'Write it', done: true }, { title: 'Ship it', done: false, session: 'local_s' }], sessions: [{ id: 'local_t', title: 'Plan it' }] } : t)) } } as unknown as Status
+const ASKS = { ...AS_IT_OPENS, moves: { ...MOVES, yours: MOVES.yours.slice(0, 2).map((x, i) => ({ ...x, ask: true, askedAt: 1, ...(i ? { looksDone: 9 } : { urgent: true }) })) } } as unknown as Status
+const SUBTASKS = { ...AS_IT_OPENS, sessionQuestions: [{ chat: 'local_t', ask: 'Which plan first?', about: 'Two plans are written.', at: 1, ago: '2h' }], feed: { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, subtasks: [{ title: 'Write it', done: true }, { title: 'Ship it', done: false, session: 'local_s' }], sessions: [{ id: 'local_t', title: 'Plan it' }] } : t)) } } as unknown as Status
 // A hand-over of the coffeehouse: offered to you, and your own offer waiting.
 const OFFERED = { ...ROOM, moves: MOVES, handOverToYou: { from: 'Prats', at: 5 } } as unknown as Status
 const OFFERING = { ...ROOM, moves: MOVES, handOverPending: { to: 'Prats', at: 5 } } as unknown as Status
@@ -292,18 +292,18 @@ const PANES: Pane[] = [
       { screen: 'decisions, changing the draft', status: DECIDING, path: ['tab-decisions', 'dc-seq_207_Prats-q', 'dec-o2'] },
       { screen: 'rules', status: DECIDING, path: ['tab-decisions', 'dec-rules'] },
       { screen: 'answered today', status: DECIDING, path: ['tab-decisions', 'dec-answered'] },
-      // Todos and Decisions alone, Decisions home with who's here on it.
-      { screen: 'decisions home', status: TWO_TABS, path: ['tab-decisions'] },
-      { screen: 'decisions home, one from the feed open', status: TWO_TABS, path: ['tab-decisions', 'dc-fd-board_ask-1-q'] },
+      // With no Activity: Decisions is home, with who's here on it.
+      { screen: 'decisions home', status: AS_IT_OPENS, path: ['tab-decisions'] },
+      { screen: 'decisions home, one from the feed open', status: AS_IT_OPENS, path: ['tab-decisions', 'dc-fd-board_ask-1-q'] },
       { screen: 'decisions home, one on a todo open', status: MANY, path: ['tab-decisions', 'dc-fd-x_1-q'] },
-      { screen: 'todos', status: TWO_TABS, path: ['tab-todos'] },
-      { screen: 'todos, typing a new one', status: TWO_TABS, path: ['tab-todos', 'todo-new'] },
-      { screen: 'todos, one opened', status: TWO_TABS, path: ['tab-todos', 'td-board_61-q'] },
+      { screen: 'todos', status: AS_IT_OPENS, path: ['tab-todos'] },
+      { screen: 'todos, typing a new one', status: AS_IT_OPENS, path: ['tab-todos', 'todo-new'] },
+      { screen: 'todos, one opened', status: AS_IT_OPENS, path: ['tab-todos', 'td-board_61-q'] },
       { screen: 'todos, a teammate asked', status: ASKS, path: ['tab-todos', 'td-ask_mv___seq_207_Prats-q'] },
-      { screen: 'todos, moving one', status: TWO_TABS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-move'] },
+      { screen: 'todos, moving one', status: AS_IT_OPENS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-move'] },
       { screen: 'todos, adding a subtask', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-sub'] },
       { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q'] },
-      { screen: 'settings, two tabs', status: TWO_TABS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
+      { screen: 'settings, as it opens', status: AS_IT_OPENS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
     ],
   },
 ]

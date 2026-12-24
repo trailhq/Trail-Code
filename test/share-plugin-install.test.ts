@@ -155,7 +155,7 @@ function withClaude() {
   return c;
 }
 const skip = !existsSync(join(source, "server", "share.mjs")) && "needs npm run build";
-const NEXT = /\n\nNext: start a new Claude Code session here\.\n {2}Trail opens beside the chat, .* type \/inbox\.\n/;
+const NEXT = /\n\nNext: start a new Claude Code session here\.\n {2}Type \/inbox in it to open Trail: your todos, your decisions and your rooms\.\n/;
 
 test("trail init adds it wherever it sets up Claude Code, and ends with what to do next", { skip }, async () => {
   for (const how of [["--yes"], ["--agents", "claude", "--just-me"], ["--agents", "auto", "--session-sharing"]]) {

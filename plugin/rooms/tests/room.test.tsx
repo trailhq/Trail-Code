@@ -864,7 +864,7 @@ test('with no room, Start a room opens Set up, and Open room makes a private one
     'So nobody waits on you, and you only make the calls.',
     'Nothing goes out without your yes.',
     'Have an invite code?',
-    'Keyboard: ctrl+x tab, twice from the prompt',
+    'Keyboard: ctrl+x tab from the prompt, until you’re in here',
   ])
   // Start a coffeehouse starts nothing: it opens Set up.
   await ui.press({ key: 'start' })
@@ -880,7 +880,7 @@ test('with no room, Start a room opens Set up, and Open room makes a private one
     // Said before it starts: it is listed for the repo, with this person as
     // whom to ask (#226).
     'Teammates who start Trail in this repo are told to ask you for an invite.',
-    'Keyboard: ctrl+x tab, twice from the prompt',
+    'Keyboard: ctrl+x tab from the prompt, until you’re in here',
   ])
   // The name is asked for only because none is known; nothing else is.
   await ui.press({ key: 'setup-open' })

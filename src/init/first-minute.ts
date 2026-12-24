@@ -497,8 +497,11 @@ export function listLines(e: Pick<Ending, 'task' | 'shown'>): Array<{ line: stri
   return out;
 }
 
-/** Where a person sees Trail once its plugin is in Claude Code (src/claude/share-plugin.ts). */
-export const PANE_LINE = "Trail opens beside the chat, with your todos and decisions. If you don't see it, type /inbox.";
+/**
+ * Where a person sees Trail once its plugin is in Claude Code (src/claude/share-plugin.ts), under a line on starting a
+ * new session. In a terminal nothing opens by itself; /inbox opens it everywhere.
+ */
+export const PANE_LINE = 'Type /inbox in it to open Trail: your todos, your decisions and your rooms.';
 
 /**
  * The last lines: a prompt to paste that brings a learning up, else the live

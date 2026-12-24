@@ -155,6 +155,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
+  test(`a todo on it can be deleted or marked done, and never hidden: nothing else shows it (${surface})`, async ($, on) => {
+    const disk = empty()
+    disk.list = change(disk.list, { op: 'add', data: { title: 'Fix the login page', createdAt: '1', status: 'todo', done: false, subtasks: [], agents: [] } }).next!
+    // One hidden from it before is back.
+    await open($, on, surface, disk, { houseDecHidden: ['td|@todos:1'] })
+    const ui = await mount($)
+    await press(ui, 'tab-todos')
+    await press(ui, 'td-_todos_1-q')
+    const has = await keys(ui)
+    expect(has).toContain('td-_todos_1-delete')
+    expect(has).toContain('td-_todos_1-done')
+    expect(has).not.toContain('td-_todos_1-hide')
+    await ui.unmount()
+  })
+
   test(`Delete can be undone, and then deletes for good (${surface})`, async ($, on) => {
     const clock = mock.clock(on)
     const disk = empty()

@@ -18,9 +18,10 @@ import type { RenderSurface, UiPressArgument } from 'claude-code'
 // wrote to whom, and puts its actions under it: beside a docked transcript
 // at 110 columns it has about 48.
 export const NARROW_COLUMNS = 56
-// One with fewer body rows than this is short: an 80x30 window leaves an
-// inline pane seven. The header takes one line there, not three.
-export const SHORT_ROWS = 14
+// One with fewer body rows than this is short: a window under 44 rows
+// (pane-rows.ts). The header takes one line there, not three, so an opened
+// todo or decision has the room.
+export const SHORT_ROWS = 24
 
 export type Abilities = {
   // The two looks a pane has: rows of words in a terminal, cards in an app
@@ -99,6 +100,13 @@ export function abilitiesOf(e: Drawn, elements: object = {}): Abilities {
     short: terminal && rows !== undefined && rows < SHORT_ROWS,
   }
 }
+
+// How the keyboard gets in and out of a terminal's pane. ctrl+x tab is Claude
+// Code's key for it, and it stops at each thing on the way: from the prompt,
+// each button of the line above it, then here. How many there are changes with
+// that line, so no number is given.
+export const keysLine = (keys: 'in' | 'out'): string =>
+  keys === 'in' ? 'Tab: move · ↑↓: scroll · Esc: back · ctrl+x tab: prompt' : 'Keyboard: ctrl+x tab from the prompt, until you’re in here'
 
 // The session's surfaces, as $.session.surfaces() lists them.
 // A terminal is among them: the pane can take the keyboard as it opens.

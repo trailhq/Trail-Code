@@ -281,6 +281,8 @@ export type RoomView =
       // When the first of them was seen (ms): a message in the room since
       // then ends the arrival screen. Absent with `arrived`.
       arrivedAt?: number
+      // And the last: a one-time invite made before it is taken as used.
+      arrivedLast?: number
       // Whose invite the person joined with, when the invite said. A
       // teammate's name: shown, never acted on.
       invitedBy?: string
@@ -546,8 +548,6 @@ declare module 'claude-code' {
       // What is open in an opened todo: `move|` or `sub|` and its key.
       houseTodoParts: string[]
       houseNewTodo: boolean
-      // Whether the person has put away the note on where the tabs went.
-      houseTabsSaid: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.
       houseBoardsOk: Record<string, boolean>
@@ -573,10 +573,10 @@ declare module 'claude-code' {
       houseDecLog: Shaped<{ at: number; text: string; by: 'you' | 'rule' }[]>
       houseRulesOff: string[]
       houseRulesNew: string[]
-      // Activity and Rooms beside Todos and Decisions (off: the pane is
-      // Todos and Decisions, with who's here on Decisions); kept across
-      // sessions in the plugin's store. The todo opened in Todos, by its key.
-      houseAllTabs: boolean
+      // Rooms and Activity beside Todos and Decisions, kept across sessions
+      // in the plugin's store. The todo opened in Todos, by its key.
+      houseRoomsTab: boolean
+      houseActivityTab: boolean
       houseTodoOpen: string | null
       // Decisions, past the three in front of you: whether what can wait is
       // opened, which todo's in it, and a count that goes up when the three
