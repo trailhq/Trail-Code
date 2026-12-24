@@ -13,6 +13,7 @@ import {
   MESSAGES_SPEC,
   MESSAGES_TOOL,
   messagesText,
+  notSent,
   plainRules,
   replyWords,
   SAYS,
@@ -136,7 +137,8 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   const answers = waiting.filter(m => m.room === to.room && m.from === to.from && m.seq <= to.seq).length
   const { question, header, yes, no } = replyWords(to.from, text, answers)
   // The no stands first, where a stray Enter lands.
-  if ((await askUser($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing was sent: the user didn't say yes to the reply." }
+  const said = await askUser($, question, [no, yes], header)
+  if (said !== yes || !s.typed) return { result: notSent(s.typed ? said : null, no) }
   const why = await engine<string | null>($, 'reply', [{ session: id, room: to.room, seq: to.seq, text }])
   return { result: why ? `Nothing was sent: ${why}.` : `On its way to ${to.from}.` }
 }

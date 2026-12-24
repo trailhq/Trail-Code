@@ -186,6 +186,26 @@ test("a reply goes out only on the person's exact yes to its exact words", async
   assert.match((await cc.call(MESSAGES)).result, /No visitor/);
 });
 
+test("what the person types instead of a yes is their correction: Claude is given it, and the next draft is asked about again", async () => {
+  const { cc, waits } = await written("Bea");
+  cc.answer = () => "say Monday, not Friday";
+  const { result } = await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Friday." });
+  assert.match(result, /^Nothing was sent yet\. .*the user typed: "say Monday, not Friday"\. .*call visitor_messages again/);
+  assert.deepEqual(waits(), [1]);
+  // Asked again, in the same turn; a yes that is typed is no yes either.
+  cc.answer = () => "yes, Yes, send it";
+  assert.match((await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Monday." })).result, /^Nothing was sent yet/);
+  cc.answer = () => YES;
+  assert.equal((await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Monday." })).result, "On its way to Bea.");
+  assert.deepEqual(cc.asked.map((a) => a.question.split("\n").at(-1)), ["It ships Friday.", "It ships Monday.", "It ships Monday."]);
+  // A no, and putting the question away, are told apart from it.
+  const other = await written("Bea");
+  for (const [said, why] of [[NO, /^Nothing was sent: the user said no/], [null, /^Nothing was sent: the user put the question away/], ["  ", /put the question away/]] as const) {
+    other.cc.answer = () => said;
+    assert.match((await other.cc.call(MESSAGES, { visitor: "Bea", reply: "ok" })).result, why);
+  }
+});
+
 test("a reply to someone with several waiting answers the newest and settles the rest; which one is asked only between two visitors", async () => {
   const { cc, waits } = await written("Bea", "Bea", "Cy", "Bea", "Bea");
   cc.answer = () => YES;
