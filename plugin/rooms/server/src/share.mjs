@@ -34,10 +34,14 @@ export async function sealSnapshot(snapshot, key = newKey()) {
   return { data: Buffer.concat([iv, cipher]).toString("base64url"), key };
 }
 
+// A page is 1.9 MB sealed at most. Whoever made it could have packed far more
+// into that than any session holds, so unpacking stops here.
+export const MAX_OPENED = 64 * 1024 * 1024;
+
 export async function openSnapshot(data, key) {
   const bytes = Buffer.from(data, "base64url");
   const plain = await subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12), additionalData: aad }, await importKey(key), bytes.subarray(12));
-  return JSON.parse(gunzipSync(Buffer.from(plain)).toString("utf8"));
+  return JSON.parse(gunzipSync(Buffer.from(plain), { maxOutputLength: MAX_OPENED }).toString("utf8"));
 }
 
 // What the session published (artifact-send.mjs), sealed with the page's key.

@@ -79,7 +79,7 @@ const OWN_TOOL = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people|
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
 export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
-const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share|share_people|visitor_messages)\b/i;
+const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share|share_people|visitor_messages)\b|\bvisitor[ _+]*messages?\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
 const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*\/)?(?:trail|graft|trail-code)(?:@\S+)?(?:\s|$)/;
@@ -162,7 +162,8 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       removed.coffeehouse++;
       return null;
     }
-    if (entry.kind === 'tool') turn.works = true;
+    // Looking a tool up is no work: it comes before answering a visitor too.
+    if (entry.kind === 'tool' && entry.tool !== 'ToolSearch') turn.works = true;
     counts.push({ ...removed });
     return entries.push(entry) - 1;
   };

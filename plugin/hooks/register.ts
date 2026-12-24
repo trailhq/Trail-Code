@@ -41,6 +41,8 @@ type State = {
   known: boolean
   visitor: { from: string } | null
   typed: boolean
+  // A visitor's words came into this turn, and the person hasn't typed since.
+  heard: boolean
   previewed: boolean
   attended: boolean
   /** Subagents by who had the turn they started in. */
@@ -59,6 +61,7 @@ const fresh = (): State => ({
   known: false,
   visitor: null,
   typed: false,
+  heard: false,
   previewed: false,
   attended: false,
   agents: new Map(),
@@ -111,8 +114,15 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   const want = String(visitor ?? '').trim().toLowerCase()
   const hits = all.filter(m => (!want || m.from.toLowerCase() === want) && (number === undefined || m.seq === Number(number)))
   const text = String(reply ?? '').trim()
-  if (!text) return { result: messagesText(hits.length ? hits : all) }
-  if (hits.length !== 1) return { result: `Nothing was sent. ${hits.length ? 'Say which of these it answers, by number and visitor.' : 'No message waiting is by that visitor and number.'}\n${messagesText(hits.length ? hits : all)}` }
+  // Whoever has the link can write, and the settings may let tools run unasked:
+  // with a stranger's words in it, the turn runs nothing else (`heard`).
+  const shown = (list: Message[]) => {
+    s.heard = true
+    return messagesText(list)
+  }
+  if (!hits.length) return { result: `${text ? 'Nothing was sent. ' : ''}No message waiting is by that visitor and number. Waiting: ${[...new Set(all.map(m => m.from))].join(', ')}.` }
+  if (!text) return { result: shown(hits) }
+  if (hits.length !== 1) return { result: `Nothing was sent. Say which of these it answers, by number and visitor.\n${shown(hits)}` }
   const to = hits[0]!
   const { question, header, yes, no } = replyWords(to.from, text)
   // The no stands first, where a stray Enter lands.
@@ -364,6 +374,7 @@ export const register: Register = on => {
     s.known = true
     s.visitor = null
     s.typed = person
+    if (person) s.heard = false
     if (person) personTyped(e.text)
     if (was) await started($, e.text).catch(() => null)
     return next(e)
@@ -418,6 +429,7 @@ export const register: Register = on => {
     }
     if (await visitorNow($)) return { deny: SAYS.talk }
     if (MESSAGES_TOOL.test(e.tool)) return messagesCall($, e)
+    if (s.heard && e.agentId === undefined && e.tool !== 'ToolSearch') return { deny: SAYS.heard }
     if (PEOPLE_TOOL.test(e.tool)) return peopleCall($, e)
     if (SHARE_TOOL.test(e.tool)) return shareCall($, e, next)
     if (!PUBLISHES.test(e.tool)) return next(e)
@@ -425,6 +437,7 @@ export const register: Register = on => {
   }).catch(($, e, next) => {
     if (next.called) return next(e)
     // Whose turn it is couldn't be asked. The person's own is known without asking.
+    if (s.heard && e.agentId === undefined) return { deny: SAYS.heard }
     if (s.known && !s.visitor) return SHARE_TOOL.test(e.tool) ? { deny: SAYS.unnoted } : MESSAGES_TOOL.test(e.tool) || PEOPLE_TOOL.test(e.tool) ? { deny: SAYS.unchanged } : next(e)
     return { deny: s.visitor ? SAYS.talk : SAYS.unsure }
   })

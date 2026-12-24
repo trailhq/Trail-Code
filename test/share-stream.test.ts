@@ -215,7 +215,8 @@ test("answering a visitor shows them the reply alone: not what the person told t
     await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: (now += 60_000) });
     return sent.flatMap((m) => JSON.parse(m.body).entries.map((e: any) => e.text ?? e.tool));
   };
-  const answer = call("t", "ToolSearch", { query: "select:mcp__trail__visitor_messages" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." });
+  // Looked up by words that don't name it, it is still no work.
+  const answer = call("t", "ToolSearch", { query: "reply to someone" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." });
   // Looked at after every line, as the live share is.
   assert.deepEqual(await look(said("user", "tell Bea no, but nicely")), []);
   assert.deepEqual(await look(answer), []);
@@ -227,11 +228,11 @@ test("answering a visitor shows them the reply alone: not what the person told t
   assert.deepEqual(await look(said("assistant", "nothing") + turnEnd), ["what is left?", "nothing"]);
   // One that also does work is shown, from its first step on.
   assert.deepEqual(await look(said("user", "tell Bea yes, then test")), ["what is left?", "nothing"]);
-  const all = ["what is left?", "nothing", "tell Bea yes, then test", "Bash", "passed"];
-  assert.deepEqual(await look(answer + call("b", "Bash", { command: "npm test" }) + result("b", "ok")), all.slice(0, 4));
+  const all = ["what is left?", "nothing", "tell Bea yes, then test", "ToolSearch", "Bash", "passed"];
+  assert.deepEqual(await look(answer + call("b", "Bash", { command: "npm test" }) + result("b", "ok")), all.slice(0, 5));
   assert.deepEqual(await look(said("assistant", "passed") + turnEnd), all);
   const opened = await openSnapshot(page, s.pageKey);
-  assert.deepEqual([opened.entries.length, opened.streamed], [6, 5], "the page and the room agree");
+  assert.deepEqual([opened.entries.length, opened.streamed], [7, 6], "the page and the room agree");
 });
 
 // ---- Sent once, whatever fails ----

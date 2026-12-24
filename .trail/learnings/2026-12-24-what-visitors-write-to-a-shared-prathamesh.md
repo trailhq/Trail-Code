@@ -31,6 +31,7 @@ touches:
 ## Watch out
 - The hold on a visitor's turn stays, though Trail starts none: one may be running while Trail is upgraded, and it is still a stranger's words.
 - A turn that only answers a visitor stays off the page: the person saw their reply three times, and visitors saw what Claude was told to say. A turn's words therefore wait for its first step or its end.
+- Once Claude has read a visitor's message, nothing else runs until the person types again. Anyone with the link can write, and the person's settings may let tools run unasked.
 - Taking someone out of a share hides what they wrote. Adding them back has to undo that at once, since the relay only says who is out when it connects.
 - The rooms have their own, older copy of sharing, with turns for visitors in it. Nothing registers its share tool, so it can't be reached. Don't wire it up as it is.
 

@@ -9,8 +9,8 @@ import path from "node:path";
 import { test } from "node:test";
 import { WebSocketServer } from "ws";
 import { codeLookup, newCode, parseCode, resolveShare, sealInvite } from "../src/codes.mjs";
-import { sealSnapshot, shareLink } from "../src/share.mjs";
-import { sessionInWords } from "../src/share-read.mjs";
+import { MAX_OPENED, sealSnapshot, shareLink } from "../src/share.mjs";
+import { readShared, sessionInWords } from "../src/share-read.mjs";
 import { decrypt, encrypt, newKey } from "../src/crypto.mjs";
 import { CLOSED_LINE, savePage } from "../src/live-share.mjs";
 import { claimWaiting, dropLinks, linkSession, linksFor } from "../src/session-links.mjs";
@@ -296,6 +296,14 @@ test("the visitor's agent reads the session as it is now, as background, and not
   } finally {
     r.close();
   }
+});
+
+test("a page packed to fill the memory, or endless, isn't opened", async () => {
+  const { data } = await sealSnapshot({ entries: [{ kind: "user", text: "a".repeat(MAX_OPENED) }] }, SNAPSHOT_KEY);
+  const read = (body) => readShared({ relayUrl: "https://relay.example", room: ROOM, snapshotKey: SNAPSHOT_KEY }, async () => new Response(body));
+  assert.ok(data.length < 1_000_000);
+  await assert.rejects(read(JSON.stringify({ data })), /its link doesn't open it/);
+  await assert.rejects(read("x".repeat(5 * 1024 * 1024)), /too big/);
 });
 
 test("a long session is its newest whole turns, and says how many are left out", () => {

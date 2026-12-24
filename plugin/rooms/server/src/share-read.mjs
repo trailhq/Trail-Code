@@ -8,6 +8,8 @@ import { openSnapshot } from "./share.mjs";
 // prints this: it stays under.
 export const READ_MAX_CHARS = 24_000;
 const LINE_MAX = 300;
+// The relay keeps a page of 1.9 MB, sealed; the link can name another relay.
+const MAX_SEALED = 4 * 1024 * 1024;
 
 const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const short = (text) => (text.length > LINE_MAX ? `${text.slice(0, LINE_MAX)}…` : text);
@@ -43,6 +45,17 @@ export function sessionInWords(entries, host, max = READ_MAX_CHARS) {
   return { text: kept.join("\n\n"), missing: missing + turns.length - kept.length };
 }
 
+async function bodyOf(res) {
+  const parts = [];
+  let size = 0;
+  for await (const part of res.body) {
+    size += part.length;
+    if (size > MAX_SEALED) throw new Error("it is too big to be a shared session");
+    parts.push(part);
+  }
+  return JSON.parse(Buffer.concat(parts).toString("utf8"));
+}
+
 // Throws, in words for the person, when it can't be read.
 export async function readShared({ relayUrl, room, snapshotKey }, fetchImpl = fetch) {
   let res;
@@ -54,7 +67,7 @@ export async function readShared({ relayUrl, room, snapshotKey }, fetchImpl = fe
   if (res.status === 401) throw new Error("only the people it was shared with can read it, and only on its page for now");
   if (res.status === 404 || res.status === 410) throw new Error("it was closed, or its time is up");
   if (!res.ok) throw new Error(`the relay answered ${res.status}`);
-  const { data } = await res.json();
+  const { data } = await bodyOf(res);
   try {
     return await openSnapshot(data, snapshotKey);
   } catch {
