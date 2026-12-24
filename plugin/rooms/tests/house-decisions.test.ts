@@ -1050,16 +1050,17 @@ test('the line under Todos says how old they are, reads them again on a press, a
   const s = { ...FED, feed: { ...FEED, sources: [{ ...FEED.sources[0]!, db, decisionsAgo: '3h ago' }] } } as unknown as Status
   const key = `${db.artifact}/todos`
   const { did, act } = recorder()
-  const see = (over: Partial<HouseData>) => todosModel(contextOf(data(s, { boardsOk: { [key]: true }, boardsHere: true, ...over })), act, NOW)
+  const see = (over: Partial<HouseData>) => todosModel(contextOf(data(s, { boardsHere: true, ...over })), act, NOW)
   const m = see({})
-  expect(m.sources).toBe('From Todo board, 5m ago (what it says waits on you, 3h ago)')
+  expect(m.sources).toBe('Synced with Todo board, 5m ago (its decisions, 3h ago)')
   expect([m.refresh!.act!.name, m.refresh!.reading, m.refresh!.failed]).toEqual(['Refresh', false, null])
   m.refresh!.act!.run()
   expect(did).toEqual([['refreshTodos']])
   expect(see({ boardReads: { [key]: { reading: true } } }).refresh!.reading).toBe(true)
   expect(see({ boardReads: { [key]: { failed: 'it didn’t answer' } } }).refresh!.failed).toBe('Couldn’t read Todo board: it didn’t answer. These are its todos as of 5m ago.')
-  // Not said yes to: nothing to read.
-  expect(see({ boardsOk: {} }).refresh).toMatchObject({ act: null, failed: expect.stringContaining('doesn’t have your permission to read') })
+  // A No from when Trail asked still holds.
+  const no = see({ boardsOk: { [key]: false } })
+  expect([no.sources, no.refresh]).toEqual(['From Todo board, 5m ago (its decisions, 3h ago)', { act: null, reading: false, failed: 'Not synced with Todo board, because you said no to that. These are its todos as of 5m ago.' }])
   expect(see({ boardsHere: false }).refresh).toMatchObject({ act: null, failed: expect.stringContaining('can’t reach') })
 })
 

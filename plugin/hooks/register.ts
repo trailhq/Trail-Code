@@ -12,6 +12,7 @@ import {
   CHANGES_SPEC,
   CHANGES_TOOL,
   LATER_TOOLS,
+  namesFeed,
   type Listed,
   type Look,
   plainRules,
@@ -156,6 +157,7 @@ async function visitorCall($: EngineInterface, e: ToolCallInput, next: Next, beg
   if (began.way !== 'drive' && !began.undecided) return { deny: SAYS.talk }
   if (SHARE_TOOLS.test(e.tool) || CHANGES_TOOL.test(e.tool)) return { deny: SAYS.shareTools }
   if (LATER_TOOLS.test(e.tool)) return { deny: SAYS.later }
+  if (namesFeed(callInput(e))) return { deny: SAYS.feed }
   let turn = began
   if (turn.undecided) {
     // With nothing to run whatever they say, there is nothing to ask.

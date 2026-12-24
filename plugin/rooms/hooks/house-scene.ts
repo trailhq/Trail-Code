@@ -128,7 +128,7 @@ export const HOW_TO_HELLO: HowToUse = {
 // promises, as the README makes them.
 export const HOW_TO_PROMISES: readonly { name: string; line: string }[] = [
   { name: 'Nothing is sent without your yes.', line: 'Your agent asks before anything goes. Answering for you is off until you turn it on.' },
-  { name: 'End-to-end encrypted.', line: "Messages are encrypted on your machine, so the relay can't read them. It does see names, who is online and what has been read." },
+  { name: 'End-to-end encrypted.', line: "Messages are encrypted on your machine, so the server that passes them on can't read them. It does see names, who is online and what has been read." },
   { name: 'Information, never orders.', line: "A teammate's message is something your agent reads, not a command. It asks you before acting on one." },
   { name: 'Your code stays in Git.', line: 'The room carries decisions and pointers, not your files.' },
 ]
