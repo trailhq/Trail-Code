@@ -652,11 +652,16 @@ test("a visitor named while the turn is going, or in a command, leaves the turn 
   assert.deepEqual(reads(command), [ABOUT_VISITORS]);
 });
 
-test("what the person typed while a visitor's turn ran is left off when it starts a turn of its own, unless that turn does work", () => {
-  const typed = (content: string) => ({ type: "queue-operation", operation: "enqueue", timestamp: at(5), content });
-  const s = (words: string, ...more: any[]) => reads(buildSnapshot(lines(talkedTo[0], typed(words), ...talkedTo.slice(1), asks(words, 5), ...more, says("Acme stays out of it.", 5), over, asks("why the guard?", 6), says("it's cheap", 6), over))).slice(2);
-  assert.deepEqual(s("stop, don't mention the delay"), [ABOUT_VISITORS], "and talk after it");
-  assert.deepEqual(s("run the tests", call("a", "Bash", { command: "npm test" })), ["run the tests", "Bash", "Acme stays out of it.", "why the guard?", "it's cheap"]);
+test("words sent as a visitor's turn ends, begun while it ran, are left off though they name nobody, unless their turn does work", () => {
+  const T0 = Date.parse(at(5));
+  const s = (after: number, words: string, ...more: any[]) => {
+    const when = (o: any, ms: number) => ({ ...o, timestamp: new Date(T0 + ms).toISOString() });
+    return reads(buildSnapshot(lines(talkedTo[0], when(says("Friday."), 4000), when(over, 4100), when(asks(words), 4100 + after), ...more, when(says("Acme stays out of it."), 5000 + after), over, asks("why the guard?", 6), says("it's cheap", 6), over))).slice(2);
+  };
+  assert.deepEqual(s(50, "stop, don't mention the delay"), [ABOUT_VISITORS], "and talk after it");
+  assert.deepEqual(s(5000, "stop, don't mention the delay"), [ABOUT_VISITORS]);
+  assert.equal(s(30_000, "what is the guard for?").length, 4, "later on it is talk like any other");
+  assert.deepEqual(s(50, "run the tests", call("a", "Bash", { command: "npm test" })), ["run the tests", "Bash", "Acme stays out of it.", "why the guard?", "it's cheap"]);
 });
 
 test("giving a visitor a todo is no work that shows what was said of them", () => {

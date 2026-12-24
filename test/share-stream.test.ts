@@ -402,7 +402,7 @@ test("the same question asked again gets its own turn's answer, not the last one
 });
 
 test("an email address the page doesn't show is taken out of a visitor's turn on the page and in the room, as in their answer", async () => {
-  const s = sharing(said("user", "before") + turnEnd + said("user", asked("who has it?"), at(1000)) + said("assistant", "Ask anay@team.example.", at(2000)) + call("r", "Read", { file_path: "for cy@team.example" }) + turnEnd + said("user", "write to di@team.example", at(3000)) + said("assistant", "ok", at(4000)) + turnEnd);
+  const s = sharing(said("user", "before") + turnEnd + said("user", asked("who has it?"), at(1000)) + said("assistant", "Ask anay@team.example.", at(2000)) + call("r", "Read", { file_path: "for cy@team.example" }) + turnEnd + said("user", "write to di@team.example", at(60_000)) + said("assistant", "ok", at(61_000)) + turnEnd);
   s.asks(6, "who has it?");
   const sent: any[] = [];
   let page: any = null;

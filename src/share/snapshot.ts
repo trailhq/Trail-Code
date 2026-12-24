@@ -87,6 +87,8 @@ const WOKEN = 'arrived while this session was idle';
 const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos)$/i;
 /** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
 const SHOWN_IN = 5_000;
+/** Words sent within this long of a visitor's turn were begun while it ran, for all anyone can tell. */
+const TYPED_IN = 10_000;
 /** Words for someone who needs no name, having just been heard. */
 const SOMEONE = /\b(?:s?he|her|hers|him|his|they|them|theirs?)\b/i;
 /** Reads what visitors wrote and answers them. */
@@ -199,9 +201,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // And talk of someone ("she asks too much") since a visitor's turn, which
   // names nobody because it needn't.
   let visited = false;
-  // What the person typed while a visitor's turn ran, which starts one of
-  // their own next: it is as likely about that visitor ("don't mention that").
-  let meanwhile: string[] = [];
+  // And talk sent as a visitor's turn ends, begun while it ran ("stop, don't
+  // mention that"): when the last one did.
+  let ended = -Infinity;
+  let last = NaN;
   const showed = (at: string | null | undefined): boolean => {
     const [before, now] = [began, Date.parse(at ?? '')];
     if (now > began) began = now;
@@ -214,7 +217,11 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   };
   const turnOver = () => {
     // A visitor's own turn is for them to see, and what is about them stays so after it.
-    if (turn.asked !== null) return void (turn = start());
+    if (turn.asked !== null) {
+      ended = last;
+      turn = start();
+      return;
+    }
     if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || ((turn.showed || leftOut) && !turn.works);
     if (turn.works) visited = false;
     if (leftOut && entries.length > turn.out) {
@@ -233,9 +240,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (entry.kind === 'user') {
       woken = false;
       turnOver();
-      if (visitor) turn.asked = entries.length;
       visited ||= visitor;
-      if (!visitor) turn.showed = showed(entry.at) || (visited && SOMEONE.test(entry.text ?? ''));
+      if (visitor) turn.asked = entries.length;
+      else turn.showed = showed(entry.at) || Date.parse(entry.at ?? '') - ended < TYPED_IN || (visited && SOMEONE.test(entry.text ?? ''));
     }
     if (woken) {
       removed.coffeehouse++;
@@ -335,12 +342,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
     const place = add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) }, visitor !== null);
     if (place !== null && removed.secrets > before) held.add(place);
-    if (o.type === 'user' && !visitor) {
-      if (namesOne(words, at)) turn.about = true;
-      const left = meanwhile.filter((m) => !words.includes(m));
-      if (left.length < meanwhile.length) turn.showed = true;
-      meanwhile = turn.showed ? left : [];
-    }
+    if (o.type === 'user' && !visitor && namesOne(words, at)) turn.about = true;
   };
 
   const step = (o: any, b: any, at: string | null) => {
@@ -369,12 +371,12 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
     if (o?.type === 'ai-title' && typeof o.aiTitle === 'string') aiTitle = o.aiTitle;
     if (o?.type === 'custom-title' && typeof o.customTitle === 'string') given = o.customTitle;
+    const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
     if (o?.type === 'system' && o.subtype === 'turn_duration') {
+      if (at) last = Date.parse(at);
       turnOver();
       turnEnds.push(entries.length);
     }
-    const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
-    if (o?.type === 'queue-operation' && o.operation === 'enqueue' && typeof o.content === 'string' && o.content.trim() && turn.asked !== null) meanwhile.push(o.content.trim());
     if (o?.type === 'attachment') {
       const typed = typedMeanwhile(o.attachment).trim();
       // In a visitor's turn, what follows answers the person, and is as private as talk of their own.
@@ -397,6 +399,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       else if (b?.type === 'text') said(o, b.text, at);
       else if (b?.type === 'tool_use' && o.type === 'assistant') step(o, b, at);
     }
+    if (at) last = Date.parse(at);
   }
 
   // A page not out yet waits for no turn's end.
