@@ -314,6 +314,25 @@ test("a long session is its newest whole turns, and says how many are left out",
   assert.ok(one.length <= 101 && one.endsWith("the end"));
 });
 
+test("the answer to a second join, and reading with no share, are about the one just joined, and name the other", async () => {
+  const r = await relay({ page: async () => [200, { data: (await sealSnapshot({ version: 1, title: "t", entries: [{ kind: "user", text: "fix the crash" }] }, SNAPSHOT_KEY)).data }] });
+  const p = person({ url: r.url });
+  const before = path.join(p.home, "visits", "share-other-ddd");
+  fs.mkdirSync(before, { recursive: true });
+  saveVisit(p.home, { room: "d".repeat(24), relayUrl: r.url, folder: before, host: "Priya", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
+  try {
+    await withServer(p, r, async (call) => {
+      assert.match((await call("join", { invite: r.share })).text, /read_shared_session \(share: "the crash"\)/);
+      const { text, isError } = await call("read_shared_session", {});
+      assert.equal(isError, false, text);
+      assert.match(text, /^Anay's session "the crash", as it is now\.\nYour user is also in Priya's "the parser" \(share: "the parser"\)/);
+      assert.doesNotMatch((await call("read_shared_session", { share: "the crash" })).text, /also in/);
+    });
+  } finally {
+    r.close();
+  }
+});
+
 // --- message_session ---
 
 // Joins as Maint, then gives fn the tools and the visit.
@@ -370,7 +389,7 @@ test("an answer to someone else isn't taken for this one", async () => {
   });
 });
 
-test("with no visit it says how to join one, and with two it asks which", async () => {
+test("with no visit it says how to join one, and with two the last joined is taken and the other named", async () => {
   const r = await relay({ answer: (m, seq) => [{ kind: "answer", reply_to: seq, body: "Yes." }] });
   const p = person({ url: r.url });
   try {
@@ -383,11 +402,17 @@ test("with no visit it says how to join one, and with two it asks which", async 
       fs.mkdirSync(other, { recursive: true });
       new Store(p.home, other).saveRoom({ relayUrl: r.url, room: "d".repeat(24), token: "t", key: newKey(), name: "Maint", member: "m2" });
       saveVisit(p.home, { room: "d".repeat(24), relayUrl: r.url, folder: other, host: "Priya", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
-      const which = await call("message_session", { message: "hi" });
-      assert.match(which.text, /the crash/);
-      assert.match(which.text, /the parser/);
-      assert.equal(r.seen.sent.length, 0);
-      assert.match((await call("message_session", { message: "hi", share: "the crash" })).text, /^Anay's session says:/);
+      // Read and written to with no share: this session joined Anay's, so it is
+      // still the one meant here, whatever was joined elsewhere since.
+      assert.match((await call("read_shared_session", {})).text, /^Couldn't read Anay's session/);
+      const mine = await call("message_session", { message: "hi" });
+      assert.match(mine.text, /^Anay's session says:/);
+      assert.match(mine.text, /This went to Anay's shared session "the crash"\. Your user is also in Priya's "the parser" \(share: "the parser"\)/);
+      const named = await call("message_session", { message: "hi", share: "the crash" });
+      assert.match(named.text, /^Anay's session says:/);
+      assert.doesNotMatch(named.text, /also in/, "they said which");
+      const none2 = await call("message_session", { message: "hi", share: "the lexer" });
+      assert.deepEqual([none2.isError, /no shared session by that name[\s\S]*"the parser"[\s\S]*"the crash"/.test(none2.text)], [true, true], none2.text);
       assert.match((await call("message_session", { message: "hi", share: "anay" })).text, /^Anay's session says:/, "by whose it is");
     });
   } finally {

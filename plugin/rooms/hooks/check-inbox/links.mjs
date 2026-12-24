@@ -141,7 +141,7 @@ export function visitNote({ claims }) {
 // sending there. visit is null when it can't be told, and why says so.
 function onVisitCheck() {
   const { message, share } = JSON.parse(args[1]);
-  const { visit, why } = pickVisit(homeDir(), share);
+  const { visit, why } = pickVisit(homeDir(), share, { pid: claudePid ? Number(claudePid) : null });
   emit({
     mode: modeOf(settings(homeDir())),
     allow: visit?.allow === true,

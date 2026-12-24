@@ -245,6 +245,8 @@ test("before a message goes to a visit, the script says which one, and whether t
   assert.equal(run(at, ["sendcheck", JSON.stringify({ kind: "tell", body: "x", to: ["Anay"] })]).named ?? false, false, "the folder's room is as it was");
   saveVisit(home, { room: "other", relayUrl: "https://relay.example", folder: path.join(home, "visits", "o"), host: "Bea", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
   assert.equal(check({ share: "the parser" }).allow, false, "nor is another visit");
+  assert.equal(check().visit.host, "Anay", "the one this session is in, though another was joined since");
+  assert.equal(run({ ...at, pid: "12" }, ["visit-check", JSON.stringify({ message: "hi" })]).visit.host, "Bea");
 });
 
 // What the room pane shows of these (status.mjs).

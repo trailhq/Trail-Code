@@ -244,6 +244,13 @@ export function visitsFrom(home, room, pid) {
   return read(home).links.some((l) => l.room === room && l.role === "visitor" && l.pid === pid);
 }
 
+// The visits of the session in this process, those it joined just now included.
+export function visitsIn(home, pid) {
+  if (!pid) return [];
+  const { links, waiting } = read(home);
+  return [...links.filter((l) => l.role === "visitor"), ...waiting].filter((e) => e.pid === pid).map((e) => e.room);
+}
+
 export function leaveWaiting(home, { room, pid = null }, now = Date.now()) {
   update(home, (all) => {
     all.waiting = [...all.waiting.filter((w) => now - w.at < WAIT_MS && !(w.room === room && w.pid === pid)), { room, pid, at: now }];

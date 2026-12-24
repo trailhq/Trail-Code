@@ -25,18 +25,20 @@
   into Claude: it adds Trail, reads what you did, and goes on from there
   on their account (for links anyone can open). In whichever Claude Code
   session they go on, one opened after joining included, their "I got
-  the context" reaches you. A message they send you waits under
-  Decisions: tell Claude what to answer ("tell Bea it ships Friday"),
-  and it goes out once you approve its exact words; type a change there
-  instead, and Claude words it again and asks again. One reply answers
-  all that person wrote. Someone who only says they have the context is
-  told of once, and waits for nothing. Visitors can't make changes in
-  your session any more. What you tell Claude about them stays with you:
-  a turn that reads or answers their messages, or in which you name one
-  of them, is left off the page with any talk right after it, and the
-  page says a part isn't shown. To tell which those are, a turn goes to
-  the page once it ends while a message waits for your answer; otherwise
-  the page shows each step as it happens.
+  the context" reaches you. Someone in several shared sessions reads and
+  writes to the one they joined there, or else last, and Claude names
+  the others. A message they send you waits under Decisions: tell Claude
+  what to answer ("tell Bea it ships Friday"), and it goes out once you
+  approve its exact words; type a change there instead, and Claude words
+  it again and asks again. One reply answers all that person wrote.
+  Someone who only says they have the context is told of once, and waits
+  for nothing. Visitors can't make changes in your session any more.
+  What you tell Claude about them stays with you: a turn that reads or
+  answers their messages, or in which you name one of them, is left off
+  the page with any talk right after it, and the page says a part isn't
+  shown. To tell which those are, a turn goes to the page once it ends
+  while a message waits for your answer; otherwise the page shows each
+  step as it happens.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

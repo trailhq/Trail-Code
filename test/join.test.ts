@@ -159,7 +159,7 @@ test("a code for a shared session connects to it", async () => {
 test("an agent that joins a shared session gets its context at once, after what to do with it", async () => {
   const { code, said } = await computer().run(SHARED, { name: "Asha" });
   assert.equal(code, 0, said);
-  assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Asha\.$[\s\S]*\/reload-plugins here, then \/inbox[\s\S]*new session in this folder instead: it knows of Maya's session\.\n[\s\S]*"I got the context"[\s\S]*send Maya exactly that with Trail's message_session tool[\s\S]*\nMaya's session: asked to fix the login bug\.$/m);
+  assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Asha\.$[\s\S]*\/reload-plugins here, then \/inbox[\s\S]*new session in this folder instead: it knows of Maya's session\.\n[\s\S]*"I got the context"[\s\S]*send Maya exactly that with Trail's message_session tool \(share: "Fix the login bug"\)[\s\S]*\nMaya's session: asked to fix the login bug\.$/m);
   assert.ok(said.endsWith("fix the login bug."), "last, as what is cut from a long output is its end");
 });
 
