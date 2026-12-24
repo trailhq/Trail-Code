@@ -71,6 +71,8 @@ export interface Built extends Snapshot {
   turnEnds: number[];
   /** How many of the entries are here to stay. The rest are of a turn still going, which may turn out to be about a visitor. */
   settled: number;
+  /** The entries whose words had a secret taken out. */
+  held: Set<number>;
 }
 
 /** Stands for the turns left out because they were about visitors, one for any number in a row. A prompt, so every reader of a page knows it. */
@@ -81,6 +83,8 @@ const WOKEN = 'arrived while this session was idle';
 const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
 /** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
 const SHOWN_IN = 5_000;
+/** Words for someone who needs no name, having just been heard. */
+const SOMEONE = /\b(?:s?he|her|hers|him|his|they|them|theirs?)\b/i;
 /** Reads what visitors wrote and answers them. */
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
@@ -166,6 +170,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const entries: Entry[] = [];
   const counts: Removed[] = [];
   const turnEnds: number[] = [];
+  const held = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
@@ -176,7 +181,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // what they wrote, or the person's own words in it name one. That may show
   // only at its end, so while a message waits for an answer (`held`) none of a
   // turn goes out before then. `out`: up to where it may have gone already.
-  const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false });
+  const start = () => ({ out: entries.length, works: false, held: false, about: false, showed: false, visitors: false });
   let turn = start();
   // Whether the last turn was left out: talk right after it ("make it shorter")
   // is about the same thing, for all anyone can tell, until a turn does work.
@@ -184,6 +189,9 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   // So is talk right after a visitor's message shows ("no, ignore that"): one
   // that came since the turn before this one began.
   let began = -Infinity;
+  // And talk of someone ("she asks too much") since a visitor's turn, which
+  // names nobody because it needn't.
+  let visited = false;
   const showed = (at: string | null | undefined): boolean => {
     const [before, now] = [began, Date.parse(at ?? '')];
     if (now > began) began = now;
@@ -195,9 +203,13 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     return since !== undefined && !(when < since) && !turn.held;
   };
   const turnOver = () => {
+    // A visitor's own turn is for them to see, and what is about them stays so after it.
+    if (turn.visitors) return void (turn = start());
     if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || ((turn.showed || leftOut) && !turn.works);
+    if (turn.works) visited = false;
     if (leftOut && entries.length > turn.out) {
       const { at } = entries[turn.out]!;
+      for (const i of held) if (i >= turn.out) held.delete(i);
       entries.length = counts.length = turn.out;
       for (const p of [...publishes, ...publishing.values()]) if (p.entry !== null && p.entry >= turn.out) p.entry = null;
       if (entries.at(-1)?.text !== ABOUT_VISITORS) {
@@ -207,11 +219,13 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
     turn = start();
   };
-  const add = (entry: Entry): number | null => {
+  const add = (entry: Entry, visitor = false): number | null => {
     if (entry.kind === 'user') {
       woken = false;
       turnOver();
-      turn.showed = showed(entry.at);
+      turn.visitors = visitor;
+      visited ||= visitor;
+      if (!visitor) turn.showed = showed(entry.at) || (visited && SOMEONE.test(entry.text ?? ''));
     }
     if (woken) {
       removed.coffeehouse++;
@@ -297,17 +311,19 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
 
   const said = (o: any, given: unknown, at: string | null) => {
     const words = o.type === 'user' ? unwrapPluginPrompt(String(given ?? '')) : String(given ?? '');
-    if (o.type === 'user' && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
+    const visitor = o.type === 'user' ? driveOf(words) : null;
+    if (o.type === 'user' && !visitor && (COMMAND.test(words) || NOTICE.test(words) || words.includes(WOKEN))) {
       if (COMMAND.test(words) && namesOne(words, at)) turn.about = true;
       if (words.includes(WOKEN)) woken = true;
       removed.context++;
       return;
     }
-    const visitor = o.type === 'user' ? driveOf(words) : null;
+    const before = removed.secrets;
     const text = clean(visitor ? visitor.text : words);
     if (!text) return;
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
-    add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
+    const place = add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) }, visitor !== null);
+    if (place !== null && removed.secrets > before) held.add(place);
     if (o.type === 'user' && !visitor && namesOne(words, at)) turn.about = true;
   };
 
@@ -368,8 +384,11 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.out }, held: { value: held } }) as Built;
 }
+
+/** Words as the page would show them, to match what a visitor wrote with the turn it became. */
+export const asShown = (text: unknown, where: Where): string => shortener(where.repoDir ?? null, where.home ?? null)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
 
 function deep<T>(v: T, fn: (s: string) => string): T {
   if (typeof v === 'string') return fn(v) as T;

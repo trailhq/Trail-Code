@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { ABOUT_VISITORS, beforeShareTurn, buildSnapshot, cutOutput, dropEntries, firstEntries } from "../src/share/snapshot.js";
 import { blank } from "../src/share/clean.js";
-import { driveLine } from "../src/share/visitor-turn.js";
+import { driveLine, talkLine } from "../src/share/visitor-turn.js";
 
 // `any`: these rows are what a transcript holds, not a type of ours.
 const jsonl = fs.readFileSync(new URL("./fixtures/share/transcript.jsonl", import.meta.url), "utf8");
@@ -36,7 +36,7 @@ test("what the person and the agent said stays, in order", () => {
 });
 
 test("a visitor's question is theirs, marked as talk, and a turn they drive is theirs unmarked", async () => {
-  const { talkLine, driveLine, driveOf } = await import("../src/share/visitor-turn.js");
+  const { driveOf } = await import("../src/share/visitor-turn.js");
   const q = talkLine({ from: "Batman", text: "is it secure?", topic: "the page", host: "Anay" });
   assert.deepEqual(driveOf(q), { by: "Batman", text: "is it secure?", talk: true });
   assert.deepEqual(driveOf(driveLine({ from: "Batman", text: "run it", topic: "the page", host: "Anay" })), { by: "Batman", text: "run it" });
@@ -631,6 +631,16 @@ test("talk right after a visitor's message shows in the chat is left off too, as
   assert.equal(shown().length, 11);
   // One that came while the tests ran was in the chat for what is said next.
   assert.deepEqual(shown([from(8) + 1, Infinity]).slice(-2), ["pass", ABOUT_VISITORS]);
+});
+
+test("a visitor's own turn always shows, and what the person says of them after it doesn't, though it names nobody", () => {
+  const theirs = (text: string, minute: number) => asks(talkLine({ from: "Bea", text, topic: "t", host: "Anay" }), minute);
+  const s = (...more: any[]) => reads(buildSnapshot(lines(theirs("what about Bea's Acme?", 5), says("It ships Friday.", 5), over, ...more), { visitors: heard("Bea") })).slice(2);
+  assert.deepEqual(s(asks("why the guard?", 6), says("it's cheap", 6), over), ["why the guard?", "it's cheap"], "talk of anything else shows");
+  assert.deepEqual(s(asks("ugh, she asks about Acme again", 6), says("Noted, Acme.", 6), over), [ABOUT_VISITORS]);
+  assert.deepEqual(s(asks("run the tests they named", 6), call("a", "Bash", { command: "npm test" }), says("pass", 6), over, asks("did they pass before?", 7), says("no", 7), over), ["run the tests they named", "Bash", "pass", "did they pass before?", "no"], "until a turn does some work");
+  // A draft left off stays so on the far side of their next question.
+  assert.deepEqual(s(asks("draft an answer to Bea", 6), says("Acme hasn't signed.", 6), over, theirs("and when?", 7), says("Friday.", 7), over, asks("make it shorter", 8), says("No Acme yet.", 8), over), [ABOUT_VISITORS, "and when?", "Friday.", ABOUT_VISITORS]);
 });
 
 test("a visitor named while the turn is going, or in a command, leaves the turn off too", () => {

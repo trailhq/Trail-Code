@@ -80,7 +80,7 @@ const tool = (name, config, handler) =>
 
 // The tools, in the order agents have always been given them. A tool that
 // isn't named here comes after these, so a new one needs no line here.
-const ORDER = ["start", "make_private", "hand_over", "hand_over_answer", "rotate", "invites", "invite", "join", "read_shared_session", "message_session", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "auto_answer", "away", "stats", "feedback", "badge", "follow", "verify", "require_sign_in", "remove", "room", "leave"];
+const ORDER = ["start", "make_private", "hand_over", "hand_over_answer", "rotate", "invites", "invite", "join", "read_shared_session", "message_session", "session_todos", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "auto_answer", "away", "stats", "feedback", "badge", "follow", "verify", "require_sign_in", "remove", "room", "leave"];
 const defined = new Map();
 const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);

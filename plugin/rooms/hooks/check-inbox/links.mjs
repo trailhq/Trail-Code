@@ -8,6 +8,8 @@ import { CLOSED_LINE, allowVisitor, noteWait, askingVisitors, drives, liveShare,
 import { nobodyThere } from "../../server/src/attended.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { looksSecret, modeOf, passedOn } from "../../server/src/mode.mjs";
+import { sharedWith } from "../../server/src/shared-todo-files.mjs";
+import { newsInWords } from "../../server/src/shared-todos.mjs";
 import { claimWaiting, linkTurnMode, linkTurnToldAt, linksFor, moveVisits, noteLinkTurn, replacedBy, startLinkTurn, takeEnded, touchLinks, triedOut, visitsToTell } from "../../server/src/session-links.mjs";
 import { claimMemberWake, homeDir, isPlainName, memberWakeFired, releaseMemberWake, settings, shares, wakeClaimRoom, yourHouses } from "../../server/src/store.mjs";
 import { allowVisit, openVisits, pickVisit, shareOf, visits } from "../../server/src/visits.mjs";
@@ -91,6 +93,14 @@ function stuckOn(home, l, sid) {
 
 const nameOf = (m) => (isPlainName(m.from) ? m.from : "a visitor");
 
+// What others did to the todos this visit shares, the newest last.
+const NEWS_KEPT = 30;
+function todoNews({ store, host }) {
+  const me = store.room()?.name;
+  const news = me ? newsInWords(sharedWith(store.dir, { host, me, people: [] }).news, me) : [];
+  return news.length ? { todoNews: news.slice(-NEWS_KEPT) } : {};
+}
+
 function onLinks() {
   const home = homeDir();
   const sid = args[1];
@@ -106,7 +116,7 @@ function onLinks() {
     .map((l) => {
       const m = quiet ? null : toWake(home, l, sid);
       const stuck = stuckOn(home, l, sid);
-      return { room: l.room, house: l.house, role: l.role, host: l.host, topic: l.topic, expiresAt: l.expiresAt, ...(isNew.has(l.room) && { isNew: true }), wake: m?.seq ?? 0, ...(m && { from: nameOf(m) }), ...(l.role === "host" && drives(l.record, m) && { drive: true }), ...(l.role === "host" && { asking: askingVisitors(l.record, l.store).filter((a) => a.canDrive).map((a) => a.name) }), ...(stuck && { stuck }), wakeRulesAt: linkTurnToldAt(home, sid, l.room), ...(linkTurnMode(home, sid, l.room) && { driveMode: linkTurnMode(home, sid, l.room) }) };
+      return { room: l.room, house: l.house, role: l.role, host: l.host, topic: l.topic, expiresAt: l.expiresAt, ...(isNew.has(l.room) && { isNew: true }), wake: m?.seq ?? 0, ...(m && { from: nameOf(m) }), ...(l.role === "host" && drives(l.record, m) && { drive: true }), ...(l.role === "host" && { asking: askingVisitors(l.record, l.store).filter((a) => a.canDrive).map((a) => a.name) }), ...(stuck && { stuck }), ...(l.role === "visitor" && todoNews(l)), wakeRulesAt: linkTurnToldAt(home, sid, l.room), ...(linkTurnMode(home, sid, l.room) && { driveMode: linkTurnMode(home, sid, l.room) }) };
     });
   const replaced = replacedBy(home, sid, pid).flatMap(({ room }) => shares(home).filter((s) => s.room === room && s.live === true).map((s) => ({ room, topic: s.topic })));
   emit({ links, replaced, ended: takeEnded(home, sid) });

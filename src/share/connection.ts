@@ -8,9 +8,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
+import { changeIn } from '../../plugin/rooms/server/src/shared-todos.mjs';
 import { isAside, isPlainName } from './names.js';
 import { relayConfig } from './relay.js';
-import type { Message, Room, Seat } from './room.js';
+import type { LogLine, Message, Room, Seat } from './room.js';
 import { decrypt, encrypt } from './seal.js';
 
 const RETRY_MS = 1000;
@@ -226,15 +227,17 @@ export class ShareConnection {
     }
     if (frame.type === 'owner') return this.opts.onOwner(frame);
     if (frame.type === 'room') return this.opts.onRemoved(frame.removed);
+    if (frame.type === 'presence') return room.met(frame.members, seat.name);
     if (frame.type !== 'msg' || !Number.isInteger(frame.seq) || frame.room !== undefined) return;
     const m = await this.opened(frame);
-    if (m) room.append(m);
+    if (m && 'todo' in m) room.appendTodo(m.todo);
+    else if (m) room.append(m);
     else room.seen(frame.seq);
     if (frame.from === seat.name && frame.owner !== true) this.waiting.get(frame.id)?.resolve(frame.seq);
   }
 
-  /** The message, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
-  private async opened(frame: any): Promise<Message | null> {
+  /** The message, or the change to the shared todos, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
+  private async opened(frame: any): Promise<Message | { todo: LogLine } | null> {
     const { seat, log } = this.opts;
     let b: any;
     try {
@@ -243,7 +246,9 @@ export class ShareConnection {
       log(`trail share: message ${frame.seq} doesn't open with this share's key`);
       return null;
     }
-    if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from) || !KINDS.includes(b.kind)) return null;
+    if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from)) return null;
+    if (b.kind === 'work' && frame.owner !== true && changeIn(b.body)) return { todo: { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), body: b.body } };
+    if (!KINDS.includes(b.kind)) return null;
     return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isAside(seat.name, b.to, String(b.body ?? '')) && { aside: true as const }), ...(frame.owner === true && { owner: true as const }) };
   }
 }

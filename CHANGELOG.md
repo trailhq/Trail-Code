@@ -32,26 +32,6 @@
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
   folder, and every session there shows it. It needs no account, network or
   model. Anyone with a list from another tool keeps that one.
-- **A shared session is carried on in the visitor's own Claude Code, not
-  in yours.** Visitors' messages used to start turns in your session, on
-  your plan. Now the page is for reading, and has a message to paste
-  into Claude: it adds Trail, reads what you did, and goes on from there
-  on their account (for links anyone can open). In whichever Claude Code
-  session they go on, one opened after joining included, their "I got
-  the context" reaches you. Someone in several shared sessions reads and
-  writes to the one they joined there, or else last, and Claude names
-  the others. A message they send you shows in your chat: tell Claude
-  what to answer ("tell Bea it ships Friday"), and it goes out once you
-  approve its exact words; type a change there instead, and Claude words
-  it again and asks again. One reply answers all that person wrote.
-  Someone who only says they have the context waits for nothing.
-  Visitors can't make changes in your session any more. What you tell
-  Claude about them stays with you: a turn that reads or answers their
-  messages, or in which you name one of them, is left off the page, with
-  any talk right after it or right after a message of theirs shows, and
-  the page says a part isn't shown. To tell which those are, a turn goes
-  to the page once it ends while a message waits for your answer;
-  otherwise the page shows each step as it happens.
 - **Your first todos are there when you open Trail.** The first `trail init`
   has your own Claude Code look through the last two weeks of the Slack and
   email it is connected to, and adds up to five things still open for you.
@@ -85,6 +65,34 @@
 - **An opened todo's buttons have pictures in the desktop app.** Open the
   session and Work on it keep their words. Move to, Mark done and Delete are
   a picture each, with the name under the pointer.
+- **A shared session can be carried on in the visitor's own Claude Code.** Its
+  page has a message to paste into Claude: it adds Trail, reads what you did,
+  and goes on from there on their account (for links anyone can open). In
+  whichever session they go on, one opened after joining included, their "I
+  got the context" reaches you. Someone in several shared sessions reads and
+  writes to the one they joined there, or else last, and Claude names the
+  others.
+- **A shared session answers its visitors in words only.** What one writes, on
+  the page or from their Claude, starts a turn in your session once it is
+  idle, on your plan, and the answer goes back to them: 30 an hour at most.
+  No tool runs in that turn, and nobody can be let in to make changes any
+  more. What it couldn't answer shows in your chat: tell Claude what to say
+  ("tell Bea it ships Friday"), and it goes out once you approve its words;
+  type a change there instead, and Claude words it again and asks again. Your
+  reply answers all that person wrote up to then. Someone who only says they
+  have the context starts no turn: it shows in your chat, once. A session that
+  was open while Trail updated says so and answers nobody until you restart it.
+- **What you tell Claude about a visitor stays off the shared page.** A turn
+  of yours that reads or answers their messages, or in which you name one of
+  them, is left off, with any talk right after it, and the page says a part
+  isn't shown. What Claude answers a visitor by itself always shows. The page
+  shows each step as it happens, except while a message your session couldn't
+  answer waits for you: then a turn shows once it ends.
+- **A shared session has todos you both see.** Everyone in it has one list,
+  in Todos beside their own, which stays theirs. Assign one to someone there
+  or take it back, move it on, mark it done, or put one of yours on it; or
+  tell Claude ("ask Bea to test the link"). What others change shows in your
+  chat. Nothing on your own list is shared until you share it.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { callKey, dropShare, noteCall, notePreview, removeFolder, saveShare, sessionOfCall, shareFolderName, shareHome, shares, shownPreview, transcriptAllowed, updateShare } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
+import { writePrivate } from "../src/util/private-fs.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-rec-")));
 const share = (home: string, room = "r1", more: any = {}): any => ({ room, relayUrl: "https://relay.example", folder: path.join(home, `share-${room}`), session: "s1", name: "Anay", topic: "the crash", link: "https://x/s#k", createdAt: 1, ...more });
@@ -122,4 +123,14 @@ test("one process listens to a room at a time, and a gone one is taken over", ()
   assert.equal(room.listen(process.pid, 1000 + 17_000), false);
   room.stopListening(process.ppid);
   assert.equal(room.listen(process.pid, 1000 + 18_000), true);
+});
+
+test("a process of an older Trail, which sends no turn's answer, gives way at once", () => {
+  const room = openRoom(path.join(tmp(), "share-x"));
+  assert.equal(room.outdated(), false, "none listens yet");
+  writePrivate(path.join(room.folder, "state.json"), JSON.stringify({ listener: { pid: process.ppid, at: 1000 } }));
+  assert.equal(room.outdated(), true);
+  assert.equal(room.listen(process.pid, 1500), true);
+  assert.equal(room.outdated(), false);
+  assert.equal(room.listen(process.ppid, 2000), false);
 });

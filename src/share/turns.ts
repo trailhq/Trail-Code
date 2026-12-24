@@ -5,16 +5,16 @@
  *   links  [{ session, room, pid, seenAt }]. A resumed session keeps its id.
  *          seenAt is when its plugin last asked, so whether that session is
  *          open is a question of time.
- *   turns  by session, the visitor's turn it is in.
+ *   turns  by session, the visitor's turn it is in or about to be in.
  *   ended  what a session is told once about a share of its that is over.
  *
- * A turn is a visitor's by the line its prompt carries (visitor-turn.ts).
- * Trail starts none, but holds one that comes all the same.
+ * A turn is a visitor's by the line its prompt carries (visitor-turn.ts),
+ * whatever is noted here. In any of them they may only talk.
  */
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { locked } from './records.js';
-import { driveOf, talkRules } from './visitor-turn.js';
+import { driveOf, talkRules, unwrapPluginPrompt } from './visitor-turn.js';
 
 /** A session asks every few seconds while it runs; past this it is closed. */
 const OPEN_MS = 60_000;
@@ -22,6 +22,8 @@ const OPEN_MS = 60_000;
 const TOUCH_MS = 15_000;
 /** A cleared session's process asks again within seconds. Much later, its number is another's. */
 const REPLACED_MS = 10 * 60_000;
+/** How long a turn may take to start once its message was claimed. */
+const TURN_MS = 10 * 60_000;
 /** How long a closed session can still hear that a share of its is over. */
 const ENDED_MS = 7 * 24 * 60 * 60_000;
 
@@ -33,13 +35,17 @@ interface Link {
 }
 /** A visitor's turn. No tool runs in it (plugin/hooks/register.ts). */
 export interface Turn {
+  /** The share and the message; null for a visitor's line nobody claimed. */
+  room: string | null;
+  seq: number | null;
   from: string;
   /** What the agent is told in it. */
   rules: string;
 }
 interface KeptTurn extends Turn {
+  prompt: string;
   at: number;
-  /** Trail before 0.33 also kept turns still to start. */
+  /** Not yet, for one whose message was only claimed. */
   running: boolean;
 }
 interface Ended {
@@ -95,33 +101,51 @@ export const sessionOpen = (home: string, room: string, now = Date.now()): boole
 export const replacedBy = (home: string, session: string, pid: number | null, now = Date.now()): string[] =>
   pid === null ? [] : read(home).links.filter((l) => l.pid === pid && l.session !== session && now - l.seenAt < REPLACED_MS).map((l) => l.room);
 
+const running = (all: Links, session: string) => all.turns[session]?.find((t) => t.running);
+
+/** A turn is about to start in this session, from this prompt. */
+export const noteTurn = (home: string, session: string, turn: Turn & { prompt: string }, now = Date.now()): void =>
+  change(home, (all) => {
+    // Turns of sessions long gone are forgotten here.
+    all.turns = Object.fromEntries(Object.entries(all.turns).filter(([, list]) => list.some((t) => now - t.at < ENDED_MS)));
+    const rest = (all.turns[session] ?? []).filter((t) => t.running || now - t.at < TURN_MS);
+    all.turns[session] = [...rest, { ...turn, at: now, running: false }];
+  });
+export const forgetTurn = (home: string, session: string, room: string, seq: number): void =>
+  change(home, (all) => {
+    all.turns[session] = (all.turns[session] ?? []).filter((t) => t.running || t.room !== room || t.seq !== seq);
+  });
+
 /**
  * A prompt is here: the visitor's turn it starts, with its rules, or null when
  * it is the person's own. Either way, the turn before it is over.
  */
 export function startTurn(home: string, session: string, prompt: string, now = Date.now()): Turn | null {
+  const words = unwrapPluginPrompt(prompt);
   const visitor = driveOf(prompt);
   if (!visitor && !turnOf(home, session)) return null;
-  const turn = visitor && { from: visitor.by, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }) };
   change(home, (all) => {
-    // Turns of sessions long gone are forgotten here.
-    all.turns = Object.fromEntries(Object.entries(all.turns).filter(([id, list]) => id !== session && list.some((t) => now - t.at < ENDED_MS)));
-    if (turn) all.turns[session] = [{ ...turn, at: now, running: true }];
+    const waiting = (all.turns[session] ?? []).filter((t) => !t.running);
+    const noted = visitor && waiting.find((t) => t.prompt === words && now - t.at < TURN_MS);
+    all.turns[session] = waiting.filter((t) => t !== noted);
+    if (!visitor) return;
+    const plain = { room: null, seq: null, from: visitor.by, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '' };
+    all.turns[session]!.push({ ...(noted || plain), at: now, running: true });
   });
-  return turn;
+  return turnOf(home, session);
 }
 
 export function endTurn(home: string, session: string): void {
   if (!turnOf(home, session)) return;
   change(home, (all) => {
-    delete all.turns[session];
+    all.turns[session] = all.turns[session]!.filter((t) => !t.running);
   });
 }
 
 /** The visitor's turn this session is in, or null when it is in none. It has no time limit: it is the visitor's until it ends or the next prompt comes. */
 export function turnOf(home: string, session: string): Turn | null {
-  const t = read(home).turns[session]?.find((x) => x.running);
-  return t ? { from: t.from, rules: t.rules } : null;
+  const t = running(read(home), session);
+  return t ? { room: t.room ?? null, seq: t.seq ?? null, from: t.from, rules: t.rules } : null;
 }
 
 /** A share is over: its session isn't tied to it any more, and will be told why, unless the person closed it there. */

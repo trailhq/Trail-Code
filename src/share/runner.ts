@@ -14,6 +14,7 @@ import { dropEnded } from './ending.js';
 import { removeFolder, shareOf, shares, type Share } from './records.js';
 import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js';
 import { sendReplies } from './replies.js';
+import { sendTodos } from './todos.js';
 import { openRoom, type Seat } from './room.js';
 import { streamShare } from './stream.js';
 import { linesDue, lineUnsent } from './visitors.js';
@@ -124,6 +125,7 @@ export class ShareRunner {
       });
     }
     once('the replies', () => sendReplies(share, (m) => conn.send(m)));
+    once('the todos', () => sendTodos(share, (m) => conn.send(m)));
     once('the work', () => streamShare({ home, share, send: (m) => conn.send(m), upload: (data) => uploadSnapshot(seat, data), log }));
     once('the artifacts', () =>
       sendArtifacts({ share, api: { config: () => relayConfig(seat.relayUrl), putPiece: (file, n, bytes) => putPiece(seat, file, n, bytes), putList: (list) => putArtifacts(seat, list) } }),

@@ -199,9 +199,9 @@ test("only Claude Code, which has the pane that shows the list, is given the too
   const home = tmp();
   const claude = await session(t, home);
   const names = async (s) => (await s.client.listTools()).tools.map((x) => x.name);
-  assert.deepEqual((await names(claude)).filter((n) => n.endsWith("_todos")), ["list_todos", "add_todos"]);
+  assert.deepEqual((await names(claude)).filter((n) => /^(list|add)_todos$/.test(n)), ["list_todos", "add_todos"]);
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "bring-codex-"));
   const codex = await startServer({ home: path.dirname(home), cwd, env: { TRAIL_ROOMS_HOME: home } });
   t.after(() => codex.client.close());
-  assert.deepEqual((await names(codex)).filter((n) => n.endsWith("_todos")), []);
+  assert.deepEqual((await names(codex)).filter((n) => /^(list|add)_todos$/.test(n)), []);
 });
