@@ -11,6 +11,10 @@
   Claude Code session after this upgrade in a repo set up with trail, or
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
+- **Killed builds no longer fill the disk.** A build killed while saving its
+  cache left a copy of up to a few hundred MB in `.cache/`, and nothing ever
+  removed it. The next build now removes any that have sat untouched for ten
+  minutes (#958).
 
 ## 0.31.0
 
