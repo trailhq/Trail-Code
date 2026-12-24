@@ -56,6 +56,8 @@
   No tool runs in that turn, and nobody can be let in to make changes any
   more. What it couldn't answer shows in your chat: tell Claude what to say
   ("tell Bea it ships Friday"), and it goes out once you approve its words.
+  A session that was open while Trail updated says so and answers nobody
+  until you restart it.
 - **A shared session has todos you both see.** Everyone in it has one list,
   in Todos beside their own, which stays theirs. Assign one to someone there
   or take it back, move it on, mark it done, or put one of yours on it; or

@@ -34,8 +34,9 @@ const forIt = (share: Share): Message[] => waitingMessages(share).filter((m) => 
 
 /** The message this session should have a turn for now, or null. */
 export function nextMessage(home: string, share: Share, session: string, now = Date.now()): Message | null {
-  if (now >= share.expiresAt || overLimit(share, now)) return null;
   const room = openRoom(share.folder);
+  // With nobody to send its answer, a turn would only be run again.
+  if (now >= share.expiresAt || overLimit(share, now) || room.outdated()) return null;
   const running = turnOf(home, session);
   const due = (m: Message) => {
     const tried = room.claimOf(m.seq);
@@ -46,10 +47,10 @@ export function nextMessage(home: string, share: Share, session: string, now = D
   return forIt(share).find(due) ?? null;
 }
 
-/** Messages no turn will answer, which are the person's: for someone else there, or tried as often as one is. */
+/** Messages no turn will answer, which are the person's: for someone else there, tried as often as one is, or all of them while no answer could be sent. */
 export function leftToPerson(share: Share, now = Date.now()): Message[] {
   const room = openRoom(share.folder);
-  return waitingMessages(share).filter((m) => m.aside || triedOut(room.claimOf(m.seq), now));
+  return waitingMessages(share).filter((m) => m.aside || room.outdated() || triedOut(room.claimOf(m.seq), now));
 }
 
 export interface Claimed {

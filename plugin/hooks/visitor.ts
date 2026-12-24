@@ -21,7 +21,7 @@ import type { Audience } from './people'
 export type Waiting = { seq: number; from: string; text?: string; owner?: true }
 export type Turn = { from: string; rules: string }
 export type Look = {
-  shares: { room: string; topic: string; audience?: Audience; host: string; link: string; expiresAt: number; next?: boolean; waiting: Waiting[]; todoNews?: NewsLine[] }[]
+  shares: { room: string; topic: string; audience?: Audience; host: string; link: string; expiresAt: number; next?: boolean; waiting: Waiting[]; todoNews?: NewsLine[]; outdated?: true }[]
   replaced: { room: string; topic: string }[]
   ended: { topic: string; why: 'expired' | 'closed' }[]
   notices: string[]
@@ -152,6 +152,10 @@ const cut = (text: string): boolean => linesOf(text).length > ROWS_MAX || linesO
 export function chatRows(now: Look, said: Set<string>): string[] {
   const out: string[] = []
   for (const s of now.shares) {
+    if (s.outdated && !said.has(`outdated ${s.room}`)) {
+      said.add(`outdated ${s.room}`)
+      out.push(`Trail was updated while this session was open. Until you restart it (quit, then claude --resume), your shared session "${s.topic}" answers nobody by itself: what visitors write shows here.`)
+    }
     for (const m of s.waiting) {
       const key = `wrote ${s.room} ${m.seq}`
       if (m.text === undefined || said.has(key)) continue

@@ -39,6 +39,18 @@ function shared(more: any = {}) {
 
 // ---- What waits for the person ----
 
+test("while an older Trail listens, no turn starts for a message, which is the person's until a newer one does", () => {
+  const { home, folder, room, says, now } = shared();
+  const q = says("which fix?");
+  fs.writeFileSync(path.join(folder, "state.json"), JSON.stringify({ ...room.state(), listener: { pid: 1, at: T } }));
+  assert.equal(nextMessage(home, now(), S, T), null);
+  assert.equal(claimNext(home, S, ROOM, T), null);
+  assert.deepEqual([leftToPerson(now(), T).map((m) => m.seq), now().answered], [[q], undefined]);
+  room.listen(2, T);
+  assert.deepEqual(leftToPerson(now(), T), []);
+  assert.equal(claimNext(home, S, ROOM, T)!.seq, q);
+});
+
 test("each message waits until the person's reply to it, first come first", async () => {
   const { room, says, now } = shared();
   const q = says("which fix?");

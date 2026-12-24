@@ -38,6 +38,7 @@ touches:
 - A visitor's words stay in what Claude has read after their turn ends. A turn nobody typed (a task that finished, a schedule) could then act on them with the person's own permissions, so nothing runs until the person types again.
 - The cap counts turns started, not answers sent: a question made to end without an answer would otherwise run for free.
 - The session answers from all it knows, not only what the page shows. Keys and addresses are taken out; anything else rests on what Claude is told.
+- After an update, Claude Code loads the new hooks into a session that is open but leaves the share server it started running. The hooks began turns whose answers the old server never sent, so one message was answered three times in the chat and never reached its visitor. The server now says in the room's state that it sends answers; without that, no turn starts.
 - A message is either the turn it starts or a row in the chat, never both: shown twice, it read as sent three times.
 - The answer is taken from the session's transcript once the turn has ended. One a key was removed from is never sent; the question gets another turn, and after three it is the person's.
 - In the code: `src/share/visitors.ts` (which message is next, the cap), `src/share/stream.ts` `answerTalk` (the answer), `wake` in `plugin/hooks/register.ts`, `plugin/rooms/server/src/shared-todos.mjs` (the rules of the shared list; it imports nothing, since the pane may not import `node:fs`).

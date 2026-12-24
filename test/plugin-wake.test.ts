@@ -28,6 +28,18 @@ test("an idle session gets one turn for a visitor's message, and the next waits 
   assert.match(cc.submitted[0]!, /^Cy: two\?/);
 });
 
+test("updated while open, a session starts no turn whose answer nobody would send, and says to restart it, once", async () => {
+  const { cc, share } = await shared();
+  const file = path.join(share.record().folder, "state.json");
+  share.says("I got the context");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), listener: { pid: 1, at: Date.now() } }));
+  await cc.tick();
+  await cc.tick();
+  assert.deepEqual(cc.submitted, []);
+  assert.equal(cc.logs.filter((r) => /restart it \(quit, then claude --resume\)/.test(r)).length, 1);
+  assert.equal(cc.logs.filter((r) => r === "│ I got the context").length, 1);
+});
+
 test("no turn starts while the person types, or while a turn runs", async () => {
   const { cc, share } = await shared();
   share.says("hi");

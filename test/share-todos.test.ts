@@ -57,6 +57,14 @@ test("a todo that looks like it holds a key doesn't go, and one a visitor wrote 
   assert.deepEqual(todosOf(now()).people, ["Anay", "Bea"], "someone who wrote has been there");
 });
 
+test("a todo nobody would be sent isn't said to be shared", () => {
+  const { room, now } = shared();
+  room.met(["Anay", "Bea"], "Anay");
+  fs.writeFileSync(path.join(room.folder, "state.json"), JSON.stringify({ ...room.state(), listener: { pid: 1, at: Date.now() } }));
+  assert.match(changeTodos(now(), { add: ["Test the link"] })!, /Restart Claude Code there first/);
+  assert.deepEqual(todosOf(now()).todos, []);
+});
+
 // ---- The person's Claude ----
 
 async function sharing(more: any = {}) {

@@ -56,7 +56,8 @@ interface Claim {
 interface State {
   lastSeq: number;
   claims: Record<string, Claim>;
-  listener?: { pid: number; at: number };
+  /** answers: it sends what a visitor's turn said. One of an older Trail doesn't, and doesn't say so. */
+  listener?: { pid: number; at: number; answers?: true };
   /** Everyone who has been there but whoever shared it. */
   people?: string[];
 }
@@ -142,15 +143,24 @@ export function openRoom(folder: string) {
     /** Gives it back, for another turn. How many it had is kept. */
     release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
 
-    /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. */
+    /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. One of an older Trail gives way at once. */
     listen(pid: number, now = Date.now()): boolean {
       const is = state().listener;
-      if (is?.pid === pid && now - is.at < LISTENER_MS / 3) return true;
+      if (is?.answers && is.pid === pid && now - is.at < LISTENER_MS / 3) return true;
       return change((s) => {
-        if (s.listener && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
-        s.listener = { pid, at: now };
+        if (s.listener?.answers && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
+        s.listener = { pid, at: now, answers: true };
         return true;
       });
+    },
+    /**
+     * Whether an older Trail listens: Claude Code loads an update's hooks into
+     * a session that is open, and leaves the server it started running. What
+     * that one doesn't know of (a turn's answer, the todos) never goes out.
+     */
+    outdated: (): boolean => {
+      const { listener } = state();
+      return listener !== undefined && !listener.answers;
     },
     stopListening: (pid: number): boolean => change((s) => s.listener?.pid === pid && (delete s.listener, true)),
   };

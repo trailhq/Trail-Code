@@ -21,6 +21,7 @@ import { changeSharePeople, members, shareChoices, sharePeople, type Choices } f
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
 import { queueReply, waitingMessages } from './replies.js';
+import { openRoom } from './room.js';
 import { changeTodos, todoNews, todosOf, type ShareTodos, type TodoAsk } from './todos.js';
 import { endShare } from './share-session.js';
 import { claimNext, giveBack, leftToPerson, nextMessage, type Claimed } from './visitors.js';
@@ -41,6 +42,8 @@ export interface LinkedShare {
   next: boolean;
   /** Messages with no answer that no turn will give one: what each says, unless it is for someone else there. */
   waiting: { seq: number; from: string; text?: string; owner?: true }[];
+  /** An older Trail still sends for this share: visitors get no answers until the session is restarted. */
+  outdated?: true;
   /** What visitors did to the shared todos: a line of Trail's, and the todo's own words. */
   todoNews: { seq: number; num: number; from: string; line: string; title: string }[];
 }
@@ -100,7 +103,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     look({ session, pid }: { session: string; pid: number | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated() && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),

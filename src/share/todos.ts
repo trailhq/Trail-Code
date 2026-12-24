@@ -17,6 +17,7 @@ import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { blank } from './clean.js';
 import type { Outgoing } from './connection.js';
 import { locked, type Share } from './records.js';
+import { openRoom } from './room.js';
 
 export type { TodoAsk };
 
@@ -48,6 +49,7 @@ export const todoNews = (share: Share): NewsLine[] => newsInWords(sharedFrom(sha
 export function changeTodos(share: Share, ask: TodoAsk, now = Date.now()): string | null {
   const { secrets, invites } = blank([...(ask.add ?? []), ask.title ?? ''].join('\n'));
   if (secrets || invites) return 'it looks like it holds a key, a password or an invite';
+  if (openRoom(share.folder).outdated()) return 'Trail was updated while the shared session was open, so nobody would see it. Restart Claude Code there first';
   return locked(file(share), () => {
     const { todos, people } = todosOf(share);
     const { changes, why } = changesFor(todos, ask, { me: share.name, host: share.name, people }, () => randomUUID().slice(0, 13));
