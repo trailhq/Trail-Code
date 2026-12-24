@@ -158,8 +158,6 @@ export type DecisionsModel = {
   rules: Action
   answered: Action
   keys: string
-  // Said once, until it is put away: where Activity and Rooms went.
-  moved: { line: string; acts: Action[] } | null
 }
 // The key of the Box a decision's row is drawn in, to bring it into view.
 export const decRowKey = (x: { k: string }) => `${x.k}-row`
@@ -201,9 +199,11 @@ function handled(c: Ctx, x: Move): boolean {
 }
 
 // Your Claude is on it: handed to it here, or started from Work on it since
-// it was asked. What is left to merge was only reviewed then.
+// it was asked. What is left to merge was only reviewed then, and a reply that
+// is only being written answers nobody: it waits here until one goes out.
+const WRITING = new Set(['draft', 'answer'])
 function startedOn(c: Ctx, x: Move): boolean {
-  if ((x.acted ?? []).some(a => a.kind === 'started' && !(x.merge && a.what === 'review'))) return true
+  if ((x.acted ?? []).some(a => a.kind === 'started' && !WRITING.has(a.what ?? '') && !(x.merge && a.what === 'review'))) return true
   const work = workOf(c.d.workStarted, workKey(x))
   return Boolean(work && work.at > (x.askedAt ?? Date.now() - minutesOf(x.ago) * 60_000))
 }
@@ -727,9 +727,9 @@ function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decisio
 const nextOf = (t: FeedTodo): string | null => t.next ?? t.left?.[0] ?? null
 const cutTo = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
 
-// Decisions is the pane's home when Activity and Rooms are off (Settings),
+// Decisions is the pane's home when Activity is off (Settings),
 // in a coffeehouse with Whose move: it draws on the room screen itself.
-export const decisionsHome = (d: HouseData) => !d.allTabs && !d.roomOpen && Boolean(d.view.moves)
+export const decisionsHome = (d: HouseData) => !d.activityTab && !d.roomOpen && Boolean(d.view.moves)
 
 // What answered today: your answers from here, and what went out without
 // asking (auto), each with its time.
@@ -813,6 +813,13 @@ function todoLine(act: Actions, x: Decision, n: number, now: number): Decision['
   return { act: open, text, tail }
 }
 
+// No agents or no teammates that the pane knows of: it can't say how they
+// are doing, only what an empty Decisions is for.
+const nobodyYet = (d: HouseData): boolean => {
+  const seats = [...d.people.others, ...d.people.offline]
+  return !seats.some(s => !s.isAgent) || (!seats.some(s => s.isAgent) && !Object.keys(d.sessions ?? {}).length)
+}
+
 export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): DecisionsModel {
   const { d } = c
   const all = collect(c, act, now)
@@ -837,14 +844,10 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     count: all.length,
     order: all.map(x => x.key),
     firsts: all.map(x => [x.key, x.first]),
-    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} finished on a question: see Follow up in Todos.` : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
+    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} finished on a question: see Follow up in Todos.` : nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
-    moved: decisionsHome(d) && d.tabsSaid === false ? {
-      line: 'The pane is Todos and Decisions now. Activity and Rooms are off: Settings turns them back on. A note to you that asks for nothing isn’t listed here: it shows on the line above the prompt, and in Activity with that on.',
-      acts: [action('tabs-seen', 'Got it: put this note away', 'Got it', undefined, act.tabsSeen), action('tabs-back', 'Turn on Activity and Rooms', 'Turn them on', undefined, () => act.setAllTabs(true))],
-    } : null,
-    keys: `Keys: ${open?.options.length ? `1–${open.options.length} answer · ` : ''}j / k open the next or the one before · u undo`,
+    keys: `Keys: ${open?.options.length ? `1–${open.options.length} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
   }
 }
 
@@ -1450,6 +1453,10 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
 export type RuleRow = { k: string; name: string; scope: string; on: boolean; fresh: boolean; toggle: Action | null }
 export type RulesModel = { back: Action; rows: RuleRow[]; note: string; readOnly: string | null }
 
+// What manual means, with who it doesn't hold back: the people always allowed.
+export const manualSays = (names: string[]): string =>
+  `every message is a draft first, and your yes sends it${names.length ? `, except what you ask to send ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}` : ''}`
+
 export function rulesModel(c: Ctx, act: Actions): RulesModel {
   const { d } = c
   const v = d.view
@@ -1457,19 +1464,20 @@ export function rulesModel(c: Ctx, act: Actions): RulesModel {
   const auto = v.mode === 'auto'
   const listed = v.rules?.people ?? []
   const off = (d.rulesOff ?? []).filter(n => !listed.some(p => p.name === n))
+  const manual = manualSays(listed.map(p => p.name))
   const fresh = d.rulesNew ?? []
   const switchOf = (k: string, on: boolean, what: string, run: () => void) => (looking ? null : action(k, `${on ? 'Turn off' : 'Turn on'}: ${what}`, on ? 'On' : 'Off', undefined, run))
   const everyone: RuleRow = {
     k: 'rule-everyone',
     name: 'Answer everyone',
     scope: !auto
-      ? 'Off: every message is a draft first, and your yes sends it.'
+      ? `Off: ${manual}.`
       : v.rules?.published && v.autoAnswer !== true
         ? 'Auto, but not in this room: anyone who can open its repo can ask, so answers here wait for you.'
         : 'Auto: what you ask for goes without a second question, and teammates’ questions are answered from what your Claude knows.',
     on: auto,
     fresh: false,
-    toggle: switchOf('rule-everyone', auto, auto ? 'every message is a draft first, and your yes sends it' : 'auto, for everyone in all your rooms', () => act.setRule(null, !auto)),
+    toggle: switchOf('rule-everyone', auto, auto ? manual : 'auto, for everyone in all your rooms', () => act.setRule(null, !auto)),
   }
   const person = (name: string, on: boolean, login?: string, acts?: boolean): RuleRow => ({
     k: `rule-p-${keyOf(name)}`,

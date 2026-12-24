@@ -393,8 +393,10 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 // on with something else. The line above the prompt says so and /house opens
 // on it; `visitJoined` opens it unasked where a pane docks (an app), as
 // house.tsx's start does for one heard of before it.
+// `answer`: the teammate's answer the line above the prompt says came, set by
+// statusline.ts as it draws it: Trail opens on it.
 type Visit = { house: string; host: string }
-export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null }
+export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
 
 // The room's part of the session's start: /house, which opens house.tsx's
 // pane, and the café. Nothing is read here and no timer starts: the line
@@ -430,6 +432,7 @@ export const roomHooks: Hooks = on => {
   roomActions.houseChanged = nothingChanged
   roomActions.visitJoined = nothingToFollow
   roomActions.visit = null
+  roomActions.answer = null
 
   // The room's start, registered here so this file passes $ only to its own
   // functions, as the plugin directory requires. A module may hook

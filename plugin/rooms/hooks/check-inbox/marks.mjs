@@ -17,16 +17,35 @@ export function copiesOf(h) {
   return [own, ...copies.get(own.dir)];
 }
 
-// The furthest `mark` (lookedSeq, repliesReadSeq) of this store's room in any
-// of those folders, or null when none has one.
-export function furthest(st, mark) {
-  const marks = [st, ...copiesOf(st).slice(1).map((c) => (st.rid ? c.inner(st.rid) : c))].map((s) => {
+// `mark` as each of those folders keeps it for this store's room.
+function marksOf(st, mark) {
+  return [st, ...copiesOf(st).slice(1).map((c) => (st.rid ? c.inner(st.rid) : c))].map((s) => {
     try {
       return s.hookState()[mark];
     } catch {
       return null;
     }
   });
-  const known = marks.filter(Number.isInteger);
+}
+
+// The furthest `mark` (lookedSeq, repliesReadSeq) of this store's room in any
+// of those folders, or null when none has one.
+export function furthest(st, mark) {
+  const known = marksOf(st, mark).filter(Number.isInteger);
   return known.length ? Math.max(...known) : null;
+}
+
+// The answers this person has had in front of them, by number: in their
+// thread in the pane, or read out by Claude. One by one, since opening one
+// answer says nothing of another in a thread not opened.
+const SHOWN_MAX = 200;
+export const shownAnswers = (st) => new Set(marksOf(st, "shownAnswers").filter(Array.isArray).flat());
+export function noteShown(st, seqs) {
+  const mine = new Set(st.messages().filter((m) => m.from === st.room()?.name).map((m) => m.seq));
+  const answers = st.messages().filter((m) => seqs.includes(m.seq) && !mine.has(m.seq) && mine.has(m.reply_to)).map((m) => m.seq);
+  st.updateHookState((h) => {
+    const kept = Array.isArray(h.shownAnswers) ? h.shownAnswers : [];
+    const more = answers.filter((seq) => !kept.includes(seq));
+    return more.length ? { shownAnswers: [...kept, ...more].slice(-SHOWN_MAX) } : null;
+  });
 }

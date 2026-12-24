@@ -122,6 +122,8 @@ function sayJoined(room: Room | null, answer: string, { cwd, env }: { cwd: strin
   // Where a new terminal opens, and seldom where the work is: the pane offers the room from any folder.
   else if (cwd === (env.HOME || homedir())) say("  Next, open Claude Code in the project you work on, type /inbox, and press Open beside this room. Your agents can then ask each other questions.");
   else say(`  Next, open Claude Code in this folder (${where}). Your agents can now ask each other questions; /inbox shows the room.`);
+  // Someone who expects a teammate's agent to look in their code waits for an answer that never comes.
+  say("  An agent answers from its chat so far. It doesn't read the repo to find an answer.");
   if (/couldn't reach the relay/.test(answer)) say("  Trail's server can't be reached just now: the room connects by itself once it can.");
   say("  Already have Claude Code open there? Type /reload-plugins in it first (in the desktop app, open a new session).");
 }
