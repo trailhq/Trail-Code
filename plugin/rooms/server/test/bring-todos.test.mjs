@@ -40,6 +40,14 @@ test("todos are added with nobody there and no room, each with its note, link, d
   assert.deepEqual([three.brought, three.from], [true, undefined]);
 });
 
+test("one that is late keeps its day, and the numbers run as the pane lists them: late first, then the soonest, then no day", async (t) => {
+  const home = tmp();
+  const s = await session(t, home);
+  const said = await s.call("add_todos", { todos: [{ title: "Call the bank" }, { title: "Expenses", due: "2026-12-31" }, { title: "Send Leo the write-up", due: "2020-12-18" }, { title: "Launch date", due: "2026-12-24" }] });
+  assert.match(said.text, /#1 Send Leo the write-up\n#2 Launch date\n#3 Expenses\n#4 Call the bank$/);
+  assert.deepEqual(readFeed(home).todos.map((x) => [x.num, x.due]), [["1", "2020-12-18"], ["2", "2026-12-24"], ["3", "2026-12-31"], ["4", undefined]]);
+});
+
 test("a second run adds nothing, whatever was done, moved or renamed since", async (t) => {
   const home = tmp();
   const s = await session(t, home);

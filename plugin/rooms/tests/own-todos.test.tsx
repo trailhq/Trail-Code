@@ -28,7 +28,7 @@ function feedFrom(list: OwnList, more: object = {}) {
     sources: [{ id: '@todos', name: 'Your todos', own: true, list: true, file: FILE, updatedAt: 1, ago: 'just now', minutes: 0, todos: open.length, decisions: 0, ...more }],
     todos: open.map(t => {
       const subtasks = t.subtasks as { title: string; done: boolean }[]
-      return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(t.link ? { link: t.link } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
+      return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
     }),
     decisions: [],
   }
@@ -315,6 +315,14 @@ test('a new todo goes on the list the person has from elsewhere, even an empty o
   const alone = see({ sources: [BOARD], todos: [TODO], decisions: [] })
   expect([alone.sources, alone.refresh, alone.create?.label]).toEqual(['From Todo board, 5m ago', null, 'New todo in Todo board'])
   expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything on your lists is done or hidden here.')
+})
+
+test('a brought-in todo that is late comes first and says how late it is', () => {
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString('en-CA')
+  const disk = empty()
+  bring(disk, [{ title: 'No day' }, { title: 'Launch date', due: day(1) }, { title: 'Write-up', due: day(-5) }])
+  const rows = see(feedFrom(disk.list)).groups[0].rows
+  expect(rows.map(r => [r.title, r.due ?? null, Boolean(r.hot)])).toEqual([['Write-up', '5 days late', true], ['Launch date', 'due tomorrow', false], ['No day', null, false]])
 })
 
 test('a look that found nothing, or was stopped, leaves the usual empty list', () => {

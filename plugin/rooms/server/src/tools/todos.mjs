@@ -6,7 +6,7 @@
 
 import { z } from "zod";
 import { FEATURES, fail, home, text } from "../context.mjs";
-import { bringTodos, otherList } from "../bring-todos.mjs";
+import { bringTodos, byDue, otherList } from "../bring-todos.mjs";
 import { https, readFeed } from "../feed.mjs";
 import { FIRST, FOR_FIRST } from "../first-todos.mjs";
 
@@ -42,7 +42,7 @@ function addTodos({ todos }) {
   if (other) return fail(`${elsewhere(other)}. This tool adds only to the list Trail keeps on this computer, so nothing was added. Tell your user, and offer to add ${todos.length === 1 ? "it" : "them"} there if you have a tool for it.`);
   let done;
   try {
-    done = bringTodos(home, todos.slice(0, left));
+    done = bringTodos(home, byDue(todos).slice(0, left));
     left -= done.added.length;
   } catch (err) {
     return fail(/timed out waiting for/.test(err.message) ? "Nothing was added: another session is changing the list right now. Try again." : `Nothing was added: the list on this computer couldn't be written (${err.code ?? err.message}).`);
@@ -91,7 +91,7 @@ export function registerTodos(tool) {
               title: z.string().trim().min(1).describe("What there is to do, in one short plain line"),
               note: z.string().optional().describe("One line more, if the title needs it"),
               link: z.string().refine((v) => https(v) !== null, "a link starts with https://").optional().describe("Where it is: the message, email or task itself. Give it whenever there is one, as it's how the same todo is known next time"),
-              due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a due date is written 2026-12-31").optional().describe("The day it is due, as 2026-12-31. Only if it says one"),
+              due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "a due date is written 2026-12-31").optional().describe("The day it is due, as 2026-12-31, even one that has passed: the list shows it as late. Only if it says one"),
               from: z.string().optional().describe('Where you found it, in a word or two: "Slack", "Gmail". Left out when your user told you it themselves'),
             }),
           )

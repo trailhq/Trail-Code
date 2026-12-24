@@ -225,12 +225,12 @@ export function askFor(connected: Connected[], here: { prs: string[]; sessions: 
           ...block("Claude Code sessions of mine that ended before the work was done:", here.sessions),
           "Pick what is plainly still mine to do. A review asked of me is, and so is a pull request of my own that is still open. Leave out a session whose work something here shows was done later, or that was only a question.",
         ]),
-    "Take what is due soonest first, then what someone has waited on longest. Fewer than five is fine, and so is none: never guess one, and never fill up to five.",
+    "Take what is late first, then what is due soonest, then what someone has waited on longest. Fewer than five is fine, and so is none: never guess one, and never fill up to five.",
     [
       "Add them with one call to add_todos. For each:",
       "- title: what I have to do, in one short plain line that starts with a verb and says who it is for. Your own words, not a copy of theirs.",
       "- link: the link to it, if it has one",
-      "- due: only if a day was said",
+      "- due: the day it was asked for or I promised it, worked out from when that was written. Give it even when it has passed, and here, not in a note. Only if a day was said",
       `- from: where you found it: ${(talk ? connected.map((c) => c.place.name) : [...connected.map((c) => c.place.name), ...(here.prs.length ? ["GitHub"] : []), ...(here.sessions.length ? ["Claude Code"] : [])]).map((n) => `"${n}"`).join(" or ")}`,
     ].join("\n"),
   ].join("\n\n");

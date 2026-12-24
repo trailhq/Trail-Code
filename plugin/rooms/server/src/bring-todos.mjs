@@ -24,6 +24,11 @@ export function otherList(home) {
   return lists.find((s) => s.todos > 0) ?? lists.find((s) => s.list) ?? null;
 }
 
+// Late ones first, then the soonest due, then those with no day: as the pane
+// lists them, so the numbers they get run down it.
+const day = (t) => Date.parse(t.due) || Number.MAX_VALUE;
+export const byDue = (todos) => [...todos].sort((a, b) => day(a) - day(b));
+
 // Adds those that aren't there yet, in one change: { added, skipped }.
 export function bringTodos(home, todos, now = Date.now()) {
   const createdAt = new Date(now).toISOString();
