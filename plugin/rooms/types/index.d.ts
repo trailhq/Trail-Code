@@ -150,10 +150,11 @@ export type SessionQuestion = { chat: string; ask?: string; about?: string; woke
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
-export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean }
-// One of the person's marked done, and when. The rest is for its row once it
+export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean; choices?: { title: string; picture?: { file: string; at: number } }[] }
+// One of the person's marked done, and when, and which of its choices they
+// picked. The rest is for its row once it
 // is put back.
-export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }
+export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number; picked?: string }
 export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.

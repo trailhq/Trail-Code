@@ -131,8 +131,8 @@ export async function saveSteps($: EngineInterface, b: Board, doc: Doc, steps: S
 // What a change writes to its document: the fields it changes, or null where
 // the document already has it. Throws where it can't be made.
 export function fieldsOf(e: Errand, data: Record<string, unknown>, now: number): Record<string, unknown> | null {
-  if (e.kind === 'done') return data.done === true ? null : { done: true, doneAt: dayOf(now), status: 'done' }
-  if (e.kind === 'undone') return data.done === true || data.status === 'done' ? { done: false, doneAt: null, status: 'todo' } : null
+  if (e.kind === 'done') return data.done === true ? null : { done: true, doneAt: dayOf(now), status: 'done', ...(e.picked ? { picked: e.picked } : {}) }
+  if (e.kind === 'undone') return data.done === true || data.status === 'done' ? { done: false, doneAt: null, status: 'todo', ...(data.picked ? { picked: null } : {}) } : null
   if (data.done === true) throw new Error('it is already done there')
   if (e.kind === 'status' || e.kind === 'moved') {
     const to = e.kind === 'moved' ? 'doing' : e.to

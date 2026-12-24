@@ -446,7 +446,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {rowPress(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, <Text><Text weight="semibold">Done</Text><Text dimColor>{` ${m.done.count} ${m.done.open ? '▾' : '▸'}`}</Text></Text>)}
           {m.done.rows.map(r => (
             <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-              <Text dimColor wrap="truncate-end">{[r.num ? `#${r.num}` : null, r.title, r.when].filter(Boolean).join('  ')}</Text>
+              <Text dimColor wrap="truncate-end">{[r.num ? `#${r.num}` : null, r.title, r.picked, r.when].filter(Boolean).join('  ')}</Text>
               {toolWords(`${r.k}-tools`, [r.back])}
             </Box>
           ))}

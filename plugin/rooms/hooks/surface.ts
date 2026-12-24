@@ -29,6 +29,9 @@ export type Abilities = {
   kind: 'terminal' | 'app'
   // It draws pictures (Svg): faces, icons, the logo.
   pictures: boolean
+  // It draws a photo from its bytes (Image). VS Code and a phone have the
+  // element and draw its words alone, so there the names are the choice.
+  photos: boolean
   // It has a pointer, so a bar may show under it (hover). What a hover bar
   // holds is drawn some other way where there is none.
   hover: boolean
@@ -83,6 +86,7 @@ export function abilitiesOf(e: Drawn, elements: object = {}): Abilities {
   return {
     kind: terminal ? 'terminal' : 'app',
     pictures: !terminal && 'Svg' in elements && Boolean((elements as { Svg?: unknown }).Svg),
+    photos: e.surface === 'desktop' && Boolean((elements as { Image?: unknown }).Image),
     hover: !terminal,
     linksOpen: e.surface === 'desktop',
     ring: terminal,

@@ -10,7 +10,7 @@ import { action, rowKeyOf, type Action, type Actions, type Ctx, type Errand } fr
 const MOST = 20
 const DAY_MS = 86_400_000
 
-export type DoneRow = { k: string; num: string | null; title: string; when: string | null; back: Action }
+export type DoneRow = { k: string; num: string | null; title: string; picked: string | null; when: string | null; back: Action }
 export type DoneModel = { count: string; open: boolean; toggle: Action; rows: DoneRow[] }
 
 const isFor = (key: string) => (e: Errand) => e.key === key || e.key === `td:${key}`
@@ -18,10 +18,16 @@ const isFor = (key: string) => (e: Errand) => e.key === key || e.key === `td:${k
 export const lastSaid = (live: Errand[], key: string): 'done' | 'undone' | null =>
   live.filter(e => isFor(key)(e) && (e.kind === 'done' || e.kind === 'undone')).sort((a, b) => a.at - b.at).at(-1)?.kind as 'done' | 'undone' | undefined ?? null
 
+// Which of its choices they picked, where the feed can't say yet.
+const pickedOf = (live: Errand[], key: string) => {
+  const picked = live.filter(e => isFor(key)(e) && e.kind === 'done').sort((a, b) => a.at - b.at).at(-1)?.picked
+  return picked ? { picked } : {}
+}
+
 // Those put back that their list still has as done: to do again.
 export const putBack = (c: Ctx, live: Errand[]): FeedTodo[] => {
   const { todos = [], done = [] } = c.d.view.feed ?? {}
-  return done.filter(t => lastSaid(live, t.key) === 'undone' && !todos.some(x => x.key === t.key)).map(({ at: _, ...t }) => ({ ...t, status: 'todo', mine: true }))
+  return done.filter(t => lastSaid(live, t.key) === 'undone' && !todos.some(x => x.key === t.key)).map(({ at: _, picked: __, ...t }) => ({ ...t, status: 'todo', mine: true }))
 }
 
 function dayOf(at: number, now: number): string {
@@ -32,7 +38,7 @@ function dayOf(at: number, now: number): string {
 
 export function doneOf(c: Ctx, act: Actions, live: Errand[], listOf: (t: FeedDone) => string, now: number): DoneModel | null {
   const { todos = [], done = [] } = c.d.view.feed ?? {}
-  const fresh = todos.flatMap((t): FeedDone[] => ((t.mine || t.by) && lastSaid(live, t.key) === 'done' ? [{ key: t.key, source: t.source, num: t.num, title: t.title, at: now }] : []))
+  const fresh = todos.flatMap((t): FeedDone[] => ((t.mine || t.by) && lastSaid(live, t.key) === 'done' ? [{ key: t.key, source: t.source, num: t.num, title: t.title, at: now, ...pickedOf(live, t.key) }] : []))
   const all = [...fresh, ...done.filter(t => lastSaid(live, t.key) !== 'undone' && !fresh.some(f => f.key === t.key))].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   if (!all.length) return null
   const count = all.length > MOST ? `${MOST}+` : String(all.length)
@@ -47,6 +53,7 @@ export function doneOf(c: Ctx, act: Actions, live: Errand[], listOf: (t: FeedDon
         k,
         num: t.num ?? null,
         title: t.title,
+        picked: t.picked ? `Picked ${t.picked}` : null,
         when: t.at ? dayOf(t.at, now) : null,
         back: action(`${k}-back`, `Put “${t.title}” back in To do`, 'Put back', undefined, () => act.saveTodo({ kind: 'undone', title: t.title, key: t.key, text: `Put my todo${t.num ? ` #${t.num}` : ''} “${t.title}”, which is marked done, back to do (status todo) in ${listOf(t)}` })),
       }
