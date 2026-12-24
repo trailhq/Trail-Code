@@ -6,6 +6,7 @@ import type { Screen } from '../hooks/house-scene'
 import { arrivalOf, joinedOf } from '../hooks/house-model'
 import { openedRow, opensAtFoot } from '../hooks/pane-rows'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
+import { toolSvg } from '../hooks/house-pictures'
 import { roomView } from '../hooks/room-scene'
 import type { Status } from '../hooks/room-scene'
 import type { Heard } from '../types'
@@ -3315,6 +3316,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
     t = await texts(ui)
     expect([t.includes('Legal signs the order form'), t.some(x => /\bhide\b/i.test(x))]).toEqual([true, false])
     expect(calls).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`an opened todo's main press has a picture and its words; Move to, Mark done and Delete are pictures that name themselves in the app, and words in a terminal (${surface})`, async ($, on) => {
+    await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    await pressKeyed(ui, 'td-board_61-q')
+    const acts = (await ui.findAll({ type: 'Button' })).map(b => ({ key: String(b.key).replace(/~\d+$/, ''), label: (b as { props?: { label?: string } }).props?.label })).filter(b => /^td-board_61-(work|open|move|done|delete)$/.test(b.key))
+    const app = surface === 'desktop'
+    expect(acts.map(a => a.key.slice('td-board_61-'.length))).toEqual(app ? ['work', 'open', 'move', 'done', 'delete'] : ['work', 'move', 'open', 'done', 'delete'])
+    expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Move “Ship the decisions pane”', 'Mark “Ship the decisions pane” done', 'Delete “Ship the decisions pane”'] : ['Move to', 'Mark done', 'Delete'])
+    const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
+    for (const icon of ['work', 'move', 'done', 'delete'] as const) expect(pics.filter(p => p === toolSvg(icon)).length).toBe(app ? 1 : 0)
+    // Their names are over each under the pointer.
+    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
     await ui.unmount()
   })
 

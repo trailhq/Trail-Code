@@ -9,7 +9,7 @@
 //   with none to show. (Today's surfaces that draw this pane all do.)
 
 import type { RenderNode } from 'claude-code'
-import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel } from './house-model'
+import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
@@ -381,6 +381,8 @@ const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up'
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
+// What an opened todo's pictures say without words: the rest have both.
+const BARE: ReadonlySet<ToolIcon> = new Set(['move', 'done', 'delete'])
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
@@ -393,12 +395,29 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   const chip = (a: Action, words: string, main = false) => (
     <Box key={`${a.id}-chip`} flexShrink={0}>
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-        <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
+        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" gap="xs" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
+          {Pic && a.icon ? <Pic source={toolSvg(a.icon)} alt="" width={13} height={13} /> : null}
           <Text size="footnote" {...(main ? { weight: 'medium' as const } : {})}>{words}</Text>
         </Box>
       </Button>
     </Box>
   )
+  // The same press with its picture alone, as tall as one with words (the
+  // empty text is a line's height). Its name shows over it under the pointer.
+  const bare = (a: Action) => (Pic && a.icon ? (
+    <Box key={`${a.id}-chip`} flexShrink={0}>
+      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" borderStyle="round" borderColor={RULE} paddingX="xs" paddingY={0.1} hover={{ backgroundColor: CHIP }}>
+          <Pic source={toolSvg(a.icon)} alt="" width={13} height={13} />
+          <Text size="footnote">{'\u200b'}</Text>
+        </Box>
+      </Button>
+      <Box position="absolute" top={-1.7} left={0} width={a.name.length + 2} justifyContent="center" display="none" hover={{ display: 'flex' }} backgroundColor="inverseText" borderStyle="single" borderColor={RULE}>
+        <Text size="footnote">{a.name}</Text>
+      </Box>
+    </Box>
+  ) : chip(a, a.name))
+  const isBare = (a: Action) => Boolean(Pic && a.icon && BARE.has(a.icon))
   // A question's choices, each a press that answers it. A long one wraps.
   const choice = (a: Action) => (
     <Box key={`${a.id}-chip`} minWidth={0}>
@@ -470,7 +489,8 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {r.addSub && !r.subBox ? <Box key={`${r.k}-more`} flexDirection="row">{quiet(r.addSub, `+ ${r.addSub.name}`)}</Box> : null}
       </Box>}
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
-        {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+        {[chatOf(r), awayOf(r)?.act, ...r.acts.filter(a => !isBare(a))].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+        {r.acts.filter(isBare).map(bare)}
       </Box>
       {r.moves.length ? (
         <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">

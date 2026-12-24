@@ -548,7 +548,7 @@ declare module 'claude-code' {
       houseDecFocus: string | null
       houseDecHidden: string[]
       // Changes to the person's list made here, until the feed shows them.
-      houseErrands: { kind: 'add' | 'done' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string; num?: string; quiet?: true; held?: true; at: number; batch?: string; sentAt?: number; agentId?: string; saved?: boolean; savedAt?: number; failed?: string; dropped?: true; addedAt?: number }[]
+      houseErrands: { kind: 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string; num?: string; quiet?: true; held?: true; at: number; batch?: string; sentAt?: number; agentId?: string; saved?: boolean; savedAt?: number; failed?: string; dropped?: true; addedAt?: number }[]
       // This session's own task list, and the steps of it that it put on its todo.
       houseTodoPlan: { steps: { title: string; status: 'pending' | 'in_progress' | 'completed'; todo?: true | 'dropped' }[]; put: string[] }
       // What is open in an opened todo: `move|` or `sub|` and its key.

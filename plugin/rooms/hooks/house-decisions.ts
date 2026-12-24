@@ -1131,13 +1131,13 @@ function askRow(c: Ctx, act: Actions, x: Move, waits: Decision[]): TodoRow {
   const seat = seatOf(d.people, from)
   const work = workOn(c, x)
   const gone = Boolean(chat && d.sessionInfo?.gone.includes(chat))
-  const session = chat && !gone && (state || review) ? action(`${k}-work`, `${review?.words ?? DOING[state!]}: open the session on “${title}”`, 'Open the session', undefined, () => act.openChat(chat)) : null
+  const session = chat && !gone && (state || review) ? action(`${k}-work`, `${review?.words ?? DOING[state!]}: open the session on “${title}”`, 'Open the session', 'chat', () => act.openChat(chat)) : null
   const ago = x.ago.replace(/\s*ago$/, '')
   // Asking a teammate about it is one more act here, once it is built.
   const acts = [
     review?.step === 'ready' ? action(`${k}-post`, `Post your Claude’s review of “${title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(x, title))) : null,
     review?.step === 'again' ? action(`${k}-again`, `Start the review of “${title}” again, in a new session`, 'Start the review again', undefined, () => act.startWork({ ...work, again: true })) : null,
-    session ?? (review ? null : action(`${k}-work`, `${isReviewAsk(x) ? 'Start' : 'Work on'} “${title}” with your Claude`, startWords(c, x), undefined, () => act.startWork(work))),
+    session ?? (review ? null : action(`${k}-work`, `${isReviewAsk(x) ? 'Start' : 'Work on'} “${title}” with your Claude`, startWords(c, x), workOf(d.workStarted, workKey(x)) ? 'chat' : 'work', () => act.startWork(work))),
     review?.take && x.pr && review.step !== 'reviewing' ? action(`${k}-github`, `Open in GitHub: ${title}`, 'Open in GitHub', undefined, () => act.openLink(x.pr!.url)) : null,
     dec && x.kind === 'answer' ? action(`${k}-answer`, `Answer ${from} in Decisions`, 'Answer', undefined, () => act.toDecision(dec.key)) : null,
     action(`${k}-thread`, `Open the thread with ${from}`, 'Open the thread', undefined, () => act.openMove(x)),
@@ -1188,7 +1188,7 @@ function addedRow(c: Ctx, act: Actions, e: Errand, now: number): TodoRow {
   const open = c.d.todoOpen === key
   const acts = [
     e.failed ? action(`${k}-again`, `Try to save “${e.title}” again`, 'Try again', undefined, () => act.saveTodo({ kind: 'add', title: e.title, text: e.text, ...(e.link ? { link: e.link } : {}) })) : null,
-    action(`${k}-delete`, `Delete “${e.title}”`, 'Delete', undefined, () => act.deleteAdded({ at: e.at, title: e.title })),
+    action(`${k}-delete`, `Delete “${e.title}”`, 'Delete', 'delete', () => act.deleteAdded({ at: e.at, title: e.title })),
   ].filter((a): a is Action => a !== null)
   const to = sourceOf(c.d.view.feed ?? null, e)?.name ?? 'your list'
   return {
@@ -1299,14 +1299,14 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const open = d.todoOpen === t.key
     const acts: Action[] = []
     if (t.link && !isGitHub(t.link)) acts.push(action(`${k}-open`, `${openWords(t.link)}, for “${t.title}”`, openWords(t.link), undefined, () => act.openLink(t.link!)))
-    acts.push(action(`${k}-done`, `Mark “${t.title}” done`, 'Mark done', undefined, () => {
+    acts.push(action(`${k}-done`, `Mark “${t.title}” done`, 'Mark done', 'done', () => {
       // Its review is dealt with too, so no row of its own comes back for it.
       const did = didFor(c, t)
       if (did) act.readHandled(handledKey(did), did)
       act.saveTodo({ kind: 'done', title: t.title, key: t.key, text: `Mark my todo${t.num ? ` #${t.num}` : ''} “${t.title}” done in ${listOf(c, t.source, t.link)}` })
     }))
     // The person's own can go for good.
-    if (t.mine) acts.push(action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', undefined, () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })))
+    if (t.mine) acts.push(action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', 'delete', () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })))
     // Its name to the agent that saves a change to it.
     const it = nameOf(t)
     const at = listOf(c, t.source, t.link)
@@ -1337,12 +1337,12 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const goTo = agents.find(a => a.open && (!a.past || a.state === 'idle')) ?? (v.now ? agents.find(a => a.open) : undefined)
     if (v.did?.url) acts.unshift(action(`${k}-github`, `Open in GitHub: the review of “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(v.did!.url!)))
     else if (v.now?.take && v.now.step !== 'reviewing' && t.link) acts.unshift(action(`${k}-github`, `Open in GitHub: “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(t.link!)))
-    if (goTo) acts.unshift(action(`${k}-work`, goTo.open!.label, 'Open the session', undefined, goTo.open!.run))
-    else if (!v.now) acts.unshift(action(`${k}-work`, `Work on “${t.title}” with your Claude`, (review || (plainReview && !v.did)) && !workOf(d.workStarted, key, now) ? 'Start the review' : workWords(c, key), undefined, () => act.startWork(work)))
+    if (goTo) acts.unshift(action(`${k}-work`, goTo.open!.label, 'Open the session', 'chat', goTo.open!.run))
+    else if (!v.now) acts.unshift(action(`${k}-work`, `Work on “${t.title}” with your Claude`, (review || (plainReview && !v.did)) && !workOf(d.workStarted, key, now) ? 'Start the review' : workWords(c, key), workOf(d.workStarted, key, now) ? 'chat' : 'work', () => act.startWork(work)))
     if (v.now?.step === 'again') acts.unshift(action(`${k}-again`, `Start the review of “${t.title}” again, in a new session`, 'Start the review again', undefined, () => act.startWork({ ...work, again: true })))
     if (v.now?.step === 'ready') acts.unshift(action(`${k}-post`, `Post your Claude’s review of “${t.title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(v.ask!, t.title, t.mine && t.status !== 'waiting' ? moveOf(c, t, 'waiting') : undefined))))
     const main = acts[0]!.id
-    if (t.mine) acts.splice(1, 0, action(`${k}-move`, `Move “${t.title}”`, 'Move to', undefined, () => act.toggleTodoPart('move', t.key)))
+    if (t.mine) acts.splice(1, 0, action(`${k}-move`, `Move “${t.title}”`, 'Move to', 'move', () => act.toggleTodoPart('move', t.key)))
     const moves = has('move') ? (Object.keys(GROUPS) as TodoState[]).filter(to => to !== t.status).map(to => action(`${k}-to-${to}`, `Move “${t.title}” to ${GROUPS[to]}`, GROUPS[to], undefined, () => act.saveTodo(moveOf(c, t, to)))) : []
     const subs: SubRow[] = open ? subsOf(t).map((s, i) => ({
       k: `${k}-s-${i + 1}`,
@@ -1385,7 +1385,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       open,
       select: action(`${k}-q`, `${t.title}${due ? `, ${due.text}` : ''}${xs.length ? `, ${waiting(xs.length)}` : ''}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(t.key)),
       saving: errands.some(e => slow(e, now) && (e.key === t.key || e.key === reviewId(t))),
-      undo: errands.some(e => e.kind === 'delete' && e.held && e.key === t.key) ? action(`${k}-undo`, `Undo: keep “${t.title}”`, 'Undo', undefined, () => act.keepTodo(t.key)) : null,
+      undo: errands.some(e => e.kind === 'delete' && e.held && e.key === t.key) ? action(`${k}-undo`, `Undo: keep “${t.title}”`, 'Undo', 'reply', () => act.keepTodo(t.key)) : null,
       subs,
       agent: v.now ? { state: v.now.step === 'reviewing' || v.now.step === 'posting' ? 'working' : v.now.step === 'posted' ? 'finished' : 'needs', words: v.now.words } : top && top.state !== 'idle' ? { state: top.state, words: top.words } : v.did ? { state: 'finished', words: v.did.mine ? 'Posted' : 'Claude reviewed it' } : null,
       main,

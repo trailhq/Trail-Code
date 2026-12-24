@@ -43,6 +43,9 @@
 - **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
   are there, and a todo hidden before shows again. Questions and decisions
   keep it.
+- **An opened todo's buttons have pictures in the desktop app.** Open the
+  session and Work on it keep their words. Move to, Mark done and Delete are
+  a picture each, with the name under the pointer.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

@@ -39,7 +39,7 @@ export function askingOf(k: string, i: Item, act: Actions): Asking {
     from: i.here ? 'This chat' : i.where,
     choices,
     box: i.here && !choices.length ? { key: `${k}-answer`, placeholder: 'Your answer, sent to this chat', submit: text => act.answerAsk(i, text) } : null,
-    chat: i.chat && !i.here ? action(`${k}-chat`, `Open the session that asked: ${i.ask}`, 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
+    chat: i.chat && !i.here ? action(`${k}-chat`, `Open the session that asked: ${i.ask}`, 'Open the session', 'chat', () => act.openChat(i.chat!)) : null,
     away: away && { line: away.line, act: away.command === null ? null : action(`${k}-copy`, 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(away.command!)) },
   }
 }
