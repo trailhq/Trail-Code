@@ -386,18 +386,25 @@ let ringAt: string | null = null
 // so when the move is refused the pane asks for them again first (granted
 // while the prompt box is empty).
 async function focusIn($: EngineInterface, key: string | null): Promise<void> {
-  if (!drawnOn?.ring || !key) return
+  if (key) await ringOn($, [key])
+}
+
+// The ring on the first of these the pane takes.
+async function ringOn($: EngineInterface, keys: string[]): Promise<void> {
+  if (!drawnOn?.ring) return
   const moved = async () => {
-    const got = await $.ui.focus({ requestId: PANE, key }).catch((err: unknown) => ({ deny: String(err) }))
-    const ok = !(got && typeof got === 'object' && 'deny' in got && got.deny)
-    // A move made inside a press isn't heard by this module's own ui.focus
-    // hook (a hook doesn't hear what is raised while it runs), so it is noted
-    // here too.
-    if (ok) ringAt = key
-    return ok
+    for (const key of keys) {
+      const got = await $.ui.focus({ requestId: PANE, key }).catch((err: unknown) => ({ deny: String(err) }))
+      if (got && typeof got === 'object' && 'deny' in got && got.deny) continue
+      // A move made inside a press isn't heard by this module's own ui.focus
+      // hook (a hook doesn't hear what is raised while it runs), so it is
+      // noted here too.
+      ringAt = key
+      return true
+    }
+    return false
   }
-  if (await moved()) return
-  if (!open) return
+  if ((await moved()) || !open) return
   // Each open sets the pane's height anew, so this one asks for what
   // openHouse asked for.
   await $.ui.open({ id: PANE, title: TITLE, rows: askedRows || paneRows(), focus: true }).catch(() => undefined)
@@ -1533,17 +1540,15 @@ async function setDec($: EngineInterface, text: string): Promise<void> {
   await update($, decHas, () => text.trim() !== '')
 }
 
-// The ring on the first of these that is drawn, once the screen has redrawn.
+// The ring on the first of these that is drawn, once the screen has redrawn:
+// after a press only, as it takes the keys back where the control pressed took
+// them with it (the last decision answered, and `u` has to undo it).
 async function focusFirst($: EngineInterface, keys: string[]): Promise<void> {
   if (!drawnOn?.ring) return
   await $.clock.sleep(120).catch(() => undefined)
-  for (const key of keys) {
-    const got = await $.ui.focus({ requestId: PANE, key }).catch((err: unknown) => ({ deny: String(err) }))
-    if (!(got && typeof got === 'object' && 'deny' in got && got.deny)) {
-      ringAt = key
-      return
-    }
-  }
+  await ringOn($, keys)
+  // The new screen can take longer than that to be drawn.
+  void keepRing($)
 }
 
 // One opens in place, or closes: the page stays where it is.
@@ -2997,6 +3002,10 @@ export const houseHooks: Hooks = on => {
             if (s) {
               await update($, replyTo, () => null)
               await update($, nav, () => [HOME])
+              // The keyboard goes to the box, or the question typed next goes
+              // to the person's own Claude. Once home is drawn: the screen
+              // this leaves has a box of the same name.
+              await focusFirst($, ['say'])
             }
           })(),
         makeAgent: () => void makeAgent($),

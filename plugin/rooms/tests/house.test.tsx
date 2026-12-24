@@ -3827,6 +3827,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+test('in a terminal Ask, on someone, puts the keyboard in the box, and what is typed there goes to them as a question', async ($, on) => {
+  const moved: string[] = []
+  ;(on as any)('ui.focus', { plugin: '*' }, (_: unknown, e: Record<string, unknown>) => {
+    moved.push(String(e.element ?? e.key))
+    return {}
+  })
+  const clock = mock.clock(on)
+  const { calls } = await house($, on, 'terminal', true, FED, { ...FIRST_TIME }, HISTORY, {}, { clock: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  for (const key of ['tab-decisions', 'pl-Prats', 'ask']) {
+    moved.length = 0
+    await pressKeyed(ui, key)
+  }
+  // Not before home is drawn: the screen it leaves has a box of that name.
+  expect(moved).not.toContain('say')
+  await clock.advance(150)
+  expect(moved.at(-1)).toBe('say')
+  await ui.input({ key: 'say', text: 'Is the post final?' })
+  expect(calls.at(-1)).toMatchObject({ tool: 'send', args: { kind: 'ask', to: ['Prats'], body: 'Is the post final?' } })
+  await ui.unmount()
+})
+
 // The keyboard follows what a press opens, or what is typed next goes to the
 // chat; and what Delete offers is under the same hand.
 test('in a terminal the keyboard goes to the New todo box, to a subtask’s, and to Undo after Delete', async ($, on) => {
