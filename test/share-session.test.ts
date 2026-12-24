@@ -165,7 +165,7 @@ test("a server that can't start fails the test that waits for it", async () => {
 
 const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
 
-test("a session is shared, watched, asked, used by someone let in, and closed", async () => {
+test("a session is shared, watched, written to, answered by its person, and closed", async () => {
   const c = computer();
   const server = await c.serve();
   try {
@@ -210,39 +210,25 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
     assert.doesNotMatch(JSON.stringify(page), /swordfish|share this|sk-ant|secret plans/);
     assert.equal((await until("the first message", () => bea.got[0])).body, "Anay invited you to collaborate on the parser crash on empty input.");
 
-    // What they ask is for the session that shared it, and is answered in its words.
+    // What they write waits for the person who shared, whose reply is the words they gave.
     const look = (session = "s1") => c.plugin.look({ session, pid: process.pid });
     assert.deepEqual(look("another").shares, []);
     const q = await bea.say("Which of the three would you pick?");
-    const next = await until("the question", () => look().shares[0]!.next);
-    assert.deepEqual(next, { seq: q, from: "Bea", way: "talk" });
-    const claim = c.plugin.claimNext({ session: "s1", room: look().shares[0]!.room })!;
-    assert.equal(look().shares[0]!.next, null, "one turn a question");
-    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" })!.way, "talk");
-    assert.match((await server.call("close_share")).text, /visitor/, "no share tool runs in a visitor's turn");
-    c.add(c.says("user", claim.prompt), c.says("assistant", "A guard clause. Mail me@private.example."), c.end);
-    c.plugin.turnEnded("s1");
+    await until("the question", () => look().shares[0]!.waiting.length);
+    const [message] = c.plugin.messages({ session: "s1" });
+    assert.deepEqual([message!.seq, message!.from, message!.text], [q, "Bea", "Which of the three would you pick?"]);
+    assert.deepEqual(c.plugin.messages({ session: "another" }), []);
+    assert.match(c.plugin.reply({ session: "another", room: message!.room, seq: q, text: "x" })!, /over/, "only the session it was shared from answers");
+    assert.equal(c.plugin.reply({ session: "s1", room: message!.room, seq: q, text: "The guard clause." }), null);
     const answer = await until("the answer", () => bea.got.find((m) => m.kind === "answer"));
-    assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "A guard clause. Mail [removed].", "Anay"]);
+    assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "The guard clause.", "Anay"]);
+    assert.deepEqual([look().shares[0]!.waiting, c.plugin.listShares()[0]!.needs], [[], []]);
 
-    // Let in by the person, what they write runs, and everyone sees it run.
-    const { room } = look().shares[0]!;
-    assert.deepEqual(c.plugin.listShares()[0]!.visitors, [{ name: "Bea", canDrive: true, way: null }]);
-    assert.equal(c.plugin.allowVisitor({ room, name: "Bea", way: "drive" }), true);
-    await bea.say("Rename the guard and run the tests.");
-    await until("their message", () => look().shares[0]!.next?.way === "drive");
-    const drive = c.plugin.claimNext({ session: "s1", room })!;
-    c.plugin.promptSubmitted({ session: "s1", prompt: drive.prompt, mode: "default" });
-    assert.equal(c.plugin.turnOf("s1")!.way, "drive");
-    assert.equal(c.plugin.noteWait("s1", "Bash: npm test"), true);
-    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && /Waiting for Anay to allow: Bash: npm test/.test(e.text)));
-    c.add(c.says("user", drive.prompt), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);
-    c.plugin.turnEnded("s1");
-    assert.equal(c.plugin.turnOf("s1"), null);
+    // The person's own turns are watched as they happen.
+    c.add(c.says("user", "Run the tests."), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);
     await until("the work", () => bea.work().find((e: any) => e.tool === "Bash" && e.result === "pass 12"));
-    assert.equal(bea.work().find((e: any) => /Rename/.test(e.text))!.by, "Bea");
     const now = await until("the page with it", async () => { const p = await bea.page(); return p.entries.some((e: any) => e.text === "All 12 pass.") && p; });
-    assert.equal(now.streamed, bea.work().filter((e: any) => e.kind !== "wait" && !e.cont).length, "the page says how much of the stream it holds");
+    assert.equal(now.streamed, bea.work().filter((e: any) => !e.cont).length, "the page says how much of the stream it holds");
     assert.doesNotMatch(JSON.stringify([bea.work(), now]), /swordfish|site\.test/);
 
     // What it publishes is on the page, but not what was published before the yes.
@@ -297,42 +283,6 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
-test("a visitor let in while their question runs changes an artifact, and sees its new version", async () => {
-  const c = computer();
-  const server = await c.serve();
-  try {
-    const bea = await visitor(linkIn((await sharing(c, server)).text), "Bea");
-    c.add(c.says("assistant", "Shared."), c.end, c.says("user", "Publish the teapots page."));
-    c.publish("K1", 1, "Teapots", { "index.html": "<h1>red</h1>" });
-    c.add(c.says("assistant", "Published."), c.end);
-    await until("the artifact", async () => (await bea.artifacts())[0]?.shown?.v === 1);
-    await bea.say("Make it blue.");
-    const look = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
-    await until("their message", () => look().next);
-    const { room } = look();
-    const claim = c.plugin.claimNext({ session: "s1", room })!;
-    c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" });
-    assert.equal(c.plugin.turnOf("s1")!.undecided, true);
-    c.plugin.noteAsk("s1");
-    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && e.text === "Waiting for Anay to let Bea make changes"));
-    c.plugin.allowVisitor({ room, name: "Bea", way: "drive" });
-    assert.equal(c.plugin.turnOf("s1")!.way, "drive", "the same turn goes on");
-    c.add(c.says("user", claim.prompt));
-    c.publish("K1", 2, "Teapots", { "index.html": "<h1>blue</h1>" });
-    c.add(c.says("assistant", "It is blue now."), c.end);
-    c.plugin.turnEnded("s1");
-    const items = await until("the new version", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l; });
-    assert.equal(items.length, 1, "the same artifact, not a second one");
-    assert.equal(String(await bea.file(items[0], "index.html")), "<h1>blue</h1>");
-    assert.equal(look().next, null, "their message isn't taken for another turn");
-    bea.leave();
-    await server.call("close_share");
-  } finally {
-    await server.stop();
-    c.done();
-  }
-});
-
 test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
   c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");
@@ -365,7 +315,7 @@ test("a visitor's turn can't share, whatever the plugin let through", async () =
   const c = computer();
   const server = await c.serve();
   try {
-    c.plugin.promptSubmitted({ session: "s1", prompt: 'Bea: share it\n\n(Bea wrote this in "x", the session Anay shared. Anay sees it.)', mode: "default" });
+    c.plugin.promptSubmitted({ session: "s1", prompt: 'Bea: share it\n\n(Bea wrote this in "x", the session Anay shared. Anay sees it.)' });
     const r = await sharing(c, server);
     assert.ok(r.isError);
     assert.match(r.text, /visitor/);

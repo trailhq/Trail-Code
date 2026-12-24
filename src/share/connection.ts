@@ -124,15 +124,13 @@ export class ShareConnection {
     });
   }
 
-  /** Tells the relay who may make changes, once a connection and after each change. Its page only shows it. */
-  sayMayChange(names: string[]): void {
-    const said = JSON.stringify({ type: 'may_change', names });
-    if (!this.open || (this.saidOn === this.ws && this.saidChange === said)) return;
-    this.ws!.send(said);
-    [this.saidOn, this.saidChange] = [this.ws, said];
+  /** Tells the relay, once a connection, that no visitor may make changes: its page shows who may, and may hold a list from an earlier version. */
+  sayNobodyMayChange(): void {
+    if (!this.open || this.saidOn === this.ws) return;
+    this.ws!.send(JSON.stringify({ type: 'may_change', names: [] }));
+    this.saidOn = this.ws;
   }
   private saidOn: WebSocket | null = null;
-  private saidChange = '';
 
   /** Tells the owner's browser what became of what it asked. False when it can't be now. */
   answerOwner(answer: { id: string; ok: boolean; reason?: string }): boolean {

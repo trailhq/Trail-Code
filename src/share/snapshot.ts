@@ -65,16 +65,21 @@ export interface Built extends Snapshot {
   publishes: Publish[];
   /** How many entries there were as each turn ended. */
   turnEnds: number[];
-  /** The entries whose words had a secret taken out. */
-  held: Set<number>;
+  /**
+   * How many of the entries are here to stay. The rest are words of a turn
+   * still going, with no step yet: one that only answers a visitor is left out.
+   */
+  settled: number;
 }
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
-const OWN_TOOL = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people)$/i;
+const OWN_TOOL = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people|visitor_messages)$/i;
+/** Reads what visitors wrote and answers them. */
+const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
 export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
-const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share|share_people)\b/i;
+const OWN_TOOL_NAMED = /coffeehouse|__(?:share_session|close_share|share_people|visitor_messages)\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
 const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*\/)?(?:trail|graft|trail-code)(?:@\S+)?(?:\s|$)/;
@@ -137,16 +142,27 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   const entries: Entry[] = [];
   const counts: Removed[] = [];
   const turnEnds: number[] = [];
-  const held = new Set<number>();
   // In a turn Coffeehouse woke: its messages are its own, so none of it is
   // shown until someone types, or a visitor's turn starts.
   let woken = false;
+  // The turn being read. One that did nothing but answer visitors is left out:
+  // they get the reply itself, and what the person told their agent to say, or
+  // decided not to, is between those two. One that also did work is kept.
+  let turn = { start: 0, answers: false, works: false };
+  const turnOver = () => {
+    if (turn.answers && !turn.works) entries.length = counts.length = turn.start;
+    turn = { start: entries.length, answers: false, works: false };
+  };
   const add = (entry: Entry): number | null => {
-    if (entry.kind === 'user') woken = false;
-    else if (woken) {
+    if (entry.kind === 'user') {
+      woken = false;
+      turnOver();
+    }
+    if (woken) {
       removed.coffeehouse++;
       return null;
     }
+    if (entry.kind === 'tool') turn.works = true;
     counts.push({ ...removed });
     return entries.push(entry) - 1;
   };
@@ -229,17 +245,18 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
       return;
     }
     const visitor = o.type === 'user' ? driveOf(words) : null;
-    const before = removed.secrets;
     const text = clean(visitor ? visitor.text : words);
     if (!text) return;
     const by = o.type === 'user' ? (visitor?.by ?? host) : null;
-    const place = add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
-    if (place !== null && removed.secrets > before) held.add(place);
+    add({ kind: o.type, text, at, ...(by && { by }), ...(visitor?.talk && { talk: true }) });
   };
 
   const step = (o: any, b: any, at: string | null) => {
     const tool = String(b.name ?? 'tool');
     if (isOwnStep(tool, b.input, home)) {
+      if (ANSWERS.test(tool)) turn.answers = true;
+      // The turn that shares is left out by whoever shares it, who counts its entries.
+      else if (isShareTool(tool)) turn.works = true;
       removed.coffeehouse++;
       return;
     }
@@ -262,7 +279,10 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     }
     if (o?.type === 'ai-title' && typeof o.aiTitle === 'string') aiTitle = o.aiTitle;
     if (o?.type === 'custom-title' && typeof o.customTitle === 'string') given = o.customTitle;
-    if (o?.type === 'system' && o.subtype === 'turn_duration') turnEnds.push(entries.length);
+    if (o?.type === 'system' && o.subtype === 'turn_duration') {
+      turnOver();
+      turnEnds.push(entries.length);
+    }
     if (o?.type === 'attachment' || o?.type === 'system') removed.context++;
     if ((o?.type !== 'user' && o?.type !== 'assistant') || o.isSidechain) continue;
     if (o.isMeta || o.isCompactSummary || o.isApiErrorMessage) {
@@ -287,11 +307,8 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     removed,
     outside: outsideOf(entries, inputs, repoDir, home).map((o) => ({ ...o, path: local(o.path) })),
   };
-  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, held: { value: held } }) as Built;
+  return Object.defineProperties(snapshot, { counts: { value: counts }, publishes: { value: publishes }, turnEnds: { value: turnEnds }, settled: { value: turn.works ? entries.length : turn.start } }) as Built;
 }
-
-/** Words as the page would show them, to match what a visitor wrote with the turn it became. */
-export const asShown = (text: unknown, where: Where): string => shortener(where.repoDir ?? null, where.home ?? null)(blank(String(text ?? '').replace(REMINDER, '')).text.trim());
 
 function deep<T>(v: T, fn: (s: string) => string): T {
   if (typeof v === 'string') return fn(v) as T;

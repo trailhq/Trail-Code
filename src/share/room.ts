@@ -4,17 +4,16 @@
  *
  *   room.json       the seat: its address, its secrets and the person's name in it
  *   messages.jsonl  what was said there, once each
- *   state.json      how far it was read, which messages a turn was started
- *                   for, and which process listens
+ *   state.json      how far it was read, and which process listens
  *
- * The MCP server writes what arrives; the session's hooks claim messages. So
- * every change is made under a lock.
+ * Each session's MCP server may write here, so every change is made under a
+ * lock.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { appendPrivateFile } from '../util/private-file.js';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { locked, type Way } from './records.js';
+import { locked } from './records.js';
 
 export interface Seat {
   relayUrl: string;
@@ -34,21 +33,14 @@ export interface Message {
   kind: 'ask' | 'tell' | 'answer';
   body: string;
   replyTo: number | null;
-  /** Sent from the share's page, which shows what a visitor's turn does. */
+  /** Sent from the share's page. */
   web: boolean;
   /** Written by whoever shared the session, but in a browser: the relay's word, never the message's own. It goes by the session's name. */
   owner?: true;
 }
 
-/** A message a turn was started for: what the visitor could do, how many times, and when last. */
-interface Claim {
-  way: Way;
-  n: number;
-  at: number;
-}
 interface State {
   lastSeq: number;
-  claims: Record<string, Claim>;
   listener?: { pid: number; at: number };
 }
 
@@ -59,7 +51,7 @@ export type Room = ReturnType<typeof openRoom>;
 
 export function openRoom(folder: string) {
   const at = (name: string) => path.join(folder, name);
-  const state = (): State => ({ lastSeq: 0, claims: {}, ...readJsonSafe<Partial<State>>(at('state.json')) });
+  const state = (): State => ({ lastSeq: 0, ...readJsonSafe<Partial<State>>(at('state.json')) });
   /** `fn` changes the state it is given; false leaves it as it was. */
   const change = (fn: (s: State) => boolean): boolean =>
     locked(at('state.json'), () => {
@@ -109,24 +101,6 @@ export function openRoom(folder: string) {
       const answered = new Set(all.filter((m) => m.from === host && !m.owner && m.kind === 'answer').map((m) => m.replyTo));
       return all.filter((m) => m.kind === 'ask' && (m.from !== host || m.owner === true) && !answered.has(m.seq));
     },
-
-    /** Takes a message for one turn: true for the one that got it. */
-    claim: (seq: number, way: Way, now = Date.now()): boolean =>
-      change((s) => {
-        const was = s.claims[seq];
-        if (was && was.at !== 0) return false;
-        s.claims[seq] = { way, n: (was?.n ?? 0) + 1, at: now };
-        return true;
-      }),
-    claimed: (seq: number): Way | null => {
-      const c = state().claims[seq];
-      return c && c.at !== 0 ? c.way : null;
-    },
-    claimOf: (seq: number): Claim | null => state().claims[seq] ?? null,
-    /** The turn it was taken for does more than answer now, so it isn't taken for another. */
-    drives: (seq: number): boolean => change((s) => Boolean(s.claims[seq]?.at) && ((s.claims[seq]!.way = 'drive'), true)),
-    /** Gives it back, for another turn. How many it had is kept. */
-    release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
 
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. */
     listen(pid: number, now = Date.now()): boolean {

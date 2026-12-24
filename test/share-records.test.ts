@@ -12,7 +12,7 @@ import { callKey, dropShare, noteCall, notePreview, removeFolder, saveShare, ses
 import { openRoom, type Message } from "../src/share/room.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-rec-")));
-const share = (home: string, room = "r1", more: any = {}): any => ({ room, relayUrl: "https://relay.example", folder: path.join(home, `share-${room}`), session: "s1", name: "Anay", topic: "the crash", link: "https://x/s#k", createdAt: 1, answered: [], ...more });
+const share = (home: string, room = "r1", more: any = {}): any => ({ room, relayUrl: "https://relay.example", folder: path.join(home, `share-${room}`), session: "s1", name: "Anay", topic: "the crash", link: "https://x/s#k", createdAt: 1, ...more });
 
 test("shares are kept under trail's own folder, never Coffeehouse's or the old share folder", () => {
   assert.equal(shareHome({ TRAIL_HOME: "/t" }), path.resolve("/t", "live-shares"));
@@ -111,16 +111,6 @@ test("a question is open until the session's person answers it by its number", (
   assert.deepEqual(room.open("Anay").map((m) => m.seq), [1, 2], "one visitor's answer doesn't silence another");
   room.append(says(6, { from: "Anay", kind: "answer", replyTo: 1 }));
   assert.deepEqual(room.open("Anay").map((m) => m.seq), [2]);
-});
-
-test("a message is taken for a turn once, and can be given back", () => {
-  const room = openRoom(path.join(tmp(), "share-x"));
-  assert.equal(room.claim(1, "talk"), true);
-  assert.equal(room.claim(1, "talk"), false);
-  assert.equal(room.claimed(1), "talk");
-  room.release(1);
-  assert.equal(room.claimed(1), null);
-  assert.equal(room.claim(1, "drive"), true);
 });
 
 test("one process listens to a room at a time, and a gone one is taken over", () => {

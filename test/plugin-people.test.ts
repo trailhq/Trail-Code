@@ -192,7 +192,7 @@ async function open(answers: (string | null)[] = []) {
   const cc = await signedIn(answers);
   await cc.end();
   trail.shares.set("c1", { id: "c1", audience: "private", people: ["p1"], names: { p1: "Priya Shah" } });
-  const share = cc.share({ audience: "private", ownerKey: "k1", visitors: { "Priya Shah": "drive" }, cloud: { id: "c1", url: trail.url, workspace: "w1", name: "Acme" } });
+  const share = cc.share({ audience: "private", ownerKey: "k1", cloud: { id: "c1", url: trail.url, workspace: "w1", name: "Acme" } });
   await cc.tick();
   return { cc, share };
 }
@@ -206,8 +206,11 @@ test("people of an open share change by the person's typed words, confirmed by n
   assert.deepEqual(trail.shares.get("c1").people, ["p1", "p2"]);
   assert.match((await cc.call(PEOPLE, { remove: ["priya"] })).result, /Removed: Priya Shah/);
   assert.deepEqual(trail.shares.get("c1").people, ["p2"]);
-  assert.equal(shareOf(cc.home, ROOM)!.visitors!["Priya Shah"], "talk");
+  assert.deepEqual(shareOf(cc.home, ROOM)!.removed, ["Priya Shah"]);
   assert.match((await cc.call(PEOPLE, {})).result, /these people can open it: 李雷/);
+  cc.answer = () => "Yes";
+  assert.match((await cc.call(PEOPLE, { add: ["priya"] })).result, /Added: Priya Shah/);
+  assert.deepEqual(shareOf(cc.home, ROOM)!.removed, [], "added back, what they write is heard again");
 });
 
 test("without a yes, or a match, nobody is added or removed", async () => {
@@ -239,7 +242,7 @@ test("the tool for it is there only with a share it is for", async () => {
   cc.share();
   await cc.start();
   await cc.tick();
-  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_changes"]);
+  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_messages"]);
 });
 
 test("a member's own name can't hide or stand in for the email beside it", () => {

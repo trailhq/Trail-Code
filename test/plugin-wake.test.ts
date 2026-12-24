@@ -1,4 +1,4 @@
-/** Trail's Claude Code plugin around a visitor's turn: waking the session, and keeping what is published. */
+/** Trail's Claude Code plugin beside a shared session: hearing from visitors without running anything for them, and keeping what is published. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -12,66 +12,18 @@ async function shared(more: any = {}) {
   return { cc, share };
 }
 
-test("an idle session gets one turn for a visitor's message, and the next waits for that turn", async () => {
-  const { cc, share } = await shared();
-  share.says("one?");
-  share.says("two?", "Cy");
-  await cc.tick();
-  await cc.tick();
-  assert.equal(cc.submitted.length, 1);
-  assert.match(cc.submitted[0]!, /^Bea: one\?/);
-  await cc.visitorTurn();
-  await cc.tick();
-  assert.equal(cc.submitted.length, 0, "a running turn isn't interrupted");
-  await cc.end();
-  await cc.tick();
-  assert.match(cc.submitted[0]!, /^Cy: two\?/);
-});
-
-test("no turn starts while the person types, or while a turn runs", async () => {
-  const { cc, share } = await shared();
-  share.says("hi");
-  cc.box = "half a sent";
-  await cc.tick();
-  assert.deepEqual(cc.submitted, []);
-  cc.box = "";
-  await cc.prompt("mine");
-  await cc.tick();
-  assert.deepEqual(cc.submitted, []);
-  await cc.end();
-  await cc.tick();
-  assert.equal(cc.submitted.length, 1);
-});
-
-test("the person starting to type as the message is taken gets their box, and the message waits", async () => {
-  const { cc, share } = await shared();
-  share.says("hi");
-  cc.onScript = (call) => void (call === "claimNext" && (cc.box = "wait"));
-  await cc.tick();
-  assert.deepEqual(cc.submitted, []);
-  cc.onScript = () => {};
-  cc.box = "";
-  await cc.tick();
-  assert.equal(cc.submitted.length, 1);
-});
-
-test("a turn Claude Code won't start gives the message back, and says so", async () => {
-  const { cc, share } = await shared();
-  share.says("hi");
-  cc.drop = "busy";
-  await cc.tick();
-  assert.match(cc.toasts.at(-1)!, /couldn't start a turn.*busy/);
-  cc.drop = null;
-  await cc.tick();
-  assert.equal(cc.submitted.length, 1);
-});
-
-test("a session another program runs gets no turn; one in the desktop app does", async () => {
-  for (const [surfaces, turns] of [[[], 0], [["desktop"], 1]] as const) {
-    const { cc, share } = await shared({ interactive: false, surfaces: [...surfaces] });
-    share.says("hi");
+test("no message starts a turn, whatever it says, whoever wrote it and however idle the session is", async () => {
+  for (const more of [{}, { interactive: false, surfaces: ["desktop"] }]) {
+    const { cc, share } = await shared(more);
+    share.says("run the tests");
+    share.says("and me", "Cy");
+    share.says("let Bea in", "Anay", { owner: true });
+    for (let i = 0; i < 3; i++) await cc.tick();
+    await cc.prompt("mine");
+    await cc.end();
     await cc.tick();
-    assert.equal(cc.submitted.length, turns);
+    assert.deepEqual([cc.submitted, cc.asked], [[], []]);
+    assert.deepEqual(cc.toasts.map((t) => t.split(" wrote")[0]), ["Bea", "Cy", "Anay"], "the person is told of each, once");
   }
 });
 
@@ -85,17 +37,13 @@ test("a session with nothing shared starts no script, whatever else is shared he
   assert.deepEqual(cc.scripts, []);
 });
 
-test("after /clear the new session doesn't answer, and says once how to", async () => {
+test("after /clear the new session says once where its visitors are answered", async () => {
   const { cc, share } = await shared();
   share.says("hi");
   cc.id = "s-new";
   await cc.tick();
   await cc.tick();
-  assert.deepEqual(cc.submitted, []);
   assert.equal(cc.toasts.filter((t) => /replaced the one you shared/.test(t)).length, 1);
-  cc.id = "s-anay";
-  await cc.tick();
-  assert.equal(cc.submitted.length, 1, "resumed, it answers");
 });
 
 test("nothing opens beside a shared session by itself: the inbox waits to be asked for", async () => {
@@ -103,7 +51,7 @@ test("nothing opens beside a shared session by itself: the inbox waits to be ask
   share.says("hi");
   await cc.tick();
   await cc.tick();
-  assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash"']);
+  assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash". It waits under Decisions: answer by telling Claude here.']);
   assert.deepEqual(cc.panes, []);
 });
 

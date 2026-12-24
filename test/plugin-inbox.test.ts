@@ -8,7 +8,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { askedAtEnd, askedByCall, askedInBox, resumeCommand, type Item } from "../plugin/hooks/asks.js";
-import { webWords } from "../plugin/hooks/visitor.js";
 import { ownerAsked } from "../src/share/web-owner.js";
 import { claudeCode } from "./plugin-engine.js";
 
@@ -58,7 +57,7 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedByCall("Edit", { file_path: "/a/b/config.ts" }).ask, "Edit config.ts");
   assert.equal(askedByCall("mcp__linear__create_issue", {}).ask, "Use create issue (linear)");
   assert.deepEqual(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }, { question: "When?" }] }), { kind: "question", ask: "Which plan?", options: ["Free", "Paid"], more: 1 });
-  assert.match(askedByCall("AskUserQuestion", { questions: [{ question: webWords("Bea").question }] }).ask, /May the web page decide who makes changes\?$/);
+  assert.match(askedByCall("AskUserQuestion", { questions: [{ question: `${"All it has to say first. ".repeat(16)}May it?` }] }).ask, /May it\?$/);
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
   assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
   assert.equal(askedInBox({ recap: "All done." }), null);
@@ -170,62 +169,24 @@ test("the desktop app's box says what waits, whatever the words after it", async
 
 // ---- Shared sessions ----
 
-test("a visitor who only wrote asks nothing of the person; one whose turn needs changes does, in their words", async () => {
+const TEAM = { audience: "team", ownerKey: "k1" };
+
+test("what a visitor wrote waits for the person, in the visitor's words, and holds nothing up", async () => {
   const cc = claudeCode();
   const share = cc.share();
   await cc.start();
   share.says("can you fix the empty string?");
-  await cc.tick();
-  await cc.visitorTurn();
-  let during: Item | undefined;
-  cc.answer = async () => {
-    during = (await cc.inbox()).find((i) => i.share);
-    return "No, only talk";
-  };
-  assert.deepEqual(await cc.inbox(), []);
-  await cc.call("Edit", { file_path: "a.ts" });
-  assert.deepEqual([during?.share?.from, during?.share?.topic, during?.ask], ["Bea", "the crash", "can you fix the empty string?"]);
-  assert.match(during!.share!.says, /Bea wants to make changes/);
-  assert.deepEqual(await cc.inbox(), [], "answered");
-});
-
-test("a question no turn could answer is the person's, in the visitor's words", async () => {
-  const cc = claudeCode();
-  const share = cc.share();
-  await cc.start();
-  share.says("when does it ship?");
-  const state = path.join(share.record().folder, "state.json");
-  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { 1: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
+  share.says("and when does it ship?");
   const it = only(await cc.inbox());
-  assert.deepEqual(asks([it]), ["Bea: when does it ship?"]);
-  assert.match(it.share!.says, /Bea asked this and Claude couldn’t answer it/);
+  assert.deepEqual([asks([it]), it.more, it.blocked, it.share!.topic], [["Bea: and when does it ship?"], 1, false, "the crash"]);
+  assert.match(it.share!.says, /tell Claude in that session, like “tell Bea …”/);
 });
 
-test("what a visitor's turn ends on is asked of the visitor, not the person", async () => {
-  const cc = claudeCode();
-  const share = cc.share();
-  await cc.start();
-  share.says("which fix?");
-  await cc.tick();
-  await cc.visitorTurn();
-  await cc.end("Bea, do you mean the first one?");
-  await cc.tick();
-  assert.deepEqual(kept(cc.root, cc.id).asked, []);
-});
-
-/** A question of this message's, tried as often as it is and never answered. */
-const unanswered = (folder: string, seq: number) => {
-  const state = path.join(folder, "state.json");
-  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { [seq]: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
-};
-const TEAM = { audience: "team", ownerKey: "k1" };
-
-test("a visitor's question in another session opens that session, though it asks nothing itself, and also once it is closed", async () => {
+test("a visitor's message to another session opens that session, though it asks nothing itself, and also once it is closed", async () => {
   const a = claudeCode({ id: "s-asks", env: CHAT });
   const share = a.share({ session: "s-asks", ...TEAM });
   await a.start();
   share.says("when does it ship?");
-  unanswered(share.record().folder, 1);
   for (const closed of [false, true]) {
     if (closed) await a.raise("session.end", { reason: "prompt_input_exit", sessionId: "s-asks", resume: { id: "s-asks" } });
     const cc = await looker(a.root);
@@ -239,7 +200,6 @@ test("someone removed from the share asks nothing of the person any more", async
   const share = cc.share(TEAM);
   await cc.start();
   share.says("when does it ship?");
-  unanswered(share.record().folder, 1);
   assert.deepEqual(asks(await cc.inbox()), ["Bea: when does it ship?"]);
   ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "remove", name: "Bea" });
   assert.deepEqual(await cc.inbox(), []);
@@ -250,32 +210,7 @@ test("what the person wrote on the web page is theirs, not a visitor's", async (
   const share = cc.share(TEAM);
   await cc.start();
   share.says("what is left to do?", "Anay", { owner: true });
-  unanswered(share.record().folder, 1);
   const it = only(await cc.inbox());
   assert.deepEqual(asks([it]), ["You: what is left to do?"]);
   assert.match(it.share!.says, /You wrote this on the web page/);
-});
-
-test("what the share's web page asks of the person shows while it is up", async () => {
-  const cc = claudeCode();
-  const share = cc.share(TEAM);
-  await cc.start();
-  ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "allow_changes", name: "Bea" });
-  const real = Date.now;
-  let during: any = null;
-  cc.answer = async () => {
-    Date.now = () => real() + 2_000;
-    await cc.inbox();
-    during = kept(cc.root, cc.id).blocked;
-    return "No, only Claude Code";
-  };
-  try {
-    await cc.tick();
-    await cc.inbox();
-  } finally {
-    Date.now = real;
-  }
-  assert.match(during.ask, /let Bea make changes.*May the web page decide who makes changes\?$/);
-  assert.deepEqual(during.options, ["No, only Claude Code", "Yes, on this computer"]);
-  assert.equal(kept(cc.root, cc.id).blocked, undefined, "answered");
 });

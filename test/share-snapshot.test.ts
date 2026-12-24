@@ -473,12 +473,6 @@ test("Trail's own redaction runs too: what either finds goes, and is counted onc
   assert.match(s.entries[0].text!, /^Get it at .* today$/);
 });
 
-test("which words had a secret taken out is known here and never on the page", () => {
-  const s = buildSnapshot(lines({ type: "user", message: { content: "hi" } }, { type: "assistant", message: { content: [{ type: "text", text: "it is sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123" }] } }), { repoDir: "/x/repo" });
-  assert.deepEqual([...s.held], [1]);
-  assert.ok(!("held" in JSON.parse(JSON.stringify(s))));
-});
-
 test("a megabyte with no space in it is cleaned in moments", () => {
   for (const run of ["a", "a.", "token", "sk-", "eyJ", "A_KEY", "up1.", "-", "a:", "https://"]) {
     const started = Date.now();

@@ -18,9 +18,6 @@ import type { Audience, Person } from '../cloud/shares.js';
 
 export const shareHome = (env: NodeJS.ProcessEnv = process.env): string => trailPath(env, 'live-shares');
 
-/** What a visitor may do: ask, or also have what they write run as a turn. */
-export type Way = 'talk' | 'drive';
-
 /** How far the session's transcript has been sent (stream.ts). */
 export interface Stream {
   transcript: string;
@@ -35,7 +32,6 @@ export interface Stream {
   /** Publishes (as "a1.2") the page leaves out. */
   withheld?: string[];
   stopped?: boolean;
-  waitSent?: number;
   /** A turn ended whose page isn't up yet. */
   pageDue?: boolean;
   /** The transcript's size when all of it had been sent. */
@@ -56,25 +52,16 @@ export interface Share {
   expiresAt: number;
   pageKey: string;
   stream: Stream;
-  /** When each answer of the last hour was sent. */
-  answered: number[];
-  /** Who the person decided on, by name; nobody else may do more than ask. */
-  visitors?: Record<string, Way>;
-  /** The questions whose visitors were told the session is closed, and when they were last told of the limit. */
+  /** The messages whose visitors were told the session is closed. */
   told?: number[];
-  limitToldAt?: number;
   /** Who can open it. Absent when it was made with no Trail account. */
   audience?: Audience;
   /** Its registration with Trail: its id there, the Trail, and the workspace's id and name. */
   cloud?: { id: string; url: string; workspace: string; name: string };
   /** The key its owner's passes are signed with: without one, nobody manages it from the web. */
   ownerKey?: string;
-  /** Removed from it, by name. They do nothing here until let back in. */
+  /** Removed from it, by name. What they write waits for nobody until they are let back in. */
   removed?: string[];
-  /** Whom the web asked to let make changes, waiting for the person to say whether it may. */
-  webAsks?: { name: string; at: number }[];
-  /** A visitor's turn waiting for the person to allow a step. lets: the message whose turn waits for them to say whether that visitor may make changes. */
-  wait?: { text: string; at: number; lets?: number };
 }
 
 /** Runs `fn` under the file's lock; throws when another process keeps it. */

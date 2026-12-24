@@ -16,7 +16,6 @@ import { saveShare, shares, updateShare } from "../src/share/records.js";
 import { openRoom } from "../src/share/room.js";
 import { newKey, openSnapshot } from "../src/share/seal.js";
 import { MAX_PIECES, WORK_EVERY_MS, WORK_MAX_CHARS, WORK_STOP_AT, nextWork, splitText, streamShare } from "../src/share/stream.js";
-import { talkLine } from "../src/share/visitor-turn.js";
 
 const tmp = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-stream-")));
 const T = 1_800_000_000_000;
@@ -114,10 +113,9 @@ function sharing(transcript: string) {
   const file = path.join(home, "t.jsonl");
   fs.writeFileSync(file, transcript);
   const pageKey = newKey();
-  saveShare(home, <any>{ room: ROOM, folder, session: "s", name: "Anay", topic: "t", expiresAt: T + 3_600_000, answered: [], pageKey, stream: { transcript: file, start: 1, sent: 1, sentAt: 0, turns: 0, withheld: [] } });
+  saveShare(home, <any>{ room: ROOM, folder, session: "s", name: "Anay", topic: "t", expiresAt: T + 3_600_000, pageKey, stream: { transcript: file, start: 1, sent: 1, sentAt: 0, turns: 0, withheld: [] } });
   const room = openRoom(folder);
-  const asks = (seq: number, body: string, from = "Batman", at = T) => (room.append({ seq, ts: at, id: `m${seq}`, kind: "ask", from, body, replyTo: null, web: true }), room.claim(seq, "talk", at));
-  return { home, folder, file, room, pageKey, asks, share: () => shares(home)[0]! };
+  return { home, folder, file, room, pageKey, share: () => shares(home)[0]! };
 }
 
 test("the shared session's transcript is read, cleaned, sent, and the page brought up to date", async () => {
@@ -141,7 +139,7 @@ test("the shared session's transcript is read, cleaned, sent, and the page broug
 });
 
 test("a partial last line waits for the next read", async () => {
-  const s = sharing(said("user", "before") + said("user", "go") + '{"type":"assistant","message":{"content":[{"type":"te');
+  const s = sharing(said("user", "before") + said("user", "go") + turnEnd + '{"type":"assistant","message":{"content":[{"type":"te');
   const sent: any[] = [];
   await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T });
   assert.deepEqual(JSON.parse(sent[0].body).entries.map((e) => e.text), ["go"]);
@@ -157,56 +155,6 @@ test("a page past the relay's cap keeps the newest turns, with a line saying ear
   assert.ok(opened.entries[0].turns > 0);
   assert.equal(opened.entries.at(-1).text, "ok");
   assert.match(opened.entries.find((e) => e.kind === "user").text, /^ask \d+/);
-});
-
-test("a step waiting for the host's yes is said in the stream, once", async () => {
-  const s = sharing(said("user", "before"));
-  updateShare(s.home, ROOM, (x) => ({ ...x, wait: { text: "Waiting for Anay to allow: Bash: npm publish", at: T } }));
-  const sent: any[] = [];
-  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T + 1 });
-  assert.deepEqual(sent.map((m) => JSON.parse(m.body)), [{ entries: [{ kind: "wait", text: "Waiting for Anay to allow: Bash: npm publish" }] }]);
-  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T + 2 });
-  assert.equal(sent.length, 1);
-});
-
-test("a step waiting is said once in a look that also sends work", async () => {
-  const s = sharing(said("user", "before"));
-  // Not the share's first: when the last one was sent is already on record.
-  updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, waitSent: T - 60_000 }, wait: { text: "Waiting for Anay to allow: Bash: npm publish", at: T } }));
-  const waits: any[] = [];
-  const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => void (m.body.includes('"wait"') && waits.push(m)), upload: async () => "ok", now });
-  for (const n of [1, 2, 3]) {
-    fs.appendFileSync(s.file, said("user", `step ${n}`) + turnEnd);
-    await look(T + n * 60_000);
-  }
-  assert.equal(waits.length, 1);
-});
-
-test("a visitor who only talks is answered with the turn's own words, once, as a reply to their question", async () => {
-  const asked = talkLine({ from: "Batman", text: "is this secure?", topic: "t", host: "Anay" });
-  const s = sharing(said("user", "before") + said("user", asked) + said("assistant", "Anyone with the link can read it.") + said("assistant", "Don't send secrets.") + turnEnd);
-  s.asks(6, "is this secure?");
-  const sent: any[] = [];
-  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T });
-  const work = JSON.parse(sent.find((m) => m.kind === "work").body);
-  assert.deepEqual(work.entries[0], { kind: "user", text: "is this secure?", at: null, by: "Batman", talk: true }, "the visitor's words, as theirs");
-  const answers = sent.filter((m) => m.kind === "answer");
-  assert.deepEqual(answers.map(({ id: _, ...m }) => m), [{ kind: "answer", body: "Anyone with the link can read it.\n\nDon't send secrets.", replyTo: 6, to: ["Batman"] }]);
-  assert.equal(s.share().answered.length, 1, "counted toward the hour's answers");
-  s.room.append({ seq: 7, ts: T, id: "m7", kind: "answer", from: "Anay", replyTo: 6, body: answers[0].body, web: false });
-  fs.appendFileSync(s.file, said("user", "my own") + turnEnd);
-  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T + 60_000 });
-  assert.equal(sent.filter((m) => m.kind === "answer").length, 1, "never twice");
-});
-
-test("a key in a talk turn's words never reaches the visitor", async () => {
-  const asked = talkLine({ from: "Batman", text: "key?", topic: "t", host: "Anay" });
-  const s = sharing(said("user", "before") + said("user", asked) + said("assistant", "it is sk-ant-api03-" + "a".repeat(80)) + turnEnd);
-  s.asks(6, "key?");
-  const sent: any[] = [];
-  await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T });
-  assert.ok(sent.every((m) => !String(m.body).includes("aaaaaaaaaa")), "removed, as on the page");
-  assert.deepEqual(sent.filter((m) => m.kind === "answer"), [], "and an answer that held one isn't sent");
 });
 
 test("a finished publish is sent without waiting for the next step", () => {
@@ -256,19 +204,47 @@ test("what is published in the rest of the turn that shared is kept off the page
   assert.ok(!sent.some((m) => m.body.includes("Skipped")), "nor in the room");
 });
 
+test("answering a visitor shows them the reply alone: not what the person told their agent, nor what it said back", async () => {
+  const s = sharing(said("user", "before") + turnEnd);
+  updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, start: 1, sent: 1, turns: 1 } }));
+  const sent: any[] = [];
+  let page: any = null;
+  let now = T;
+  const look = async (more: string) => {
+    fs.appendFileSync(s.file, more);
+    await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: (now += 60_000) });
+    return sent.flatMap((m) => JSON.parse(m.body).entries.map((e: any) => e.text ?? e.tool));
+  };
+  const answer = call("t", "ToolSearch", { query: "select:mcp__trail__visitor_messages" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." });
+  // Looked at after every line, as the live share is.
+  assert.deepEqual(await look(said("user", "tell Bea no, but nicely")), []);
+  assert.deepEqual(await look(answer), []);
+  assert.deepEqual(await look(result("v", "On its way to Bea.") + said("assistant", "Your reply is on its way to Bea.")), []);
+  assert.deepEqual(await look(turnEnd), []);
+  assert.deepEqual((await openSnapshot(page, s.pageKey)).entries.map((e) => e.text), ["before"]);
+  // A turn stopped half way is over once the person writes again.
+  assert.deepEqual(await look(said("user", "tell Bea again") + answer + said("user", "what is left?")), []);
+  assert.deepEqual(await look(said("assistant", "nothing") + turnEnd), ["what is left?", "nothing"]);
+  // One that also does work is shown, from its first step on.
+  assert.deepEqual(await look(said("user", "tell Bea yes, then test")), ["what is left?", "nothing"]);
+  const all = ["what is left?", "nothing", "tell Bea yes, then test", "Bash", "passed"];
+  assert.deepEqual(await look(answer + call("b", "Bash", { command: "npm test" }) + result("b", "ok")), all.slice(0, 4));
+  assert.deepEqual(await look(said("assistant", "passed") + turnEnd), all);
+  const opened = await openSnapshot(page, s.pageKey);
+  assert.deepEqual([opened.entries.length, opened.streamed], [6, 5], "the page and the room agree");
+});
+
 // ---- Sent once, whatever fails ----
 
-const at = (ms: number) => new Date(T + ms).toISOString();
-const asked = (text: string, from = "Batman") => talkLine({ from, text, topic: "t", host: "Anay" });
 
 test("what couldn't be sent goes again under the same id, so the relay keeps it once, and nothing is lost after it", async () => {
-  const s = sharing(said("user", "before") + said("user", "x".repeat(30_000)) + said("assistant", "y".repeat(30_000)));
+  const s = sharing(said("user", "before") + said("user", "x".repeat(30_000)) + said("assistant", "y".repeat(30_000)) + turnEnd);
   const tried: any[] = [];
   let down = true;
   const look = (now: number) => streamShare({ home: s.home, share: s.share(), upload: async () => "ok", now, send: async (m) => { tried.push(m); if (down && tried.length === 2) throw new Error("not confirmed"); } });
   await assert.rejects(look(T), /not confirmed/);
   down = false;
-  fs.appendFileSync(s.file, said("assistant", "more"));
+  fs.appendFileSync(s.file, said("assistant", "more") + turnEnd);
   await look(T + 10_000);
   assert.deepEqual(tried.map((m) => JSON.parse(m.body).entries[0].text[0]), ["x", "y", "y", "m"]);
   assert.equal(tried[1].id, tried[2].id);
@@ -285,40 +261,3 @@ test("a page that couldn't be put up at a turn's end is put up at the next look"
   assert.equal(puts, 2);
 });
 
-test("the same question asked again gets its own turn's answer, not the last one's", async () => {
-  const s = sharing(said("user", "before") + said("user", asked("and now?"), at(1000)) + said("assistant", "still building", at(2000)) + turnEnd);
-  const sent: any[] = [];
-  const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now });
-  s.asks(6, "and now?");
-  await look(T + 3000);
-  s.room.append({ seq: 7, ts: T, id: "m7", kind: "answer", from: "Anay", replyTo: 6, body: "still building", web: false });
-  s.asks(8, "and now?", "Batman", T + 60_000);
-  fs.appendFileSync(s.file, said("user", "mine", at(61_000)) + turnEnd);
-  await look(T + 62_000);
-  fs.appendFileSync(s.file, said("user", asked("and now?"), at(63_000)) + said("assistant", "done", at(64_000)) + turnEnd);
-  await look(T + 65_000);
-  assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => [m.replyTo, m.body]), [[6, "still building"], [8, "done"]]);
-});
-
-test("a turn still going isn't taken for the answer", async () => {
-  const s = sharing(said("user", "before") + turnEnd + said("user", asked("why?"), at(1000)) + said("assistant", "Let me think.", at(2000)));
-  s.asks(6, "why?");
-  const sent: any[] = [];
-  const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now });
-  await look(T + 3000);
-  assert.deepEqual(sent.filter((m) => m.kind === "answer"), []);
-  fs.appendFileSync(s.file, said("assistant", "Because.", at(4000)) + turnEnd);
-  await look(T + 5000);
-  assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => m.body), ["Let me think.\n\nBecause."]);
-});
-
-test("an answer that held a key doesn't take the place of the next try's", async () => {
-  const s = sharing(said("user", "before") + said("user", asked("why?"), at(1000)) + said("assistant", "sk-ant-api03-" + "a1".repeat(40), at(2000)) + turnEnd);
-  s.asks(6, "why?");
-  const sent: any[] = [];
-  const look = (now: number) => streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now });
-  await look(T + 3000);
-  fs.appendFileSync(s.file, said("user", asked("why?"), at(63_000)) + said("assistant", "It's a race.", at(64_000)) + turnEnd);
-  await look(T + 65_000);
-  assert.deepEqual(sent.filter((m) => m.kind === "answer").map((m) => m.body), ["It's a race."]);
-});

@@ -103,7 +103,20 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
       if (opens.share) {
         const host = opens.by ?? "your teammate";
         say(`✓ You're connected to ${host}'s session${opens.topic ? `, ${opens.topic}` : ""}, as ${name}.`);
-        say(`  Next, open a new Claude Code session, in any folder: it talks to ${host}'s.`);
+        if (ask) say(`  Next, open a new Claude Code session, in your copy of the project, and say: read ${host}'s shared session.`);
+        else {
+          for (const l of left.splice(0)) say(l);
+          // An agent ran this, in a session Trail isn't in yet. The steps come
+          // first: a long output is cut from its end.
+          say("");
+          say(`Now, for the agent that ran this:`);
+          say("1. Tell your user in a few lines what the session below set out to do, what is done and decided, and what is left.");
+          say("2. Ask them to type /reload-plugins here, then /inbox, which opens Trail's pane. In the desktop app they open a new session in this folder instead.");
+          say(`3. Ask them to say "I got the context" after that. When they do, tell ${host} so with Trail's message_session tool.`);
+          say("Change nothing until they say what to do.");
+          say("");
+          say((await server.call("read_shared_session", {}, 30_000)).text);
+        }
       } else sayJoined(roomHere(), joined.text, { cwd, env }, say);
     }
     for (const l of left) say(l);

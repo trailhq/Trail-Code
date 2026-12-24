@@ -2,7 +2,7 @@ import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResul
 
 import { addAsked, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept, type Shared } from './asks'
 import { engine, links } from './engine'
-import { askWords, callInput } from './visitor'
+import { callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
 // computer and every session they share. The pane (../rooms/hooks/house.tsx) shows it under
@@ -190,19 +190,7 @@ export async function lookAgain($: EngineInterface): Promise<void> {
 function pend(shell: Shell, id: string, tool: string, input: Record<string, unknown>): void {
   const visitor = shell.visitor()
   const what = askedByCall(tool, input)
-  // Whether a visitor may make changes: the share says so itself, with their words.
-  if (visitor && what.ask === askWords(visitor).question) return
   s.pending.set(id, { id, at: Date.now(), ...what, ...(visitor && { visitor }) })
-}
-
-/** A question the plugin puts to the person from its timer, not in a call: Claude Code doesn't tell the plugin of its own. */
-export async function whileAsked<T>(question: string, options: string[], ask: () => Promise<T>): Promise<T> {
-  s.pending.set(question, { id: 'own', at: Date.now(), ...askedByCall('AskUserQuestion', { questions: [{ question, options: options.map(label => ({ label })) }] }) })
-  try {
-    return await ask()
-  } finally {
-    s.pending.delete(question)
-  }
 }
 
 export async function startInbox($: EngineInterface): Promise<void> {

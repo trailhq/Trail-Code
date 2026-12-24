@@ -86,7 +86,3 @@ export function heldFor(text: string): 'a key' | 'an invite' | null {
   const has = (list: RegExp[]) => BLANK.some(({ re }) => list.includes(re) && re.test(text));
   return has(SECRETS) ? 'a key' : has(INVITES) ? 'an invite' : null;
 }
-
-const EMAIL = /[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
-/** Text without the email addresses `shown` doesn't itself hold. */
-export const removeEmails = (text: unknown, shown: string): string => String(text).replace(EMAIL, (m) => (shown.includes(m) ? m : REMOVED));

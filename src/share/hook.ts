@@ -5,7 +5,7 @@
  */
 import { sharePlugin, type SharePlugin } from './plugin.js';
 
-export const CALLS = ['shareChoices', 'members', 'sharePeople', 'changePeople', 'noteShareCall', 'look', 'claimNext', 'giveBack', 'promptSubmitted', 'turnOf', 'turnEnded', 'allowVisitor', 'webDecided', 'noteAsk', 'noteWait', 'notePublished', 'listShares', 'closeShare'] as const satisfies readonly (keyof SharePlugin)[];
+export const CALLS = ['shareChoices', 'members', 'sharePeople', 'changePeople', 'noteShareCall', 'look', 'messages', 'reply', 'promptSubmitted', 'turnEnded', 'notePublished', 'listShares', 'closeShare'] as const satisfies readonly (keyof SharePlugin)[];
 
 export async function runHook(call: string | undefined, input: string, env: NodeJS.ProcessEnv = process.env): Promise<string> {
   const name = CALLS.find((c) => c === call);

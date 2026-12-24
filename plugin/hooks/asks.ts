@@ -37,7 +37,7 @@ export type Kept = {
   asked: Ask[]
 }
 
-export type Need = { kind: 'changes' | 'stuck'; seq: number; from: string; text: string; at: number; owner?: true }
+export type Need = { seq: number; from: string; text: string; at: number; more?: number; owner?: true }
 export type Shared = {
   room: string
   session: string
@@ -184,14 +184,15 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
     const k = by.get(s.session)
     for (const n of s.needs) {
       items.push({
-        key: `${s.room}-${n.kind}-${n.seq}`,
+        key: `${s.room}-${n.seq}`,
         ask: cut(line(n.text), 300),
+        ...(n.more && { more: n.more }),
         share: {
           from: n.owner ? 'You' : n.from,
           topic: s.topic,
-          says: n.kind === 'changes' ? `${n.from} wants to make changes. Say in that session whether they may.` : n.owner ? 'You wrote this on the web page and Claude couldn’t answer it. Ask it in that session.' : `${n.from} asked this and Claude couldn’t answer it. Ask it there yourself, or answer in your own words.`,
+          says: n.owner ? 'You wrote this on the web page. Nothing runs from there: ask Claude in that session.' : `${n.from} wrote this to your shared session. To answer, tell Claude in that session, like “tell ${n.from} …”.`,
         },
-        where: `Shared session “${s.topic}”`, at: n.at, blocked: n.kind === 'changes', here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
+        where: `Shared session “${s.topic}”`, at: n.at, blocked: false, here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
       })
     }
   }

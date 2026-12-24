@@ -192,7 +192,7 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSes
     if (kept !== 'ok') throw new Refusal(`The relay didn't keep the share's code (${kept}).`);
     const record: Share = {
       room: made.room, relayUrl: relay, member, folder, session: call.session, name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
-      createdAt: Date.now(), expiresAt: made.expiresAt, answered: [], pageKey: sealed.key,
+      createdAt: Date.now(), expiresAt: made.expiresAt, pageKey: sealed.key,
       ...(cloud && { audience, ownerKey, cloud }),
       // The rest of this turn (its reply with the link) isn't sent: the stream starts with the turn after it.
       stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: true, withheld: work.withheld },

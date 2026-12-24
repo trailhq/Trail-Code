@@ -1,0 +1,37 @@
+---
+title: "What visitors write to a shared session never runs on the sharer's account"
+author: Prathamesh
+date: 2026-12-24
+branch: claude/share-own-claude
+id: l-d938cb13
+scope: repo
+status: active
+src: agent
+touches:
+  - CHANGELOG.md
+  - plugin/hooks/asks.ts
+  - plugin/hooks/inbox.ts
+  - plugin/hooks/register.ts
+  - plugin/hooks/visitor.ts
+  - plugin/skills/share-session/SKILL.md
+  - src/share/audience.ts
+  - src/share/clean.ts
+  - src/share/connection.ts
+  - src/share/hook.ts
+---
+
+## Decided
+- A visitor's message starts no turn in the session that was shared, not even one that only answers in words. A turn there runs on the sharer's own Claude account, and Anthropic's consumer terms say an account may not be made available to anyone else. Reading a shared page is fine; having the sharer's plan work for a visitor is the part to stay clear of. This is our reading of the terms, not legal advice.
+- The option to let a visitor make changes is gone for everyone, from Claude Code and from the web page, not hidden behind a plan check: Trail can't tell which plan a session runs on.
+- The sharer answers through their own Claude, and sees the exact words before they go. An agent that has read a visitor's message may word a reply the visitor asked for.
+- Someone who wants to work on what was shared does it in their own session, on their own account.
+- So the shared page is only for reading, and gives one message to paste into Claude. A link that opens Claude Code was dropped: it does nothing where Claude Code never ran, and a page can't tell.
+- The person asked for links anyone can open first. Team and private shares need a signed pass, which joining from Claude Code doesn't have yet.
+
+## Watch out
+- The hold on a visitor's turn stays, though Trail starts none: one may be running while Trail is upgraded, and it is still a stranger's words.
+- A turn that only answers a visitor stays off the page: the person saw their reply three times, and visitors saw what Claude was told to say. A turn's words therefore wait for its first step or its end.
+- Taking someone out of a share hides what they wrote. Adding them back has to undo that at once, since the relay only says who is out when it connects.
+- The rooms have their own, older copy of sharing, with turns for visitors in it. Nothing registers its share tool, so it can't be reached. Don't wire it up as it is.
+
+In the code: src/share/replies.ts `waitingMessages`, `queueReply`, `sendReplies`; plugin/hooks/register.ts `messagesCall`, `poll`; src/share/web-owner.ts `ownerAsked`; plugin/rooms/hooks/statusline.ts `pollLinks`.
