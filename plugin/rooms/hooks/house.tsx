@@ -700,12 +700,29 @@ async function clearTarget($: EngineInterface): Promise<void> {
   await update($, replyTo, () => null)
 }
 
+// Who a message is for when it starts with @Name of people in the room (one
+// or more, whatever their case): they are asked, so it reaches their
+// Decisions. A name nobody here has is only words.
+function askedOf(body: string, v: RoomView | null): string[] {
+  if (v?.kind !== 'room') return []
+  const names = [...v.members.filter(m => !m.me), ...v.offline].map(m => m.name).sort((a, b) => b.length - a.length)
+  const to: string[] = []
+  for (let rest = body; rest.startsWith('@'); ) {
+    const said = rest.slice(1).toLowerCase()
+    const name = names.find(n => said.startsWith(n.toLowerCase()) && !/^['’]?[\p{L}\p{N}_-]/u.test(said.slice(n.length)))
+    if (!name) break
+    if (!to.includes(name)) to.push(name)
+    rest = rest.slice(1 + name.length).replace(/^[\s,:&]+/, '')
+  }
+  return to
+}
+
 // The message box's Send: the person typed these words and pressed it, so
 // they go as they are. A reply to a question answers it; a reply to anything
-// else is a tell under it; with someone picked it asks them; else it tells
-// the room. `box` is the field the words were typed in, the one emptied once
-// they go: the box at the foot replies too while a message is open, so who
-// gets the words doesn't say which box held them.
+// else is a tell under it; with someone picked, or named first (@Sam), it
+// asks them; else it tells the room. `box` is the field the words were typed
+// in, the one emptied once they go: the box at the foot replies too while a
+// message is open, so who gets the words doesn't say which box held them.
 // `consent`: what the press was, where it wasn't typing (Send on a reply
 // Claude drafted).
 async function sendFromPane($: EngineInterface, typed: string, target: Target, box: SendBox = 'foot', consent?: string): Promise<void> {
@@ -728,16 +745,17 @@ async function sendFromPane($: EngineInterface, typed: string, target: Target, b
   // on its own relay.
   const house = (await read($, viewing))?.house
   const r = target.reply
+  const to = r ? [] : target.to ? [target.to] : askedOf(body, v)
   const args: Record<string, unknown> = r
     ? { kind: r.kind === 'ask' ? 'answer' : 'tell', reply_to: r.seq, body }
-    : target.to
-      ? { kind: 'ask', to: [target.to], body }
+    : to.length
+      ? { kind: 'ask', to, body }
       : { kind: 'tell', body }
   if (room) args.room = room
   if (house) args.house = house
   const visit = v?.kind === 'room' ? v.visit : undefined
   const there = house ? ` in ${house}` : ''
-  const who = visit ? `${visit.host}'s session` : `${r ? r.from : target.to ? target.to : room ? `#${room}` : 'the room'}${there}`
+  const who = visit ? `${visit.host}'s session` : `${r ? r.from : to.length ? to.join(' and ') : room ? `#${room}` : 'the room'}${there}`
   // What happened is said in a toast, and in the transcript too: a toast is
   // gone in seconds, and a terminal keeps no list of them.
   const say = (line: string, toast = line, timeoutMs = 8000) => {

@@ -3827,6 +3827,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`a message that starts with @Name of someone in the room is asked of them; any other goes to the room (${surface})`, async ($, on) => {
+    const { calls } = await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const sent = async (text: string) => {
+      await ui.input({ key: 'say', text })
+      return (calls.at(-1) as Call).args
+    }
+    expect(await sent('@Prats should an empty cart show 0?')).toMatchObject({ kind: 'ask', to: ['Prats'], body: '@Prats should an empty cart show 0?' })
+    expect(await sent('@prats, @Rushabh: which one?')).toMatchObject({ kind: 'ask', to: ['Prats', 'Rushabh'] })
+    // The whole name: Rushabh's agent isn't Rushabh.
+    expect(await sent("@Rushabh's web agent does it build?")).toMatchObject({ kind: 'ask', to: ["Rushabh's web agent"] })
+    // Nobody here by that name, yourself, or a name further in: to the room.
+    for (const plain of ['@Pratsy are you there?', '@Zoe is this yours?', '@Shrish a note to self', 'Ask @Prats about it']) {
+      const args = await sent(plain)
+      expect(args).toMatchObject({ kind: 'tell', body: plain })
+      expect(args.to).toBeUndefined()
+    }
+    await ui.unmount()
+  })
+
 test('in a terminal Ask, on someone, puts the keyboard in the box, and what is typed there goes to them as a question', async ($, on) => {
   const moved: string[] = []
   ;(on as any)('ui.focus', { plugin: '*' }, (_: unknown, e: Record<string, unknown>) => {
