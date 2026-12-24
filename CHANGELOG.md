@@ -40,6 +40,9 @@
 - **What you marked done stays in Todos.** A Done line at the bottom has the
   count. It opens to the last 20, the newest first, each with Put back. It has
   the todos of Trail's own list, and those of a connected board that are yours.
+- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
+  are there, and a todo hidden before shows again. Questions and decisions
+  keep it.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

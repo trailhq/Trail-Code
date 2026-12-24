@@ -35,7 +35,7 @@ import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -1428,7 +1428,7 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
 // session's main steps show there (todo-steps.ts). A review has its own flow.
 async function onBoard($: EngineInterface, w: { key: string; review?: true }): Promise<boolean> {
   const feed = ((await read($, view)) as { feed?: Feed | null } | null)?.feed
-  const t = w.review ? undefined : feed?.todos.find(x => x.mine && hiddenTodo(x) === w.key)
+  const t = w.review ? undefined : feed?.todos.find(x => x.mine && todoWork(x) === w.key)
   return Boolean(t && (await boardAllowed($, sourceOf(feed ?? null, t))) && (await boardServer($)))
 }
 
@@ -1444,7 +1444,7 @@ async function stepsToTodo($: EngineInterface, here: string): Promise<void> {
   const feed = ((await readView($)) as { feed?: Feed | null }).feed
   const work = await $.store.get(WORK_KEY).catch(() => undefined)
   const from = Array.isArray(work) ? (work as WorkStarted[]).find(x => x?.chat === here)?.key : undefined
-  const pressed = from ? feed?.todos.find(t => hiddenTodo(t) === from) : undefined
+  const pressed = from ? feed?.todos.find(t => todoWork(t) === from) : undefined
   const at = pressed && sourceOf(feed ?? null, pressed)?.id
   const found = []
   for (const s of feed?.sources ?? []) {
@@ -1745,20 +1745,19 @@ async function copyCommand($: EngineInterface, text: string, surface: RenderSurf
   $.ui.toast(got?.isCopied ? 'Copied. Paste it in a terminal.' : text, { timeoutMs: got?.isCopied ? 4000 : 20_000 })
 }
 
-// Done on a feed's decision, or Hide on its todo: off the pane on this
+// Done on a feed's decision, or Hide on a todo's review: off the pane on this
 // computer, kept with the waits hidden here. Nothing is sent, and the
 // source (a board, a mail digest) keeps it: it is the person's to clear
 // there.
-async function feedHide($: EngineInterface, key: string, what: 'decision' | 'todo', last?: string): Promise<void> {
-  const id = `${what === 'todo' ? 'td' : 'fd'}|${key}`
-  const near = what === 'todo' ? ['tab-todos'] : ringAfter(decKeys, id)
+async function feedHide($: EngineInterface, key: string, last?: string): Promise<void> {
+  const id = `fd|${key}`
+  const near = ringAfter(decKeys, id)
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
-  if (what === 'todo') await update($, todoOpen, o => (o === key ? null : o))
-  else await update($, decFocusAt, () => null)
-  $.ui.toast(what === 'todo' ? 'Hidden here. It stays on your list where it came from.' : `Done here. Nothing was sent.${last ? ` Nothing left to decide on #${last}.` : ''}`, { timeoutMs: 4000 })
+  await update($, decFocusAt, () => null)
+  $.ui.toast(`Done here. Nothing was sent.${last ? ` Nothing left to decide on #${last}.` : ''}`, { timeoutMs: 4000 })
   void focusFirst($, near)
 }
 
@@ -3107,7 +3106,7 @@ export const houseHooks: Hooks = on => {
         decHide: i => void decHide($, i),
         answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
-        feedHide: (key, what, last) => void feedHide($, key, what, last),
+        feedHide: (key, last) => void feedHide($, key, last),
         toTodo: key => void toTodo($, key),
         toDecision: key => void toDecision($, key),
         openTodo: key => {

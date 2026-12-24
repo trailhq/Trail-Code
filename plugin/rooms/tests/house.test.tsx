@@ -3219,7 +3219,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`Todos lists the feed's todos by where the work stands, and one opens with what can be done from here (${surface})`, async ($, on) => {
     const links: string[] = []
     const ran = submitted(on)
-    const { filled, calls, toasts, kept } = await house($, on, surface, true, FED, { ...FIRST_TIME }, HISTORY, {}, { steps: linkSteps(links) })
+    const { filled, calls } = await house($, on, surface, true, FED, { ...FIRST_TIME, houseDecHidden: ['td|board:70'] }, HISTORY, {}, { steps: linkSteps(links) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
     let t = await texts(ui)
@@ -3247,13 +3247,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'td-board_61-work')
     expect(ran.at(-1)).toContain('Work on my todo #61 “Ship the decisions pane”, from Todo board: https://example.com/todo/61\n\nRead it where it lives first')
     expect(ran.at(-1)).toContain('Ask me before you merge')
-    // Someone else's can only be hidden here.
+    // One hidden when todos had Hide shows, and none has it.
     await pressKeyed(ui, 'td-board_70-q')
-    await pressKeyed(ui, 'td-board_70-hide')
-    expect(toasts).toContain('Hidden here. It stays on your list where it came from.')
-    expect(kept.houseDecHidden).toContain('td|board:70')
     t = await texts(ui)
-    expect(t).not.toContain('Legal signs the order form')
+    expect([t.includes('Legal signs the order form'), t.some(x => /\bhide\b/i.test(x))]).toEqual([true, false])
     expect(calls).toEqual([])
     await ui.unmount()
   })

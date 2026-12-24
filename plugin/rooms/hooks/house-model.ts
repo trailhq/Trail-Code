@@ -180,7 +180,7 @@ export type Actions = {
   // Done on a feed's decision, or Hide on its todo (server/src/feed.mjs):
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
-  feedHide: (key: string, what: 'decision' | 'todo', last?: string) => void
+  feedHide: (key: string, last?: string) => void
   // From a decision to its todo, and from a teammate's ask in Todos to its
   // decision.
   toTodo: (key: string) => void

@@ -267,7 +267,7 @@ test('a new todo goes on the list the person has from elsewhere, even an empty o
   // With the board alone, the tab is as it was.
   const alone = see({ sources: [BOARD], todos: [TODO], decisions: [] })
   expect([alone.sources, alone.refresh, alone.create?.label]).toEqual(['From Todo board, 5m ago', null, 'New todo in Todo board'])
-  expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything on your lists is done or hidden here.')
+  expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything on your lists is done.')
 })
 
 test('a damaged file is said under the list', () => {
