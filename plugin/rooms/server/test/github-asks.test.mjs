@@ -203,8 +203,7 @@ for (const inRoom of [true, false]) {
     assert.equal(more.length, 0);
     // A teammate in the room by the name they have there, anyone else by their login.
     assert.deepEqual([x.who, x.title, x.ago], [inRoom ? "Maya" : "maya-gh", "Fix the login page", "2h ago"]);
-    assert.deepEqual([x.seq, x.askedOn, x.kind, x.ask, x.fresh], [0, "github", "review", true, undefined]);
-    assert.deepEqual(x.pr, { url: "https://github.com/acme/app/pull/12", number: 12, repo: "app", state: "open" });
+    assert.deepEqual(x.pr, { url: "https://github.com/acme/app/pull/12", number: 12, repo: "app" });
     c.github();
     assert.equal(c.hook("status", "--pane").reviewsAsked, undefined);
   });
@@ -258,11 +257,11 @@ test("Done on its row holds on this computer, and only for that request", () => 
   const c = computer({ inRoom: false });
   c.github(asked(1), asked(2));
   const [x] = c.hook("status", "--pane").reviewsAsked.filter((r) => r.pr.number === 1);
-  assert.deepEqual(c.hook("ask-done", x.key.replace(/^gh\|/, ""), String(x.askedAt)), { ok: true });
+  assert.deepEqual(c.hook("ask-done", x.key), { ok: true });
   assert.deepEqual(c.asks(), [2]);
   c.github(asked(1, 0), asked(2));
   assert.deepEqual(c.asks(), [1, 2]);
-  for (const bad of [["../x", "1"], ["github.com/acme/app#1", "soon"], []]) assert.match(c.hook("ask-done", ...bad).why, /couldn't be found/);
+  for (const bad of [["gh|../x#1@1"], ["gh|github.com/acme/app#1@soon"], []]) assert.match(c.hook("ask-done", ...bad).why, /couldn't be found/);
 });
 
 test("one asked since the first read is marked as new", () => {

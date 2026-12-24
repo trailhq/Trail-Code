@@ -1,6 +1,5 @@
 // Reviews asked of the person on GitHub (server/src/github-asks.mjs), for the
-// pane's lists and the line above the prompt: each as whoseMove gives a
-// teammate's ask, with no message behind it.
+// pane's lists and the line above the prompt (../github-asks.ts).
 
 import { asksDone, asksWaiting, noteAskDone } from "../../server/src/github-asks.mjs";
 import { nameOfLogin } from "../../server/src/moves.mjs";
@@ -31,7 +30,7 @@ export function reviewsAsked({ moves, feed, names = [] }, now = Date.now()) {
     return {
       reviewsAsked: left.map((a) => {
         const who = nameOfLogin(a.by, { names, signedIn });
-        return { key: `gh|${a.key}`, seq: 0, askedOn: "github", kind: "review", ask: true, who, from: who, title: a.title, line: a.title, ago: ago(Math.max(0, now - a.at)), askedAt: a.at, pr: { url: a.url, number: a.number, repo: a.repo, state: "open" }, ...(a.fresh && { fresh: true }), ...(onTodo.has(a.key) && { onTodo: true }) };
+        return { key: `gh|${a.key}@${a.at}`, who, title: a.title, ago: ago(Math.max(0, now - a.at)), askedAt: a.at, pr: { url: a.url, number: a.number, repo: a.repo }, ...(a.fresh && { fresh: true }), ...(onTodo.has(a.key) && { onTodo: true }) };
       }),
     };
   } catch {
@@ -39,13 +38,13 @@ export function reviewsAsked({ moves, feed, names = [] }, now = Date.now()) {
   }
 }
 
-// `ask-done <pull request> <when it was asked>`: Done, pressed on its row.
-// Kept on this computer, and nothing is sent.
+// `ask-done <key>`: Done, pressed on its row. Kept on this computer, and
+// nothing is sent. Asked for again, it has another key, and is back.
 function onAskDone() {
-  const [, key, at] = args;
-  if (!/^[a-z0-9_.-]+(?:\/[a-z0-9_.-]+){2}#\d{1,10}$/.test(key ?? "") || !(Number(at) > 0)) return emit({ why: "that pull request couldn't be found" });
+  const [, pull, at] = /^gh\|([a-z0-9_.-]+(?:\/[a-z0-9_.-]+){2}#\d{1,10})@(\d{1,16})$/.exec(args[1] ?? "") ?? [];
+  if (!pull) return emit({ why: "that pull request couldn't be found" });
   try {
-    noteAskDone(homeDir(), key, Number(at));
+    noteAskDone(homeDir(), pull, Number(at));
     emit({ ok: true });
   } catch (err) {
     emit({ why: err instanceof Error ? err.message : String(err) });

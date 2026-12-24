@@ -1,5 +1,7 @@
 import type { AgentWaiting, Ask, Feed, FeedDecision, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
 
+import { reviewsAskedOf } from './github-asks'
+
 // The room pane's view of the room, apart from the engine so it can be tested
 // alone: who is here, what was said and what needs you. Each person is drawn
 // as their badge, initials on their own colour (no agent's mascot: the room
@@ -117,6 +119,8 @@ export type Status = {
   // here (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Reviews asked of the person on GitHub (github-asks.ts).
+  reviewsAsked?: unknown
   rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
@@ -461,6 +465,7 @@ function waitsOf(s: Status) {
   return {
     ...(Array.isArray(s.agentsWaiting) ? { agentsWaiting: agentsWaitingOf(s) } : {}),
     ...(Array.isArray(s.sessionQuestions) ? { sessionQuestions: sessionQuestionsOf(s) } : {}),
+    ...(Array.isArray(s.reviewsAsked) ? { reviewsAsked: reviewsAskedOf(s) } : {}),
     ...(feed ? { feed } : {}),
   }
 }
