@@ -3,6 +3,7 @@
  * rules are tested where there is no `claude`: the hooks module as it ships,
  * its calls answered by the real share engine on a folder of its own.
  */
+import { bodyOf } from "../plugin/rooms/server/src/shared-todos.mjs";
 import { buildSync } from "esbuild";
 import fs from "node:fs";
 import os from "node:os";
@@ -12,6 +13,7 @@ import { runHook } from "../src/share/hook.js";
 import { saveShare, shareOf } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { linkSession } from "../src/share/turns.js";
+import { talkLine } from "../src/share/visitor-turn.js";
 import type { Item } from "../plugin/hooks/asks.js";
 
 export const pluginDir = fileURLToPath(new URL("../plugin", import.meta.url));
@@ -137,8 +139,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       if (more.turnId === undefined) await raise("turn.start", { text: origin.kind === "plugin" ? wrap(text, origin.name) : text, turnId: "t" });
       return (got.context ?? []).join("\n");
     },
-    /** The visitor's prompt the plugin submitted, as Claude Code starts it. */
-    visitorTurn: () => api.prompt(cc.submitted.shift()!, { kind: "plugin", name: "trail" }),
+    /** The turn of what was submitted last, or one carrying a visitor's words. */
+    visitorTurn: (text = "which fix?", from = "Bea") => api.prompt(cc.submitted.shift() ?? talkLine({ from, text, host: "Anay", topic: "the crash" }), { kind: "plugin", name: "trail" }),
     end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
     /** What waits on the person, as the pane is given it (plugin/rooms/hooks/house.tsx draws it), read again now. */
     async inbox(): Promise<Item[]> {
@@ -168,14 +170,17 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     share({ session = SESSION, topic = "the crash", ...more }: any = {}) {
       const folder = path.join(home, "share-the-crash-abc123");
       const now = Date.now();
-      saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://team.trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, answered: [], pageKey: "k", stream: {} as any, ...more });
+      saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://team.trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, pageKey: "k", stream: {} as any, ...more });
       linkSession(home, { session, room: ROOM, pid: PID });
       const room = openRoom(folder);
       let seq = 0;
-      return { says: (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message), record: () => shareOf(home, ROOM)! };
-    },
-    async allow(name = "Bea", way = "drive") {
-      await runHook("allowVisitor", JSON.stringify([{ room: ROOM, name, way }]), { TRAIL_HOME: root });
+      const says = (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message);
+      /** One whose turns all came to nothing, which is the person's to answer. */
+      const leaves = (body: string, from?: string, over?: Partial<Message>) => {
+        says(body, from, over);
+        for (let i = 0; i < 3; i++) room.release(seq), room.claim(seq, now - 3_600_000);
+      };
+      return { says, leaves, todo: (change: any, from = "Bea") => room.appendTodo({ seq: ++seq, from, ts: Date.now(), body: bodyOf(change) }), record: () => shareOf(home, ROOM)! };
     },
   });
   return api;

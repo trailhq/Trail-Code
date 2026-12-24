@@ -1,12 +1,12 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept, type Shared } from './asks'
-import { engine, links } from './engine'
-import { askWords, callInput } from './visitor'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept } from './asks'
+import { callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
-// computer and every session they share. The pane (../rooms/hooks/house.tsx) shows it under
-// Decisions.
+// computer. The pane (../rooms/hooks/house.tsx) shows it under Decisions. What
+// a visitor writes to a session they share isn't here: it shows in that
+// session's chat (register.ts `show`).
 //
 // Each session writes what it asks the person in a file of its own,
 // ~/.trail/inbox/<session>.json, and takes it out once they have answered.
@@ -18,8 +18,6 @@ import { askWords, callInput } from './visitor'
 // session that asks. Nothing leaves the computer.
 
 const TICK_MS = 3_000
-// The share engine starts Node, so it is asked less often, and only when something is shared.
-const SHARES_MS = 10_000
 // Permission checks that settle by themselves are over by then.
 const SETTLE_MS = 1_000
 
@@ -42,13 +40,11 @@ type State = {
   wrote: string
   wroteAt: number
   written: Set<string>
-  shares: Shared[]
-  sharesAt: number
   items: Item[]
   drawn: string
   ticking: boolean
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), shares: [], sharesAt: 0, items: [], drawn: '', ticking: false })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], drawn: '', ticking: false })
 const s: State = fresh()
 
 // ---- The files ----
@@ -78,10 +74,6 @@ async function nameOf($: EngineInterface): Promise<string> {
   }
 }
 
-async function isShared($: EngineInterface, session: string): Promise<boolean> {
-  return Boolean((await links($).catch(() => null))?.links?.some(l => l.session === session))
-}
-
 async function keep($: EngineInterface, now: number): Promise<void> {
   const file = fileOf(await folder($), s.session)
   const there = s.wrote || s.asked.length ? ((await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null) : null
@@ -92,8 +84,7 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer) : null
   if (pressed) void answerHere($, pressed.ask.id, async () => (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined)
   const blocked = await waitsNow($, now)
-  // One that is shared says where it is: what waits on the person there may be a visitor's.
-  if (!blocked && !s.asked.length && !(await isShared($, s.session))) {
+  if (!blocked && !s.asked.length) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
     Object.assign(s, { wrote: '', written: new Set() })
     return
@@ -164,21 +155,16 @@ export async function dismiss($: EngineInterface, { session, id }: { session: st
 
 async function look($: EngineInterface, now: number): Promise<void> {
   const dir = await folder($)
-  const shared = new Set((await links($).catch(() => null))?.links?.map(l => l.session))
   const kept: Kept[] = []
   for (const f of (await $.fs.exists(dir)) ? await $.fs.list(dir) : []) {
     if (f.kind !== 'file' || !f.name.endsWith('.json')) continue
     const k = await $.fs.read(`${dir}/${f.name}`).then(readKept, () => null)
     if (!k) continue
     // Nobody is left to take out what a session that crashed was asking.
-    if (now - k.seenAt >= OPEN_MS && !k.asked.some(a => now - a.at < KEPT_MS) && !shared.has(k.session)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
+    if (now - k.seenAt >= OPEN_MS && !k.asked.some(a => now - a.at < KEPT_MS)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
     else kept.push(k)
   }
-  if (now - s.sharesAt >= SHARES_MS) {
-    s.sharesAt = now
-    s.shares = shared.size ? await engine<Shared[]>($, 'listShares', []).catch(() => s.shares) : []
-  }
-  s.items = inboxOf({ kept, shares: s.shares, session: s.session, home: await homeOf($), now })
+  s.items = inboxOf({ kept, session: s.session, home: await homeOf($), now })
   // The minutes that pass are drawn too.
   const drawn = JSON.stringify([s.items, Math.floor(now / 60_000)])
   if (drawn === s.drawn) return
@@ -219,7 +205,6 @@ export async function dismissHere($: EngineInterface, id: string): Promise<void>
 }
 /** Reads everything again now, the shares too. */
 export async function lookAgain($: EngineInterface): Promise<void> {
-  s.sharesAt = 0
   await tick($).catch(() => undefined)
 }
 
@@ -231,19 +216,7 @@ export async function lookAgain($: EngineInterface): Promise<void> {
 function pend(shell: Shell, id: string, tool: string, input: Record<string, unknown>): void {
   const visitor = shell.visitor()
   const what = askedByCall(tool, input)
-  // Whether a visitor may make changes: the share says so itself, with their words.
-  if (visitor && what.ask === askWords(visitor).question) return
   s.pending.set(id, { id, at: Date.now(), ...what, ...(visitor && { visitor }) })
-}
-
-/** A question the plugin puts to the person from its timer, not in a call: Claude Code doesn't tell the plugin of its own. */
-export async function whileAsked<T>(question: string, options: string[], ask: () => Promise<T>): Promise<T> {
-  s.pending.set(question, { id: 'own', at: Date.now(), ...askedByCall('AskUserQuestion', { questions: [{ question, options: options.map(label => ({ label })) }] }) })
-  try {
-    return await ask()
-  } finally {
-    s.pending.delete(question)
-  }
 }
 
 export async function startInbox($: EngineInterface): Promise<void> {
@@ -292,8 +265,7 @@ export function inbox(on: On): void {
     if (kept) {
       const asked = e.reason === 'clear' || e.reason === 'prompt_input_exit' ? [] : kept.asked
       const { blocked: _, answer: _pressed, ...rest } = kept
-      const stays = asked.length > 0 || (await isShared($, e.sessionId))
-      await (stays ? $.fs.write(file, JSON.stringify({ ...rest, asked, seenAt: 0 })) : $.fs.remove(file)).catch(() => undefined)
+      await (asked.length ? $.fs.write(file, JSON.stringify({ ...rest, asked, seenAt: 0 })) : $.fs.remove(file)).catch(() => undefined)
     }
     return next(e)
   })

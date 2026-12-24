@@ -65,6 +65,38 @@
 - **An opened todo's buttons have pictures in the desktop app.** Open the
   session and Work on it keep their words. Move to, Mark done and Delete are
   a picture each, with the name under the pointer.
+- **A shared session can be carried on in the visitor's own Claude Code.** Its
+  page has a message to paste into Claude: it adds Trail, reads what you did,
+  and goes on from there on their account (for links anyone can open). In
+  whichever session they go on, one opened after joining included, their "I
+  got the context" reaches you. Someone in several shared sessions reads and
+  writes to the one they joined there, or else last, and Claude names the
+  others.
+- **Claude itself answers the visitors of a shared session, in words only.**
+  What one writes, on the page or from their Claude, starts a turn in your
+  session once it is idle. Claude answers on your plan, at most 30 an hour,
+  and the answer goes straight to them without asking you. No tool runs in
+  that turn, whatever your permission mode and also after you type into it,
+  and nobody can be let in to make changes any more. Press Esc and nothing of
+  the answer goes out: the question is then yours. What is yours to answer
+  shows in your chat: tell Claude what to say ("tell them it ships Friday"),
+  and it goes out once you approve its words; type a change there instead, and
+  Claude words it again and asks again. Your reply answers all that person
+  wrote up to then. Someone who only says they have the context starts no
+  turn: it shows in your chat, once. A session that was open while Trail
+  updated says so and answers nobody until you restart it.
+- **What you tell Claude about a visitor stays off the shared page.** A turn
+  of yours that reads or answers their messages, or in which you name one of
+  them, is left off, with any talk right after it, and the page says a part
+  isn't shown. What Claude answers a visitor by itself always shows; type while
+  it does, and the answer ends there, with the rest between you two. The page
+  shows each step as it happens, except while a message your session couldn't
+  answer waits for you: then a turn shows once it ends.
+- **A shared session has todos you both see.** Everyone in it has one list, in
+  Todos beside their own, which stays theirs. Assign one to someone there or
+  take it back, move it on, mark it done, or put one of yours on it; or tell
+  Claude ("ask them to test the link"). What others change shows in your chat.
+  Nothing on your own list is shared until you share it.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

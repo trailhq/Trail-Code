@@ -168,7 +168,7 @@ export function emit(obj) {
 // that is nothing, by itself (sayAlso, once the event is done).
 let also = null;
 export function alsoSay(text) {
-  also = text;
+  also = [also, text].filter(Boolean).join(" ");
 }
 export function sayAlso(hookEventName) {
   if (also) emit({ hookSpecificOutput: { hookEventName } });

@@ -25,7 +25,8 @@ import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Store, homeDir } from "../src/store.mjs";
 const store = new Store(homeDir(process.env), process.env.COFFEEHOUSE_PROJECT_DIR);
-const answer = ({ invite, name, peek }) => {
+const answer = ({ invite, name, peek }, tool) => {
+  if (tool === "read_shared_session") return { good: "Maya's session: asked to fix the login bug." };
   if (invite === "${DEAD}") { console.error("no such file"); process.exit(1); }
   if (invite === "${GONE}") return { bad: "no invite with that code on https://relay.example.com: check it, or ask for a new one" };
   const share = invite === "${SHARED}";
@@ -38,8 +39,8 @@ const answer = ({ invite, name, peek }) => {
 createInterface({ input: process.stdin }).on("line", (line) => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
-  if (method === "tools/call") appendFileSync(process.env.STEPS, (params.arguments.peek ? "look" : "join as " + params.arguments.name) + "\\n");
-  const said = method === "tools/call" ? answer(params.arguments) : {};
+  if (method === "tools/call") appendFileSync(process.env.STEPS, (params.name !== "join" ? params.name : params.arguments.peek ? "look" : "join as " + params.arguments.name) + "\\n");
+  const said = method === "tools/call" ? answer(params.arguments, params.name) : {};
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: said.bad ?? said.good ?? "" }], isError: "bad" in said } }));
 });
 `;
@@ -149,10 +150,18 @@ test("where a new terminal opens, the home folder, it says how to reach the room
 });
 
 test("a code for a shared session connects to it", async () => {
-  const { code, said } = await computer().run(SHARED, { name: "Asha" });
+  const { code, said } = await computer().run(SHARED, { name: "Asha" }, { ask: async () => null });
   assert.equal(code, 0, said);
   assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Asha\.$/m);
-  assert.match(said, /open a new Claude Code session, in any folder/);
+  assert.match(said, /open a new Claude Code session, in your copy of the project, and say: read Maya's shared session\./);
+  assert.doesNotMatch(said, /fix the login bug|for the agent/, "a person reads it in Claude");
+});
+
+test("an agent that joins a shared session gets its context at once, after what to do with it", async () => {
+  const { code, said } = await computer().run(SHARED, { name: "Asha" });
+  assert.equal(code, 0, said);
+  assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Asha\.$[\s\S]*\/reload-plugins here, then \/inbox[\s\S]*new session in this folder instead: it knows of Maya's session\.\n[\s\S]*"I got the context"[\s\S]*send Maya exactly that with Trail's message_session tool \(share: "Fix the login bug"\)[\s\S]*\nMaya's session: asked to fix the login bug\.$/m);
+  assert.ok(said.endsWith("fix the login bug."), "last, as what is cut from a long output is its end");
 });
 
 test("an organization that doesn't allow the plugin leaves the invite unused", async () => {

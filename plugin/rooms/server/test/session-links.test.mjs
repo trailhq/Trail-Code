@@ -10,7 +10,7 @@ import { test } from "node:test";
 import { newKey } from "../src/crypto.mjs";
 import { claimWaiting, dropLinks, leaveWaiting, linkSession, linksFor, replacedBy, sessionOpen, touchLinks } from "../src/session-links.mjs";
 import { Store } from "../src/store.mjs";
-import { dropVisit, saveVisit, visits } from "../src/visits.mjs";
+import { dropVisit, pickVisit, saveVisit, shareOf, visits } from "../src/visits.mjs";
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ch-links-"));
 const MIN = 60_000;
@@ -112,6 +112,37 @@ function visited(home, room = "r1") {
   saveVisit(home, visit);
   return { folder, store, visit };
 }
+
+test("with several visits open the one meant is this session's, else the last joined, and the others are named", () => {
+  const home = tmp();
+  const visit = (room, host, topic, more = {}) => saveVisit(home, { room, relayUrl: "https://r", folder: path.join(home, "visits", room), host, topic, name: "Maint", expiresAt: null, allow: false, ...more });
+  visit("r1", "Anay", "the crash");
+  visit("r2", "Priya", "the parser");
+  visit("r3", "Anay", "the docs");
+  const pick = (share, pid) => {
+    const { visit: v, others, why } = pickVisit(home, share, { pid });
+    return v ? [v.room, ...(others ?? []).map((o) => o.room)] : why;
+  };
+  assert.deepEqual(pick(), ["r3", "r2", "r1"]);
+  linkSession(home, "s1", { room: "r1", role: "visitor", pid: 11 });
+  leaveWaiting(home, { room: "r2", pid: 12 });
+  assert.deepEqual(pick(undefined, 11), ["r1", "r3", "r2"], "joined in this session");
+  assert.deepEqual(pick(undefined, 12), ["r2", "r3", "r1"], "joined here just now");
+  assert.deepEqual(pick(undefined, 13), ["r3", "r2", "r1"]);
+  // Told which, no other is named; told something that is two, the same rule.
+  assert.deepEqual(pick("the parser", 11), ["r2"]);
+  assert.deepEqual(pick("anay", 13), ["r3", "r1"]);
+  assert.match(pick("nobody's", 11), /no shared session by that name[\s\S]*"the docs"[\s\S]*"the parser"[\s\S]*"the crash"/);
+  // Joined again, it is the last joined; over, it is none.
+  visit("r1", "Anay", "the crash");
+  assert.deepEqual(pick(), ["r1", "r3", "r2"]);
+  visit("r1", "Anay", "the crash", { expiresAt: Date.now() - 1 });
+  assert.deepEqual(pick(undefined, 11), ["r3", "r2"]);
+  // About the same thing, each is named by its room.
+  visit("r4", "Priya", "the docs");
+  assert.equal(shareOf(home, pickVisit(home, "r4").visit), "r4");
+  assert.deepEqual(pick("r3"), ["r3"]);
+});
 
 test("a visit is kept once per room, and saving it again replaces it", () => {
   const home = tmp();

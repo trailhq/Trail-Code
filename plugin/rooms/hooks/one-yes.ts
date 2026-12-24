@@ -426,6 +426,11 @@ export function askedToSend(said: Said & { earlier?: readonly string[] }, send: 
   return askedFor(said, people, [send.room, send.house].filter(v => v !== undefined).map(String))
 }
 
+// "I got the context", which Trail asks a visitor to say (hooks/check-inbox/
+// links.mjs), typed this turn and sent as it is: it names nobody, and is for
+// whoever shared the session.
+const gotContext = (body: string): boolean => /^\W*i got the context\W*$/i.test(body) && (said.prompts ?? []).some(p => /\b(?:got|have) the context\b/i.test(p))
+
 // In auto, a message to a shared session they visit: they asked for it to go
 // to whoever shared it, or have seen its words, and didn't say to hold it.
 export function askedOrSeen(body: string, host: string): boolean {
@@ -434,7 +439,7 @@ export function askedOrSeen(body: string, host: string): boolean {
   const name = host.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const them = new RegExp(`(?:\\b${name}['’]?s|\\b(?:the|that|this|their))(?: shared)? (?:claude(?: code)?(?: session)?|session)\\b`, 'gi')
   const s = { ...said, prompts: said.prompts?.map(p => p.replace(them, host)) ?? null }
-  return !notToSend(s, body) && (seen(s, send) || askedToSend(s, send))
+  return !notToSend(s, body) && (gotContext(body) || seen(s, send) || askedToSend(s, send))
 }
 
 // The person's own answer to a question that was passed to them (an access

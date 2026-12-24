@@ -43,26 +43,12 @@ export type Kept = {
   answer?: { id: string; n: number }
 }
 
-export type Need = { kind: 'changes' | 'stuck'; seq: number; from: string; text: string; at: number; owner?: true }
-export type Shared = {
-  room: string
-  session: string
-  topic: string
-  link: string
-  expiresAt: number
-  sessionOpen: boolean
-  writers: string[]
-  needs: Need[]
-}
-
 export type Item = {
   key: string
-  /** What the session wants; absent for someone in a shared session. */
-  kind?: Kind
+  /** What the session wants. */
+  kind: Kind
   /** The visitor whose turn needs it. */
   visitor?: string
-  /** Someone in a session the person shared: who, its topic, and what they are waiting for. */
-  share?: { from: string; topic: string; says: string }
   ask: string
   detail?: string
   options?: string[]
@@ -207,8 +193,7 @@ export function readKept(text: string): Kept | null {
 const short = (folder: string, home: string): string => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder)
 const base = (folder: string): string => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 
-export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; shares: Shared[]; session: string; home: string; now: number }): Item[] {
-  const by = new Map(kept.map((k) => [k.session, k]))
+export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: string; home: string; now: number }): Item[] {
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
@@ -218,21 +203,6 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
     // One answered from a pane is on its way there.
     for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
-  }
-  for (const s of shares) {
-    const k = by.get(s.session)
-    for (const n of s.needs) {
-      items.push({
-        key: `${s.room}-${n.kind}-${n.seq}`,
-        ask: cut(line(n.text), 300),
-        share: {
-          from: n.owner ? 'You' : n.from,
-          topic: s.topic,
-          says: n.kind === 'changes' ? `${n.from} wants to make changes. Say in that session whether they may.` : n.owner ? 'You wrote this on the web page and Claude couldn’t answer it. Ask it in that session.' : `${n.from} asked this and Claude couldn’t answer it. Ask it there yourself, or answer in your own words.`,
-        },
-        where: `Shared session “${s.topic}”`, at: n.at, blocked: n.kind === 'changes', here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
-      })
-    }
   }
   return items
 }

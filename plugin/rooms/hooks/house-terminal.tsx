@@ -401,6 +401,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
           {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
+          {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
           {toolWords(`${r.k}-moves`, r.moves)}
         </Box>
       ) : null}

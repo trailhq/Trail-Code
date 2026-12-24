@@ -6,7 +6,7 @@ import { roomHooks } from './room'
 import { houseHooks } from './house'
 import { LATER_REASON, LATER_TOOL, MODE_REASON, MODE_TOOL, OWN_DENY, ASK_DECISION, ASK_SECRET, LATER_NUMBER, LOOKS_SECRET, PERSON_ONLY, askedForLater, askedForMode, laterTopic, namesPeople, actsPeople, ACT_ALONE, ACT_REASON, PEOPLE_AND_MODE_REASON, PEOPLE_REASON, looksSecret, opensUp, takeAsk, takeGrant } from './one-yes'
 import { NOBODY_TYPED, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PROPOSED, REACT_TOOL, SEND_DENIED, SEND_TOOL, forgetSaid, proposedReaction, seenByPerson, sentByPerson, takeHere, takePress } from './one-yes'
-import { MESSAGE_DENIED, MESSAGE_TOOL, messageInput } from './links'
+import { MESSAGE_DENIED, MESSAGE_TOOL, messageInput, TODOS_TOOL, todoWordsOf } from './links'
 import { prTimeHooks } from './pr-time'
 import { SECOND_ROOM_REASON, START_DENIED, START_TOOL, SUBAGENT_SECOND_ROOM, wantsSecondRoom } from './second-room'
 import { ACCEPT_REASON, CANCEL_REASON, DECLINE_REASON, HAND_OVER_ANSWER_TOOL, HAND_OVER_DENIED, HAND_OVER_TOOL, OFFER_REASON, SUBAGENT_HAND_OVER, isAccept, isCancel, takeHandOverPress } from './hand-over'
@@ -92,9 +92,11 @@ async function check($: EngineInterface, e: ToolCheckInput, next: (e: ToolCheckI
   // A message to a shared session they visit, by the same rule: the check on
   // the call (statusline.ts) leaves a pass for one that goes, and what looks
   // like a key is asked about whatever they chose.
-  if (MESSAGE_TOOL.test(e.tool)) {
+  const todo = TODOS_TOOL.test(e.tool) && todoWordsOf(e.input)
+  if (MESSAGE_TOOL.test(e.tool) || todo) {
     if (inWokenTurn() || !sentByPerson(e.agentId)) return { decision: 'deny', reason: NOBODY_TYPED }
-    const input = messageInput(e.input)
+    const { share } = (e.input ?? {}) as { share?: unknown }
+    const input = todo ? { message: todo, ...(share !== undefined && { share }) } : messageInput(e.input)
     const secret = looksSecret({ body: input.message })
     if (takeGrant(input) && !secret) return next(e)
     const own = await $.tool.check({ tool: e.tool, input: e.input }).catch(() => null)

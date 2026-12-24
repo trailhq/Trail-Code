@@ -70,6 +70,17 @@ for (const words of ["Ask Anay's session which fix it picked", 'ask Anay which f
   })
 }
 
+// What Trail asks them to say once they have read it: it names nobody, and is
+// for whoever shared the session.
+test('in auto "I got the context" goes as it is with no question, and nothing else with it', async ($, on) => {
+  const shown = engine(on, { check: { mode: 'auto' }, pick: DONT })
+  await typed($, 'I got the context')
+  expect((await $.tool.call({ ...CALL, message: 'I got the context' } as any)).deny).toBe(undefined)
+  expect([shown.sent, shown.asked.length]).toEqual([['I got the context'], 0])
+  expect((await $.tool.call({ ...CALL, message: 'I got the context. Our parser crashes too' } as any)).deny).not.toBe(undefined)
+  expect([shown.sent.length, shown.asked.length]).toEqual([1, 1])
+})
+
 for (const words of ['why does our parser crash?', "don't send Anay's session anything yet", "what did Anay's session say about the guard?"]) {
   test(`in auto a message they did not ask for is shown to them first: ${words}`, async ($, on) => {
     const shown = engine(on, { check: { mode: 'auto' }, pick: DONT })
@@ -164,4 +175,26 @@ test("the person's own no to the tool stands", async ($, on) => {
   await typed($)
   expect((await $.tool.call(CALL as any)).text).toContain('own settings')
   expect(shown.sent).toEqual([])
+})
+
+// The todos of that session (session_todos).
+const TODOS = 'mcp__plugin_trail_rooms__session_todos'
+test('a todo in words goes as a message does: asked for in auto, with no question; not asked for, shown first', async ($, on) => {
+  const shown = engine(on, { check: { mode: 'auto' }, pick: DONT })
+  await typed($, 'why does our parser crash?')
+  expect((await $.tool.call({ tool: TODOS, add: ['Rewrite the parser'], for: ['Anay'] } as any)).deny).not.toBe(undefined)
+  expect(shown.asked[0].question).toContain('Rewrite the parser')
+  expect(shown.sent.length).toBe(0)
+})
+test('the list is read, and how one stands is set, with no question; who it is for needs a turn they typed', async ($, on) => {
+  const shown = engine(on)
+  await typed($, 'what is on our list?')
+  for (const ask of [{}, { number: 1, status: 'done' }, { number: 1, for: ['me'] }]) expect((await $.tool.call({ tool: TODOS, ...ask } as any)).deny).toBe(undefined)
+  expect(shown.asked).toEqual([])
+  await $.turn.complete({ reason: 'answer', answer: '', isAborted: false, turnId: 't1' } as any)
+  await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
+  await $.turn.start({ text: 'a task ended', turnId: 't2' })
+  expect((await $.tool.call({ tool: TODOS, number: 1, for: ['Anay'] } as any)).deny).not.toBe(undefined)
+  expect((await $.tool.call({ tool: TODOS, add: ['x'] } as any)).deny).not.toBe(undefined)
+  expect((await $.tool.call({ tool: TODOS, number: 1, status: 'doing' } as any)).deny).toBe(undefined)
 })

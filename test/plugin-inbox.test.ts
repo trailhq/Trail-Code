@@ -8,8 +8,6 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
-import { webWords } from "../plugin/hooks/visitor.js";
-import { ownerAsked } from "../src/share/web-owner.js";
 import { claudeCode } from "./plugin-engine.js";
 
 const CHAT = { CLAUDE_CODE_HOST_SESSION_ID: "local_abc-1" };
@@ -22,8 +20,8 @@ const age = (root: string, id: string, ms: number) => {
   const k = kept(root, id);
   fs.writeFileSync(path.join(root, "inbox", `${id}.json`), JSON.stringify({ ...k, seenAt: k.seenAt - ms, asked: k.asked.map((a: any) => ({ ...a, at: a.at - ms })) }));
 };
-/** The words the pane gives of each: who asks in a shared session, and what. */
-const asks = (items: Item[]) => items.map((i) => (i.share ? `${i.share.from}: ${i.ask}` : i.ask));
+/** The words the pane gives of each. */
+const asks = (items: Item[]) => items.map((i) => i.ask);
 const only = (items: Item[]): Item => (assert.equal(items.length, 1), items[0]!);
 // The stand-in has one plugin a process, so the session that asks is played
 // first and the one that looks after it, over the same folder.
@@ -58,7 +56,7 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedByCall("Edit", { file_path: "/a/b/config.ts" }).ask, "Edit config.ts");
   assert.equal(askedByCall("mcp__linear__create_issue", {}).ask, "Use create issue (linear)");
   assert.deepEqual(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }, { question: "When?" }] }), { kind: "question", ask: "Which plan?", options: ["Free", "Paid"], more: 1 });
-  assert.match(askedByCall("AskUserQuestion", { questions: [{ question: webWords("Bea").question }] }).ask, /May the web page decide who makes changes\?$/);
+  assert.match(askedByCall("AskUserQuestion", { questions: [{ question: `${"All it has to say first. ".repeat(16)}May it?` }] }).ask, /May it\?$/);
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
   assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
   assert.equal(askedInBox({ recap: "All done." }), null);
@@ -79,7 +77,6 @@ test("a question a turn ended on holds nothing up; a call still waiting does", a
   const cc = await looker(a.root);
   assert.equal(holdsUp(only(await cc.inbox())), false);
   for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
-  assert.equal(holdsUp({}), true, "someone in a session you shared");
 });
 
 test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
@@ -302,112 +299,17 @@ test("a session whose box says it is stopped until the person answers holds some
 
 // ---- Shared sessions ----
 
-test("a visitor who only wrote asks nothing of the person; one whose turn needs changes does, in their words", async () => {
-  const cc = claudeCode();
-  const share = cc.share();
-  await cc.start();
-  share.says("can you fix the empty string?");
-  await cc.tick();
-  await cc.visitorTurn();
-  let during: Item | undefined;
-  cc.answer = async () => {
-    during = (await cc.inbox()).find((i) => i.share);
-    return "No, only talk";
-  };
-  assert.deepEqual(await cc.inbox(), []);
-  await cc.call("Edit", { file_path: "a.ts" });
-  assert.deepEqual([during?.share?.from, during?.share?.topic, during?.ask], ["Bea", "the crash", "can you fix the empty string?"]);
-  assert.match(during!.share!.says, /Bea wants to make changes/);
-  assert.deepEqual(await cc.inbox(), [], "answered");
-});
-
-test("a question no turn could answer is the person's, in the visitor's words", async () => {
-  const cc = claudeCode();
-  const share = cc.share();
-  await cc.start();
-  share.says("when does it ship?");
-  const state = path.join(share.record().folder, "state.json");
-  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { 1: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
-  const it = only(await cc.inbox());
-  assert.deepEqual(asks([it]), ["Bea: when does it ship?"]);
-  assert.match(it.share!.says, /Bea asked this and Claude couldn’t answer it/);
-});
-
-test("what a visitor's turn ends on is asked of the visitor, not the person", async () => {
-  const cc = claudeCode();
-  const share = cc.share();
-  await cc.start();
-  share.says("which fix?");
-  await cc.tick();
-  await cc.visitorTurn();
-  await cc.end("Bea, do you mean the first one?");
-  await cc.tick();
-  assert.deepEqual(kept(cc.root, cc.id).asked, []);
-});
-
-/** A question of this message's, tried as often as it is and never answered. */
-const unanswered = (folder: string, seq: number) => {
-  const state = path.join(folder, "state.json");
-  fs.writeFileSync(state, JSON.stringify({ ...JSON.parse(fs.readFileSync(state, "utf8")), claims: { [seq]: { way: "talk", n: 3, at: Date.now() - 5 * 60_000 } } }));
-};
 const TEAM = { audience: "team", ownerKey: "k1" };
 
-test("a visitor's question in another session opens that session, though it asks nothing itself, and also once it is closed", async () => {
-  const a = claudeCode({ id: "s-asks", env: CHAT });
-  const share = a.share({ session: "s-asks", ...TEAM });
-  await a.start();
-  share.says("when does it ship?");
-  unanswered(share.record().folder, 1);
-  for (const closed of [false, true]) {
-    if (closed) await a.raise("session.end", { reason: "prompt_input_exit", sessionId: "s-asks", resume: { id: "s-asks" } });
-    const cc = await looker(a.root);
-    const it = only(await cc.inbox());
-    assert.deepEqual([asks([it]), it.chat], [["Bea: when does it ship?"], "local_abc-1"]);
-  }
-});
-
-test("someone removed from the share asks nothing of the person any more", async () => {
+test("what a visitor writes is never among what waits on the person: it shows in the chat", async () => {
   const cc = claudeCode();
   const share = cc.share(TEAM);
   await cc.start();
-  share.says("when does it ship?");
-  unanswered(share.record().folder, 1);
-  assert.deepEqual(asks(await cc.inbox()), ["Bea: when does it ship?"]);
-  ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "remove", name: "Bea" });
+  share.leaves("when does it ship?");
+  share.leaves("what is left to do?", "Anay", { owner: true });
+  await cc.tick();
   assert.deepEqual(await cc.inbox(), []);
-});
-
-test("what the person wrote on the web page is theirs, not a visitor's", async () => {
-  const cc = claudeCode();
-  const share = cc.share(TEAM);
-  await cc.start();
-  share.says("what is left to do?", "Anay", { owner: true });
-  unanswered(share.record().folder, 1);
-  const it = only(await cc.inbox());
-  assert.deepEqual(asks([it]), ["You: what is left to do?"]);
-  assert.match(it.share!.says, /You wrote this on the web page/);
-});
-
-test("what the share's web page asks of the person shows while it is up", async () => {
-  const cc = claudeCode();
-  const share = cc.share(TEAM);
-  await cc.start();
-  ownerAsked(cc.home, share.record().room, { type: "owner", id: "o1", action: "allow_changes", name: "Bea" });
-  const real = Date.now;
-  let during: any = null;
-  cc.answer = async () => {
-    Date.now = () => real() + 2_000;
-    await cc.inbox();
-    during = kept(cc.root, cc.id).blocked;
-    return "No, only Claude Code";
-  };
-  try {
-    await cc.tick();
-    await cc.inbox();
-  } finally {
-    Date.now = real;
-  }
-  assert.match(during.ask, /let Bea make changes.*May the web page decide who makes changes\?$/);
-  assert.deepEqual(during.options, ["No, only Claude Code", "Yes, on this computer"]);
-  assert.equal(kept(cc.root, cc.id).blocked, undefined, "answered");
+  assert.deepEqual(cc.logs.filter((l) => l.startsWith("│")), ["│ when does it ship?", "│ what is left to do?"]);
+  // Nor from another session of the person's, open or closed.
+  assert.deepEqual(await (await looker(cc.root)).inbox(), []);
 });

@@ -46,6 +46,7 @@
 
 import type { Asking } from './house-asked'
 import { askingOf, awayOf } from './house-asked'
+import { giveChoices, sharedFrom, sharedLine, whoChoices } from './house-shared'
 import { boardKey } from './house-board'
 import { fromWords, lookingWords, quotedTitle } from './house-bring'
 import { doneOf, lastSaid, putBack, type DoneModel } from './house-done'
@@ -108,10 +109,10 @@ export type Decision = {
   // The control the terminal's ring goes to when it opens.
   first: string
   // Where it stands in line (rankOf), and what kind it is: a teammate's
-  // ask, someone in a session you shared, a session of yours, an item of the feed's, a todo to review, or an
+  // ask, a session of yours, an item of the feed's, a todo to review, or an
   // ask your Claude dealt with, to read.
   rank: number
-  lane: 'team' | 'share' | 'agent' | 'feed' | 'review' | 'handled'
+  lane: 'team' | 'agent' | 'feed' | 'review' | 'handled'
   // A teammate says it can't wait: before everything else.
   urgent?: boolean
   // The todo it belongs to, if the feed lists it or the item names one, and
@@ -124,7 +125,7 @@ export type Decision = {
 export type Shown = Omit<Decision, 'select'>
 // Where a decision came from, which the app draws as its icon: a chat or
 // mail outside, a todo, this coffeehouse, or a session of the person's.
-export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'share' | 'claude' | 'other'
+export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'claude' | 'other'
 // An item of the feed's, by where its source says it was asked, or else by
 // its link; one that is on a todo or from the list of them is a todo's.
 export function fromOf(f: FeedDecision, lists: ReadonlySet<string>): From {
@@ -472,35 +473,33 @@ export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
 const BESIDE = 'This chat, beside the pane'
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
 
-// One of your own sessions stopped until you answer, or someone in a session
-// you shared, waiting on you (../../hooks/inbox.ts). It is answered in that
-// session, and only there, but for a question its turn ended on: that one has
-// its choices here, as it would under Follow up (./house-asked.ts).
+// One of your own sessions stopped until you answer (../../hooks/inbox.ts). It
+// is answered in that session, and only there, but for a question its turn
+// ended on: that one has its choices here, as it would under Follow up
+// (./house-asked.ts).
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
-  const s = i.share
-  const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
+  const who = i.here ? 'This chat' : 'Your Claude'
   const ended = i.kind === 'asked'
   const { choices, box } = askingOf('dec', i, act)
   const away = awayOf(i, !choices.length)
   const resume = i.chat ? null : away?.command
-  const asks = s || i.kind === undefined || i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
+  const asks = i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   const first = choices.length ? 'dec-o1' : ended && box ? 'dec-own' : 'dec-hide'
   return {
     k,
     key,
-    mine: !s,
-    from: s ? 'share' : 'claude',
-    face: s ? { name: s.from, initials: initialsOf(s.from) } : null,
+    mine: true,
+    from: 'claude',
+    face: null,
     who,
     wait: waited(agoOfMs(now - i.at)),
     hot: false,
     minutes,
     title: i.ask,
     context: [
-      s ? s.says : null,
       ended ? (i.here ? 'This is from the chat beside the pane: Claude is stopped until you answer.' : `Your Claude is stopped until you answer, in ${i.where}.`) : null,
       i.detail ?? null,
       i.options?.length && !choices.length ? `Its choices: ${i.options.join(' · ')}` : null,
@@ -523,9 +522,9 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     ].filter((a): a is Action => a !== null),
     chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
     select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, first)),
-    sub: s ? `${s.from} · your shared session “${s.topic}”` : i.here ? BESIDE : `${who} · ${i.where}`,
+    sub: i.here ? BESIDE : `${who} · ${i.where}`,
     first,
-    lane: s ? 'share' : 'agent',
+    lane: 'agent',
     ...LOOSE,
   }
 }
@@ -626,10 +625,14 @@ const slow = (e: Errand, now: number) => !e.saved && now - e.at > SLOW_MS
 
 // The source a change is for: its todo's own, or where a new one goes, the
 // feed's first list, and Trail's own only where there is no other.
+export const onShared = (key: string | undefined): boolean => /^(td:)?@shared-/.test(key ?? '')
 export function sourceOf(feed: Feed | null, e: { key?: string }): FeedSource | undefined {
   const id = (e.key ?? '').replace(/^td:/, '')
-  const others = feed?.sources.filter(s => !s.own)
-  return feed?.sources.find(s => id.startsWith(`${s.id}:`)) ?? others?.find(s => s.todos > 0) ?? others?.find(s => s.list) ?? feed?.sources.find(s => s.own)
+  const others = feed?.sources.filter(s => !s.own && !s.shared)
+  const its = feed?.sources.find(s => id.startsWith(`${s.id}:`))
+  // One on a shared list that is gone (the share is over) is on no other.
+  if (its || onShared(id)) return its
+  return others?.find(s => s.todos > 0) ?? others?.find(s => s.list) ?? feed?.sources.find(s => s.own)
 }
 
 // Those still ahead of the feed: one saved before its source was last
@@ -650,6 +653,7 @@ const subsOf = (t: FeedTodo): NonNullable<FeedTodo['subtasks']> => t.subtasks ??
 // A todo with one change of the person's made to it.
 function changed(t: FeedTodo, e: Errand): FeedTodo {
   if (e.kind === 'status' && e.to) return { ...t, status: e.to }
+  if (e.kind === 'give') return { ...t, owners: e.who ?? [], mine: e.mine === true }
   // Looked at and good: no longer waiting on them, wherever its list puts it.
   if (e.kind === 'moved') return t.status === 'review' ? { ...t, status: 'doing' } : t
   if (!e.sub) return t
@@ -804,7 +808,7 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
     const todos = x.todo?.todo ? dueOf(x.todo.todo.due, now)?.days : undefined
     const at = Math.min(soon(own) ? own! : Infinity, todos !== undefined && todos <= 0 ? todos : Infinity)
     days.set(x.key, at)
-    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' || x.lane === 'share' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
+    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
     x.todoLine = todoLine(act, x, x.todo ? (count.get(x.todo.num) ?? 0) : 0, now)
     const todo = x.lane === 'team' && !x.todo ? asksOf(c).find(a => hiddenAsked(a) === x.key) : undefined
     if (todo) x.todoLine = { act: action('dec-todo', `Open it in Todos: ${x.title}`, 'In your todos', undefined, () => act.toTodo(askTodoKey(todo))), text: 'In your todos', tail: '' }
@@ -956,8 +960,12 @@ export type TodoRow = {
   // A teammate put it to the person in a coffeehouse, and it is on no list of
   // theirs: who, and since when, for its line and once it is opened.
   asked: { on: 'coffeehouse' | 'github'; short: string; line: string } | null
-  // Where it can be moved, once Move to is pressed.
+  // Where it can be moved, once Move to is pressed, or who it can be for;
+  // `moveTo` says which of them it is.
   moves: Action[]
+  moveTo?: string
+  // On a list others see too.
+  shared?: true
   // The press that comes first, by its id.
   main: string
   // Opened: where its review stands, or why it hasn't started, and the review.
@@ -1292,10 +1300,14 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const list = todosOf(c, now, true)
   const added = errands.filter(e => e.kind === 'add' && !e.dropped && !(feed?.todos ?? []).some(t => same(t.title, e.title) || (e.num !== undefined && t.num === e.num && sourceOf(feed ?? null, t) === sourceOf(feed ?? null, e)))).map(e => addedRow(c, act, e, now))
   // Whoever else is on it: never the person, however the list writes them.
-  const othersOf = (t: FeedTodo) => (t.mine && (t.owners ?? []).length < 2 ? [] : (t.owners ?? []).filter(o => o && o.toLowerCase() !== c.me?.toLowerCase()))
+  const othersOf = (t: FeedTodo) => {
+    const me = (sourceOf(feed ?? null, t)?.shared?.me ?? c.me)?.toLowerCase()
+    return t.mine && (t.owners ?? []).length < 2 ? [] : (t.owners ?? []).filter(o => o && o.toLowerCase() !== me)
+  }
+  const lists = (feed?.sources ?? []).filter(s => s.shared)
   // What each waits on a decision about.
   const waits = collect(c, act, now)
-  const tied = (t: FeedTodo) => waits.filter(({ todo }) => (todo?.todo ? todo.todo.key === t.key : Boolean(t.num) && todo?.num === t.num))
+  const tied = (t: FeedTodo) => waits.filter(({ todo }) => (todo?.todo ? todo.todo.key === t.key : Boolean(t.num) && !t.by && todo?.num === t.num))
   // The person's own is where its list, or they, put it. Someone else's
   // waits on them, unless it waits on a decision of the person's.
   // Its review moves it too: started, ready or posted since its list was read.
@@ -1325,8 +1337,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       if (ask) act.askDone(hiddenAsked(ask), ask)
       act.saveTodo({ kind: 'done', title: t.title, key: t.key, text: `Mark my todo${t.num ? ` #${t.num}` : ''} “${t.title}” done in ${listOf(c, t.source, t.link)}` })
     }))
-    // The person's own can go for good.
-    if (t.mine) acts.push(action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', 'delete', () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })))
+    // The person's own can go for good, and what they put on a shared list.
+    const from = sourceOf(feed ?? null, t)
+    if (from?.shared ? t.mayEdit : t.mine) acts.push(action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', 'delete', () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })))
     // Its name to the agent that saves a change to it.
     const it = nameOf(t)
     const at = listOf(c, t.source, t.link)
@@ -1350,10 +1363,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const has = (part: TodoPart) => open && (d.todoParts ?? []).includes(`${part}|${t.key}`)
     const review = v.ask && !v.did
     const plainReview = isReviewOf(t.title, t.link)
-    const from = sourceOf(feed ?? null, t)
     const move = t.mine && (t.status !== 'doing' || from?.db || from?.own) ? { move: moveOf(c, t, 'doing') } : {}
     const key = review ? workKey(v.ask!) : todoWork(t)
-    const work = review ? { ...workOn(c, v.ask!), ...move } : { key, title: t.title, text: feedPrompt(from?.own ? { ...t, source: `the todo list Trail keeps in ${from.file ?? '~/.trail/rooms/todos.json'}` } : t, true, plainReview && !v.did), ...(plainReview ? { review: true as const } : {}), ...move }
+    const work = review ? { ...workOn(c, v.ask!), ...move } : { key, title: t.title, text: feedPrompt(from?.shared ? { ...t, source: sharedFrom(from, t.by) } : from?.own ? { ...t, source: `the todo list Trail keeps in ${from.file ?? '~/.trail/rooms/todos.json'}` } : t, true, plainReview && !v.did), ...(plainReview ? { review: true as const } : {}), ...move }
     const goTo = agents.find(a => a.open && (!a.past || a.state === 'idle')) ?? (v.now ? agents.find(a => a.open) : undefined)
     if (v.did?.url) acts.unshift(action(`${k}-github`, `Open in GitHub: the review of “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(v.did!.url!)))
     else if (v.now?.take && v.now.step !== 'reviewing' && t.link) acts.unshift(action(`${k}-github`, `Open in GitHub: “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(t.link!)))
@@ -1363,7 +1375,11 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     if (v.now?.step === 'ready') acts.unshift(action(`${k}-post`, `Post your Claude’s review of “${t.title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(v.ask!, t.title, t.mine && t.status !== 'waiting' ? moveOf(c, t, 'waiting') : undefined))))
     const main = acts[0]!.id
     if (t.mine) acts.splice(1, 0, action(`${k}-move`, `Move “${t.title}”`, 'Move to', 'move', () => act.toggleTodoPart('move', t.key)))
-    const moves = has('move') ? (Object.keys(GROUPS) as TodoState[]).filter(to => to !== t.status).map(to => action(`${k}-to-${to}`, `Move “${t.title}” to ${GROUPS[to]}`, GROUPS[to], undefined, () => act.saveTodo(moveOf(c, t, to)))) : []
+    // Who a shared one is for, or which shared list one of theirs goes on.
+    const mineGoes = t.mine && lists.length > 0
+    if (from?.shared || mineGoes) acts.splice(t.mine ? 2 : 1, 0, action(`${k}-give`, from?.shared ? `Say who “${t.title}” is for` : `Share “${t.title}”`, from?.shared ? 'Assign' : 'Share', undefined, () => act.toggleTodoPart('give', t.key)))
+    const give = !has('give') ? [] : from?.shared ? whoChoices(k, t.title, from, (who, mine, said) => act.saveTodo({ kind: 'give', title: t.title, key: t.key, who, mine, text: `Give “${t.title}” to ${said}` }), t.owners ?? []) : giveChoices(k, t, lists, act)
+    const moves = give.length ? give : has('move') ? (Object.keys(GROUPS) as TodoState[]).filter(to => to !== t.status && (!from?.shared || to === 'todo' || to === 'doing')).map(to => action(`${k}-to-${to}`, `Move “${t.title}” to ${GROUPS[to]}`, GROUPS[to], undefined, () => act.saveTodo(moveOf(c, t, to)))) : []
     const subs: SubRow[] = open ? subsOf(t).map((s, i) => ({
       k: `${k}-s-${i + 1}`,
       title: s.title,
@@ -1381,6 +1397,8 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       t.status === groupOf(t) || (xs.length && t.status !== 'doing') ? null : t.status === 'doing' ? 'doing' : t.status === 'review' ? 'in review' : null,
       groupOf(t) === 'waiting' && !others.length ? 'nobody named' : null,
       fromWords(t),
+      from?.shared ? (others.length ? 'shared' : from.name.replace(/^S/, 's')) : null,
+      from?.shared && !(t.owners ?? []).length ? 'for whoever takes it' : null,
       t.steps ? `${t.steps.done} of ${t.steps.total} done` : null,
       others.length ? `${groupOf(t) === 'waiting' ? 'waiting on' : 'with'} ${others.slice(0, 3).join(', ')}${others.length > 3 ? ` +${others.length - 3}` : ''}` : null,
       open || nextOf(t) ? null : (t.note ?? null),
@@ -1411,15 +1429,17 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       subs,
       agent: v.now ? { state: v.now.step === 'reviewing' || v.now.step === 'posting' ? 'working' : v.now.step === 'posted' ? 'finished' : 'needs', words: v.now.words } : top && top.state !== 'idle' ? { state: top.state, words: top.words } : v.did ? { state: 'finished', words: v.did.mine ? 'Posted' : 'Claude reviewed it' } : null,
       main,
-      said: open ? (v.now?.line ?? notStarted(c, key) ?? (v.did ? handledLines(v.did).join(' ') : null)) : null,
+      said: open ? (v.now?.line ?? notStarted(c, key) ?? (v.did ? handledLines(v.did).join(' ') : null) ?? (from?.shared ? sharedLine(t, from) : null)) : null,
       take: open ? takeLines(v.now?.take ?? v.did?.take) : [],
       agents: open ? agents : [],
       asks: open && groupOf(t) === 'review' ? (xs.map(x => x.title).find(x => x !== t.title && !subs.some(s => s.title === x)) ?? t.note ?? null) : null,
-      addSub: open ? action(`${k}-sub`, `Add a subtask to “${t.title}”`, 'Add subtask', undefined, () => act.toggleTodoPart('sub', t.key)) : null,
+      addSub: open && !from?.shared ? action(`${k}-sub`, `Add a subtask to “${t.title}”`, 'Add subtask', undefined, () => act.toggleTodoPart('sub', t.key)) : null,
       subBox: has('sub') ? { key: `${k}-sub-title`, placeholder: 'What’s the subtask?', submit: title => (title.trim() ? act.saveTodo({ kind: 'sub-add', title: t.title, key: t.key, sub: title.trim(), text: `Add the subtask “${title.trim()}” to ${it} in ${at}, after its other subtasks` }) : act.toggleTodoPart('sub', t.key)) } : null,
       acts,
       asked: null,
       moves,
+      moveTo: give.length ? (from?.shared ? 'It’s for' : 'Share it, for') : 'Move to',
+      ...(from?.shared ? { shared: true as const } : {}),
     }
   }
   // Teammates' asks, over the rest of their group: someone is stopped until
@@ -1461,7 +1481,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
     done: doneOf(c, act, errands, t => listOf(c, t.source, t.link), now),
-    empty: groups.length ? null : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
+    empty: groups.length ? null : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.some(s => !s.shared) ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
     sources: [...names, ...(looking !== undefined && groups.length ? [lookingWords(looking)] : [])].join(' · '),
     refresh: live.length || problem || unread ? {
       act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,

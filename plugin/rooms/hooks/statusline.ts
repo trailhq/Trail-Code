@@ -6,7 +6,7 @@ import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
 import { holdsUp } from '../../hooks/asks'
 import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
-import { namesFeed, SAYS } from '../../hooks/visitor'
+import { namesFeed, SAYS, todoRows } from '../../hooks/visitor'
 import type { SendCheck } from './one-yes'
 import { newAsks, notStartedOf, reviewToasts } from './github-asks'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
@@ -19,7 +19,7 @@ import { noteWindow } from './pane-rows'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
 import type { LinkTurn, Links, VisitCheck } from './links'
-import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHORT, MESSAGE_TOOL, NO_LINK, firstMessage, waitStep, isPending, startedFrom, linkFlag, linkRefusal, linkToasts, messageInput, notAnswerable } from './links'
+import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHORT, MESSAGE_TOOL, TODOS_TOOL, onlyStatus, readsTodos, todoWordsOf, NO_LINK, firstMessage, waitStep, isPending, startedFrom, linkFlag, linkRefusal, linkToasts, messageInput, notAnswerable } from './links'
 
 // The Coffeehouse headline: one colored row above the prompt that says the single
 // thing that matters most in the room, refreshed every few seconds from the
@@ -1414,9 +1414,8 @@ async function sendFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCallI
 // question in auto or where they always allow that one, else by their choice
 // here. What looks like a key, and anything that can't be judged, is left to
 // the permission check that follows (register.ts), which asks.
-async function messageFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>): Promise<ToolCallResult> {
+async function messageFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>, input = messageInput(e)): Promise<ToolCallResult> {
   if (!sentByPerson((e as { agentId?: unknown }).agentId)) return { deny: NOBODY_TYPED }
-  const input = messageInput(e)
   const check = (await inbox($, ['visit-check', JSON.stringify(input)]).catch(() => null)) as VisitCheck | null
   if (!check || check.visit === undefined) return next(e)
   if (check.visit === null) return { deny: `trail: ${check.why ?? "not sent. Your user isn't in a shared session."}` }
@@ -1444,6 +1443,16 @@ async function messageFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCa
   } finally {
     dropGrant()
   }
+}
+
+// The todos of a shared session the person visits (session_todos). Words of
+// theirs go out as a message does. Who one is for, or taking it off, is theirs
+// to say; how one stands, their Claude can say once it is done with it.
+async function todosFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>): Promise<ToolCallResult> {
+  if (readsTodos(e) || onlyStatus(e)) return next(e)
+  const { share } = e as { share?: unknown }
+  if (todoWordsOf(e)) return messageFor($, e, next, { message: todoWordsOf(e), ...(share !== undefined && { share }) })
+  return sentByPerson((e as { agentId?: unknown }).agentId) ? next(e) : { deny: NOBODY_TYPED }
 }
 
 // What the transcript says of a message that went once it was ready.
@@ -1620,7 +1629,21 @@ async function readLinks($: EngineInterface, sid: string, said: Set<string>, ses
     await roomActions.visitJoined().catch(() => undefined)
   }
   for (const toast of linkToasts(now, said)) $.ui.toast(toast, { timeoutMs: 8000 })
+  await sayTodos($, now, said)
   return now
+}
+
+// What others did to the todos of a session they joined: rows in their chat,
+// each once, which start nothing.
+async function sayTodos($: EngineInterface, now: Links, said: Set<string>): Promise<void> {
+  for (const { room, topic, todoNews = [] } of now.links) {
+    const last = Math.max(0, ...todoNews.map(n => n.seq))
+    if (!last || said.has(`todos ${room} ${last}`)) continue
+    said.add(`todos ${room} ${last}`)
+    const before = Number(await $.store.get(`todos:${room}`)) || 0
+    if (last > before) await $.store.set(`todos:${room}`, last)
+    for (const row of todoRows(topic, todoNews, before)) $.ui.log(row)
+  }
 }
 
 // Starts a turn for the visitor's question, or the reply, that waits longest.
@@ -2172,6 +2195,7 @@ export const headlineHooks: Hooks = on => {
     }
     if (!unattended.now && (SEND_TOOL.test(e.tool) || LATER_TOOL.test(e.tool))) return sendFor($, e, next)
     if (!unattended.now && MESSAGE_TOOL.test(e.tool)) return messageFor($, e, next)
+    if (!unattended.now && TODOS_TOOL.test(e.tool)) return todosFor($, e, next)
     if (!unattended.now && READING_TOOL.test(e.tool) && sentByPerson(e.agentId)) return readOut($, e, next)
     if (!unattended.now) return next(e)
     if (unattended.link) return linkCall($, e, next, unattended.link, unattended, seen)

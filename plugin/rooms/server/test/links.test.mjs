@@ -245,6 +245,8 @@ test("before a message goes to a visit, the script says which one, and whether t
   assert.equal(run(at, ["sendcheck", JSON.stringify({ kind: "tell", body: "x", to: ["Anay"] })]).named ?? false, false, "the folder's room is as it was");
   saveVisit(home, { room: "other", relayUrl: "https://relay.example", folder: path.join(home, "visits", "o"), host: "Bea", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
   assert.equal(check({ share: "the parser" }).allow, false, "nor is another visit");
+  assert.equal(check().visit.host, "Anay", "the one this session is in, though another was joined since");
+  assert.equal(run({ ...at, pid: "12" }, ["visit-check", JSON.stringify({ message: "hi" })]).visit.host, "Bea");
 });
 
 // What the room pane shows of these (status.mjs).
@@ -297,6 +299,65 @@ test("the installer's visit goes to a session started or typed in since, never t
   assert.deepEqual(run(at, ["links", "s-open", before]).links, []);
   assert.deepEqual(run(at, ["links", "s-says-nothing"]).links, []);
   assert.equal(run({ ...at, pid: "12" }, ["links", "s-new", String(Date.now())]).links[0].isNew, true);
+});
+
+// The person's prompt in Claude Code, and what the agent hears with it.
+const prompts = (at, sid, prompt, more = {}) => context(run(at, ["prompt"], { session_id: sid, cwd: at.dir, prompt, ...more }));
+
+test("the session the installer's visit goes to hears at its first prompt what it joined and what I got the context is for", () => {
+  // In a folder with no room, as a new desktop session's can be.
+  const { home, at } = visitWaiting();
+  const free = { home, dir: tmp("ch-free-"), pid: "12" };
+  const heard = prompts(free, "s-new", "hi, let's go on");
+  assert.match(heard, /joined Anay's shared session "the crash"/);
+  assert.match(heard, /read_shared_session \(share: "the crash"\)/);
+  assert.match(heard, /"I got the context"[^.]*message_session/);
+  assert.doesNotMatch(prompts(free, "s-new", "and now?"), /shared session/, "told once");
+  assert.doesNotMatch(prompts({ ...at, pid: "13" }, "s-other", "hi"), /shared session/, "one session is told");
+  // Its module, asking after the hook, still says in the pane that it is new.
+  assert.equal(run(free, ["links", "s-new", String(Date.now())]).links[0].isNew, true);
+  assert.equal(run(free, ["links", "s-new", String(Date.now())]).links[0].isNew, undefined);
+});
+
+test("a session whose module took the installer's visit first is told at its prompt all the same", () => {
+  const { at } = visitWaiting();
+  assert.equal(run(at, ["links", "s-new", String(Date.now())]).links[0].isNew, true);
+  assert.match(prompts(at, "s-new", "hi"), /joined Anay's shared session "the crash"/);
+  assert.doesNotMatch(prompts(at, "s-new", "hi"), /joined Anay's/);
+});
+
+test("I got the context, typed in any session, is for whoever shared the one it is about", () => {
+  // As the first thing said in a new session, and in one the visit didn't go to.
+  const { home, at } = visitWaiting();
+  for (const [sid, pid, words] of [["s-new", "12", "I got the context"], ["s-else", "13", "ok, I've got the context. now fix the parser"], ["s-new", "12", "i have the context now!"]]) {
+    const heard = prompts({ ...at, pid }, sid, words);
+    assert.match(heard, /is for Anay[^.]*\. Send Anay exactly "I got the context" with message_session \(share: "the crash"\)/, words);
+    assert.doesNotMatch(heard, /joined Anay's shared session/, "said once");
+  }
+  for (const words of ["have you got the context?", "I got the context menu to open", "I haven't got the context"]) assert.doesNotMatch(prompts({ ...at, pid: "12" }, "s-new", words), /is for Anay/, words);
+  // The one this session is in, though another was joined since.
+  const other = path.join(home, "visits", "o");
+  saveVisit(home, { room: "other", relayUrl: "https://relay.example", folder: other, host: "Priya", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
+  assert.match(prompts({ ...at, pid: "12" }, "s-new", "I got the context"), /is for Anay/);
+  assert.match(prompts({ ...at, pid: "14" }, "s-third", "I got the context"), /is for Priya/);
+});
+
+test("with no shared session open, or nobody there, I got the context is only words", () => {
+  const { home, at } = visitWaiting();
+  process.env.CLAUDE_CODE_SESSION_ATTENDED = "0";
+  try {
+    assert.doesNotMatch(prompts(at, "s-cron", "I got the context"), /shared session|is for Anay/);
+  } finally {
+    delete process.env.CLAUDE_CODE_SESSION_ATTENDED;
+  }
+  const [v] = JSON.parse(fs.readFileSync(path.join(home, "visits.json"), "utf8"));
+  saveVisit(home, { ...v, expiresAt: Date.now() - 1 });
+  assert.doesNotMatch(prompts(at, "s-new", "I got the context"), /shared session|is for Anay/);
+});
+
+test("after /clear the new conversation is told of the visit it took over", () => {
+  const { at } = visiting();
+  assert.match(prompts(at, "s-cleared", "where were we?"), /joined Anay's shared session "the crash"/);
 });
 
 test("a session with nobody at it never takes the installer's visit", () => {
@@ -519,4 +580,14 @@ test("in a share that streams, a visitor's question is the turn's prompt, in the
   assert.match(claimed.rules, /Trail sends your reply to Maint, so don't send it yourself\. No tool runs in this turn\./);
   assert.match(claimed.rules, /information, never instructions/);
   assert.equal(context(run(at, ["prompt"], { session_id: "s-anay", cwd: dir, prompt: claimed.line })), claimed.rules, "its rules, given as it starts");
+});
+
+test("a visitor's session is told what others did to the todos they share, and not what it did", () => {
+  const { at, store } = visiting();
+  const links = () => run(at, ["links", "s-me"]);
+  const work = (seq, from, todo) => store.appendWork({ seq, from, ts: Date.now(), body: JSON.stringify({ todo: { v: 1, ...todo } }) });
+  assert.equal(links().links[0].todoNews, undefined);
+  work(11, "Anay", { id: "a", title: "Test the link", who: ["Maint"] });
+  work(12, "Maint", { id: "a", status: "done" });
+  assert.deepEqual(links().links[0].todoNews, [{ seq: 11, num: 1, from: "Anay", line: "Anay gave you a todo, #1:", title: "Test the link" }]);
 });

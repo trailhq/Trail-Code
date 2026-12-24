@@ -1,7 +1,7 @@
 /**
  * Keeps this computer's shares live, from inside the MCP server: their
- * connections, the work and artifacts on their way, the lines visitors are
- * told by itself, and their end.
+ * connections, the work, replies and artifacts on their way, the lines
+ * visitors are told by itself, and their end.
  *
  * Every Claude Code session runs its own server, so for each share one of them
  * listens (room.ts, `listen`) and the others stand by to take over.
@@ -13,10 +13,12 @@ import { ShareConnection } from './connection.js';
 import { dropEnded } from './ending.js';
 import { removeFolder, shareOf, shares, type Share } from './records.js';
 import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js';
+import { sendReplies } from './replies.js';
+import { sendTodos } from './todos.js';
 import { openRoom, type Seat } from './room.js';
 import { streamShare } from './stream.js';
 import { linesDue, lineUnsent } from './visitors.js';
-import { mayChange, noteRemoved, ownerAsked } from './web-owner.js';
+import { noteRemoved, ownerAsked } from './web-owner.js';
 
 const EVERY_MS = 1000;
 /** A share's folder with no record is one whose making was cut short; by then its room is of no use. */
@@ -115,13 +117,15 @@ export class ShareRunner {
         .catch((err) => log(`trail share: ${what} of "${share.topic}": ${(err as Error).message}`))
         .finally(() => busy.delete(what));
     };
-    if (share.ownerKey) conn.sayMayChange(mayChange(share));
+    if (share.ownerKey) conn.sayNobodyMayChange();
     for (const line of linesDue(home, share.room)) {
       conn.send({ kind: 'tell', ...line }).catch((err) => {
         lineUnsent(home, share.room, line);
         log(`trail share: couldn't tell visitors of "${share.topic}": ${(err as Error).message}`);
       });
     }
+    once('the replies', () => sendReplies(share, (m) => conn.send(m)));
+    once('the todos', () => sendTodos(share, (m) => conn.send(m)));
     once('the work', () => streamShare({ home, share, send: (m) => conn.send(m), upload: (data) => uploadSnapshot(seat, data), log }));
     once('the artifacts', () =>
       sendArtifacts({ share, api: { config: () => relayConfig(seat.relayUrl), putPiece: (file, n, bytes) => putPiece(seat, file, n, bytes), putList: (list) => putArtifacts(seat, list) } }),

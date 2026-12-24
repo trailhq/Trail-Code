@@ -130,7 +130,7 @@ import { promptNotes, quietPrompt } from "./check-inbox/prompt.mjs";
 import { sessionStart } from "./check-inbox/session-start.mjs";
 import { alsoSay, event, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
 import { afterStop, afterTool, quietStop } from "./check-inbox/tool-and-stop.mjs";
-import { noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
+import { claudeCode, noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
 import { onEnd } from "./check-inbox/wakes.mjs";
 import { endLinkTurn, inLinkTurn, linkTurnDue } from "../server/src/session-links.mjs";
 import { takeNotices } from "../server/src/artifact-keep.mjs";
@@ -202,6 +202,11 @@ noteQuestion();
 if ((event === "prompt" || event === "tool") && !quiet && !input.agent_id) {
   const held = takeNotices(homeDir(), input.session_id);
   if (held.length) alsoSay(`trail: ${held.join(" ")} Tell your user. To show it, take that out and publish it again.`);
+}
+// A shared session they joined, which this conversation may not know of.
+if (event === "prompt" && !quiet && !input.agent_id) {
+  const note = links.visitNote({ claims: claudeCode });
+  if (note) alsoSay(note);
 }
 const saidLast = () => sayAlso(event === "tool" ? "PostToolUse" : "UserPromptSubmit");
 if (!room) {

@@ -1,3 +1,4 @@
+import type { NewsLine } from '../server/src/shared-todos.mjs'
 import { coffeehouseTool } from './tool-names'
 
 // A session and the shared sessions it is linked to: one it shared, where it
@@ -6,7 +7,7 @@ import { coffeehouseTool } from './tool-names'
 // starts the turn and holds it to what is decided here. Nothing in this file
 // touches the engine.
 
-export type Link = { room: string; house: string; role: 'host' | 'visitor'; host: string; topic: string; expiresAt: number | null; isNew?: boolean; wake: number; from?: string; drive?: boolean; driveMode?: string; asking?: string[]; stuck?: { seq: number; from: string }; wakeRulesAt: number }
+export type Link = { room: string; house: string; role: 'host' | 'visitor'; host: string; topic: string; expiresAt: number | null; isNew?: boolean; wake: number; from?: string; drive?: boolean; driveMode?: string; asking?: string[]; stuck?: { seq: number; from: string }; wakeRulesAt: number; todoNews?: NewsLine[] }
 type Ended = { role: 'host' | 'visitor'; host: string; topic: string; why: 'expired' | 'closed' }
 export type Links = { links: Link[]; replaced: { room: string; topic: string }[]; ended: Ended[] }
 
@@ -81,6 +82,18 @@ export type VisitCheck = { mode: 'auto' | 'manual' | null; allow: boolean; secre
 export function messageInput(e: unknown): { message?: unknown; share?: unknown } {
   const { message, share } = (e ?? {}) as { message?: unknown; share?: unknown }
   return { message, ...(share !== undefined && { share }) }
+}
+// The todos of one (session_todos). Its words go out as a message's do; how one
+// stands, and who has it, are changed without a question.
+export const TODOS_TOOL = coffeehouseTool('session_todos')
+export function todoWordsOf(e: unknown): string {
+  const { add, title } = (e ?? {}) as { add?: unknown; title?: unknown }
+  return [...(Array.isArray(add) ? add : add === undefined ? [] : [add]), ...(title === undefined ? [] : [title])].map(String).join('\n')
+}
+export const readsTodos = (e: unknown): boolean => !['add', 'title', 'for', 'status', 'remove'].some(k => (e as Record<string, unknown>)[k] !== undefined)
+export const onlyStatus = (e: unknown): boolean => {
+  const has = (k: string) => (e as Record<string, unknown>)[k] !== undefined
+  return has('status') && has('number') && !['add', 'title', 'for', 'remove'].some(has)
 }
 export function firstMessage(visit: { host: string; topic: string }, message: unknown): string {
   return `Message to ${visit.host}'s session ("${visit.topic}"):\n\n"${String(message ?? '')}"\n\nAlways allow covers messages to this shared session only. Send it?`

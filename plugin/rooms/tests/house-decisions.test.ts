@@ -1149,14 +1149,11 @@ const SESSION_9 = { where: 'web', at: Date.now() - 60_000, blocked: false, here:
 const FOLLOW = { ...SESSION_9, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', detail: 'Both are written.', options: ['Short', 'Long'], you: 'draft the copy', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
 const QUIET = { ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' } } as unknown as Status
 
-test('someone in a session you shared stands with teammates, and a closed session gives the command back to it', () => {
+test('a closed session gives the command back to it', () => {
   const { did, act } = recorder()
-  const visitor = { ...SESSION_9, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
   const closed = { ...SESSION_9, key: 'sess-9-now', kind: 'question' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false }
-  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed, visitor], decFocus })), act)
-  expect(listed(at(null)).slice(-2)).toEqual(['Rename the export button', 'Which copy goes first?'])
-  const theirs = at(hiddenItem(visitor)).focused!
-  expect([theirs.from, theirs.who, theirs.context[0]]).toEqual(['share', 'Priya', visitor.share.says])
+  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed], decFocus })), act)
+  expect(listed(at(null)).slice(-1)).toEqual(['Which copy goes first?'])
   const mine = at(hiddenItem(closed)).focused!
   expect(mine.stub).toContain('That session is closed')
   mine.links.find(l => l.id === 'dec-copy')!.run()
