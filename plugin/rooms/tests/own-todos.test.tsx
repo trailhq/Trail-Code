@@ -31,6 +31,7 @@ function feedFrom(list: OwnList, more: object = {}) {
       return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
     }),
     decisions: [],
+    done: list.todos.filter(t => t.done === true).map(t => ({ key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, at: Date.parse(String(t.doneAt)) })).sort((a, b) => b.at - a.at),
   }
 }
 
@@ -152,6 +153,40 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
     expect(await words(ui)).toContain('Fix the login page')
     expect(await words(ui)).not.toContain('Write the notes')
+    await ui.unmount()
+  })
+
+  test(`what is done is one line under the todos, opens to the last first, and goes back to do with a press (${surface})`, async ($, on) => {
+    const disk = empty()
+    for (const title of ['Fix the login page', 'Write the notes', 'Ship it']) disk.list = change(disk.list, { op: 'add', data: { title, createdAt: title, status: 'doing', done: false, subtasks: [], agents: [] } }).next!
+    const { beyond, toasts } = await open($, on, surface, disk)
+    const ui = await mount($)
+    await press(ui, 'tab-todos')
+    expect(await keys(ui)).not.toContain('todos-done')
+    const rows = async () => (await keys(ui)).filter(k => k.startsWith('tdn-'))
+    for (const n of [2, 1]) {
+      await press(ui, `td-_todos_${n}-q`)
+      await press(ui, `td-_todos_${n}-done`)
+      // To the second, so the last one done is first. The next is done a moment later.
+      expect(String(of(disk, n)!.doneAt)).toMatch(/^\d{4}-\d\d-\d\dT/)
+      of(disk, n)!.doneAt = new Date(Date.parse('2026-12-23T10:00:00Z') - n * 1000).toISOString()
+    }
+    // One line until it is pressed, and not among the tab's count of what is left.
+    const said = await words(ui)
+    expect([said.replace(/\s+/g, ' ').includes('Done 2'), said.includes('Write the notes'), await rows()]).toEqual([true, false, []])
+    expect((await ui.findAll({ type: 'Button' })).some(b => String((b as { label?: unknown; props?: { label?: unknown } }).props?.label ?? (b as { label?: unknown }).label) === 'Todos, 1')).toBe(true)
+    await press(ui, 'todos-done')
+    expect(await rows()).toEqual(['tdn-_todos_1-back', 'tdn-_todos_2-back'])
+    expect(await words(ui)).toContain('Write the notes')
+    // Opening a todo leaves it open.
+    await press(ui, 'td-_todos_3-q')
+    expect(await rows()).toHaveLength(2)
+    await press(ui, 'tdn-_todos_2-back')
+    expect(of(disk, 2)).toMatchObject({ done: false, doneAt: null, status: 'todo' })
+    expect([toasts.at(-1), await rows(), (await keys(ui)).includes('td-_todos_2-q')]).toEqual(['Back in To do.', ['tdn-_todos_1-back'], true])
+    await press(ui, 'todos-done')
+    expect(await rows()).toEqual([])
+    expect(beyond).toEqual([])
     await ui.unmount()
   })
 

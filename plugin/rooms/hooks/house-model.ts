@@ -203,7 +203,7 @@ export type Actions = {
 // todo added, marked done, moved, or in review and moved on; a subtask added,
 // ticked or unticked; a todo deleted. `title` is the todo's, `sub` the subtask's and `n` its
 // place in the list, `text` what the agent that saves it is asked to do.
-export type Change = { kind: 'add' | 'done' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
+export type Change = { kind: 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
 // `batch` is the one trip it goes to the list in, from `sentAt`; `num` the
 // number a new todo got there.
 // `by` is the session it was made in. `failed`: an add that isn't on the list,
@@ -216,7 +216,8 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 // The sessions' names in the app, and the ones it no longer lists.
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
-export type TodoPart = 'move' | 'sub'
+// What is opened on a todo; `done`, on none: the Done group.
+export type TodoPart = 'move' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,

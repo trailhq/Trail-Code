@@ -14,7 +14,7 @@ import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
 import { GROUPS } from './house-decisions'
-import { CARD, CHIP, ROW_IN, RULE, TL_COL, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, ICON, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 // Activity: who's here as a grid of faces, then For you, what you wait on,
@@ -551,6 +551,30 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>
         </Box>
       ))}
+      {m.done ? (
+        <Box key="td-g-done" flexDirection="column" gap="xs" flexShrink={0}>
+          {press(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, (
+            <Box key="td-g-done-h" flexDirection="row" alignItems="center" minWidth={0} backgroundColor={CARD} paddingX={TODO_X} paddingY={0.2} {...round}>
+              <Box width={3} flexShrink={0} alignItems="center">{Pic ? <Pic source={tickSvg(true)} alt="Done" width={14} height={14} /> : <Text dimColor>●</Text>}</Box>
+              <Text size="footnote" weight="semibold">Done</Text>
+              <Text size="footnote" dimColor>{`\u2002${m.done.count}`}</Text>
+              <Box flexGrow={1} />
+              {Pic ? <Pic source={chevronSvg(m.done.open, m.done.open)} alt="" width={ICON} height={ICON} /> : <Text dimColor>{m.done.open ? '▴' : '▾'}</Text>}
+            </Box>
+          ))}
+          {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
+            <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
+              <Box flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Box width={3} flexShrink={0} />
+                {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
+                <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{r.title}</Text></Box>
+              </Box>
+              {r.when ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.when}</Text></Box> : null}
+              {chip(r.back, r.back.name)}
+            </Box>
+          ))}</Box> : null}
+        </Box>
+      ) : null}
       {m.sources ? (
         <Box key="todos-from-row" flexDirection="column" flexShrink={0}>
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">

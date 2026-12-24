@@ -218,7 +218,7 @@ type Call = { tool: string; args: Record<string, unknown> }
 // `opts.steps`: what check-inbox answers other steps (rooms, publish, unlist), when it should.
 // `opts.clock`: the test's mock.clock answers the clock, so a wait (Undo's
 // few seconds) holds until the test moves it on.
-type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[]) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
+type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[], stdin?: string) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
 async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'desktop', isInteractive = true, status: Status = STATUS, kept: Record<string, unknown> = {}, history: Heard[] = HISTORY, pricing: Record<string, unknown> = {}, opts: HouseOpts = {}) {
   // These tests were written for the pane with Activity and Rooms beside
   // Decisions: they have it unless a test keeps a choice of its own.
@@ -240,7 +240,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   on('process.run', (_, e) => {
     const own = trailOwn(e)
     if (own) return own
-    const stepped = opts.steps?.(e.argv)
+    const stepped = opts.steps?.(e.argv, e.init?.stdin)
     if (stepped) return ran(JSON.stringify(stepped))
     if (e.argv.includes('guide')) {
       guides.push(e.argv.slice(e.argv.indexOf('guide') + 1))
@@ -3565,6 +3565,31 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(writesOf(calls)).toHaveLength(0)
   })
 
+  test(`a board's done todos are read with it, and one goes back to do there with a press (${surface})`, async ($, on) => {
+    const doneDoc = (num: number, updatedAt: string) => ({ id: `d${num}`, updatedAt, data: { num, title: `Done ${num}`, done: true, status: 'done', doneAt: '2026-12-22', owners: ['shrish'] } })
+    const docs = [doneDoc(50, '2026-12-22T09:00:00Z'), doneDoc(51, '2026-12-22T11:00:00Z')]
+    const server = (c: Call) => {
+      const a = JSON.stringify(c)
+      return boardOf(a.includes('"field":"num"') ? docs : a.includes('"field":"done","op":"==","value":true') ? docs : [NOTES])(c)
+    }
+    const kept: string[] = []
+    const done = [{ key: 'board:50', source: 'Todo board', num: '50', title: 'Done 50', at: Date.now() - 86_400_000 }]
+    const status = { ...BOARD, feed: { ...(BOARD as unknown as { feed: object }).feed, done } } as unknown as Status
+    const { calls } = await house($, on, surface, true, status, { ...FIRST_TIME }, HISTORY, {}, { board: true, server, steps: (argv, stdin) => (argv.some(a => a.endsWith('feed-todos.mjs')) ? (kept.push(stdin!), { written: true }) : undefined) })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    // Of one day's, the last one written is first.
+    expect((JSON.parse(kept.at(-1)!) as { done: { data: { num: number } }[] }).done.map(d => d.data.num)).toEqual([51, 50])
+    await pressKeyed(ui, 'todos-done')
+    expect((await texts(ui)).join(' ')).toContain('yesterday')
+    await pressKeyed(ui, 'tdn-board_50-back')
+    expect(writesOf(calls)).toHaveLength(1)
+    expect(writesOf(calls)[0]).toContain('"op":"update","path":"todos/d50","ifVersion":7,"data":{"done":false,"doneAt":null,"status":"todo"}')
+    // To do again before the board is read back.
+    expect((await keysOf(ui)).filter(k => k.startsWith('td-board_50-q') || k.startsWith('tdn-'))).toEqual(['td-board_50-q'])
+    await ui.unmount()
+  })
+
   test(`Refresh reads the board at once, and says when it can't (${surface})`, async ($, on) => {
     const reply = { fail: false }
     const ran = submitted(on)
@@ -3587,7 +3612,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ran = submitted(on)
     const { calls, filled } = await house($, on, surface, true, BOARD, { ...FIRST_TIME }, HISTORY, {}, { board: true, clock: true, server: boardOf([NOTES]) })
     const ui = await $.ui.mount({ ...PANE, surface })
-    const reads = () => calls.filter(c => JSON.stringify(c).includes('db_query')).length
+    const reads = () => calls.filter(c => JSON.stringify(c).includes('"field":"done","op":"==","value":false')).length
     const first = reads()
     expect(first).toBeGreaterThan(0)
     await clock.advance(30_000)

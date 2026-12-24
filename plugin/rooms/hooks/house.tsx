@@ -32,7 +32,7 @@ import { HOME, back, go, makeAgentPrompt, peopleOf, stopAgentPrompt } from './ho
 import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, contextOf } from './house-model'
 import type { DecKeys } from './house-decisions'
-import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
+import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
@@ -1065,9 +1065,9 @@ const SAVED = 'SAVED'
 const saysSaved = (text: string) => /(^|\n)\W*SAVED\W*$/.test(text)
 // What two changes are both about, so a second one, made before the first
 // has left, takes its place.
-const about = (e: Change) => [e.kind.startsWith('sub-') && e.kind !== 'sub-add' ? 'tick' : e.kind === 'moved' ? 'status' : e.kind, (e.key ?? '').replace(/^td:/, ''), e.sub ?? (e.kind === 'add' ? e.title : '')].join('|')
-const ERRAND_KINDS = new Set<string>(['add', 'done', 'moved', 'status', 'sub-add', 'sub-done', 'sub-undone', 'delete'])
-const SAID: Partial<Record<Errand['kind'], string>> = { add: 'Added to your todos.', done: 'Marked done.', moved: 'Moved on.' }
+const about = (e: Change) => [e.kind.startsWith('sub-') && e.kind !== 'sub-add' ? 'tick' : e.kind === 'moved' ? 'status' : e.kind === 'undone' ? 'done' : e.kind, (e.key ?? '').replace(/^td:/, ''), e.sub ?? (e.kind === 'add' ? e.title : '')].join('|')
+const ERRAND_KINDS = new Set<string>(['add', 'done', 'undone', 'moved', 'status', 'sub-add', 'sub-done', 'sub-undone', 'delete'])
+const SAID: Partial<Record<Errand['kind'], string>> = { add: 'Added to your todos.', done: 'Marked done.', undone: 'Back in To do.', moved: 'Moved on.' }
 async function saveTodo($: EngineInterface, s: Change, quiet = false): Promise<void> {
   if (s.kind === 'add') {
     await update($, newTodo, () => false)
@@ -1172,8 +1172,10 @@ async function sendErrands($: EngineInterface): Promise<void> {
   if (to && (to.own || board)) {
     const said: Saved[] = []
     for (const e of out) {
-      const t = seen?.feed?.todos.find(x => x.key === (e.key ?? '').replace(/^td:/, ''))
-      const which = { num: t?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (e.addedAt ? true : undefined) }
+      const is = (x: { key: string }) => x.key === (e.key ?? '').replace(/^td:/, '')
+      const t = seen?.feed?.todos.find(is)
+      const was = t ?? seen?.feed?.done?.find(is)
+      const which = { num: was?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (was || e.addedAt ? true : undefined) }
       said.push(await (board ? saveToBoard($, board, e, which) : saveToLocal($, e, which)).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
     }
     await settle($, said)
@@ -1274,8 +1276,10 @@ async function readBoard($: EngineInterface, from: FeedSource): Promise<void> {
     await say({ reading: true, ...(before?.failed ? { failed: before.failed } : {}) })
     const at = Date.now()
     const docs = await openTodos($, from.db)
+    // Without them the list is still right: Done keeps what it had.
+    const done = await recentDone($, from.db).catch(() => null)
     const script = `${$.plugin.root}/rooms/hooks/feed-todos.mjs`
-    const init = { stdin: JSON.stringify({ id: from.id, at, docs }), timeoutMs: 5000 }
+    const init = { stdin: JSON.stringify({ id: from.id, at, docs, ...(done && { done }) }), timeoutMs: 5000 }
     const ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, script], init).catch(() => $.process.run(['node', script], init))
     if (ran.exitCode) throw new Error('its copy on this computer couldn’t be written')
     await settleAdds($, from, docs.map(x => x.data), at).catch(() => undefined)
@@ -3107,7 +3111,7 @@ export const houseHooks: Hooks = on => {
         toTodo: key => void toTodo($, key),
         toDecision: key => void toDecision($, key),
         openTodo: key => {
-          void update($, todoParts, () => [])
+          void update($, todoParts, l => l.filter(p => p === 'done|'))
           void update($, todoOpen, o => (o === key ? null : key))
         },
         openLink: url => void openLink($, url),

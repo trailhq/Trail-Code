@@ -751,6 +751,26 @@ test('subtasks are added, ticked and unticked by their place in the list, where 
   expect(row(older, { errands: [{ ...base, kind: 'sub-done', sub: 'Test it' }] }).steps).toEqual({ done: 2, total: 3 })
 })
 
+test('Done has the last 20, what was just done at once, and nothing that was put back', () => {
+  const { did, act } = recorder()
+  const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'todo' as const, mine: true }
+  const done = Array.from({ length: 21 }, (_, i) => ({ key: `board:d${i}`, source: 'Todo board', title: `Done ${i}`, at: NOW - (i + 1) * 86_400_000 }))
+  const model = (n: number, errands: object[] = [], todoParts = ['done|']) => todosModel(contextOf(data({ ...STATUS, feed: { sources: [{ id: 'board', name: 'Todo board', list: true, updatedAt: 1, ago: 'now', minutes: 0, todos: 1, decisions: 0 }], todos: [T], decisions: [], done: done.slice(0, n) } } as unknown as Status, { errands, todoParts } as never)), act, NOW)
+  const change = (kind: string, key: string, at = NOW - 1000) => ({ kind, key, title: 'x', text: 'x', at })
+  expect(model(0).done).toBe(null)
+  expect([model(3, [], []).done!.count, model(3, [], []).done!.rows]).toEqual(['3', []])
+  expect([model(20).done!.count, model(21).done!.count, model(21).done!.rows.length]).toEqual(['20', '20+', 20])
+  expect(model(2).done!.rows.map(r => [r.title, r.when])).toEqual([['Done 0', 'yesterday'], ['Done 1', new Date(NOW - 2 * 86_400_000).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })]])
+  // Marked done here a moment ago, before its list says so.
+  const now = model(2, [change('done', 'board:9')])
+  expect([now.done!.rows[0]!.title, now.done!.rows[0]!.when, now.groups, now.empty!.title]).toEqual(['Ship', 'today', [], 'Nothing on your list.'])
+  // And put back: the last of the two presses counts.
+  const back = model(2, [change('done', 'board:9', NOW - 2000), change('undone', 'board:9'), change('undone', 'board:d0')])
+  expect([back.done!.rows.map(r => r.title), back.groups.map(g => [g.title, g.rows.map(r => r.title)])]).toEqual([['Done 1'], [['To do', ['Ship', 'Done 0']]]])
+  model(2).done!.rows[0]!.back.run()
+  expect(did.at(-1)).toEqual(['saveTodo', { kind: 'undone', title: 'Done 0', key: 'board:d0', text: 'Put my todo “Done 0”, which is marked done, back to do (status todo) in Todo board' }])
+})
+
 test('a change becomes the fields it writes on the list’s own document, and none where it is so already', () => {
   const e = (x: object) => ({ kind: 'status', title: 'T', text: '', at: 0, ...x }) as Parameters<typeof fieldsOf>[0]
   const doc = { title: 'T', status: 'todo', done: false, subtasks: [{ title: 'A', done: true, link: 'https://example.com' }, { title: 'B  long one', done: false }] }
@@ -761,6 +781,8 @@ test('a change becomes the fields it writes on the list’s own document, and no
   expect(fieldsOf(e({ to: 'doing', chat: 'local_a' }), doc, NOW)).toEqual({ status: 'doing', agents: [on] })
   expect(fieldsOf(e({ to: 'doing', chat: 'local_a' }), { ...doc, status: 'doing', agents: [on] }, NOW)).toBe(null)
   expect(fieldsOf(e({ kind: 'done' }), doc, new Date(2026, 11, 2, 12).getTime())).toEqual({ done: true, doneAt: '2026-12-02', status: 'done' })
+  expect(fieldsOf(e({ kind: 'undone' }), { ...doc, done: true, status: 'done' }, NOW)).toEqual({ done: false, doneAt: null, status: 'todo' })
+  expect(fieldsOf(e({ kind: 'undone' }), doc, NOW)).toBe(null)
   expect(fieldsOf(e({ kind: 'moved' }), { ...doc, status: 'review' }, NOW)).toEqual({ status: 'doing' })
   // Added last, ticked in place, the rest of each as it was; a title the
   // feed cut short still finds its own.
@@ -769,7 +791,7 @@ test('a change becomes the fields it writes on the list’s own document, and no
   expect(fieldsOf(e({ kind: 'sub-undone', sub: 'A', n: 1 }), doc, NOW)).toEqual({ subtasks: [{ ...doc.subtasks[0], done: false }, doc.subtasks[1]] })
   expect(() => fieldsOf(e({ kind: 'sub-done', sub: 'Gone' }), doc, NOW)).toThrow('any more')
   expect(() => fieldsOf(e({ to: 'doing' }), { ...doc, done: true }, NOW)).toThrow('already done')
-  expect(docsIn('{"count":1}\n<x>\n{"data":{"num":3},"id":"a","updatedAt":"x","version":2}\n{bad\n</x>')).toEqual([{ id: 'a', version: 2, data: { num: 3 } }])
+  expect(docsIn('{"count":1}\n<x>\n{"data":{"num":3},"id":"a","updatedAt":"x","version":2}\n{bad\n</x>')).toEqual([{ id: 'a', version: 2, data: { num: 3 }, updatedAt: 'x' }])
 })
 
 test('a board’s reply counts as whole only when it says so and every document it counts was read', () => {

@@ -132,6 +132,7 @@ const MANY = {
   __kept: { houseAllTabs: false },
 } as unknown as Status
 const TWO_TABS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: false } } as unknown as Status
+const DONE = { ...TWO_TABS, feed: { ...FEED, done: [{ key: 'board:58', source: 'Todo board', num: '58', title: 'Draft the post', at: 1 }] } } as unknown as Status
 // Two sessions that ended on a question: one of the others, and this chat.
 const ENDED = { ...TWO_TABS, agentsWaiting: ['sess-7', 's1'].map(session => ({ session, kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', options: ['Post it', 'Not now'] })) } as unknown as Status
 // The same asks, by name: in Todos as well as Decisions.
@@ -308,6 +309,7 @@ const PANES: Pane[] = [
       { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q'] },
       { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-todos', 'td-ag_sess-7-a1-q'] },
       { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-todos', 'td-ag_s1-a1-q'] },
+      { screen: 'todos, what is done', status: DONE, path: ['tab-todos', 'todos-done'] },
       { screen: 'settings, two tabs', status: TWO_TABS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
     ],
   },

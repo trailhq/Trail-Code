@@ -19,6 +19,7 @@
 //                 "owners": ["sam"], "mine": true, "steps": { "done": 2, "total": 5 },
 //                 "next": "Try it on a phone",
 //                 "subtasks": [{ "title": "Write it", "done": true }, { "title": "Ship it" }] }],
+//     "done": [{ "id": "58", "title": "...", "doneAt": "2026-12-21" }],
 //     "decisions": [{ "id": "msg-1042", "title": "...", "text": "...", "from": "Alex",
 //                     "where": "chat #design", "link": "https://...", "at": "2026-12-21T09:12:00Z",
 //                     "todo": "61", "due": "2026-12-22" }]
@@ -31,6 +32,8 @@
 // decision's `todo` is the number (`num`) of the todo it belongs to, in this
 // file or another. A file with `todos`, even an empty one, is a list a new
 // todo can go on (`list` in what this returns).
+//
+// `done`: the person's own that are done, for the Done group. The last 20 show.
 //
 // `sessions`: the person's own sessions in the Claude desktop app that work on
 // a todo, `[{ "id": "local_…", "title": "…" }]`; a subtask's is its `session`.
@@ -45,7 +48,7 @@
 //
 // The pane then reads it and saves the person's changes there itself, with
 // their claude.ai account and nothing more asked, and writes `todos` here from
-// what it reads back (writeFeedTodos). `me` is the person, as the list's
+// what it reads back (writeFeedTodos), and `done`. `me` is the person, as the list's
 // `owners` names them. Putting that file in their home is the person's yes, so
 // one a repo could have written names no board (personsOwn, below).
 //
@@ -68,6 +71,8 @@ const MAX_FILES = 8;
 const MAX_BYTES = 512 * 1024;
 const MAX_TODOS = 200;
 const MAX_DECISIONS = 50;
+// One more than the pane shows says that there are more.
+const MAX_DONE = 21;
 const MAX_LEFT = 10;
 const MAX_SUBTASKS = 60;
 const STATUS = new Set(["todo", "doing", "review", "waiting"]);
@@ -148,6 +153,18 @@ function todoOf(file, source, t) {
   };
 }
 
+// A day is that day here, as its list means it.
+const doneWhen = (v) => (typeof v === "string" && DAY.test(v) ? new Date(`${v}T00:00:00`).getTime() : when(v));
+const newest = (done) => done.sort((a, b) => (b.at ?? 0) - (a.at ?? 0)).slice(0, MAX_DONE);
+// A list's done todos. Of one day's, those it lists first stay first.
+function doneOf(file, source, done) {
+  return newest((Array.isArray(done) ? done : []).filter((t) => t && typeof t === "object" && line(t.title, 200)).map((t) => {
+    const title = line(t.title, 200);
+    const at = doneWhen(t.doneAt);
+    return { key: keyOf(file, t.id ?? t.num, title), source, ...(numberOf(t.num) && { num: numberOf(t.num) }), title, ...(https(t.link) && { link: https(t.link) }), ...(at !== null && { at }) };
+  }));
+}
+
 function decisionOf(file, source, x) {
   if (!x || typeof x !== "object") return null;
   const title = line(x.title, 200);
@@ -200,9 +217,15 @@ function todosFromDocs(docs, me, before) {
     .sort((a, b) => Number(a.num) - Number(b.num));
 }
 
+const doneFromDocs = (docs, me) =>
+  docs
+    .map((x) => x?.data)
+    .filter((t) => t && typeof t === "object" && t.done === true && line(t.title, 200) && Array.isArray(t.owners) && t.owners.includes(me))
+    .map((t) => ({ id: numberOf(t.num), num: numberOf(t.num), title: line(t.title, 200), ...(t.doneAt && { doneAt: t.doneAt }), ...(t.link && { link: t.link }) }));
+
 // Whether it was written. `at` is when the documents were read. A file that
 // is a link stays one: what it points at is written, whole or not at all.
-export function writeFeedTodos(home, id, docs, at, from = oldHome()) {
+export function writeFeedTodos(home, id, docs, at, from = oldHome(), done = null) {
   if (!/^[A-Za-z0-9._-]{1,80}$/.test(id) || !Array.isArray(docs) || !Number.isFinite(at)) return false;
   const was = one(home, from, `${id}.json`);
   if (!was) return false;
@@ -218,7 +241,7 @@ export function writeFeedTodos(home, id, docs, at, from = oldHome()) {
   // Written since by someone who read the list later.
   if (!db || Math.max(when(got.updatedAt) ?? 0, when(got.todosAt) ?? 0) > at) return false;
   const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify({ ...got, todosAt: new Date(at).toISOString(), todos: todosFromDocs(docs, db.me, got.todos) }, null, 1)}\n`);
+  fs.writeFileSync(tmp, `${JSON.stringify({ ...got, todosAt: new Date(at).toISOString(), todos: todosFromDocs(docs, db.me, got.todos), ...(Array.isArray(done) && { done: doneFromDocs(done, db.me) }) }, null, 1)}\n`);
   fs.renameSync(tmp, file);
   return true;
 }
@@ -252,7 +275,7 @@ function one(home, from, name) {
   if (!old || !own) return old ? { ...old, dir: from } : own && { ...own, dir: home };
   const todosAt = when(own.got.todosAt) ?? 0;
   if (todosAt <= Math.max(when(old.got.updatedAt) ?? old.mtime, when(old.got.todosAt) ?? 0)) return { ...old, dir: from };
-  return { ...old, dir: from, got: { ...old.got, todos: own.got.todos, todosAt: own.got.todosAt } };
+  return { ...old, dir: from, got: { ...old.got, todos: own.got.todos, todosAt: own.got.todosAt, ...(own.got.done && { done: own.got.done }) } };
 }
 
 const real = (p) => {
@@ -309,6 +332,7 @@ export function readFeed(home, from = oldHome()) {
   const sources = [];
   const todos = [];
   const decisions = [];
+  const done = [];
   const seenTodos = new Set();
   const seenDecisions = new Set();
   for (const name of names) {
@@ -329,6 +353,7 @@ export function readFeed(home, from = oldHome()) {
     // todos there when they are read back from its database.
     const mine = !dbOf(got.db) || path.dirname(file) === path.join(home, FEED_DIR);
     sources.push({ id, ...(mine && { file }), name: source, ...(https(got.link) && { link: https(got.link) }), ...(Array.isArray(got.todos) && { list: true }), ...(dbOf(got.db) && { db: dbOf(got.db) }), ...stamps(got, mtime, d.length > 0), todos: t.length, decisions: d.length });
+    done.push(...doneOf(id, source, got.done));
     // An item listed twice is one item.
     todos.push(...t.filter((x) => !seenTodos.has(x.key) && seenTodos.add(x.key)));
     decisions.push(...d.filter((x) => !seenDecisions.has(x.key) && seenDecisions.add(x.key)));
@@ -337,8 +362,9 @@ export function readFeed(home, from = oldHome()) {
   if (own) {
     sources.push(own.source);
     todos.push(...own.todos);
+    done.push(...own.done);
   }
-  return { sources, todos, decisions };
+  return { sources, todos, decisions, ...(done.length && { done: newest(done) }) };
 }
 
 // The person's own list, by an id no file in the folder can have. It is there
@@ -355,12 +381,13 @@ function ownSource(home, sources, now = Date.now()) {
     got = ownTodos(home, now);
   } catch (err) {
     // There, and it can't be opened: said, never shown as an empty list.
-    return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [] };
+    return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [], done: [] };
   }
   const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
     .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
     .filter(Boolean);
-  if (!alone && !todos.length && !got.damaged) return null;
+  const done = doneOf(OWN, OWN_NAME, got.list.todos.filter((t) => t.done === true).reverse());
+  if (!alone && !todos.length && !done.length && !got.damaged) return null;
   let updatedAt;
   try {
     updatedAt = fs.statSync(got.file).mtimeMs;
@@ -368,5 +395,5 @@ function ownSource(home, sources, now = Date.now()) {
     // None yet: empty as of this minute.
     updatedAt = Math.floor(now / 60_000) * 60_000;
   }
-  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos };
+  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos, done };
 }

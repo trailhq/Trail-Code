@@ -437,6 +437,17 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {g.rows.map(row)}
         </Box>
       ))}
+      {m.done ? (
+        <Box key="td-g-done" flexDirection="column" flexShrink={0}>
+          {rowPress(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, <Text><Text weight="semibold">Done</Text><Text dimColor>{` ${m.done.count} ${m.done.open ? '▾' : '▸'}`}</Text></Text>)}
+          {m.done.rows.map(r => (
+            <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
+              <Text dimColor wrap="truncate-end">{[r.num ? `#${r.num}` : null, r.title, r.when].filter(Boolean).join('  ')}</Text>
+              {toolWords(`${r.k}-tools`, [r.back])}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
       {m.sources ? <Text key="todos-from" size="footnote" dimColor wrap="wrap">{m.sources}</Text> : null}
       {m.refresh?.reading ? <Text key="todos-reading" size="footnote" dimColor>Reading…</Text> : m.refresh?.act ? toolWords('todos-refresh-at', [m.refresh.act]) : null}
       {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}

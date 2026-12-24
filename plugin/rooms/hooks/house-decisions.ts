@@ -47,6 +47,7 @@
 import type { Asking } from './house-asked'
 import { askingOf, awayOf } from './house-asked'
 import { boardKey } from './house-board'
+import { doneOf, lastSaid, putBack, type DoneModel } from './house-done'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
@@ -665,8 +666,8 @@ function todosOf(c: Ctx, now = Date.now(), held = false): FeedTodo[] {
   const live = liveErrands(c, now)
   return (c.d.view.feed?.todos ?? []).flatMap(t => {
     const on = live.filter(e => e.key === t.key || e.key === reviewId(t))
-    return on.some(e => e.kind === 'done' || (e.kind === 'delete' && !(held && e.held))) ? [] : [on.reduce(changed, t)]
-  })
+    return lastSaid(live, t.key) === 'done' || on.some(e => e.kind === 'delete' && !(held && e.held)) ? [] : [on.reduce(changed, t)]
+  }).concat(putBack(c, live))
 }
 
 const onList = (c: Ctx, title: string) => (c.d.view.feed?.todos ?? []).some(t => same(t.title, title)) || freshErrands(c.d.errands).some(e => e.kind === 'add' && same(e.title, title))
@@ -965,7 +966,7 @@ export type TodoGroup = { k: string; title: string; state: GroupState; rows: Tod
 // `create`: a new todo, which starts in the prompt too. Null with no list to
 // put it on.
 // `box`: the box for a new todo is open, and what its Enter does.
-export type TodosModel = { create: Action | null; box: { placeholder: string; submit: (title: string) => void } | null; groups: TodoGroup[]; empty: { title: string; line: string } | null; sources: string; refresh: { act: Action | null; reading: boolean; failed: string | null } | null }
+export type TodosModel = { done: DoneModel | null; create: Action | null; box: { placeholder: string; submit: (title: string) => void } | null; groups: TodoGroup[]; empty: { title: string; line: string } | null; sources: string; refresh: { act: Action | null; reading: boolean; failed: string | null } | null }
 
 // Where a todo can stand, as its group's heading and Move to both say it.
 export const GROUPS: Record<TodoState, string> = { todo: 'To do', doing: 'Working on', review: 'Needs your review', waiting: 'Waiting on others' }
@@ -1434,6 +1435,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     create: board ? action('todo-new', `New todo in ${board}`, 'New todo', undefined, act.toggleNewTodo) : null,
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
+    done: doneOf(c, act, errands, t => listOf(c, t.source, t.link), now),
     empty: groups.length ? null : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
     sources: names.join(' · '),
     refresh: live.length || problem || unread ? {
