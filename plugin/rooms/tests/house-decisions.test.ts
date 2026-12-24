@@ -1400,30 +1400,6 @@ test('no two rows share a key, however long the address of the room they are fro
   for (const r of rows) expect(r.k).toMatch(/^td-[\w-]{1,64}$/)
 })
 
-test('a todo that asks to pick has its choices to press, and picking finishes it', () => {
-  const { did, act } = recorder()
-  const choices = [{ title: 'Team photo', picture: { file: '/f/team.png', at: 1 } }, { title: 'Illustration' }]
-  const row = (over: Record<string, unknown>) => {
-    const t = { key: 'board:1', source: 'Todo board', title: 'Pick the hero image', status: 'todo', mine: true, link: 'https://example.com/hero', choices, ...over }
-    return todosModel(contextOf(data({ ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' }, feed: { ...FEED, decisions: [], todos: [t] } } as unknown as Status, { todoOpen: 'board:1', pictures: { '/f/team.png': 'iVBO' } })), act).groups[0]!.rows[0]!
-  }
-  const alone = row({})
-  expect([alone.choices.map(a => a.name), alone.main, alone.pictures]).toEqual([['Team photo', 'Illustration'], '', { [alone.choices[0]!.id]: 'iVBO' }])
-  // Where the pictures are in full; the work itself is the pick.
-  expect(alone.acts.map(a => a.name)).not.toContain('Work on it')
-  alone.choices[1]!.run()
-  expect(did.map(x => x[0])).not.toContain('fill')
-  expect(did.at(-1)).toMatchObject(['saveTodo', { kind: 'done', key: 'board:1', picked: 'Illustration' }])
-  expect(String((did.at(-1)![1] as { text: string }).text)).toContain('picked “Illustration”')
-  // With someone else on it: a draft that says which, which nothing here sends.
-  did.length = 0
-  row({ owners: ['Shrish', 'Prats'] }).choices[0]!.run()
-  expect(did.map(x => x[0])).toEqual(['fill', 'saveTodo'])
-  expect(String(did[0]![1])).toMatch(/Prats.*“Team photo”.*before you send it/)
-  // Not theirs to settle while it waits on someone else.
-  expect(row({ status: 'waiting', owners: ['Shrish', 'Prats'] }).choices).toEqual([])
-})
-
 test('every subtask ticked: finish it, telling whoever it is with, or add one more', () => {
   const { did, act } = recorder()
   const row = (over: Record<string, unknown>, more: Partial<HouseData> = {}) => {

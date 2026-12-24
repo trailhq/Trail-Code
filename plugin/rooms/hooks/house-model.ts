@@ -29,7 +29,6 @@ export function openInvite(made: MadeInvite | null, joinedLast: number | undefin
 export type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Markdown'> & {
   Input?: Elements['terminal']['Input']
   Svg?: Elements['desktop']['Svg']
-  Image?: Elements['desktop']['Image']
 }
 
 export type Target = { reply?: HouseReply; to?: string }
@@ -223,9 +222,8 @@ export type Actions = {
 // todo added, marked done, moved, or in review and moved on; a subtask added,
 // ticked or unticked; a todo deleted. `title` is the todo's, `sub` the subtask's and `n` its
 // place in the list, `text` what the agent that saves it is asked to do.
-// `picked`: on one marked done, which of its choices they picked.
 // `give`: to `who`, the person among them or not (`mine`), on a shared list.
-export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; picked?: string; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
+export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string }
 // `batch` is the one trip it goes to the list in, from `sentAt`; `num` the
 // number a new todo got there.
 // `by` is the session it was made in. `failed`: an add that isn't on the list,
@@ -309,8 +307,6 @@ export type HouseData = {
   decHas?: boolean
   // It is more than one line holds.
   decLong?: boolean
-  // The pictures of the opened todo's choices, by their file, as base64 PNGs.
-  pictures?: Record<string, string>
   decLog?: { at: number; text: string; by: 'you' | 'rule' }[]
   rulesOff?: string[]
   rulesNew?: string[]

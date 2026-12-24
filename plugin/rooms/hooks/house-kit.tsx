@@ -24,14 +24,13 @@ export type Tool = Action
 export type Kit = ReturnType<typeof kitOf>
 
 export function kitOf(el: El, c: Ctx, act: Actions) {
-  const { Box, Text, Button, Input, Svg, Image } = el
+  const { Box, Text, Button, Input, Svg } = el
   const { d, me } = c
   const { can, people } = d
   // Tints, rounded corners and the room a highlight reaches past what it
   // holds: the app's look. The terminal would draw a border as a frame.
   const cards = can.cards
   const Pic = can.pictures && Svg ? Svg : null
-  const Photo = can.photos && Image ? Image : null
   const { narrow } = can
   const keep = (xs: (RenderNode | null | false)[]) => xs.filter((x): x is RenderNode => Boolean(x))
   // A pressed control is drawn under a new key on desktop (pressed.ts says
@@ -587,5 +586,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, Photo, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, oneLine, decOwn, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, oneLine, decOwn, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }

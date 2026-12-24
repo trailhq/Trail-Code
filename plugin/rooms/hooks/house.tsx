@@ -49,10 +49,6 @@ const TITLE = 'Trail'
 // pane kept, so one closed there stays closed here.
 const CLOSED = 'roomClosed'
 const POLL_MS = 5000
-// The most of a picture that is read (feed.mjs lists none larger), and how a
-// PNG begins, in base64.
-const PICTURE_BYTES = 480 * 1024
-const PNG_START = 'iVBORw0KGgo'
 const PAGE = 8
 // How long New agent says "In your chat" after it is pressed.
 const MAKING_MS = 8000
@@ -1016,22 +1012,6 @@ async function undoDone($: EngineInterface): Promise<void> {
 // note on this machine (check-inbox started). A failure only loses the note.
 async function noteStarted($: EngineInterface, room: string, seq: number, what: string): Promise<void> {
   await checkInbox($, ['started', room, String(seq), what]).catch(() => undefined)
-}
-
-// The pictures of the opened todo's choices, read once each: a file that
-// changed is read again, and those of the last one opened are let go. One
-// that can't be read, or isn't a PNG, is left out: its name is there to press.
-let picturesRead = new Map<string, string | null>()
-async function picturesOf($: EngineInterface, t: FeedTodo | undefined): Promise<Record<string, string>> {
-  const found = (t?.choices ?? []).flatMap(x => (x.picture ? [x.picture] : []))
-  const kept = new Map<string, string | null>()
-  for (const p of found) {
-    const id = `${p.at}|${p.file}`
-    const png = picturesRead.has(id) ? picturesRead.get(id)! : await $.fs.read(p.file, { as: 'bytes', length: PICTURE_BYTES }).then(({ base64 }) => (base64.startsWith(PNG_START) ? base64 : null), () => null)
-    kept.set(id, png)
-  }
-  picturesRead = kept
-  return Object.fromEntries(found.flatMap(p => { const png = kept.get(`${p.at}|${p.file}`); return png ? [[p.file, png]] : [] }))
 }
 
 async function fill($: EngineInterface, text: string): Promise<void> {
@@ -2935,7 +2915,6 @@ export const houseHooks: Hooks = on => {
     // headings, and the room's faces.
     const pics = 'Svg' in rest ? { Svg: rest.Svg } : {}
     const can = abilitiesOf(e, rest)
-    const photos = can.photos && 'Image' in rest ? { Image: rest.Image } : {}
     drawnOn = can
     // Above the prompt in a terminal: once the window's height is known,
     // or it changed, the pane asks again for the rows that leave the line
@@ -3050,7 +3029,6 @@ export const houseHooks: Hooks = on => {
     // An answer waiting to go that this module no longer holds (a reload
     // dropped it) has no Undo to offer: loadDecisions brings it back.
     const pending = await read($, decPending)
-    const openKey = can.photos ? await read($, todoOpen) : null
     const data: HouseData = {
         can: steady,
         nav: await read($, nav),
@@ -3099,7 +3077,6 @@ export const houseHooks: Hooks = on => {
         decDrawn: await read($, decDrawn),
         decHas: await read($, decHas),
         decLong: await read($, decLong),
-        ...(can.photos ? { pictures: await picturesOf($, v.feed?.todos.find(t => t.key === openKey)) } : {}),
         decLog: await read($, decLog),
         rulesOff: await read($, rulesOff),
         rulesNew: await read($, rulesNew),
@@ -3329,7 +3306,7 @@ export const houseHooks: Hooks = on => {
       const runs = m.focused?.options.map(o => o.act.run) ?? []
       decKeys = { order: m.order, focused: m.focused?.key ?? null, firsts: new Map(m.firsts), rows: new Map(m.order.map((key, i) => [key, m.rows[i]!.select.id])), options: runs.length, runs }
     } else decKeys = null
-    return drawHouse({ Box, Text, Button, Markdown, Input, ...pics, ...photos }, data, actions)
+    return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)
   })
 }
 

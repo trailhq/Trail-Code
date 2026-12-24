@@ -387,9 +387,6 @@ const TODO_GAP = 0.8
 const TODO_IN = TODO_X + TODO_RING + TODO_GAP
 // The end of a row: as wide as its tools at least, so nothing moves for them.
 const TODO_END = 8.6
-// A choice's picture: three side by side in a docked pane.
-const PHOTO = 11
-const PHOTO_ROWS = 4
 // A menu opens over the rows under it, or over those above where too few are
 // left under it to hold it.
 const MENU_ROOM = 5
@@ -397,7 +394,7 @@ const MENU_ROOM = 5
 const LIT = 'rgba(128,128,128,0.08)'
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, Photo, edge, round, small, press, pressedKey, pressing, takeView, oneLine, decOwn } = kit
+  const { Pic, edge, round, small, press, pressedKey, pressing, takeView, oneLine, decOwn } = kit
   const ring = (key: string, state: GroupState) => (
     <Box key={key} width={TODO_RING} flexShrink={0} alignItems="center" paddingTop={0.25}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={15} height={15} /> : <Text dimColor>○</Text>}
@@ -426,17 +423,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
         <Box key={`${a.id}-in`} justifyContent="center" minWidth={wide} borderStyle="round" borderColor={CLEAR} paddingX={1.4} paddingY={0.5} backgroundColor={CHIP} hover={{ borderColor: RULE }}>
           <Text size="footnote" wrap="wrap">{a.name}</Text>
-        </Box>
-      </Button>
-    </Box>
-  )
-  // One with a picture: that, over its name.
-  const photo = (a: Action, png: string | undefined) => (
-    <Box key={`${a.id}-chip`} flexShrink={0}>
-      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-        <Box key={`${a.id}-in`} flexDirection="column" alignItems="center" width={PHOTO + 1.6} gap={0.4} borderStyle="round" borderColor={RULE} padding={0.8} hover={{ backgroundColor: CHIP }}>
-          {png && Photo ? <Photo source={{ png }} columns={PHOTO} rows={PHOTO_ROWS} alt=" " /> : <Box height={PHOTO_ROWS} />}
-          <Text size="footnote" wrap="truncate-end">{a.name}</Text>
         </Box>
       </Button>
     </Box>
@@ -490,15 +476,9 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     // something. Over a reply's box, as another way to answer, and whose send
     // would else read as theirs; under subtasks, as what comes once they are done.
     const listed = r.subs.length > 0 || r.subBox !== null
-    const seen = Boolean(Photo) && says.some(a => r.pictures[a.id])
-    const photos = seen ? (
-      <Box key={`${r.k}-photos`} flexDirection="row" flexWrap="wrap" gap={0.8} minWidth={0}>
-        {says.map(a => photo(a, r.pictures[a.id]))}
-      </Box>
-    ) : null
-    const tools = (says.length && !seen) || does.length ? (
+    const tools = says.length || does.length ? (
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" alignItems="center" gap={0.8} minWidth={0}>
-        {seen ? null : says.map(a => choice(a, even(says)))}
+        {says.map(a => choice(a, even(says)))}
         {does.map(a => chip(a, a.id === r.main, even(does)))}
       </Box>
     ) : null
@@ -522,7 +502,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {takeView(`${r.k}-take`, r.take, true)}
         {line(`${r.k}-asks`, r.asks ? `Waiting on you: ${r.asks}` : null)}
         {line(`${r.k}-next`, r.asks || r.subs.length ? null : (r.next ?? r.note), true)}
-        {listed ? null : photos}
         {listed ? null : tools}
         {r.asking?.box && Input ? oneLine(r.asking.box.key, <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={2} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} />, false, false) : null}
         {r.own ? (
@@ -540,7 +519,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           </Box>
         ) : null}
-        {listed ? photos : null}
         {listed ? tools : null}
         {r.moves.length ? (
           <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap={0.8}>
@@ -656,7 +634,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
             <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap={TODO_GAP} minWidth={0} flexShrink={0} {...round} paddingX={TODO_X} paddingY={0.35}>
               <Box width={TODO_RING} flexShrink={0} alignItems="center">{Pic ? <Pic source={doneSvg} alt="Done" width={15} height={15} /> : <Text dimColor>●</Text>}</Box>
-              <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{[r.num ? `#${r.num} ${r.title}` : r.title, r.picked].filter(Boolean).join(' · ')}</Text></Box>
+              <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{r.num ? `#${r.num} ${r.title}` : r.title}</Text></Box>
               {r.when ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.when}</Text></Box> : null}
               {chip(r.back)}
             </Box>

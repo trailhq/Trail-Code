@@ -28,10 +28,10 @@ function feedFrom(list: OwnList, more: object = {}) {
     sources: [{ id: '@todos', name: 'Your todos', own: true, list: true, file: FILE, updatedAt: 1, ago: 'just now', minutes: 0, todos: open.length, decisions: 0, ...more }],
     todos: open.map(t => {
       const subtasks = t.subtasks as { title: string; done: boolean }[]
-      return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.choices ? { choices: t.choices } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
+      return { key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, status: t.status, mine: true, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(subtasks.length ? { subtasks, left: subtasks.filter(s => !s.done).map(s => s.title), steps: { done: subtasks.filter(s => s.done).length, total: subtasks.length } } : {}), ...((t.agents as unknown[]).length ? { sessions: (t.agents as { sessionId: string; title: string; status: string }[]).map(a => ({ id: a.sessionId, title: a.title, status: a.status })) } : {}) }
     }),
     decisions: [],
-    done: list.todos.filter(t => t.done === true).map(t => ({ key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), ...(t.picked ? { picked: t.picked } : {}), at: Date.parse(String(t.doneAt)) })).sort((a, b) => b.at - a.at),
+    done: list.todos.filter(t => t.done === true).map(t => ({ key: `@todos:${t.num}`, source: 'Your todos', num: String(t.num), title: t.title, ...(t.link ? { link: t.link } : {}), ...(t.due ? { due: t.due } : {}), ...(t.brought ? { brought: true, ...(t.from ? { from: t.from } : {}) } : {}), at: Date.parse(String(t.doneAt)) })).sort((a, b) => b.at - a.at),
   }
 }
 
@@ -110,43 +110,6 @@ async function press(ui: Mounted, key: string): Promise<void> {
 }
 const empty = (): Disk => ({ list: { last: 0, todos: [] } })
 const of = (d: Disk, num: number) => d.list.todos.find(t => t.num === num)
-
-// Only the desktop app draws a photo; the names are there to press everywhere.
-for (const surface of ['desktop', 'terminal'] as const) {
-  test(`a todo that asks to pick shows its pictures once it is opened, and a press picks (${surface})`, async ($, on) => {
-    const PNG = 'iVBORw0KGgoAAAANSUhEUg=='
-    const choices = [{ title: 'Team photo', picture: { file: '/feed/team.png', at: 1 } }, { title: 'Product shot', picture: { file: '/feed/not.png', at: 1 } }, { title: 'Illustration', picture: { file: '/feed/gone.png', at: 1 } }]
-    const disk = { list: { last: 1, todos: [{ num: 1, title: 'Pick the hero image', status: 'todo', done: false, subtasks: [], agents: [], choices }] } } as unknown as Disk
-    const reads: string[] = []
-    ;(on as any)('fs.read', (_: unknown, e: { path: string }) => {
-      reads.push(e.path)
-      if (e.path === '/feed/gone.png') return { deny: 'gone' }
-      return { value: { base64: e.path === '/feed/team.png' ? PNG : 'PHN2Zz4=' } }
-    })
-    await open($, on, surface, disk)
-    const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
-    await press(ui, 'tab-todos')
-    expect(reads).toEqual([])
-    await press(ui, 'td-_todos_1-q')
-    const there = await keys(ui)
-    for (const n of [1, 2, 3]) expect(there).toContain(`td-_todos_1-pick-${n}`)
-    const shown = (await ui.findAll({ type: 'Image' })) as { props?: { source?: unknown } }[]
-    if (surface === 'terminal') expect([reads.length, shown.length]).toEqual([0, 0])
-    else {
-      // One that isn't a PNG, or is gone, leaves its name; each is read once.
-      expect(shown.length).toBe(1)
-      expect([...reads].sort()).toEqual(['/feed/gone.png', '/feed/not.png', '/feed/team.png'])
-    }
-    await press(ui, 'td-_todos_1-pick-1')
-    expect(of(disk, 1)).toMatchObject({ done: true, picked: 'Team photo' })
-    // Done says which, and one put back has nothing picked.
-    await press(ui, 'todos-done')
-    expect(JSON.stringify(await ui.findAll({ type: 'Text' }))).toContain('Picked Team photo')
-    await press(ui, 'tdn-_todos_1-back')
-    expect(of(disk, 1)).toMatchObject({ done: false, picked: null })
-    await ui.unmount()
-  })
-}
 
 for (const surface of ['desktop', 'terminal'] as const) {
   const mount = async ($: Kit[0]) => (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted

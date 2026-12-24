@@ -87,50 +87,6 @@ test("a todo's subtasks give its steps and what's left; a file with only those s
   assert.equal(c.subtasks.length, 60);
 });
 
-test("a todo can ask the person to pick: two to four choices, each with a picture kept beside its list", () => {
-  const home = tmp("feed-choices-");
-  const at = (n) => path.join(home, "feed", n);
-  fs.mkdirSync(path.join(home, "feed"), { recursive: true });
-  fs.writeFileSync(at("team.png"), "png");
-  fs.writeFileSync(at("big.png"), Buffer.alloc(481 * 1024));
-  fs.writeFileSync(path.join(home, "outside.png"), "png");
-  fs.symlinkSync(path.join(home, "outside.png"), at("linked.png"));
-  const picks = (...choices) => ({ id: String(choices.length), title: `Pick ${choices.length}`, choices });
-  write(home, "board.json", { source: "Board", todos: [
-    picks({ title: "Team photo", picture: "team.png" }, { title: "Two\nlines" }),
-    picks({ title: "One" }),
-    picks(...["a", "b", "c", "d", "e"].map((title) => ({ title }))),
-    picks({ title: "Up", picture: "../outside.png" }, { title: "Whole", picture: path.join(home, "outside.png") }, { title: "Linked", picture: "linked.png" }, { title: "Big", picture: "big.png" }),
-    { id: "same", title: "Same", choices: [{ title: "Yes" }, { title: "yes" }] },
-  ] });
-  const [two, one, five, four, same] = readFeed(home).todos;
-  assert.deepEqual(two.choices, [{ title: "Team photo", picture: { file: at("team.png"), at: Math.floor(fs.statSync(at("team.png")).mtimeMs) } }, { title: "Two lines" }]);
-  assert.deepEqual([one.choices, five.choices, same.choices], [undefined, undefined, undefined]);
-  // Never a file from anywhere else, by a path or a link, nor one too large.
-  assert.deepEqual(four.choices, [{ title: "Up" }, { title: "Whole" }, { title: "Linked" }, { title: "Big" }]);
-});
-
-test("a todo asks to pick on the person's own list and on a synced board too, with the pictures beside each one's file", () => {
-  const home = tmp("feed-choices-lists-");
-  const choices = [{ title: "Team photo", picture: "team.png" }, { title: "Illustration", picture: "../out.png" }, { title: "Neither", picture: { a: 1 } }];
-  const shown = (file) => [{ title: "Team photo", picture: { file, at: Math.floor(fs.statSync(file).mtimeMs) } }, { title: "Illustration" }, { title: "Neither" }];
-  const picks = () => Object.fromEntries(readFeed(home).todos.map((t) => [t.source, t.choices]));
-
-  assert.ok(changeOwnTodos(home, { op: "add", data: { title: "Pick the hero image", status: "todo", done: false, subtasks: [], agents: [], choices } }).num);
-  fs.writeFileSync(path.join(home, "team.png"), "png");
-  assert.deepEqual(picks()["Your todos"], shown(path.join(home, "team.png")));
-
-  write(home, "board.json", { source: "Board", db: { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" }, updatedAt: "2026-12-22T10:00:00Z", todos: [] });
-  fs.writeFileSync(path.join(home, FEED_DIR, "team.png"), "png");
-  const doc = (more) => ({ id: "x", version: 1, data: { num: 1, title: "Pick the hero image", owners: ["sam"], done: false, ...more } });
-  const T = Date.parse("2026-12-22T12:00:00Z");
-  assert.equal(writeFeedTodos(home, "board", [doc({ choices })], T), true);
-  assert.deepEqual(picks().Board, shown(path.join(home, FEED_DIR, "team.png")));
-  // Which one was picked comes back with it once it is done.
-  assert.equal(writeFeedTodos(home, "board", [], T + 1, undefined, [doc({ choices, done: true, picked: "Illustration" })]), true);
-  assert.deepEqual(readFeed(home).done.map((t) => t.picked), ["Illustration"]);
-});
-
 test("a list's own database refills its todos, and nothing else in its file, only where the file names it", () => {
   const home = tmp("feed-db-");
   const db = { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" };
@@ -303,10 +259,4 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   assert.deepEqual(s.feed.todos.map((t) => t.title), ["One"]);
   assert.deepEqual(s.feed.done.map((t) => t.title), ["Two"]);
   assert.equal(s.feed.decisions[0].ago, "2h ago");
-});
-
-test("a done todo keeps which of its choices was picked", () => {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), "feed-picked-"));
-  write(home, "plain.json", { source: "Plain", todos: [], done: [{ id: "a", title: "Pick one", picked: "Illustration" }, { id: "b", title: "Not a choice", picked: { a: 1 } }] });
-  assert.deepEqual(readFeed(home).done.map((t) => t.picked), ["Illustration", undefined]);
 });
