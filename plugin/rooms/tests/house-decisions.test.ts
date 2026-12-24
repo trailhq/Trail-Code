@@ -267,6 +267,12 @@ test("Answered today lists your answers from here and what went without asking, 
   ])
 })
 
+test('the line of keys names u only while there is an answer to undo', () => {
+  const keys = (over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(STATUS, over)), recorder().act).keys
+  expect(keys()).toBe('Keys: j / k open the next or the one before')
+  expect(keys({ decPending: { key: 'x', text: 'Sending' } })).toBe('Keys: j / k open the next or the one before · u undo')
+})
+
 test('the keys: 1 to 4 answer, j and k open the next and the one before, u undoes; never in the box for your own words, with a modifier, or off Decisions', () => {
   const keys: DecKeys = { order: ['a', 'b', 'c'], focused: 'b', firsts: new Map([['a', 'dec-o1'], ['b', 'dec-o1'], ['c', 'dec-hide']]), options: 3 }
   // In Todos, u undoes a delete still held; not while typing, nor with the ring elsewhere.

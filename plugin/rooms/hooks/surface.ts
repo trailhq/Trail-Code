@@ -100,6 +100,13 @@ export function abilitiesOf(e: Drawn, elements: object = {}): Abilities {
   }
 }
 
+// How the keyboard gets in and out of a terminal's pane. ctrl+x tab is Claude
+// Code's key for it, and it stops at each thing on the way: from the prompt,
+// each button of the line above it, then here. How many there are changes with
+// that line, so no number is given.
+export const keysLine = (keys: 'in' | 'out'): string =>
+  keys === 'in' ? 'Tab moves · Esc goes back · ctrl+x tab: to the prompt' : 'Keyboard: ctrl+x tab from the prompt, until you’re in here'
+
 // The session's surfaces, as $.session.surfaces() lists them.
 // A terminal is among them: the pane can take the keyboard as it opens.
 export const hasTerminal = (surfaces: readonly RenderSurface[]): boolean => surfaces.includes('terminal')

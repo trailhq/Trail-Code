@@ -49,6 +49,7 @@ import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, termina
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos } from './house-app'
 import { answeredModel, decisionsModel, pendingOf, rulesModel, todosModel } from './house-decisions'
 import { kitOf } from './house-kit'
+import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
 import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, LOGO_SVG, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
 
@@ -1726,12 +1727,11 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
             : justYou ? null : joinedHome ? welcomeFoot() : composer(greeting ? { to: greeting } : target)
 
   // In a terminal, one dim line at the foot: how the keyboard gets in and
-  // out of the pane. ctrl+x tab is Claude Code's key for it, and it goes
-  // from the prompt to the line above it, then here, then back to the prompt.
+  // out of the pane.
   // It sits right under the foot, with no gap of its own, as a pane above
   // the prompt may have ten rows in all.
   const keysHint = can.keys
-    ? small('keys-hint', can.keys === 'in' ? 'Tab moves · Esc goes back · ctrl+x tab: to the prompt' : 'Keyboard: ctrl+x tab, twice from the prompt')
+    ? small('keys-hint', keysLine(can.keys))
     : null
   const footKeys = keysHint && foot ? (
     <Box key="foot-keys" flexDirection="column" flexShrink={0}>

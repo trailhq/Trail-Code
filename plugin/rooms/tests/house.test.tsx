@@ -3940,6 +3940,34 @@ test('in a terminal the keyboard goes to the New todo box, to a subtask’s, and
   await ui.unmount()
 })
 
+test('in a terminal, answering the last decision keeps the keyboard in the pane, where u undoes it', async ($, on) => {
+  const clock = mock.clock(on)
+  const moved: string[] = []
+  // The control pressed took the pane's keys with it: a move is refused until
+  // the pane asks for them again.
+  let lost = false
+  let asked = 0
+  ;(on as any)('ui.focus', { plugin: '*' }, (_: unknown, e: Record<string, unknown>) => {
+    if (lost && opens.length === asked) return { deny: 'the pane does not hold the keys' }
+    moved.push(String(e.element ?? e.key))
+    return {}
+  })
+  const last = { ...DECIDING, agentsWaiting: [], moves: { ...DECIDING.moves, yours: DECIDING.moves!.yours!.filter(x => x.seq === 150) } } as unknown as Status
+  const { opens } = await house($, on, 'terminal', true, last, { ...FIRST_TIME }, HISTORY, {}, { clock: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pressKeyed(ui, 'tab-decisions')
+  await pressKeyed(ui, 'dc-seq_150_Prats-q')
+  await clock.advance(150)
+  lost = true
+  asked = opens.length
+  await pressKeyed(ui, 'dec-o1')
+  await clock.advance(150)
+  expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true })
+  expect(moved.at(-1)).toBe('tab-decisions')
+  await clock.advance(6000)
+  await ui.unmount()
+})
+
 // Todos and what your sessions ask need no coffeehouse: with either, a folder
 // in none has them, and the ways into one are under Rooms.
 for (const surface of ['desktop', 'terminal'] as const)
