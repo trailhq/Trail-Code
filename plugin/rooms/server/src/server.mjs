@@ -34,6 +34,7 @@ import { registerRooms } from "./tools/rooms.mjs";
 import { registerSignIn } from "./tools/signin.mjs";
 import { pendingJoins, registerStartJoin } from "./tools/start-join.mjs";
 import { registerStatus } from "./tools/status.mjs";
+import { registerTodos } from "./tools/todos.mjs";
 import { registerVisit } from "./tools/visit.mjs";
 
 export { welcomeBrief } from "./tools/start-join.mjs";
@@ -84,7 +85,7 @@ const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);
   defined.set(name, [config, handler]);
 };
-for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit]) register(define);
+for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
 for (const name of ordered) tool(name, ...defined.get(name));
 

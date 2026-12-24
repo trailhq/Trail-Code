@@ -77,7 +77,7 @@ const AGENT_STATUS = new Set(["running", "needs you", "idle", "done"]);
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 // One line of plain text, cut to `max` at a word where it can be.
-function line(v, max) {
+export function line(v, max) {
   if (typeof v !== "string" && typeof v !== "number") return "";
   const one = String(v).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
   if (one.length <= max) return one;
@@ -89,7 +89,7 @@ function line(v, max) {
 // 61 are the same one.
 const numberOf = (v) => line(v ?? "", 12).replace(/^#\s*/, "");
 
-function https(v) {
+export function https(v) {
   if (typeof v !== "string" || v.length > 2000) return null;
   try {
     const u = new URL(v);
@@ -357,9 +357,12 @@ function ownSource(home, sources, now = Date.now()) {
     // There, and it can't be opened: said, never shown as an empty list.
     return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [] };
   }
+  // Where one came from is said only of this list's, which Trail writes itself.
+  const brought = new Map(got.list.todos.filter((t) => t.brought === true).map((t) => [String(t.num), { brought: true, ...(line(t.from, 30) && { from: line(t.from, 30) }) }]));
   const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
     .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
-    .filter(Boolean);
+    .filter(Boolean)
+    .map((t) => ({ ...t, ...brought.get(t.num) }));
   if (!alone && !todos.length && !got.damaged) return null;
   let updatedAt;
   try {

@@ -9,6 +9,9 @@
 //                 "subtasks": [{ "title": "Write the test", "done": true }],
 //                 "agents": [{ "sessionId": "local_…", "title": "…", "status": "running" }] }] }
 //
+// One brought in from the person's other tools (bring-todos.mjs) also has
+// `brought`, and `from`, where it was: "Slack".
+//
 // A todo has the same fields as one on a claude.ai board, so one set of rules
 // (fieldsOf in house-board.ts) says what a change writes to either. `last` is
 // the highest number given so far: one freed by a delete is never given
@@ -29,11 +32,15 @@ export function isList(v) {
 // Its highest number, counting what is on it.
 export const lastOf = (list) => Math.max(isNum(list.last) ? list.last : 0, ...list.todos.map((t) => t.num));
 
+// The same title, whatever its case and spacing.
+const plain = (title) => title.replace(/\s+/g, " ").trim().toLowerCase();
+
 // One change, or one look: the list after it (absent where nothing changed)
 // and what the pane is told.
 //
 //   { op: "find", num } or { op: "find", title, createdAt }   → { todo }, null when it isn't there
 //   { op: "add", data }                                       → { num }
+//   { op: "bring", todos: [data] }                            → { added, skipped }
 //   { op: "update", num, version, data }                      → { ok }
 //   { op: "delete", num, version }                            → { ok }
 //
@@ -47,6 +54,23 @@ export function change(list, ask) {
     if (there) return { said: { num: there.num } };
     const num = lastOf(list) + 1;
     return { next: { ...list, last: num, todos: [...todos, { ...ask.data, num, version: 1 }] }, said: { num } };
+  }
+  if (ask.op === "bring") {
+    // One there already, done or not, isn't added again: by its link, or its
+    // title. Two that come together may share a link: one message, two todos.
+    const [next, added, skipped] = [[...todos], [], []];
+    let last = lastOf(list);
+    for (const data of ask.todos) {
+      const byLink = data.link && todos.find((t) => t.link === data.link);
+      const there = byLink || next.find((t) => plain(t.title) === plain(data.title));
+      if (there) {
+        skipped.push({ title: data.title, num: there.num, done: there.done === true, by: byLink ? "link" : "title" });
+        continue;
+      }
+      next.push({ ...data, num: ++last, version: 1 });
+      added.push({ num: last, title: data.title });
+    }
+    return { ...(added.length && { next: { ...list, last, todos: next } }), said: { added, skipped } };
   }
   const was = todos.find((t) => t.num === ask.num);
   if (!was || (was.version ?? 0) !== ask.version) return { said: { ok: false } };
