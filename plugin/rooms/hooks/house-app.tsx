@@ -487,6 +487,7 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
           {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
+          {r.from ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.from}</Text></Box> : null}
           {r.priority !== null ? <Box flexShrink={0}><Text size="footnote" dimColor>{`P${r.priority}`}</Text></Box> : null}
           {r.steps && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{`${r.steps.done}/${r.steps.total}`}</Text></Box> : null}
           {r.due ? <Box flexShrink={0}><Text size="footnote" {...(r.hot ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}

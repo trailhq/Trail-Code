@@ -45,6 +45,7 @@
 // terminal says where that session is instead.
 
 import { boardKey } from './house-board'
+import { fromWords, lookingWords, quotedTitle } from './house-bring'
 import type { Item } from '../../hooks/asks'
 import { resumeCommand } from '../../hooks/asks'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
@@ -527,9 +528,9 @@ const boardOf = (c: Ctx): string | null => sourceOf(c.d.view.feed ?? null, {})?.
 // What starts in the person's prompt for an item from the feed: its title,
 // where it came from and its link. Never the rest of its words, which may
 // be someone else's (AGENTS.md, principle 4).
-export function feedPrompt(f: { title: string; source: string; where?: string; link?: string; num?: string }, todo = false, review = false): string {
-  const what = todo ? `my todo${f.num ? ` #${f.num}` : ''} “${f.title}”` : `“${f.title}”`
-  return `Work on ${what}, from ${f.source}${f.where ? ` (${f.where})` : ''}${f.link ? `: ${f.link}` : ''}${review ? `. Post nothing before I say so. ${REVIEW_ENDS} Once it is posted, add the link under it` : ''}`
+export function feedPrompt(f: { title: string; source: string; where?: string; link?: string; num?: string; brought?: true; from?: string }, todo = false, review = false): string {
+  const what = todo ? `my todo${f.num ? ` #${f.num}` : ''}${f.brought ? '' : ` “${f.title}”`}` : `“${f.title}”`
+  return `Work on ${what}, from ${f.source}${f.where ? ` (${f.where})` : ''}${f.link ? `: ${f.link}` : ''}${review ? `. Post nothing before I say so. ${REVIEW_ENDS} Once it is posted, add the link under it` : ''}${f.brought ? `\n\n${quotedTitle(f)}` : ''}`
 }
 
 // Something the person's own tools say waits on them outside Coffeehouse.
@@ -899,6 +900,8 @@ export type TodoRow = {
   priority: number | null
   others: Faceable[]
   note: string | null
+  // Where it was brought in from: "from Slack".
+  from?: string | null
   due: string | null
   hot: boolean
   open: boolean
@@ -1232,7 +1235,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const due = dueOf(t.due, now)
     const open = d.todoOpen === t.key
     const acts: Action[] = []
-    if (t.link && !isGitHub(t.link)) acts.push(action(`${k}-open`, `${openWords(t.link)}, for “${t.title}”`, openWords(t.link), undefined, () => act.openLink(t.link!)))
+    // One in a review has its own way to GitHub, below.
+    const { now: reviewing, did: reviewed } = reviewFor(t)
+    if (t.link && (!isGitHub(t.link) || (t.brought && !reviewing && !reviewed))) acts.push(action(`${k}-open`, `${openWords(t.link)}, for “${t.title}”`, openWords(t.link), undefined, () => act.openLink(t.link!)))
     acts.push(action(`${k}-done`, `Mark “${t.title}” done`, 'Mark done', undefined, () => {
       // Its review is dealt with too, so no row of its own comes back for it.
       const did = didFor(c, t)
@@ -1295,6 +1300,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       // Where it stands, unless its group or what it waits on says that already.
       t.status === groupOf(t) || (xs.length && t.status !== 'doing') ? null : t.status === 'doing' ? 'doing' : t.status === 'review' ? 'in review' : null,
       groupOf(t) === 'waiting' && !others.length ? 'nobody named' : null,
+      fromWords(t),
       t.steps ? `${t.steps.done} of ${t.steps.total} done` : null,
       others.length ? `${groupOf(t) === 'waiting' ? 'waiting on' : 'with'} ${others.slice(0, 3).join(', ')}${others.length > 3 ? ` +${others.length - 3}` : ''}` : null,
       open || nextOf(t) ? null : (t.note ?? null),
@@ -1315,6 +1321,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
         return { name: seat?.name ?? name, colour: seat?.colour, initials: seat?.initials ?? initialsOf(name), look: seat?.look }
       }),
       note: nextOf(t) ? null : (t.note ?? null),
+      from: fromWords(t),
       due: due?.text ?? null,
       hot: due !== null && due.days <= 0 && groupOf(t) !== 'waiting' && t.mine,
       open,
@@ -1367,12 +1374,13 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const own = feed?.sources.find(s => s.own)
   const problem = feed?.sources.find(s => s.problem)?.problem
   const alone = own && !feed!.sources.some(s => s.list && !s.own)
+  const looking = alone ? own.looking : undefined
   return {
     create: board ? action('todo-new', `New todo in ${board}`, 'New todo', undefined, act.toggleNewTodo) : null,
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
-    empty: groups.length ? null : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
-    sources: names.join(' · '),
+    empty: groups.length ? null : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done or hidden here.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
+    sources: [...names, ...(looking !== undefined && groups.length ? [lookingWords(looking)] : [])].join(' · '),
     refresh: live.length || problem || unread ? {
       act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,
       reading: reads.some(x => x.r?.reading),

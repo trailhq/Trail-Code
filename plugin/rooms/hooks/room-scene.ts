@@ -354,7 +354,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const at = x.db as { artifact?: unknown; collection?: unknown; me?: unknown } | undefined
     const me = text(at?.me, 40)
     const db = me && typeof at?.artifact === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(at.artifact) && typeof at.collection === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(at.collection) ? { artifact: at.artifact, collection: at.collection, me } : null
-    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
+    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const, ...(typeof x.looking === 'string' ? { looking: text(x.looking, 100) ?? '' } : {}) } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
   })
   const todos: FeedTodo[] = list(f.todos, 400).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
@@ -377,7 +377,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
       return name ? [{ title: name, done: s.done === true, ...(https(s.link) ? { link: https(s.link)! } : {}), ...(typeof s.session === 'string' && CHAT_ID.test(s.session) ? { session: s.session } : {}) }] : []
     })
     const sessions = list(x.sessions, 8).flatMap(s => (typeof s.id === 'string' && CHAT_ID.test(s.id) ? [{ id: s.id, title: text(s.title, 120) ?? '', ...(s.status === 'running' || s.status === 'needs you' || s.status === 'idle' || s.status === 'done' ? { status: s.status as 'running' | 'needs you' | 'idle' | 'done' } : {}) }] : []))
-    return [{ key, source, title, status, mine: x.mine !== false, ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}) }]
+    return [{ key, source, title, status, mine: x.mine !== false, ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}), ...(x.brought === true ? { brought: true as const, ...(text(x.from, 30) ? { from: text(x.from, 30)! } : {}) } : {}) }]
   })
   const decisions: FeedDecision[] = list(f.decisions, 100).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
