@@ -27,7 +27,7 @@ import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
-import { HOME, back, go, makeAgentPrompt, peopleOf, stopAgentPrompt } from './house-scene'
+import { HOME, back, current, go, makeAgentPrompt, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, contextOf } from './house-model'
 import type { DecKeys } from './house-decisions'
@@ -576,6 +576,19 @@ async function poll($: EngineInterface): Promise<void> {
     }
   }
   if (moved) void keepRing($)
+  await sayShown($)
+}
+
+// The answers in the message on screen are in front of the person: check-inbox
+// notes it, and the line above the prompt stops saying they came.
+async function sayShown($: EngineInterface): Promise<void> {
+  const on = current(await read($, nav))
+  const v = await read($, view)
+  const news = v?.kind === 'room' ? (v.answers ?? []) : []
+  if (on.kind !== 'message' || !news.length) return
+  const { message, replies } = threadOf(on.seq, (await read($, heard)) ?? [])
+  const seen = [message, ...replies].flatMap(m => (m && news.includes(m.seq) ? [m.seq] : []))
+  if (seen.length) await checkInbox($, ['shown', seen.join(','), ...lookFlags(await read($, viewing))]).catch(() => undefined)
 }
 
 // ---------------------------------------------------------------- acting
@@ -623,6 +636,7 @@ async function goTo($: EngineInterface, to: Screen): Promise<void> {
   openers.length = depth
   openers[depth - 1] = lastPressed
   void focusIn($, await firstStop($, to))
+  if (to.kind === 'message') await sayShown($)
   if (to.kind === 'room') {
     await update($, shown, () => PAGE)
     toFoot($)
@@ -2423,6 +2437,12 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   if (!joined && (at?.kind === 'room' || at?.kind === 'outside') && at.feed?.sources.length) {
     await update($, roomOpen, () => false)
     await update($, nav, () => [HOME, { kind: 'todos' }])
+  }
+  // The line above the prompt said an answer came: it opens on that answer.
+  const answer = asked && !joined ? roomActions.answer : null
+  if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
+    await update($, nav, n => go(n, { kind: 'message', seq: answer }))
+    await sayShown($)
   }
   // As it opens, a list that couldn't be read a moment ago is tried again.
   boardTried.clear()

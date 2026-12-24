@@ -99,6 +99,36 @@ test("a worktree that joined another repo's coffeehouse doesn't stand for it, no
   assert.equal(houses[0].folders.length, 2);
 });
 
+test("an answer stops being news once shown to me, read out or marked done, in every folder, and another one doesn't", () => {
+  const home = tmp("marks-home-");
+  const top = tmp("marks-");
+  const a = joined(home, path.join(top, "site"));
+  const b = joined(home, path.join(top, "site-two"));
+  for (const s of [a, b]) {
+    s.updateState({ members: ["Me", "Sam", "Priya"], presenceKnown: true });
+    s.updateHookState({ lookedSeq: 0 });
+    say(s, 1, { from: "Me", kind: "ask", body: "Which page size?", to: ["Sam"] });
+    say(s, 2, { from: "Me", kind: "ask", body: "Which region?", to: ["Priya"] });
+    say(s, 3, { kind: "answer", body: "Forty.", reply_to: 1 });
+    say(s, 4, { from: "Priya", kind: "answer", body: "Both.", reply_to: 2 });
+    say(s, 5, { kind: "answer", body: "Forty, at most.", reply_to: 1 });
+  }
+  const news = (s) => {
+    const { replies, notesForMe } = hook(s, ["status", "--pane"]);
+    return [replies.map((r) => r.seq), notesForMe.map((n) => n.seq).sort()];
+  };
+  assert.deepEqual(news(b), [[3, 4, 5], [4, 5]]);
+  // Priya's, opened first: Sam's are still news.
+  assert.deepEqual(hook(a, ["shown", "4,2,99"]), { ok: true });
+  assert.deepEqual(news(b), [[3, 5], [5]]);
+  // It is still in For you, to reply to or mark done.
+  assert.deepEqual(hook(b, ["status", "--pane"]).moves.yours.map((x) => x.seq).sort(), [4, 5]);
+  // Done on the newest answer to a question covers the ones before it.
+  for (const s of [a, b]) say(s, 6, { from: "Me", kind: "react", body: "done", reply_to: 5, to: ["Sam"] });
+  assert.deepEqual(news(a), [[], []]);
+  assert.deepEqual(hook(a, ["shown", "3", "nowhere"]), { ok: false });
+});
+
 test("what I looked at or cleared in one folder of a coffeehouse is so in its others", () => {
   const home = tmp("marks-home-");
   const top = tmp("marks-");

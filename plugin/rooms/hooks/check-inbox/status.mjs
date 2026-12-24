@@ -23,7 +23,7 @@ import { sharedSessions } from "./links.mjs";
 import { lateReview, markToStart, reviewsNow } from "./reviews.mjs";
 import { emit, focused, house, looking, room, store } from "./setup.mjs";
 import { ownHouseName } from "./focus.mjs";
-import { furthest } from "./marks.mjs";
+import { furthest, shownAnswers } from "./marks.mjs";
 import { backgroundAsks, startsTurns } from "./background.mjs";
 import { ago, MAX_QUESTIONS, notInBackground, personBadge, readable, suggestedOpen, unsigned, whole } from "./shared.mjs";
 
@@ -195,7 +195,11 @@ function printStatus() {
   // they look, like any message. Replies to me first, then the rest.
   const fresh = newSinceLooked(new Set());
   const freshSet = new Set(fresh.map((m) => m.seq));
-  const replies = fresh.filter((m) => m.replyToMe);
+  // An answer is news until the person had it in front of them, or marked it,
+  // or a later one to the same question, On it or Done.
+  const shown = shownAnswers(store);
+  const marked = store.messages().filter((m) => m.from !== room.name && Number.isInteger(m.reply_to) && mineOn(m.seq));
+  const replies = fresh.filter((m) => m.replyToMe && !shown.has(m.seq) && !marked.some((x) => x.reply_to === m.reply_to && x.seq >= m.seq));
   const others = (s.members || []).filter((m) => m !== room.name && isPlainName(m));
   const { joined, everSeen } = noteJoins(others);
   const moves = markToStart(whoseMove([room.name, ...others], { others: true }));
@@ -413,8 +417,11 @@ function printStatus() {
     // leads with what For you doesn't list, nor misses what it does.
     waitingOnMe: yoursHere.filter(asksMe).map((x) => ({ who: x.who, quote: said(x), ...(x.draft ? { ready: true } : {}) })),
     // `room`: a note to the whole room; `asked`: a question to it, which the
-    // line says from roomAsks.
-    notesForMe: yoursHere.filter((x) => !asksMe(x)).map((x) => ({ who: x.who, quote: said(x), kind: x.kind === "answered" ? "answer" : x.toRoom ? (x.asks ? "asked" : "room") : "tell" })),
+    // line says from roomAsks. An answer the person has seen stays in For you
+    // until done or replied to, and the line has said it.
+    notesForMe: yoursHere
+      .filter((x) => !asksMe(x) && !(x.kind === "answered" && shown.has(x.seq)))
+      .map((x) => ({ who: x.who, quote: said(x), ...(x.kind === "answered" ? { kind: "answer", seq: x.seq } : { kind: x.toRoom ? (x.asks ? "asked" : "room") : "tell" }) })),
     // Needs you whole, for the room pane: newest first, the first few.
     needsYouCount: need.length,
     needsYou: need.slice(0, NEEDS_MAX).map((m) => ({
@@ -444,7 +451,7 @@ function printStatus() {
     questions: asked(needs),
     later: [],
     // The replies to me among what's new, for the headline to name.
-    replies: replies.map((m) => ({ who: plain(m.from), quote: firstWords(m.body) })),
+    replies: replies.map((m) => ({ seq: m.seq, who: plain(m.from), quote: firstWords(m.body) })),
     // What's new since the person last looked: how many, up to which
     // message, and the newest of them whole, for the room pane.
     freshCount: fresh.length,

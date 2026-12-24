@@ -234,6 +234,9 @@ export type RoomView =
       freshUpTo: number | null
       // Every new message's number, not only the few in `fresh`.
       freshSeqs: number[]
+      // The answers to me I haven't had in front of me yet (absent in a room
+      // kept from an earlier version).
+      answers?: number[]
       // Online teammates at their tables, and the away ones folded into a line.
       seats: Seat[]
       // Every online teammate's seat, those asking you included.

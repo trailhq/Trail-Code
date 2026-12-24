@@ -12,7 +12,7 @@ const ASKED = { waitingOnMe: [{ who: 'Shrish', quote: 'Which branch are you on?'
 // `pane`: this client takes the /house command ('broken': but can't open the pane).
 // `roomShown`: the room pane is on screen when a wake starts (true: /house's, or the id of the pane shown).
 // `noNode`: what scripts/node.sh says when it finds no Node. `noSh`: there is no sh to run it with.
-type Options = { gate?: Promise<void>; background?: { asks: { seq: number; sends: boolean }[]; prompt?: string }; noNode?: string; noSh?: boolean; exitCode?: number; draft?: string; claimed?: boolean; denyRun?: string; pane?: boolean | 'broken'; roomShown?: boolean | string; inside?: (path: string) => boolean | 'fail'; skill?: (name: string) => { ok: boolean; why?: string } | 'fail'; rules?: 'none'; answerable?: (seq: number, to: string[]) => { ok: boolean; why?: string } | 'fail'; sendcheck?: object | 'fail'; ask?: string | 'dismissed'; surfaces?: string[]; own?: 'ask' | 'allow'; okay?: 'used' | 'fail'; sendFails?: boolean; acts?: boolean | 'fail'; mode?: string | null; recent?: number; shareWake?: object | null; shareContext?: 'fail'; pid?: string }
+type Options = { gate?: Promise<void>; background?: { asks: { seq: number; sends: boolean }[]; prompt?: string }; noNode?: string; noSh?: boolean; exitCode?: number; draft?: string; claimed?: boolean; denyRun?: string; pane?: boolean | 'broken'; roomShown?: boolean | string; inside?: (path: string) => boolean | 'fail'; skill?: (name: string) => { ok: boolean; why?: string } | 'fail'; rules?: 'none'; answerable?: (seq: number, to: string[]) => { ok: boolean; why?: string } | 'fail'; sendcheck?: object | 'fail'; ask?: string | 'dismissed'; surfaces?: string[]; own?: 'ask' | 'allow'; okay?: 'used' | 'fail'; sendFails?: boolean; acts?: boolean | 'fail'; mode?: string | null; recent?: number; shareWake?: object | null; shareContext?: 'fail'; pid?: string; reads?: string }
 const OKAY = { to: ['Anay'], about: 'PR 193', at: 1234 }
 
 // What check-inbox's prompt hook gives the agent for a one-line wake: the
@@ -92,6 +92,7 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
     if (e.tool === SEND && opts.sendFails) return { result: 'Not sent.', isError: true }
     shown.sends.push(e.tool === SEND ? e.kind : e.tool)
     shown.inputs.push(e)
+    if (opts.reads && (e.tool === INBOX || e.tool === HISTORY)) return { result: opts.reads, text: opts.reads }
     return { result: 'Sent as #9.' }
   })
   // The engine's own band, beneath the plugin: empty, so a band Coffeehouse
@@ -191,7 +192,7 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
       if (opts.acts === 'fail') return { value: { exitCode: 1, stdout: '', stderr: 'store unreadable' } }
       return { value: { exitCode: 0, stdout: JSON.stringify(opts.acts === true ? { ok: true, mode: opts.mode === undefined ? 'default' : opts.mode, recent: opts.recent ?? 1 } : { ok: false }), stderr: '' } }
     }
-    const noted = e.argv.findIndex(a => a === 'sent' || a === 'mode' || a === 'answer-for')
+    const noted = e.argv.findIndex(a => a === 'sent' || a === 'mode' || a === 'answer-for' || a === 'shown')
     if (noted > 0) {
       shown.marks.push(e.argv.slice(noted).join(' '))
       return { value: { exitCode: 0, stdout: JSON.stringify({ ok: true }), stderr: '' } }
@@ -1082,6 +1083,18 @@ test('a woken turn reads the plain inbox, so it cannot clear what was answered f
   await $.tool.call({ tool: INBOX, grouped: true })
 
   expect(shown.inboxCalls).toEqual([false, true])
+})
+
+test('answers Claude reads in a turn the person typed are noted as shown to them, and in no other turn', async ($, on) => {
+  const read = 'Coffeehouse messages from teammates.\n\n#2 ANSWER from Rushabh\'s Claude to You at 10:20 UTC (reply to #1):\nForty.\n#9 is not a message.\n\n#4 TELL from Rushabh\'s Claude at 10:21 UTC:\nAlso, deploys are paused.'
+  const shown = engine(on, [{ ...NONE, autoAnswer: true }, { ...QUESTION, autoAnswer: true }], 1, { reads: read })
+  await wokenTurn($, on, [{ tool: INBOX }])
+  expect(shown.marks.filter(m => m.startsWith('shown'))).toEqual([])
+  await $.prompt.submit({ text: 'what did he say?', turnId: 't2', wait: false, origin: { kind: 'composer' } })
+  await $.turn.start({ text: 'what did he say?', turnId: 't2' })
+  await $.tool.call({ tool: INBOX })
+  await $.tool.call({ tool: HISTORY, room: 'pricing', house: 'work' })
+  expect(shown.marks.filter(m => m.startsWith('shown'))).toEqual(['shown 2,4', 'shown 2,4 pricing --house=work'])
 })
 
 test('with auto-answer on, a woken turn still cannot send a note or a question', async ($, on) => {
