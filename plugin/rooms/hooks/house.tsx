@@ -12,6 +12,7 @@
 
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
+import { holdsUp } from '../../hooks/asks'
 import { dismiss, lookAgain, waiting } from '../../hooks/inbox'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
@@ -1708,12 +1709,13 @@ async function decEditDraft($: EngineInterface, text: string): Promise<void> {
 // session shows it.
 async function decHide($: EngineInterface, i: Item): Promise<void> {
   const id = hiddenItem(i)
-  const near = ringAfter(decKeys, id)
+  const near = holdsUp(i) ? ringAfter(decKeys, id) : ['tab-todos']
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
-  await update($, decFocusAt, () => null)
+  if (holdsUp(i)) await update($, decFocusAt, () => null)
+  else await update($, todoOpen, o => (o === id ? null : o))
   if (i.dismiss) await dismiss($, i.dismiss).catch(() => undefined)
   $.ui.toast('Hidden until that session asks again.', { timeoutMs: 4000 })
   void focusFirst($, near)

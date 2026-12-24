@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askedAtEnd, askedByCall, askedInBox, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { askedAtEnd, askedByCall, askedInBox, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { webWords } from "../plugin/hooks/visitor.js";
 import { ownerAsked } from "../src/share/web-owner.js";
 import { claudeCode } from "./plugin-engine.js";
@@ -70,6 +70,14 @@ test("another session's inbox has the question, what the person had asked for, a
   const cc = await looker(a.root);
   const it = only(await cc.inbox());
   assert.deepEqual([it.ask, it.detail, it.you, it.chat, it.here], ["Should the old ones go?", "I moved the entries.", "tidy the release notes", "local_abc-1", false]);
+});
+
+test("a question a turn ended on holds nothing up; a call still waiting does", async () => {
+  const a = await asker("I moved the entries. Should the old ones go?");
+  const cc = await looker(a.root);
+  assert.equal(holdsUp(only(await cc.inbox())), false);
+  for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
+  assert.equal(holdsUp({}), true, "someone in a session you shared");
 });
 
 test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {

@@ -46,7 +46,7 @@
 
 import { boardKey } from './house-board'
 import type { Item } from '../../hooks/asks'
-import { resumeCommand } from '../../hooks/asks'
+import { holdsUp, resumeCommand } from '../../hooks/asks'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
 import { action, backAction, keyOf, mainActOf } from './house-model'
@@ -462,15 +462,15 @@ export const itemKey = (i: Item) => `dc-ag-${keyOf(i.key).slice(0, 64)}`
 export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
 
-// One of your own sessions, or someone in a session you shared, waiting on
-// you (../../hooks/inbox.ts). It is answered in that session, and only there.
+// One of your own sessions stopped until you answer, or someone in a session
+// you shared, waiting on you (../../hooks/inbox.ts). It is answered in that session, and only there.
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
   const s = i.share
   const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
   const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
-  const asks = s || i.kind === undefined ? null : i.kind === 'asked' ? 'That session stopped on this question.' : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
+  const asks = s || i.kind === undefined || i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   return {
     k,
@@ -744,6 +744,23 @@ export function answeredRows(c: Ctx, now = Date.now()): AnsweredRow[] {
 // How many rules are on: answering everyone, and each teammate always allowed.
 export const rulesOn = (c: Ctx) => (c.d.view.mode === 'auto' ? 1 : 0) + (c.d.view.rules?.people.length ?? 0)
 
+// Teammates' asks that wait on the person's answer.
+const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] => askedAll(c).filter(x => {
+  if (!DECIDED.has(x.kind) || x.seq <= 0 || hidden.has(hiddenAsked(x))) return false
+  // A review under way comes back once it needs the person.
+  const review = reviewOn(c, x, now)
+  return review ? review.yours : !handled(c, x)
+})
+// The person's sessions with something for them, but not what they hid, nor
+// what a review's own session waits for: that is said on the review.
+function itemsLeft(c: Ctx, hidden: ReadonlySet<string>, now: number): Item[] {
+  const said = new Set(asksWaiting(c, hidden, now).map(x => reviewOn(c, x, now)?.chat).filter(Boolean))
+  return (c.d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat)))
+}
+// Those whose turn ended on a question, the newest first: nothing is held up
+// by them, so they are in Todos and never in Decisions.
+const followUps = (c: Ctx, now: number): Item[] => itemsLeft(c, new Set(c.d.decHidden ?? []), now).filter(i => !holdsUp(i)).sort((a, b) => b.at - a.at)
+
 // Everything that waits on the person, in line: what is due by tomorrow or
 // belongs to a todo that is due or late, the soonest first; then teammates,
 // who are stopped until they hear, the longest waiting first; then the
@@ -753,21 +770,13 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
   const { d } = c
   const hidden = new Set(d.decHidden ?? [])
   const feed = (d.view.feed?.decisions ?? []).filter(f => !hidden.has(hiddenFeed(f)))
-  const waiting = askedAll(c).filter(x => {
-    if (!DECIDED.has(x.kind) || x.seq <= 0 || hidden.has(hiddenAsked(x))) return false
-    // A review under way comes back once it needs the person.
-    const review = reviewOn(c, x, now)
-    return review ? review.yours : !handled(c, x)
-  })
-  const asked = waiting.map(x => askedDecision(c, act, x))
-  // What a review's own session waits for is said there.
-  const said = new Set(waiting.map(x => reviewOn(c, x, now)?.chat).filter(Boolean))
+  const asked = asksWaiting(c, hidden, now).map(x => askedDecision(c, act, x))
   // How many wait on each todo, to say how many are left.
   const count = new Map<string, number>()
   for (const num of [...asked.map(x => x.todo?.num), ...feed.map(f => f.todo)]) if (num) count.set(num, (count.get(num) ?? 0) + 1)
   // A todo to review is one more, unless what it waits on is already here.
   const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !(t.num && count.has(t.num)) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`) && !hidden.has(hiddenTodo(t)))
-  const agents = (d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat))).map(i => itemDecision(c, act, i, now))
+  const agents = itemsLeft(c, hidden, now).filter(holdsUp).map(i => itemDecision(c, act, i, now))
   const all = [...asked, ...agents, ...feed.map(f => feedDecision(c, act, f, now, f.todo && count.get(f.todo) === 1 ? f.todo : undefined)), ...reviews.map(t => reviewDecision(c, act, t, now)), ...handledAsks(c).filter(x => !x.mine).map(x => handledDecision(c, act, x))]
   const due = new Map(feed.map(f => [hiddenFeed(f), dueOf(f.due, now)?.days]))
   const days = new Map<string, number>()
@@ -802,6 +811,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
   const open = all.find(x => x.key === d.decFocus) ?? null
   const done = answeredRows(c, now).length
   const on = rulesOn(c)
+  const follow = followUps(c, now).length
   const { select: _row, ...shown } = open ?? ({} as Decision)
   return {
     rows: all.map(x => ({
@@ -819,7 +829,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     count: all.length,
     order: all.map(x => x.key),
     firsts: all.map(x => [x.key, x.first]),
-    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
+    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} finished on a question: see Follow up in Todos.` : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
     moved: decisionsHome(d) && d.tabsSaid === false ? {
@@ -876,7 +886,9 @@ export function ringAfter(keys: DecKeys | null, key: string): string[] {
 
 // Todos, beside Decisions: the person's own list as their feed has it (a
 // board, a digest), grouped by where the work stands. What waits on the
-// person is in Decisions, so no group here says it again. Each says its whole title,
+// person is in Decisions, so no group here says it again. First, under Follow
+// up, are their own sessions that finished on a question: nothing is stopped
+// by those, so they are things to come back to and not decisions. Each says its whole title,
 // and what comes next on it. One opens in place with its subtasks left and
 // what can be done from here:
 // open it where it lives, start it in the prompt, mark it done, or hide it here. Nothing
@@ -891,7 +903,7 @@ export type TodoRow = {
   sub: string
   // What `sub` says, apart, for the app's row to place each: where it
   // stands, its steps, its priority and who else is on it.
-  state: TodoState
+  state: GroupState
   steps: { done: number; total: number } | null
   priority: number | null
   others: Faceable[]
@@ -938,7 +950,9 @@ const DOING: Record<Sessions[string], string> = { needs: 'Claude needs you', sto
 // What calls for the person first, first.
 const PRESSING = Object.keys(DOING)
 export type TodoState = 'todo' | 'doing' | 'review' | 'waiting'
-export type TodoGroup = { k: string; title: string; state: TodoState; rows: TodoRow[] }
+// Follow up is a group of its own and no place a todo can be moved to.
+export type GroupState = TodoState | 'follow'
+export type TodoGroup = { k: string; title: string; state: GroupState; rows: TodoRow[] }
 // `create`: a new todo, which starts in the prompt too. Null with no list to
 // put it on.
 // `box`: the box for a new todo is open, and what its Enter does.
@@ -1215,6 +1229,55 @@ function addedRow(c: Ctx, act: Actions, e: Errand, now: number): TodoRow {
   }
 }
 
+// A session of the person's that finished on a question. It opens back to that
+// session, which is where the question is answered.
+function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
+  const key = hiddenItem(i)
+  const k = todoKey({ key })
+  const open = c.d.todoOpen === key
+  const who = i.here ? 'This chat' : 'Your Claude'
+  const ago = agoOfMs(now - i.at)
+  const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
+  const where = i.here ? 'Answer it in this chat, beside the pane.' : resume ? `That session is closed: ${i.folder}. The command takes you back to it.` : i.chat ? null : `Answer it in that session: ${i.folder ?? i.where}.`
+  const acts = [
+    i.chat && !i.here ? action(`${k}-work`, `Open the session that asked: ${i.ask}`, 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
+    resume ? action(`${k}-copy`, 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
+    action(`${k}-hide`, 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
+  ].filter((a): a is Action => a !== null)
+  const lines = [i.detail, i.options?.length ? `Its choices: ${i.options.join(' · ')}` : null, i.you ? `You last wrote there: “${i.you}”` : null, where].filter((x): x is string => Boolean(x))
+  return {
+    k,
+    key,
+    num: null,
+    title: i.ask,
+    next: null,
+    sub: `${who} · ${i.where}`,
+    state: 'follow',
+    steps: null,
+    priority: null,
+    others: [],
+    note: null,
+    due: ago,
+    hot: false,
+    open,
+    select: action(`${k}-q`, `${i.ask}, ${who}, ${i.where}, ${ago}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(key)),
+    saving: false,
+    undo: null,
+    subs: [],
+    agent: null,
+    agents: [],
+    asks: null,
+    addSub: null,
+    subBox: null,
+    main: acts[0]!.id,
+    said: open ? `${who} finished on this question, in ${i.where}.` : null,
+    take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
+    acts,
+    asked: null,
+    moves: [],
+  }
+}
+
 export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const { d } = c
   const feed = d.view.feed
@@ -1361,8 +1424,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     if (da !== db) return da - db
     return (a.priority ?? 3) - (b.priority ?? 3)
   }
-  const groups: TodoGroup[] = (['review', 'doing', 'todo', 'waiting'] as const)
-    .map(g => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))
+  const follow: TodoGroup = { k: 'td-g-follow', title: 'Follow up', state: 'follow', rows: followUps(c, now).map(i => followRow(c, act, i, now)) }
+  const groups: TodoGroup[] = [follow, ...(['review', 'doing', 'todo', 'waiting'] as const)
+    .map((g): TodoGroup => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))]
     .filter(g => g.rows.length > 0)
   const names = (feed?.sources ?? []).map(s => s.own ? `${s.name}, kept on this computer` : `${s.name}, ${s.ago}${s.decisionsAgo ? ` (what it says waits on you, ${s.decisionsAgo})` : ''}`)
   // Read again with one press: only the todos kept on a board the person said

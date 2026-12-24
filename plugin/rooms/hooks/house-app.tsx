@@ -12,7 +12,7 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
-import type { AgentOn, DecisionsModel, SubRow, TodoRow, TodoState, TodosModel } from './house-decisions'
+import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
 import { GROUPS } from './house-decisions'
 import { CARD, CHIP, ROW_IN, RULE, TL_COL, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
@@ -382,7 +382,7 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
 // and at the right how far along it is, when it's due and who else is on
 // it. A press opens it in place: the whole title, its subtasks left (or,
 // with none, what comes next) and what can be done.
-const STATE_WORDS = GROUPS
+const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up' }
 // A row's own padding, in cells: the heading's and the opened card's too, so
 // all start at one edge.
 const TODO_X = 0.8
@@ -390,7 +390,7 @@ const TODO_Y = 0.35
 export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
-  const ring = (key: string, state: TodoState, top = false) => (
+  const ring = (key: string, state: GroupState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
     </Box>
