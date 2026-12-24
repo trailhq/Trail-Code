@@ -21,6 +21,7 @@ import { changeSharePeople, members, shareChoices, sharePeople, type Choices } f
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
 import { queueReply, waitingMessages } from './replies.js';
+import { changeTodos, todoNews, todosOf, type ShareTodos, type TodoAsk } from './todos.js';
 import { endShare } from './share-session.js';
 import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, type Turn } from './turns.js';
 
@@ -37,6 +38,8 @@ export interface LinkedShare {
   expiresAt: number;
   /** Messages with no reply yet; what one says, unless it is for someone else there. */
   waiting: { seq: number; from: string; text?: string; owner?: true }[];
+  /** What visitors did to the shared todos: a line of Trail's, and the todo's own words. */
+  todoNews: { seq: number; num: number; from: string; line: string; title: string }[];
 }
 export interface Look {
   shares: LinkedShare[];
@@ -94,7 +97,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     look({ session, pid }: { session: string; pid: number | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
@@ -108,6 +111,14 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     reply({ session, room, seq, text }: { session: string; room: string; seq: number; text: string }): string | null {
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
       return share ? queueReply(share, seq, text) : 'the share is over';
+    },
+
+    /** The todos this session's shares keep with their visitors. */
+    todos: ({ session }: { session: string }): ShareTodos[] => of(roomsOf(home, session)).map(todosOf),
+    /** One change to a share's todos, asked by the person or pressed in their pane, from any session of theirs. Why it can't be made, or null. */
+    changeTodos({ room, ask }: { room: string; ask: TodoAsk }): string | null {
+      const share = shareOf(home, room);
+      return share && Date.now() < share.expiresAt ? changeTodos(share, ask) : 'the share is over';
     },
 
     /** At every prompt: the visitor's turn it starts, whose `rules` are to be told to the agent, or null when it is the person's own. */

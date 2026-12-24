@@ -55,6 +55,11 @@
   tell Claude what to answer ("tell Bea it ships Friday"), and it goes out
   once you approve its exact words. Visitors can't make changes in your
   session any more.
+- **A shared session has todos you both see.** Everyone in it has one list,
+  in Todos beside their own, which stays theirs. Assign one to someone there
+  or take it back, move it on, mark it done, or put one of yours on it; or
+  tell Claude ("ask Bea to test the link"). What others change shows in your
+  chat. Nothing on your own list is shared until you share it.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

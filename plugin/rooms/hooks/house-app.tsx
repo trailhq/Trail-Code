@@ -494,7 +494,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       </Box>
       {r.moves.length ? (
         <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
-          <Text size="footnote" dimColor>Move to</Text>
+          <Text size="footnote" dimColor>{r.moveTo ?? 'Move to'}</Text>
           {r.moves.map(a => chip(a, a.name))}
         </Box>
       ) : null}
@@ -528,6 +528,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {r.priority !== null ? <Box flexShrink={0}><Text size="footnote" dimColor>{`P${r.priority}`}</Text></Box> : null}
           {r.steps && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{`${r.steps.done}/${r.steps.total}`}</Text></Box> : null}
           {r.due ? <Box flexShrink={0}><Text size="footnote" {...(r.hot ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
+          {r.shared && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>shared</Text></Box> : null}
           {r.state === 'waiting' && r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>{`on ${r.others[0]!.name}`}</Text></Box> : null}
           {r.state === 'waiting' && !r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>nobody named</Text></Box> : null}
           {r.others.slice(0, 2).map((o, i) => face(`${r.k}-with-${i}`, o, 18))}

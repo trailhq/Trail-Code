@@ -3,6 +3,7 @@
  * rules are tested where there is no `claude`: the hooks module as it ships,
  * its calls answered by the real share engine on a folder of its own.
  */
+import { bodyOf } from "../plugin/rooms/server/src/shared-todos.mjs";
 import { buildSync } from "esbuild";
 import fs from "node:fs";
 import os from "node:os";
@@ -173,7 +174,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       linkSession(home, { session, room: ROOM, pid: PID });
       const room = openRoom(folder);
       let seq = 0;
-      return { says: (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message), record: () => shareOf(home, ROOM)! };
+      return { says: (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message), todo: (change: any, from = "Bea") => room.appendTodo({ seq: ++seq, from, ts: Date.now(), body: bodyOf(change) }), record: () => shareOf(home, ROOM)! };
     },
   });
   return api;

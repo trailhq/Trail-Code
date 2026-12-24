@@ -4,16 +4,23 @@
  *
  *   room.json       the seat: its address, its secrets and the person's name in it
  *   messages.jsonl  what was said there, once each
- *   state.json      how far it was read, and which process listens
+ *   todos.jsonl     every change to its shared todos (todos.ts), once each
+ *   state.json      how far it was read, which process listens, and who has
+ *                   been there
  *
  * Each session's MCP server may write here, so every change is made under a
  * lock.
  */
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { HOST_LOG } from '../../plugin/rooms/server/src/shared-todo-files.mjs';
+import type { LogLine } from '../../plugin/rooms/server/src/shared-todos.mjs';
 import { appendPrivateFile } from '../util/private-file.js';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
+import { isPlainName } from './names.js';
 import { locked } from './records.js';
+
+export type { LogLine };
 
 export interface Seat {
   relayUrl: string;
@@ -44,7 +51,10 @@ export interface Message {
 interface State {
   lastSeq: number;
   listener?: { pid: number; at: number };
+  /** Everyone who has been there but whoever shared it. */
+  people?: string[];
 }
+const PEOPLE_MAX = 50;
 
 /** How long a process that listens is trusted to be there without saying so again. */
 const LISTENER_MS = 15_000;
@@ -60,6 +70,14 @@ export function openRoom(folder: string) {
       const s = state();
       if (!fn(s)) return false;
       writePrivate(at('state.json'), JSON.stringify(s));
+      return true;
+    });
+
+  const keep = (name: string, line: { seq: number }): boolean =>
+    change((s) => {
+      if (line.seq <= s.lastSeq) return false;
+      appendPrivateFile(at(name), `${JSON.stringify(line)}\n`);
+      s.lastSeq = line.seq;
       return true;
     });
 
@@ -87,15 +105,17 @@ export function openRoom(folder: string) {
     saveSeat: (seat: Seat) => writePrivate(at('room.json'), JSON.stringify(seat)),
 
     /** Keeps a message, unless it was read before: the relay sends again what a cut connection may have missed. */
-    append: (m: Message): boolean =>
-      change((s) => {
-        if (m.seq <= s.lastSeq) return false;
-        appendPrivateFile(at('messages.jsonl'), `${JSON.stringify(m)}\n`);
-        s.lastSeq = m.seq;
-        return true;
-      }),
+    append: (m: Message): boolean => keep('messages.jsonl', m),
+    appendTodo: (line: LogLine): boolean => keep(HOST_LOG, line),
     /** Read as far as `seq`, with nothing to keep. */
     seen: (seq: number): boolean => change((s) => seq > s.lastSeq && ((s.lastSeq = seq), true)),
+
+    /** Who is there now, as the relay says: they can be given a todo when they are away too. */
+    met(names: unknown, host: string): void {
+      const known = state().people ?? [];
+      const fresh = (Array.isArray(names) ? names : []).filter((n): n is string => isPlainName(n) && n !== host && !known.includes(n));
+      if (fresh.length) change((s) => ((s.people = [...new Set([...(s.people ?? []), ...fresh])].slice(-PEOPLE_MAX)), true));
+    },
 
     /** Questions from visitors, and from the owner at a browser, with no answer from `host` yet, first to come first. */
     open(host: string): Message[] {

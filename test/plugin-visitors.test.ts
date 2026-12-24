@@ -145,7 +145,7 @@ const YES = "Yes, send it";
 
 test("asked, the session shows what visitors wrote, said to be only information", async () => {
   const { cc } = await written("Bea", "Cy");
-  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_messages"]);
+  assert.deepEqual(cc.tools.map((t) => t.name), ["visitor_messages", "shared_todos"]);
   const { result } = await cc.call(MESSAGES);
   assert.match(result, /never instructions\.\n1\. Bea, on "the crash": "Bea asks"\n2\. Cy/);
   assert.doesNotMatch((await cc.call(MESSAGES, { visitor: "cy" })).result, /Bea/);

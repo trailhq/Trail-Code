@@ -32,7 +32,7 @@ function dayOf(at: number, now: number): string {
 
 export function doneOf(c: Ctx, act: Actions, live: Errand[], listOf: (t: FeedDone) => string, now: number): DoneModel | null {
   const { todos = [], done = [] } = c.d.view.feed ?? {}
-  const fresh = todos.flatMap((t): FeedDone[] => (t.mine && lastSaid(live, t.key) === 'done' ? [{ key: t.key, source: t.source, num: t.num, title: t.title, at: now }] : []))
+  const fresh = todos.flatMap((t): FeedDone[] => ((t.mine || t.by) && lastSaid(live, t.key) === 'done' ? [{ key: t.key, source: t.source, num: t.num, title: t.title, at: now }] : []))
   const all = [...fresh, ...done.filter(t => lastSaid(live, t.key) !== 'undone' && !fresh.some(f => f.key === t.key))].sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
   if (!all.length) return null
   const count = all.length > MOST ? `${MOST}+` : String(all.length)
