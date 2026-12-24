@@ -196,9 +196,11 @@ function handled(c: Ctx, x: Move): boolean {
 }
 
 // Your Claude is on it: handed to it here, or started from Work on it since
-// it was asked. What is left to merge was only reviewed then.
+// it was asked. What is left to merge was only reviewed then, and a reply that
+// is only being written answers nobody: it waits here until one goes out.
+const WRITING = new Set(['draft', 'answer'])
 function startedOn(c: Ctx, x: Move): boolean {
-  if ((x.acted ?? []).some(a => a.kind === 'started' && !(x.merge && a.what === 'review'))) return true
+  if ((x.acted ?? []).some(a => a.kind === 'started' && !WRITING.has(a.what ?? '') && !(x.merge && a.what === 'review'))) return true
   const work = workOf(c.d.workStarted, workKey(x))
   return Boolean(work && work.at > (x.askedAt ?? Date.now() - minutesOf(x.ago) * 60_000))
 }
