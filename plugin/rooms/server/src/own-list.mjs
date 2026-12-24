@@ -14,7 +14,7 @@
 // the highest number given so far: one freed by a delete is never given
 // again. `version` goes up with every change to that todo, and a change names
 // the one it read, so two sessions never write over each other. Done todos
-// stay in it, and the pane leaves them out.
+// stay in it, for the pane's Done group.
 
 const isNum = (v) => Number.isInteger(v) && v > 0;
 

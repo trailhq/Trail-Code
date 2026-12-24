@@ -17,7 +17,7 @@ import type { Errand } from './house-model'
 import { withSteps, type Step, type Sub } from './todo-steps'
 
 export type Board = NonNullable<FeedSource['db']>
-type Doc = { id: string; version: number; data: Record<string, unknown> }
+type Doc = { id: string; version: number; data: Record<string, unknown>; updatedAt?: string }
 
 const DB_TOOL = /^mcp__((?:claude_ai_)?(?:claude[-_])?artifacts)__db_write$/i
 let server: string | null = null
@@ -41,7 +41,7 @@ export function docsIn(text: string): Doc[] {
     if (!l.startsWith('{')) return []
     try {
       const o = JSON.parse(l) as Partial<Doc>
-      return typeof o.id === 'string' && typeof o.version === 'number' && o.data && typeof o.data === 'object' ? [{ id: o.id, version: o.version, data: o.data }] : []
+      return typeof o.id === 'string' && typeof o.version === 'number' && o.data && typeof o.data === 'object' ? [{ id: o.id, version: o.version, data: o.data, ...(typeof o.updatedAt === 'string' ? { updatedAt: o.updatedAt } : {}) }] : []
     } catch {
       return []
     }
@@ -81,6 +81,15 @@ export async function openTodos($: EngineInterface, b: Board): Promise<Doc[]> {
 // The done ones, to tell a todo that is finished from one that never got there.
 export async function doneTodos($: EngineInterface, b: Board): Promise<{ docs: Doc[]; whole: boolean }> {
   return query($, b, { where: [{ field: 'done', op: '==', value: true }], limit: 500 })
+}
+
+// The person's last ones done, the newest first: a day is all a board keeps
+// of when, so of one day's the last written goes first. One more than the pane
+// shows says that there are more.
+export async function recentDone($: EngineInterface, b: Board): Promise<Doc[]> {
+  const text = await call($, 'db_query', { slug: b.artifact, collection: b.collection, where: [{ field: 'done', op: '==', value: true }, { field: 'owners', op: 'array-contains', value: b.me }], orderBy: { field: 'doneAt', direction: 'desc' }, limit: 60 })
+  const by = (d: Doc) => `${String(d.data.doneAt ?? '').slice(0, 10)} ${d.updatedAt ?? ''}`
+  return docsIn(text).sort((x, y) => (by(x) < by(y) ? 1 : -1)).slice(0, 21)
 }
 
 const plain = (v: unknown) => (typeof v === 'string' ? v : '').replace(/\s+/g, ' ').trim().toLowerCase()
@@ -123,6 +132,7 @@ export async function saveSteps($: EngineInterface, b: Board, doc: Doc, steps: S
 // the document already has it. Throws where it can't be made.
 export function fieldsOf(e: Errand, data: Record<string, unknown>, now: number): Record<string, unknown> | null {
   if (e.kind === 'done') return data.done === true ? null : { done: true, doneAt: dayOf(now), status: 'done' }
+  if (e.kind === 'undone') return data.done === true || data.status === 'done' ? { done: false, doneAt: null, status: 'todo' } : null
   if (data.done === true) throw new Error('it is already done there')
   if (e.kind === 'status' || e.kind === 'moved') {
     const to = e.kind === 'moved' ? 'doing' : e.to

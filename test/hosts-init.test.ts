@@ -217,7 +217,7 @@ test('CLI: no flags and no TTY writes nothing and names the detected agents', ()
 test('CLI: --dry-run prints the plan, both sections, and writes nothing', () => {
   const home = fresh(); const repo = fresh();
   mkdirSync(join(home, '.codex'), { recursive: true });
-  const out = cliStderr(repo, home, ['--dry-run']);
+  const out = cliStderr(repo, home, ['--yes', '--dry-run']);
 
   assert.match(out, /would write in this repo:/);
   // The plan prints display paths, which keep the platform separator.

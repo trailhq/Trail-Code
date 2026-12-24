@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
 
 // The room pane's view of the room, apart from the engine so it can be tested
 // alone: who is here, what was said and what needs you. Each person is drawn
@@ -337,7 +337,7 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
 const FEED_KEY = /^[^\u0000-\u001f\u007f]{1,300}$/
 const CHAT_ID = /^local_[A-Za-z0-9-]{1,64}$/
 export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
-  const f = s.feed as { sources?: unknown; todos?: unknown; decisions?: unknown } | undefined
+  const f = s.feed as { sources?: unknown; todos?: unknown; decisions?: unknown; done?: unknown } | undefined
   if (!f || typeof f !== 'object') return null
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : null)
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
@@ -395,7 +395,17 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const due = typeof x.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.due) ? x.due : null
     return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
   })
-  return { sources, todos, decisions }
+  const done: FeedDone[] = list(f.done, 21).flatMap(x => {
+    const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
+    const title = text(x.title, 200)
+    const source = text(x.source, 60)
+    if (!key || !title || !source) return []
+    const n = text(x.num, 20)
+    const link = https(x.link)
+    const at = num(x.at)
+    return [{ key, source, title, ...(n ? { num: n } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}) }]
+  })
+  return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }
 
 // What answers for the person here, as the pane may show it. Null from an
