@@ -2519,10 +2519,9 @@ async function inApp($: EngineInterface): Promise<boolean> {
   return docksPanes(await $.session.surfaces())
 }
 
-// The session's start: in a room, /house and the line above the prompt open
-// this pane (room.tsx's roomActions.open), and it opens unasked only in a
-// room, only where a pane docks beside the chat (an app), and not once the
-// person has closed it.
+// The session's start: /house and the line above the prompt open this pane
+// (room.tsx's roomActions.open), and it opens unasked only where a pane docks
+// beside the chat (an app), and not once the person has closed it.
 async function startHouse($: EngineInterface): Promise<void> {
   roomActions.open = () => openHouse($, true)
   roomActions.visitJoined = async () => {
@@ -2536,15 +2535,14 @@ async function startHouse($: EngineInterface): Promise<void> {
   await openByItself($)
 }
 
-// Where a pane docks beside the chat it opens unasked in a room, until the
-// person closes it. Also called when the app shows a session it started
+// Where a pane docks beside the chat it opens unasked, in a room or in none,
+// until the person closes it: `trail init` tells a new person it will. Also called when the app shows a session it started
 // before it had a window for it (../../hooks/register.ts).
 export async function openByItself($: EngineInterface): Promise<void> {
   if (beside.on || !(await inApp($))) return
   if (roomActions.visit) return void (await openHouse($))
   if ((await $.store.get(CLOSED)) === true) return
   await poll($)
-  if ((await read($, view))?.kind !== 'room') return
   await openHouse($)
 }
 

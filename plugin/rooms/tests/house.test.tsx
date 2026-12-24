@@ -1533,6 +1533,12 @@ test('VS Code opens the pane by itself in a room', async ($, on) => {
   expect(code.auto).toEqual(['house-next'])
 })
 
+// `trail init` tells a new person that Trail opens beside the chat.
+test('the app opens the pane by itself for someone in no room', async ($, on) => {
+  const fresh = await house($, on, 'desktop', false, { inRoom: false, dir: '/work/app', offer: null } as never, {}, HISTORY, {}, { surfaces: ['desktop'] })
+  expect(fresh.auto).toEqual(['house-next'])
+})
+
 test('/house in a terminal opens the pane with the keyboard in it', async ($, on) => {
   const { opens } = await house($, on, 'terminal')
   expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true, rows: 24 })
