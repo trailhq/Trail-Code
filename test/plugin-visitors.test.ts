@@ -302,8 +302,9 @@ test("a reply goes out only on the person's exact yes to its exact words", async
 test("what the person types instead of a yes is their correction: Claude is given it, and the next draft is asked about again", async () => {
   const { cc, waits } = await written("Bea");
   cc.answer = () => "say Monday, not Friday";
-  const { result } = await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Friday." });
-  assert.match(result, /^Nothing was sent yet\. .*typed this instead: "say Monday, not Friday"\. .*replaces what they said before.*call visitor_messages again now/);
+  const { result, context } = await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Friday." });
+  assert.match(result, /^Nothing was sent yet/);
+  assert.match(context.join(), /the user typed: "say Monday, not Friday"\. .*newest message.*call visitor_messages again now/);
   assert.deepEqual(waits(), [1]);
   // Asked again, in the same turn; a yes that is typed is no yes either.
   cc.answer = () => "yes, Yes, send it";

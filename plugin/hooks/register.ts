@@ -152,7 +152,7 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   const { question, header, yes, no } = replyWords(to.from, text, answers)
   // The no stands first, where a stray Enter lands.
   const said = await askUser($, question, [no, yes], header)
-  if (said !== yes || !s.typed) return { result: notSent(s.typed ? said : null, no) }
+  if (said !== yes || !s.typed) return notSent(s.typed ? said : null, no)
   const why = await engine<string | null>($, 'reply', [{ session: id, room: to.room, seq: to.seq, text }])
   return { result: why ? `Nothing was sent: ${why}.` : `On its way to ${to.from}.` }
 }
