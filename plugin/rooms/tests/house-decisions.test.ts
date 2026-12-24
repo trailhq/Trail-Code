@@ -1125,15 +1125,12 @@ test('a nudge after your review was posted puts it back in front of you, and doe
   expect(collect(contextOf(data(s)), recorder().act)).toHaveLength(1)
 })
 
-test('someone in a session you shared stands with teammates, and a closed session gives the command back to it', () => {
+test('a closed session gives the command back to it', () => {
   const { did, act } = recorder()
   const base = { where: 'web', at: Date.now() - 60_000, blocked: false, here: false, session: 'sess-9' }
-  const visitor = { ...base, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
   const closed = { ...base, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
-  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed, visitor], decFocus })), act)
-  expect(listed(at(null)).slice(-2)).toEqual(['Rename the export button', 'Which copy goes first?'])
-  const theirs = at(hiddenItem(visitor)).focused!
-  expect([theirs.from, theirs.who, theirs.context[0]]).toEqual(['share', 'Priya', visitor.share.says])
+  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed], decFocus })), act)
+  expect(listed(at(null)).slice(-1)).toEqual(['Which copy goes first?'])
   const mine = at(hiddenItem(closed)).focused!
   expect(mine.stub).toContain('That session is closed')
   mine.links.find(l => l.id === 'dec-copy')!.run()

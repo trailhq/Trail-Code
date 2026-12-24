@@ -32,6 +32,8 @@ touches:
 - With the person's next words Claude is told who wrote, by name and number, and never what. That way "tell Bea yes" goes to the visitor and not to a room, and a stranger's words don't stop Claude's other tools.
 - How far was shown is kept for each share. A reload or a resume would otherwise print every waiting message again.
 - What the two tabs are to mean: decisions are past decisions teammates took, and todos is one shared list of what is pending and who is working on what. The pane doesn't work that way yet.
+- What a visitor writes to a shared session shows in that session's chat and nowhere else. It was also listed under Decisions, and the person who shares said it doesn't belong there: decisions are what teammates decided, not a place where messages wait.
+- Every message there counts as for the sharer, unless it is sent to someone else alone. Asking for their @name would have hidden the ones sent before this, and a shared session is theirs to begin with.
 
 ## Watch out
 - The hold on a visitor's turn stays, though Trail starts none: one may be running while Trail is upgraded, and it is still a stranger's words.
@@ -45,6 +47,9 @@ In the code: src/share/replies.ts `waitingMessages`, `queueReply`, `sendReplies`
 - Saving a file of the plugin reloads it in the middle of a turn, and it forgets the person typed. A refusal seen while editing the plugin is that, not a bug.
 
 In the code: plugin/hooks/visitor.ts `chatRows`, `wroteNote`; plugin/hooks/register.ts `show`, `queued`; src/share/names.ts `isFor`; src/share/connection.ts `opened`.
+- A message to a session that is closed isn't listed anywhere until that session is opened again. Then it shows in its chat.
+
+In the code: src/share/names.ts `isAside`; plugin/hooks/register.ts `show`; plugin/hooks/asks.ts `inboxOf`.
 
 ## Tried and ruled out
 - One printed line for the whole message: Claude Code draws each line break as a broken character. A row for each line works, with a limit so a stranger can't fill the screen.

@@ -37,26 +37,12 @@ export type Kept = {
   asked: Ask[]
 }
 
-export type Need = { seq: number; from: string; text: string; at: number; more?: number; owner?: true }
-export type Shared = {
-  room: string
-  session: string
-  topic: string
-  link: string
-  expiresAt: number
-  sessionOpen: boolean
-  writers: string[]
-  needs: Need[]
-}
-
 export type Item = {
   key: string
-  /** What the session wants; absent for someone in a shared session. */
-  kind?: Kind
+  /** What the session wants. */
+  kind: Kind
   /** The visitor whose turn needs it. */
   visitor?: string
-  /** Someone in a session the person shared: who, its topic, and what they are waiting for. */
-  share?: { from: string; topic: string; says: string }
   ask: string
   detail?: string
   options?: string[]
@@ -169,8 +155,7 @@ export function readKept(text: string): Kept | null {
 const short = (folder: string, home: string): string => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder)
 const base = (folder: string): string => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 
-export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; shares: Shared[]; session: string; home: string; now: number }): Item[] {
-  const by = new Map(kept.map((k) => [k.session, k]))
+export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: string; home: string; now: number }): Item[] {
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
@@ -179,22 +164,6 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
     for (const a of k.asked) if (now - a.at < KEPT_MS) items.push({ ...of(a), blocked: false, dismiss: { session: k.session, id: a.id } })
-  }
-  for (const s of shares) {
-    const k = by.get(s.session)
-    for (const n of s.needs) {
-      items.push({
-        key: `${s.room}-${n.seq}`,
-        ask: cut(line(n.text), 300),
-        ...(n.more && { more: n.more }),
-        share: {
-          from: n.owner ? 'You' : n.from,
-          topic: s.topic,
-          says: n.owner ? 'You wrote this on the web page. Nothing runs from there: ask Claude in that session.' : `${n.from} wrote this to your shared session. To answer, tell Claude in that session, like “tell ${n.from} …”.`,
-        },
-        where: `Shared session “${s.topic}”`, at: n.at, blocked: false, here: s.session === session, open: s.sessionOpen, session: s.session, chat: k?.chat, folder: k && short(k.folder, home),
-      })
-    }
   }
   return items
 }

@@ -17,7 +17,6 @@
  */
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
-import { needsOf, writersOf, type Need } from './needs.js';
 import { changeSharePeople, members, shareChoices, sharePeople, type Choices } from './audience.js';
 import type { Audience, Person } from '../cloud/shares.js';
 import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
@@ -36,7 +35,7 @@ export interface LinkedShare {
   host: string;
   link: string;
   expiresAt: number;
-  /** Messages with no reply yet; what one says, when it is for the person who shared. */
+  /** Messages with no reply yet; what one says, unless it is for someone else there. */
   waiting: { seq: number; from: string; text?: string; owner?: true }[];
 }
 export interface Look {
@@ -70,8 +69,6 @@ export interface ListedShare {
   /** The Claude Code session it was shared from. */
   session: string;
   /** What waits on the person there, a visitor each, and who wrote, for the inbox. */
-  needs: Need[];
-  writers: string[];
 }
 
 export type SharePlugin = ReturnType<typeof sharePlugin>;
@@ -97,7 +94,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     look({ session, pid }: { session: string; pid: number | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(m.tagged && { text: m.body, ...(m.owner && { owner: true as const }) }) })) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...(s.audience && { audience: s.audience }), host: s.name, link: s.link, expiresAt: s.expiresAt, waiting: waitingMessages(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
@@ -129,8 +126,6 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
       shares(home).map((s: Share) => ({
         room: s.room, session: s.session, topic: s.topic, ...(s.audience && { audience: s.audience }), name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
         sessionOpen: sessionOpen(home, s.room),
-        needs: needsOf(s),
-        writers: writersOf(s),
       })),
     /** Closes one, as close_share does. Asks the relay; rejects when it can't be reached, and nothing changed then. */
     async closeShare(room: string): Promise<'closed' | 'gone' | 'unsupported'> {

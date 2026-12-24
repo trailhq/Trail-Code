@@ -13,7 +13,6 @@ import { savePage } from "../src/share/page.js";
 import { saveShare, shareOf, shares } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { endTurn, linkSession, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf } from "../src/share/turns.js";
-import { needsOf } from "../src/share/needs.js";
 import { queueReply, sendReplies, waitingMessages } from "../src/share/replies.js";
 import { CLOSED_LINE, linesDue, lineUnsent, timeLeft } from "../src/share/visitors.js";
 import { driveLine } from "../src/share/visitor-turn.js";
@@ -45,7 +44,7 @@ test("each message waits until the person's reply to it, first come first", asyn
   const q = says("which fix?");
   says("and the test?");
   says("me too", "Cy");
-  assert.deepEqual(needsOf(now()), [{ seq: 2, from: "Bea", text: "and the test?", at: T, more: 1 }, { seq: 3, from: "Cy", text: "me too", at: T }], "one a visitor, with the last they wrote");
+  assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [1, 2, 3]);
   assert.equal(queueReply(now(), q, "  The guard clause.  "), null);
   assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [2, 3], "on its way, it waits no more");
   assert.match(queueReply(now(), q, "again")!, /has a reply already/);

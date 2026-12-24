@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { isFor, isPlainName } from './names.js';
+import { isAside, isPlainName } from './names.js';
 import { relayConfig } from './relay.js';
 import type { Message, Room, Seat } from './room.js';
 import { decrypt, encrypt } from './seal.js';
@@ -244,6 +244,6 @@ export class ShareConnection {
       return null;
     }
     if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from) || !KINDS.includes(b.kind)) return null;
-    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isFor(seat.name, b.to, String(b.body ?? '')) && { tagged: true as const }), ...(frame.owner === true && { owner: true as const }) };
+    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isAside(seat.name, b.to, String(b.body ?? '')) && { aside: true as const }), ...(frame.owner === true && { owner: true as const }) };
   }
 }

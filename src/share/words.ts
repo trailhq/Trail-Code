@@ -35,7 +35,7 @@ export function sharedText({ snapshot, link, name, hours, who = {} }: { snapshot
     `The page shows ${said}${left.length ? `; left out: ${left.join(', ')}` : ''}. From here, what this session does goes to the page live, the artifacts it publishes included.`,
     published.length && `It also shows the artifacts this session published, as they were published, email addresses and paths in them included: ${published.join(', ')}.`,
     files.length && `It has steps on files from outside this repo (their names, not what they hold): ${files.join(', ')}. If that's more than the user meant, /trail:close-share takes it down.`,
-    `${whoOpens(who)} can read the page${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. A message they send from there runs nothing here: it waits for the user, who sees it in Claude Code and replies by saying so ("tell Bea …").`,
+    `${whoOpens(who)} can read the page${who.audience === 'private' || who.audience === 'team' ? '' : ' and can carry on from it in their own Claude Code, on their own account'}. A message they send from there runs nothing here: it shows in this chat, and the user replies by saying so ("tell Bea …").`,
     who.audience === 'private' && 'Trail tells nobody: the user sends them the link. The user can add or remove people while it is open, by saying so.',
     `It closes by itself in ${plural(hours, 'hour')}. Close it any time with /trail:close-share.`,
     'Give the user the link exactly as it is, in a code block: what follows # is what opens it.',

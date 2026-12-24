@@ -222,7 +222,7 @@ test("a session is shared, watched, written to, answered by its person, and clos
     assert.equal(c.plugin.reply({ session: "s1", room: message!.room, seq: q, text: "The guard clause." }), null);
     const answer = await until("the answer", () => bea.got.find((m) => m.kind === "answer"));
     assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "The guard clause.", "Anay"]);
-    assert.deepEqual([look().shares[0]!.waiting, c.plugin.listShares()[0]!.needs], [[], []]);
+    assert.deepEqual(look().shares[0]!.waiting, []);
 
     // The person's own turns are watched as they happen.
     c.add(c.says("user", "Run the tests."), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);

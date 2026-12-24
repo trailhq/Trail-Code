@@ -35,8 +35,8 @@ export interface Message {
   replyTo: number | null;
   /** Sent from the share's page. */
   web: boolean;
-  /** Meant for whoever shared the session: sent to them, or with their @name in it. */
-  tagged?: true;
+  /** Meant for others there, and not for whoever shared the session: neither sent to them nor with their @name in it. */
+  aside?: true;
   /** Written by whoever shared the session, but in a browser: the relay's word, never the message's own. It goes by the session's name. */
   owner?: true;
 }

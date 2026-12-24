@@ -16,7 +16,7 @@ export function visitorOf(text: unknown): string | null {
 
 import type { Audience } from './people'
 
-// `text`: what it says, when it is for the person who shared.
+// `text`: what it says, unless it is for someone else there.
 export type Waiting = { seq: number; from: string; text?: string; owner?: true }
 export type Turn = { from: string; rules: string }
 export type Look = {
@@ -142,7 +142,7 @@ export function toasts(now: Look, said: Set<string>): string[] {
     out.push(text)
   }
   for (const s of now.shares) {
-    for (const m of s.waiting) if (m.text === undefined) once(`wrote ${s.room} ${m.seq}`, `${m.from} wrote to your shared session "${s.topic}". It waits under Decisions: answer by telling Claude here.`)
+    for (const m of s.waiting) if (m.text === undefined) once(`wrote ${s.room} ${m.seq}`, `${m.from} wrote to someone else in your shared session "${s.topic}". Ask Claude here to show it.`)
   }
   for (const r of now.replaced) once(`replaced ${r.room}`, `This session replaced the one you shared ("${r.topic}"). Resume that one to answer its visitors, or close the share with /trail:close-share.`)
   // The engine gives each of these once.

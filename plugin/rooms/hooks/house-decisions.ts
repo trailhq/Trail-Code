@@ -104,7 +104,7 @@ export type Decision = {
   // ask, someone in a session you shared, a session of yours, an item of the feed's, a todo to review, or an
   // ask your Claude dealt with, to read.
   rank: number
-  lane: 'team' | 'share' | 'agent' | 'feed' | 'review' | 'handled'
+  lane: 'team' | 'agent' | 'feed' | 'review' | 'handled'
   // A teammate says it can't wait: before everything else.
   urgent?: boolean
   // The todo it belongs to, if the feed lists it or the item names one, and
@@ -117,7 +117,7 @@ export type Decision = {
 export type Shown = Omit<Decision, 'select'>
 // Where a decision came from, which the app draws as its icon: a chat or
 // mail outside, a todo, this coffeehouse, or a session of the person's.
-export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'share' | 'claude' | 'other'
+export type From = 'slack' | 'mail' | 'github' | 'todo' | 'coffeehouse' | 'claude' | 'other'
 // An item of the feed's, by where its source says it was asked, or else by
 // its link; one that is on a todo or from the list of them is a todo's.
 export function fromOf(f: FeedDecision, lists: ReadonlySet<string>): From {
@@ -462,29 +462,27 @@ export const itemKey = (i: Item) => `dc-ag-${keyOf(i.key).slice(0, 64)}`
 export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
 
-// One of your own sessions, or someone in a session you shared, waiting on
-// you (../../hooks/inbox.ts). It is answered in that session, and only there.
+// One of your own sessions waiting on you (../../hooks/inbox.ts). It is
+// answered in that session, and only there.
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
-  const s = i.share
-  const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
+  const who = i.here ? 'This chat' : 'Your Claude'
   const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
-  const asks = s || i.kind === undefined ? null : i.kind === 'asked' ? 'That session stopped on this question.' : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
+  const asks = i.kind === 'asked' ? 'That session stopped on this question.' : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   return {
     k,
     key,
-    mine: !s,
-    from: s ? 'share' : 'claude',
-    face: s ? { name: s.from, initials: initialsOf(s.from) } : null,
+    mine: true,
+    from: 'claude',
+    face: null,
     who,
     wait: waited(agoOfMs(now - i.at)),
     hot: false,
     minutes,
     title: i.ask,
     context: [
-      s ? s.says : null,
       i.detail ?? null,
       i.options?.length ? `Its choices: ${i.options.join(' · ')}` : null,
       i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null,
@@ -504,9 +502,9 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     ].filter((a): a is Action => a !== null),
     chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
     select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, 'dec-hide')),
-    sub: s ? `${s.from} · your shared session “${s.topic}”` : `${who} · ${i.where}`,
+    sub: `${who} · ${i.where}`,
     first: 'dec-hide',
-    lane: s ? 'share' : 'agent',
+    lane: 'agent',
     ...LOOSE,
   }
 }
@@ -776,7 +774,7 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
     const todos = x.todo?.todo ? dueOf(x.todo.todo.due, now)?.days : undefined
     const at = Math.min(soon(own) ? own! : Infinity, todos !== undefined && todos <= 0 ? todos : Infinity)
     days.set(x.key, at)
-    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' || x.lane === 'share' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
+    x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
     x.todoLine = todoLine(act, x, x.todo ? (count.get(x.todo.num) ?? 0) : 0, now, hidden)
     const todo = x.lane === 'team' && !x.todo ? asksOf(c).find(a => hiddenAsked(a) === x.key) : undefined
     if (todo) x.todoLine = { act: action('dec-todo', `Open it in Todos: ${x.title}`, 'In your todos', undefined, () => act.toTodo(askTodoKey(todo))), text: 'In your todos', tail: '' }
