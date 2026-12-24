@@ -236,7 +236,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   // Where the switcher moved this session (check-inbox focus): '' is back.
   const focuses: string[] = []
   let movedTo: string | null = null
-  trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting, opts.env, opts.id)
+  const inbox = trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting, opts.env, opts.id)
   on('process.run', (_, e) => {
     const own = trailOwn(e)
     if (own) return own
@@ -352,7 +352,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   const auto = [...opened]
   const timersAtStart = timers.length
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
+  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, inbox, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
 }
 
 const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text?: unknown }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? ''))
@@ -3899,6 +3899,43 @@ for (const surface of ['desktop', 'terminal'] as const)
       expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
       await ui.unmount()
     })
+
+// Its choices answer it: a press hands that session the choice's number, and
+// the row goes.
+const NOTE = { session: 'sess-7', kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', title: 'Release notes', options: ['Post it', 'Not now'] }
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a press on a choice answers another session’s question there, and the app opens that session (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [NOTE] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    await pressKeyed(ui, (await key('-q'))!)
+    const said = (await texts(ui)).join('\n')
+    expect(said).toContain('Post it')
+    // A terminal opens no other chat: it says which session it is.
+    expect([Boolean(await key('-chat')), said.includes('That session is “Release notes”, in ')]).toEqual(surface === 'desktop' ? [true, false] : [false, true])
+    await pressKeyed(ui, (await key('-o2'))!)
+    expect([inbox.get('sess-7.json').answer, inbox.get('sess-7.json').asked.length]).toEqual([{ id: 'a1', n: 1 }, 1])
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    expect([ran, toasts]).toEqual([[], ['Sent to that session: Not now']])
+    await ui.unmount()
+  })
+  test(`this chat’s own question says it is this chat’s, and is answered from its row (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined }] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    expect((await texts(ui)).join(' ')).toContain('This chat')
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-q'))!)
+    expect(await texts(ui)).toContain('This is from the chat beside the pane: Claude finished on this question.')
+    const box = (await ui.findAll({ type: 'Input' })).find(i => String(i.key).endsWith('-answer'))!
+    await ui.input({ key: String(box.key), text: 'yes, post it' })
+    expect(ran).toEqual(['yes, post it'])
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    await ui.unmount()
+  })
+}
 
 for (const [kind, says] of [['asked', false], ['question', true]] as const)
   test(`the line above the prompt ${says ? 'says' : 'doesn’t say'} another session waits when it ${says ? 'is stopped at a question' : 'finished on one'}`, async ($, on) => {

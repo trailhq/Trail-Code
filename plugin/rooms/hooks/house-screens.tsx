@@ -1661,7 +1661,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         // What waits on your answer.
         return decisionsScreen()
       case 'todos':
-        return graphic ? appTodos(el, kit, todosModel(c, act)) : terminalTodos(el, kit, can, todosModel(c, act))
+        return graphic ? appTodos(el, kit, can, todosModel(c, act)) : terminalTodos(el, kit, can, todosModel(c, act))
       case 'rules':
         return kit.rulesPage(rulesModel(c, act))
       case 'answered':

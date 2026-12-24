@@ -387,7 +387,7 @@ const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up'
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
-export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
+export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
   const ring = (key: string, state: GroupState, top = false) => (
@@ -401,6 +401,16 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
         <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
           <Text size="footnote" {...(main ? { weight: 'medium' as const } : {})}>{words}</Text>
+        </Box>
+      </Button>
+    </Box>
+  )
+  // A question's choices, each a press that answers it. A long one wraps.
+  const choice = (a: Action) => (
+    <Box key={`${a.id}-chip`} minWidth={0}>
+      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+        <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} backgroundColor={CHIP} hover={{ borderColor: 'text' }}>
+          <Text size="footnote" weight="medium" wrap="wrap">{a.name}</Text>
         </Box>
       </Button>
     </Box>
@@ -434,6 +444,10 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
       {s.agent ? <Box key={`${s.k}-on`} flexShrink={0} paddingLeft={1}>{s.agent.open ? press(s.agent.open.id, s.agent.open.label, s.agent.open.run, doing(s.k, s.agent)) : doing(s.k, s.agent)}</Box> : null}
     </Box>
   )
+  // The way to the session that asks: its chat, or where that can't be opened,
+  // which session it is.
+  const chatOf = (r: TodoRow) => (can.linksOpen ? (r.asking?.chat ?? null) : null)
+  const awayOf = (r: TodoRow) => (chatOf(r) ? null : (r.asking?.away ?? null))
   const opened = (r: TodoRow) => (
     <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
       {r.agents.flatMap((a, i) => {
@@ -449,6 +463,9 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
       })}
       {r.said ? <Text key={`${r.k}-said`} size="footnote" wrap="wrap">{r.said}</Text> : null}
       {takeView(`${r.k}-take`, r.take)}
+      {r.asking?.choices.length ? <Box key={`${r.k}-choices`} flexDirection="row" flexWrap="wrap" gap="sm" minWidth={0}>{r.asking.choices.map(choice)}</Box> : null}
+      {r.asking?.box && Input ? <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} /> : null}
+      {awayOf(r) ? <Text key={`${r.k}-away`} size="footnote" dimColor wrap="wrap">{awayOf(r)!.line}</Text> : null}
       {r.asks ? <Text key={`${r.k}-asks`} size="footnote" wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
       {r.asked ? <Text key={`${r.k}-asked`} size="footnote" dimColor wrap="wrap">{r.asked.line}</Text> : null}
       {!r.asks && !r.subs.length && (r.next || r.note) ? <Text key={`${r.k}-next`} size="footnote" dimColor wrap="wrap">{r.next ?? r.note}</Text> : null}
@@ -459,7 +476,7 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
         {r.addSub && !r.subBox ? <Box key={`${r.k}-more`} flexDirection="row">{quiet(r.addSub, `+ ${r.addSub.name}`)}</Box> : null}
       </Box>}
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
-        {r.acts.map(a => chip(a, a.name, a.id === r.main))}
+        {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
       </Box>
       {r.moves.length ? (
         <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
@@ -492,6 +509,7 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           </Box>
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
+          {r.asking ? <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.asking.from}</Text></Box> : null}
           {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
           {r.priority !== null ? <Box flexShrink={0}><Text size="footnote" dimColor>{`P${r.priority}`}</Text></Box> : null}
           {r.steps && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{`${r.steps.done}/${r.steps.total}`}</Text></Box> : null}

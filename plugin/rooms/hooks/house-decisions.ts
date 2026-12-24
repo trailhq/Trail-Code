@@ -44,9 +44,11 @@
 // your sessions' chats, a claude:// link only the desktop app opens; the
 // terminal says where that session is instead.
 
+import type { Asking } from './house-asked'
+import { askingOf, awayOf } from './house-asked'
 import { boardKey } from './house-board'
 import type { Item } from '../../hooks/asks'
-import { holdsUp, resumeCommand } from '../../hooks/asks'
+import { holdsUp } from '../../hooks/asks'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
 import { action, backAction, keyOf, mainActOf } from './house-model'
@@ -88,8 +90,10 @@ export type Decision = {
   // does; null where words can't go.
   own: { placeholder: string; send: (typed?: string) => void } | null
   goesTo: string | null
-  // What can't be done from here, said plainly (your sessions' waits).
+  // What can't be done from here, said plainly (your sessions' waits), and
+  // which session it is, said only where `chat` can't be opened.
   stub: string | null
+  where?: string
   links: Action[]
   // Open the chat of a session of yours: only where links to it open.
   chat: Action | null
@@ -460,6 +464,7 @@ const agoOfMs = (ms: number): string => {
 // The same thing asked again is a new row.
 export const itemKey = (i: Item) => `dc-ag-${keyOf(i.key).slice(0, 64)}`
 export const hiddenItem = (i: Item) => `ag|${i.key}|${i.at}`
+const BESIDE = 'This chat, beside the pane'
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
 
 // One of your own sessions stopped until you answer, or someone in a session
@@ -469,7 +474,8 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const key = hiddenItem(i)
   const s = i.share
   const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
-  const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
+  const away = awayOf(i, true)
+  const resume = i.chat ? null : away?.command
   const asks = s || i.kind === undefined || i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   return {
@@ -497,14 +503,15 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     options: [],
     own: null,
     goesTo: null,
-    stub: i.here ? 'Answer it in this chat, beside the pane.' : resume ? `That session is closed: ${i.folder}. The command takes you back to it.` : i.chat ? null : `Answer it in that session: ${i.folder ?? i.where}.`,
+    stub: i.here ? 'Answer it in this chat, beside the pane.' : i.chat ? null : away!.line,
+    ...(i.chat && away ? { where: `${away.line}${away.command ? ` ${away.command}` : ''}` } : {}),
     links: [
       resume ? action('dec-copy', 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
       action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
     ].filter((a): a is Action => a !== null),
     chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
     select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, 'dec-hide')),
-    sub: s ? `${s.from} · your shared session “${s.topic}”` : `${who} · ${i.where}`,
+    sub: s ? `${s.from} · your shared session “${s.topic}”` : i.here ? BESIDE : `${who} · ${i.where}`,
     first: 'dec-hide',
     lane: s ? 'share' : 'agent',
     ...LOOSE,
@@ -938,6 +945,8 @@ export type TodoRow = {
   // Opened: where its review stands, or why it hasn't started, and the review.
   said: string | null
   take: TakeLine[]
+  // A question a session ended on: its choices, and the way to that session.
+  asking?: Asking
 }
 export type SubRow = { k: string; title: string; done: boolean; toggle: Action; agent: AgentOn | null }
 // A session of the person's on a todo or a subtask: how it is doing, and the
@@ -1210,29 +1219,24 @@ function addedRow(c: Ctx, act: Actions, e: Errand, now: number): TodoRow {
   }
 }
 
-// A session of the person's that finished on a question. It opens back to that
-// session, which is where the question is answered.
+// A session of the person's that finished on a question: its choices answer it
+// from here, and it opens back to that session.
 function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
   const key = hiddenItem(i)
   const k = todoKey({ key })
   const open = c.d.todoOpen === key
   const who = i.here ? 'This chat' : 'Your Claude'
   const ago = agoOfMs(now - i.at)
-  const resume = !i.open && !i.chat && i.folder ? resumeCommand(i.folder, i.session) : null
-  const where = i.here ? 'Answer it in this chat, beside the pane.' : resume ? `That session is closed: ${i.folder}. The command takes you back to it.` : i.chat ? null : `Answer it in that session: ${i.folder ?? i.where}.`
-  const acts = [
-    i.chat && !i.here ? action(`${k}-work`, `Open the session that asked: ${i.ask}`, 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
-    resume ? action(`${k}-copy`, 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
-    action(`${k}-hide`, 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
-  ].filter((a): a is Action => a !== null)
-  const lines = [i.detail, i.options?.length ? `Its choices: ${i.options.join(' · ')}` : null, i.you ? `You last wrote there: “${i.you}”` : null, where].filter((x): x is string => Boolean(x))
+  const asking = askingOf(k, i, act)
+  const hide = action(`${k}-hide`, 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i))
+  const lines = [i.detail, i.options?.length && !asking.choices.length ? `Its choices: ${i.options.join(' · ')}` : null, i.you ? `You last wrote ${i.here ? 'here' : 'there'}: “${i.you}”` : null].filter((x): x is string => Boolean(x))
   return {
     k,
     key,
     num: null,
     title: i.ask,
     next: null,
-    sub: `${who} · ${i.where}`,
+    sub: i.here ? BESIDE : `${who} · ${i.where}`,
     state: 'follow',
     steps: null,
     priority: null,
@@ -1250,10 +1254,11 @@ function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
     asks: null,
     addSub: null,
     subBox: null,
-    main: acts[0]!.id,
-    said: open ? `${who} finished on this question, in ${i.where}.` : null,
+    main: '',
+    said: open ? (i.here ? 'This is from the chat beside the pane: Claude finished on this question.' : `Your Claude finished on this question, in ${i.where}.`) : null,
     take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
-    acts,
+    asking,
+    acts: [hide],
     asked: null,
     moves: [],
   }

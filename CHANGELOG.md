@@ -31,6 +31,12 @@
   or gives you the command that resumes one you closed. Decisions, and the
   line above the prompt that says another session waits, keep to what is
   stopped until you answer: a permission, a question with choices, a plan.
+- **A question in Follow up is answered from its row.** Each of its choices is
+  a button. A press sends that choice as your answer, in this chat or in the
+  other session it came from, and the row goes. A question with no choices has
+  a box to answer it, when it is from this chat. The row says when it is from
+  the chat beside the pane. For another session it has Open the session in the
+  desktop app, and in a terminal it says which session and folder that is.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

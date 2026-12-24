@@ -13,7 +13,7 @@
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
-import { dismiss, lookAgain, waiting } from '../../hooks/inbox'
+import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -1719,6 +1719,23 @@ async function decHide($: EngineInterface, i: Item): Promise<void> {
   void focusFirst($, near)
 }
 
+// An answer to a question one of the person's sessions ended on. In this chat
+// it is said here. Another session is handed the choice's number alone, and
+// says the choice itself (../../hooks/inbox.ts).
+async function answerAsk($: EngineInterface, i: Item, answer: number | string): Promise<void> {
+  if (!i.dismiss) return
+  const { id } = i.dismiss
+  const said = i.here ? saysHere(id, answer) : null
+  if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
+  else {
+    const sent = !i.here && typeof answer === 'number' && (await answerThere($, i.dismiss, answer).catch(() => false))
+    $.ui.toast(sent ? `Sent to that session: ${i.options?.[answer]}` : 'That session isn’t waiting on this any more.', { timeoutMs: 4000 })
+    if (!sent) void lookAgain($)
+  }
+  await update($, todoOpen, o => (o === hiddenItem(i) ? null : o))
+  void focusFirst($, ['tab-todos'])
+}
+
 async function copyCommand($: EngineInterface, text: string, surface: RenderSurface): Promise<void> {
   const got = await $.ui.copy({ text, surface }).catch(() => null)
   $.ui.toast(got?.isCopied ? 'Copied. Paste it in a terminal.' : text, { timeoutMs: got?.isCopied ? 4000 : 20_000 })
@@ -3084,6 +3101,7 @@ export const houseHooks: Hooks = on => {
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
         decHide: i => void decHide($, i),
+        answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, what, last) => void feedHide($, key, what, last),
         toTodo: key => void toTodo($, key),

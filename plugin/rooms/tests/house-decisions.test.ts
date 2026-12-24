@@ -1111,6 +1111,15 @@ test('someone in a session you shared stands with teammates, and a closed sessio
   expect(did.at(-1)).toEqual(['decHide', closed])
 })
 
+test('a permission, a plan and a question of Claude Code’s own have no choice to press, and say which session to answer them in', () => {
+  const { act } = recorder()
+  for (const kind of ['permission', 'question', 'plan'] as const) {
+    const i = { ...SESSION_9, key: `s-${kind}`, kind, ask: `A ${kind}`, options: ['Yes', 'No'], blocked: true, open: true, chat: 'local_9', folder: '~/code/web', title: 'Site copy' }
+    const x = decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [i], decFocus: hiddenItem(i) })), act).focused!
+    expect([x.options, x.chat!.name, x.stub, x.where]).toEqual([[], 'Open the session', null, 'Answer it in that session: “Site copy”, in ~/code/web.'])
+  }
+})
+
 test('a session that finished on a question is a todo to follow up, first in the list, and never a decision', () => {
   const { act } = recorder()
   const kinds = (['permission', 'question', 'plan'] as const).map(kind => ({ ...SESSION_9, key: `s-${kind}`, session: `s-${kind}`, kind, ask: `A ${kind}`, blocked: true, open: true }))
@@ -1131,20 +1140,35 @@ test('a follow-up needs no list set up, and Decisions says where it went', () =>
   expect(decisionsModel(at([]), recorder().act).empty?.line).toContain('Your agents are all working')
 })
 
-test('a follow-up opens back to its session, or gives the command to one that is closed, and can be hidden', () => {
+test('a follow-up has its choices to press while its session runs, the way back to that session, and Hide', () => {
   const { did, act } = recorder()
   const row = (item: NonNullable<HouseData['items']>[number], over: Partial<HouseData> = {}) => todosModel(contextOf(data(QUIET, { items: [item], todoOpen: hiddenItem(item), ...over })), act).groups[0]?.rows[0]
   const press = (item: NonNullable<HouseData['items']>[number], name: string) => (row(item)!.acts.find(a => a.name === name)!.run(), did.at(-1))
   const closed = row(FOLLOW)!
-  expect(closed.acts.map(a => a.name)).toEqual(['Copy the command', 'Hide'])
-  expect(closed.take.map(l => l.text)).toEqual(['Both are written.', 'Its choices: Short · Long', 'You last wrote there: “draft the copy”', 'That session is closed: ~/code/web. The command takes you back to it.'])
-  expect(press(FOLLOW, 'Copy the command')).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
+  expect(closed.take.map(l => l.text)).toEqual(['Both are written.', 'Its choices: Short · Long', 'You last wrote there: “draft the copy”'])
+  expect([closed.asking!.choices, closed.asking!.chat, closed.asking!.away!.line]).toEqual([[], null, 'That session is closed: ~/code/web. The command takes you back to it.'])
+  closed.asking!.away!.act!.run()
+  expect(did.at(-1)).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
   expect(press(FOLLOW, 'Hide')).toEqual(['decHide', FOLLOW])
-  const inApp = { ...FOLLOW, chat: 'local_9', open: true }
-  expect(row(inApp)!.acts.map(a => a.name)).toEqual(['Open the session', 'Hide'])
-  expect(press(inApp, 'Open the session')).toEqual(['openChat', 'local_9'])
-  const here = row({ ...inApp, here: true })!
-  expect([here.acts.map(a => a.name), here.take.at(-1)!.text]).toEqual([['Hide'], 'Answer it in this chat, beside the pane.'])
+  const other = { ...FOLLOW, chat: 'local_9', open: true, title: 'Site copy' }
+  const theirs = row(other)!
+  expect(theirs.take.map(l => l.text)).toEqual(['Both are written.', 'You last wrote there: “draft the copy”'])
+  expect(theirs.asking!.choices.map(a => a.name)).toEqual(['Short', 'Long'])
+  theirs.asking!.choices[1]!.run()
+  expect(did.at(-1)).toEqual(['answerAsk', other, 1])
+  theirs.asking!.chat!.run()
+  expect(did.at(-1)).toEqual(['openChat', 'local_9'])
+  expect([theirs.asking!.from, theirs.asking!.away]).toEqual(['web', { line: 'That session is “Site copy”, in ~/code/web.', act: null }])
+  // Asked before its session was closed and resumed, or with no choices: it is answered there.
+  for (const bare of [{ ...other, before: true }, { ...other, options: undefined }]) expect([row(bare)!.asking!.choices, row(bare)!.asking!.away!.line]).toEqual([[], 'Answer it in that session: “Site copy”, in ~/code/web.'])
+  // This chat's own says so, and is answered here: with a choice, or in a box where it has none.
+  const mine = { ...other, here: true }
+  const here = row(mine)!
+  expect([here.sub, here.said, here.asking!.from]).toEqual(['This chat, beside the pane', 'This is from the chat beside the pane: Claude finished on this question.', 'This chat'])
+  expect([here.asking!.choices.map(a => a.name), here.asking!.box, here.asking!.chat, here.asking!.away]).toEqual([['Short', 'Long'], null, null, null])
+  const free = { ...mine, options: undefined }
+  row(free)!.asking!.box!.submit('the short one')
+  expect(did.at(-1)).toEqual(['answerAsk', free, 'the short one'])
   // It is no todo of a list: nothing on it to move, tick off or mark done.
   expect([closed.moves, closed.subs, closed.addSub]).toEqual([[], [], null])
   expect(row(FOLLOW, { decHidden: [hiddenItem(FOLLOW)] })).toBe(undefined)

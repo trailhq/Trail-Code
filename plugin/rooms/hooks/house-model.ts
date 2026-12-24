@@ -172,6 +172,9 @@ export type Actions = {
   decUndo: () => void
   // Hide what one of your own sessions waits on, until it asks again.
   decHide: (i: Item) => void
+  // Answer a question one of your own sessions ended on: with one of its
+  // choices, by its number, or with your own words, in this chat alone.
+  answerAsk: (i: Item, answer: number | string) => void
   // A command to paste in a terminal, copied.
   copyCommand: (text: string) => void
   // Done on a feed's decision, or Hide on its todo (server/src/feed.mjs):
