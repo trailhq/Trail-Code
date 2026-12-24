@@ -27,7 +27,7 @@ const count = (home: string, room: string, now: number): void => updateShare(hom
 
 /** How long after each try a question still open gets another turn: one can fail, or be stopped. After the last it is the person's. */
 const AGAIN_MS = [MIN_MS, 10 * MIN_MS];
-/** Since when a message is the person's, as no turn will answer it: one for someone else there, one left to them (stream.ts `answerTalk`), or tried as often as one is. Null while a turn may. */
+/** Since when a message is the person's, as no turn will answer it: one for someone else there, one left to them (`giveBack`, and stream.ts `answerTalk`), or tried as often as one is. Null while a turn may. */
 const leftSince = (share: Share, m: Message): number | null => {
   if (m.aside) return m.heard ?? m.ts;
   const tried = openRoom(share.folder).claimOf(m.seq);
@@ -91,14 +91,19 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   return { seq: m.seq, from: m.from, prompt };
 }
 
-/** The turn couldn't be started: the message waits for another. */
-export function giveBack(home: string, session: string, room: string, seq: number): void {
+/** How often Claude Code may refuse to start a message's turn before it is the person's. */
+const REFUSALS = 3;
+
+/** The turn wasn't started: the message waits for another, unless Claude Code keeps refusing (`refused`). */
+export function giveBack(home: string, session: string, room: string, seq: number, refused = false, now = Date.now()): void {
   const share = shareOf(home, room);
   if (!share) return;
   forgetTurn(home, session, room, seq);
   const at = openRoom(share.folder).claimOf(seq)?.at;
   updateShare(home, room, (s) => ({ ...s, answered: (s.answered ?? []).filter((t, i, all) => t !== at || all.indexOf(t) !== i) }));
-  openRoom(share.folder).release(seq);
+  const store = openRoom(share.folder);
+  store.release(seq, refused);
+  if ((store.claimOf(seq)?.refused ?? 0) >= REFUSALS) store.leave(seq, now);
 }
 
 // ---- What visitors are told by itself ----

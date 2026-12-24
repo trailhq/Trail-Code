@@ -65,6 +65,8 @@ const isReply = (m: Pick<Message, 'id'>): boolean => m.id.startsWith('reply-');
 interface Claim {
   n: number;
   at: number;
+  /** How many of those turns Claude Code wouldn't start. */
+  refused?: number;
   /** Since when it is the person's, whatever else it had. */
   left?: number;
 }
@@ -157,12 +159,19 @@ export function openRoom(folder: string) {
       change((s) => {
         const was = s.claims[seq];
         if (was && was.at !== 0) return false;
-        s.claims[seq] = { n: (was?.n ?? 0) + 1, at: now };
+        s.claims[seq] = { ...was, n: (was?.n ?? 0) + 1, at: now };
         return true;
       }),
     claimOf: (seq: number): Claim | null => state().claims[seq] ?? null,
     /** Gives it back, for another turn. How many it had is kept. */
-    release: (seq: number): boolean => change((s) => Boolean(s.claims[seq]) && ((s.claims[seq]!.at = 0), true)),
+    release: (seq: number, refused = false): boolean =>
+      change((s) => {
+        const was = s.claims[seq];
+        if (!was) return false;
+        was.at = 0;
+        if (refused) was.refused = (was.refused ?? 0) + 1;
+        return true;
+      }),
     /** Leaves it to the person: it gets no other turn. */
     leave: (seq: number, now = Date.now()): boolean => change((s) => Boolean(s.claims[seq]) && !s.claims[seq]!.left && ((s.claims[seq]!.left = now), true)),
 

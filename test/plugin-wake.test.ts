@@ -78,6 +78,27 @@ test("a turn Claude Code won't start gives the message back, and says so", async
   assert.equal(cc.submitted.length, 1);
 });
 
+test("when Claude Code keeps refusing to start its turn, a message is tried three times, then shows in the chat", async () => {
+  const { cc, share } = await shared();
+  share.says("which fix?");
+  // The person beginning to type as it is taken is no refusal, however often.
+  cc.onScript = (call) => void (call === "claimNext" && (cc.box = "wait"));
+  for (let i = 0; i < 5; i++) (cc.box = ""), await cc.tick();
+  cc.onScript = () => {};
+  cc.box = "";
+  assert.deepEqual([cc.toasts, cc.logs], [[], []]);
+  cc.drop = "busy";
+  for (let i = 0; i < 10; i++) await cc.tick();
+  assert.equal(cc.toasts.length, 3);
+  assert.equal(cc.logs.filter((r) => r === "│ which fix?").length, 1);
+  cc.drop = null;
+  await cc.tick();
+  assert.deepEqual(cc.submitted, [], "it is the person's to answer now");
+  share.says("and mine?", "Cy");
+  await cc.tick();
+  assert.match(cc.submitted[0]!, /^Cy: and mine\?/, "the next one gets its turn");
+});
+
 test("a session another program runs gets no turn; one in the desktop app does", async () => {
   for (const [surfaces, turns] of [[[], 0], [["desktop"], 1]] as const) {
     const { cc, share } = await shared({ interactive: false, surfaces: [...surfaces] });

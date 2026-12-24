@@ -116,7 +116,7 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
     /** Takes the next message for a turn of this session, whose prompt it is. Null when there is none, or another process took it. */
     claimNext: ({ session, room }: { session: string; room: string }): Claimed | null => claimNext(home, session, room),
     /** That turn couldn't be started. */
-    giveBack: ({ session, room, seq }: { session: string; room: string; seq: number }): void => giveBack(home, session, room, seq),
+    giveBack: ({ session, room, seq, refused }: { session: string; room: string; seq: number; refused?: boolean }): void => giveBack(home, session, room, seq, refused === true),
 
     /**
      * What visitors wrote to this session's shares that has no reply yet. Of

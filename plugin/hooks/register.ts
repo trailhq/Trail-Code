@@ -459,14 +459,14 @@ async function wake($: EngineInterface, id: string, room: string): Promise<void>
   if (!idle() || !(await boxEmpty($))) return
   const claimed = await engine<{ seq: number; prompt: string } | null>($, 'claimNext', [{ session: id, room }])
   if (!claimed) return
-  const back = () => engine($, 'giveBack', [{ session: id, room, seq: claimed.seq }]).catch(() => undefined)
+  const back = (refused = false) => engine($, 'giveBack', [{ session: id, room, seq: claimed.seq, refused }]).catch(() => undefined)
   // The person may have begun to type, or sent something, meanwhile.
   if (!idle() || !(await boxEmpty($)) || (await session($)) !== id) return void (await back())
   s.pendingAt = Date.now()
   const sent = await $.prompt.submit({ text: claimed.prompt }).catch(err => ({ drop: String(err) }))
   if (sent.drop === undefined) return
   s.pendingAt = 0
-  await back()
+  await back(true)
   $.ui.toast(`Trail couldn't start a turn for your shared session: ${sent.drop}`, { timeoutMs: 8_000 })
 }
 
