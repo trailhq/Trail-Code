@@ -1220,7 +1220,10 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const feed = d.view.feed
   const hidden = new Set(d.decHidden ?? [])
   const errands = liveErrands(c, now)
-  const list = todosOf(c, now, true).filter(t => !hidden.has(hiddenTodo(t)))
+  // The list Trail keeps is read nowhere else: one hidden from it is lost, so
+  // it has Delete and Mark done, and no Hide.
+  const kept = (t: FeedTodo) => Boolean(sourceOf(feed ?? null, t)?.own)
+  const list = todosOf(c, now, true).filter(t => kept(t) || !hidden.has(hiddenTodo(t)))
   const added = errands.filter(e => e.kind === 'add' && !e.dropped && !(feed?.todos ?? []).some(t => same(t.title, e.title) || (e.num !== undefined && t.num === e.num && sourceOf(feed ?? null, t) === sourceOf(feed ?? null, e)))).map(e => addedRow(c, act, e, now))
   // Whoever else is on it: never the person, however the list writes them.
   const othersOf = (t: FeedTodo) => (t.mine && (t.owners ?? []).length < 2 ? [] : (t.owners ?? []).filter(o => o && o.toLowerCase() !== c.me?.toLowerCase()))
@@ -1252,9 +1255,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       if (did) act.readHandled(handledKey(did), did)
       act.saveTodo({ kind: 'done', title: t.title, key: t.key, text: `Mark my todo${t.num ? ` #${t.num}` : ''} “${t.title}” done in ${listOf(c, t.source, t.link)}` })
     }))
-    // The person's own can go for good; anyone's can be hidden here only.
+    // The person's own can go for good; one on a list kept elsewhere can be hidden here only.
     if (t.mine) acts.push(action(`${k}-delete`, `Delete “${t.title}”`, 'Delete', undefined, () => act.saveTodo({ kind: 'delete', title: t.title, key: t.key, text: `Delete ${nameOf(t)} from ${listOf(c, t.source, t.link)}, for good` })))
-    acts.push(action(`${k}-hide`, `Hide “${t.title}” here`, 'Hide', undefined, () => act.feedHide(t.key, 'todo')))
+    if (!kept(t)) acts.push(action(`${k}-hide`, `Hide “${t.title}” here`, 'Hide', undefined, () => act.feedHide(t.key, 'todo')))
     // Its name to the agent that saves a change to it.
     const it = nameOf(t)
     const at = listOf(c, t.source, t.link)
