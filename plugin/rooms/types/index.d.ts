@@ -137,13 +137,17 @@ export type SessionQuestion = { chat: string; ask?: string; about?: string; woke
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
 export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string }
+// One of the person's marked done, and when. The rest is for its row once it
+// is put back.
+export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }
 export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
 // `own`: the list Trail itself keeps on this computer (own-todos.mjs), which
 // the pane writes to at once. `problem`: what went wrong with its file.
 export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; looking?: string; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
-export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[] }
+// `done`: the last todos marked done, the newest first.
+export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[]; done?: FeedDone[] }
 // What answers for the person here, for the room pane's Rules: the people
 // always allowed who count here (with the login the relay vouched for, and
 // whether tools may run for them), the teammates who could be named, and
@@ -545,7 +549,7 @@ declare module 'claude-code' {
       houseDecFocus: string | null
       houseDecHidden: string[]
       // Changes to the person's list made here, until the feed shows them.
-      houseErrands: { kind: 'add' | 'done' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string; num?: string; quiet?: true; held?: true; at: number; batch?: string; sentAt?: number; agentId?: string; saved?: boolean; savedAt?: number; failed?: string; dropped?: true; addedAt?: number }[]
+      houseErrands: { kind: 'add' | 'done' | 'undone' | 'moved' | 'status' | 'sub-add' | 'sub-done' | 'sub-undone' | 'delete'; title: string; text: string; key?: string; sub?: string; n?: number; to?: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; chat?: string; num?: string; quiet?: true; held?: true; at: number; batch?: string; sentAt?: number; agentId?: string; saved?: boolean; savedAt?: number; failed?: string; dropped?: true; addedAt?: number }[]
       // This session's own task list, and the steps of it that it put on its todo.
       houseTodoPlan: { steps: { title: string; status: 'pending' | 'in_progress' | 'completed'; todo?: true | 'dropped' }[]; put: string[] }
       // What is open in an opened todo: `move|` or `sub|` and its key.

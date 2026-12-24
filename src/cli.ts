@@ -25,8 +25,9 @@ import { runHostsInit } from "./hosts/init.js";
 import { codexStatusLines, codexTrustLine } from "./hosts/codex-trust.js";
 import { hostIds } from "./hosts/registry.js";
 import { agentList, autoSelection, autoSummary } from "./hosts/auto.js";
+import { claudeFound, othersLine, withoutAsking } from "./init/no-questions.js";
 import { checkoutRoot, ensureRepoHome, keepsNotes, noteCount, rememberRepo, repoName, repoPlace, shownPath } from "./notes/home.js";
-import { asksForTrail, brand, cmd, commandOnPath, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
+import { asksForTrail, brand, cmd, commandOnPath, graftNotice, inBrand, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
 import { branchDiff } from "./cloud/diff.js";
 import { openBrowser } from "./util/browser.js";
 import { committedAtBase, learningsAtBase, teammateEdits, withBaseLearnings } from "./check/learning-edits.js";
@@ -123,6 +124,7 @@ import {
   langsValue,
   offReason,
   maybeFlushInBackground,
+  NOTICE,
   patchState,
   runFlush,
   track,
@@ -328,6 +330,9 @@ const VISITOR_MAY = new Set([
   "_update-check", "_telemetry-flush", "_trail-branches", "_trail-sync",
 ]);
 
+/** This run said what usage stats Trail collects and how to turn them off. */
+let usageStatsSaid = false;
+
 /**
  * Every other command: top up the cached registry answer in the background and,
  * if a newer graft is out, say so once on stderr. This is what makes the CLI the
@@ -355,6 +360,7 @@ program.hook("preAction", (_parent, action) => {
   // fork, in CI, under DO_NOT_TRACK, or after `graft telemetry disable`.
   const notice = firstRunNotice();
   if (notice) console.error(notice);
+  usageStatsSaid = notice !== null;
   trackFirstRunIfNew();
   maybeFlushInBackground();
 });
@@ -1329,7 +1335,7 @@ grouped(program.command("init"), GROUP.setup)
   .option("--dry-run", "print every file init would touch, then exit without writing")
   .option("--just-me", "trail just for you here: git sees none of it, your learnings stay in ~/.trail, and nothing asks you to commit or share")
   .option("--team", "share trail with your team here: you commit .trail/ and .claude/settings.json once, and teammates' Claude reads your learnings")
-  .option("-y, --yes", "skip the picker and wire every detected agent (the pre-0.8 default)")
+  .option("-y, --yes", "ask nothing and wire every detected agent, not only Claude Code (the pre-0.8 default)")
   .option("--no-global", "skip writes and removals outside this repo")
   .option("--verbose", "print every file written, the graph build's own output and the closing banner")
   .option(
@@ -1699,9 +1705,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     }
 
     // Which agents to wire, decided before anything is written. Explicit flags
-    // win; otherwise prompt on a TTY, and on a pipe write nothing rather than
-    // guessing (pre-0.8 this silently wired every agent the machine had ever
-    // installed — see --yes to get that back).
+    // win. On a TTY it's Claude Code where that is found, and a question where
+    // it isn't; on a pipe write nothing rather than guessing (pre-0.8 this
+    // silently wired every agent the machine had ever installed — see --yes to
+    // get that back).
     const home = homedir();
     const plan = planInit(repo, { home, mcp: opts.mcp, hooks: opts.hooks, global: opts.global });
     if (opts.dryRun && opts.global !== false) plan.find((p) => p.id === "claude")?.writes.push(...pluginTargets());
@@ -1710,7 +1717,12 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
 
     // auto: the main agents' repo files plus the laptop's; out-of-repo writes only for `laptop`, the agents installed here and the caller.
     const autoSel = auto ? autoSelection({ home, repo }) : null;
-    const laptop = autoSel?.laptop;
+    let laptop = autoSel?.laptop;
+    // Claude Code is here and no flag says otherwise: nothing to pick (init/no-questions.ts).
+    const unasked =
+      !autoSel && !explicit && !opts.allAgents && !noAgents && !opts.yes && (opts.dryRun || (process.stdin.isTTY && process.stderr.isTTY)) && claudeFound(home)
+        ? withoutAsking(repo)
+        : null;
     let ids: string[];
     // The consent answer from the picker. Undefined everywhere else — a scripted
     // or flag-driven init never asked, so it must not silently answer.
@@ -1719,7 +1731,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     else if (explicit) ids = explicit;
     else if (opts.allAgents) ids = plan.map((p) => p.id);
     else if (noAgents) ids = ["claude"];
-    else if (opts.yes || opts.dryRun) ids = detectedIds;
+    else if (unasked) {
+      ids = unasked.ids;
+      laptop = unasked.laptop;
+    } else if (opts.yes || opts.dryRun) ids = detectedIds;
     else if (process.stdin.isTTY && process.stderr.isTTY) {
       // Only offer the row when telemetry could actually run. `disabled` still
       // counts: someone who turned it off should be able to turn it back on here.
@@ -1759,6 +1774,8 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       if (autoSel)
         console.error(`· --agents auto: repo files for Claude Code, Cursor, Codex and OpenCode; laptop settings for ${autoSel.agents.length ? agentList(autoSel.agents) : "none (no agent found here)"}\n`);
       console.error(formatPlan(laptopOnly(plan, laptop), ids, repo, home));
+      const others = unasked && othersLine(repo, ids, home);
+      if (others) console.error(others);
       for (const child of children)
         console.error(`\n· ${child}/ (workspace child)\n` + formatPlan(laptopOnly(planInit(join(repo, child), { home, mcp: opts.mcp, hooks: opts.hooks, global: opts.global }), laptop), ids, join(repo, child), home));
       return null;
@@ -1767,6 +1784,9 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       console.error("· no agents selected, nothing written");
       return null;
     }
+    // The picker says this in its last row. With no picker, it's said here,
+    // before this run sends anything.
+    if (unasked && !usageStatsSaid && offReason() === null) console.error(inBrand(NOTICE));
 
     // Who trail is for here (notes/just-me.ts), settled before anything is written. Asked on a terminal, in a repo
     // whose team hasn't committed `.trail/`; a repo already on trail just for this person stays so until --team.
@@ -1910,7 +1930,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     const reports: WireReport[] = [];
     for (const target of targets) {
       if (verbose && target !== repo) console.error(`\n· ${relative(repo, target)}/`);
-      reports.push(wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude, quiet: !verbose, laptop }));
+      reports.push(wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude, quiet: !verbose, laptop, keep: unasked !== null }));
     }
     // The agents now working on this laptop, for Trail's page, as soon as they are.
     if (pair && autoSel) pair.findings({ agents: autoSel.agents });
@@ -1970,7 +1990,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       for (const id of removed) console.error(`- removed ${id} (agent not selected)`);
       for (const w of reports.flatMap((r) => r.warnings)) console.error(w);
       const writesFor = (id: string) =>
-        (plan.find((p) => p.id === id)?.writes ?? []).filter((w) => opts.global !== false || w.scope !== "global");
+        (laptopOnly(plan, laptop).find((p) => p.id === id)?.writes ?? []).filter((w) => opts.global !== false || w.scope !== "global");
       if (graphLine) console.error(graphLine);
       if (autoSel) console.error(`✓ ${autoSummary(autoSel.agents)}`);
       else {
@@ -1981,6 +2001,8 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
         }
       }
     }
+    const others = unasked && othersLine(repo, ids, home);
+    if (others) console.error(others);
 
     // Trail's plugin for Claude Code, in every project: the pane, the rooms and session sharing.
     const plugin = opts.global !== false && (laptop ?? ids).includes("claude") ? addPlugin() : { on: false, lines: [] };
@@ -2310,6 +2332,8 @@ function wireTarget(
     quiet?: boolean;
     /** When given, only these hosts write outside the repo (`--agents auto`). */
     laptop?: string[];
+    /** Take nothing out: the person wasn't asked which agents they want. */
+    keep?: boolean;
   },
 ): WireReport {
     const { home, cliPath, plan, wantClaude } = ctx;
@@ -2329,9 +2353,9 @@ function wireTarget(
     // `reconcileWiring` then keeps them *up to date*, which is worse than stale.
     // Retract every host NOT being written now; `exclude` spares the ones about to
     // be rewritten, and the graph cache is kept (init is one step from using it).
-    const retracted = changed(
-      runRetract(repo, { home, apply: true, global: opts.global, cache: false, exclude: ids }),
-    ).filter((r) => r.action !== "skipped-unparseable");
+    const retracted = ctx.keep
+      ? []
+      : changed(runRetract(repo, { home, apply: true, global: opts.global, cache: false, exclude: ids })).filter((r) => r.action !== "skipped-unparseable");
     for (const r of retracted) say(`- removed ${r.path} (${r.what}): agent not selected`);
     report.retracted = [...new Set(retracted.map((r) => r.hostId))];
 
@@ -2395,7 +2419,7 @@ function wireTarget(
     // them on a mismatch, so an `npm i -g` upgrade reaches the hooks/skill/rules
     // too — not just the binary. The flags ride along so a refresh replays the
     // user's choices (notably --no-global) instead of overriding them.
-    writeStamp(repo, currentVersion, ids, {
+    writeStamp(repo, currentVersion, ctx.keep ? [...new Set([...ids, ...(readStamp(repo)?.hosts ?? [])])] : ids, {
       global: opts.global !== false,
       mcp: opts.mcp !== false,
       hooks: opts.hooks !== false,

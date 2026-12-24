@@ -233,10 +233,12 @@ variables, API keys, model names, hostnames, usernames, or email addresses.
 Any one of these fully disables telemetry (the first three cover the counts a
 room's server keeps, too):
 
-1. **Uncheck "anonymous usage stats" in the `trail init` picker.** Takes effect
-   immediately and is remembered for this machine.
-2. **`trail telemetry disable`** at any time. `trail telemetry status` shows the
-   current state, and `trail telemetry enable` turns it back on.
+1. **`trail telemetry disable`** at any time. `trail init` says so each time it
+   runs. `trail telemetry status` shows the current state, and `trail telemetry
+   enable` turns it back on.
+2. **Uncheck "anonymous usage stats" in `trail init`'s list of agents**, which it
+   shows where Claude Code isn't found. Takes effect immediately and is
+   remembered for this machine.
 3. **Set [`DO_NOT_TRACK`](https://web.archive.org/web/20251005054121/https://consoledonottrack.com/)** to any value other
    than `0`. Respected unconditionally: it outranks Trail-code's own setting.
 4. **Run in CI.** `CI`, `GITHUB_ACTIONS`, `GITLAB_CI` and friends switch it off

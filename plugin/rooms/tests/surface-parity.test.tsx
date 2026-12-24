@@ -132,6 +132,9 @@ const MANY = {
   __kept: { houseAllTabs: undefined },
 } as unknown as Status
 const AS_IT_OPENS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: undefined } } as unknown as Status
+const DONE = { ...AS_IT_OPENS, feed: { ...FEED, done: [{ key: 'board:58', source: 'Todo board', num: '58', title: 'Draft the post', at: 1 }] } } as unknown as Status
+// Two sessions that ended on a question: one of the others, and this chat.
+const ENDED = { ...AS_IT_OPENS, agentsWaiting: ['sess-7', 's1'].map(session => ({ session, kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', options: ['Post it', 'Not now'] })) } as unknown as Status
 // The same asks, by name: in Todos as well as Decisions.
 const ASKS = { ...AS_IT_OPENS, moves: { ...MOVES, yours: MOVES.yours.slice(0, 2).map((x, i) => ({ ...x, ask: true, askedAt: 1, ...(i ? { looksDone: 9 } : { urgent: true }) })) } } as unknown as Status
 const SUBTASKS = { ...AS_IT_OPENS, sessionQuestions: [{ chat: 'local_t', ask: 'Which plan first?', about: 'Two plans are written.', at: 1, ago: '2h' }], feed: { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, subtasks: [{ title: 'Write it', done: true }, { title: 'Ship it', done: false, session: 'local_s' }], sessions: [{ id: 'local_t', title: 'Plan it' }] } : t)) } } as unknown as Status
@@ -211,7 +214,8 @@ async function house($: Kit[0], on: Kit[1], surface: Surface, status: Status, co
   return (await $.ui.mount({ ...PANE, props: { ...PANE.props, ...props }, requestId, surface } as never)) as unknown as Mounted
 }
 
-const actionId = (key: unknown) => String(key).replace(/~\d+$/, '')
+// A question a session ended on is keyed by when it was asked, too.
+const actionId = (key: unknown) => String(key).replace(/~\d+$/, '').replace(/^(td-ag_.+)_\d{13}-/, '$1-')
 async function actionsOn(ui: Mounted): Promise<string[]> {
   const buttons = (await ui.findAll({ type: 'Button' })).map(b => actionId(b.key))
   const inputs = (await ui.findAll({ type: 'Input' })).map(b => `input:${actionId(b.key)}`)
@@ -303,6 +307,9 @@ const PANES: Pane[] = [
       { screen: 'todos, moving one', status: AS_IT_OPENS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-move'] },
       { screen: 'todos, adding a subtask', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-sub'] },
       { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q'] },
+      { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-todos', 'td-ag_sess-7-a1-q'] },
+      { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-todos', 'td-ag_s1-a1-q'] },
+      { screen: 'todos, what is done', status: DONE, path: ['tab-todos', 'todos-done'] },
       { screen: 'settings, as it opens', status: AS_IT_OPENS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
     ],
   },

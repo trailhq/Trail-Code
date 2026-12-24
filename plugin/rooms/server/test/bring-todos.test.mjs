@@ -64,6 +64,18 @@ test("a second run adds nothing, whatever was done, moved or renamed since", asy
   assert.equal(fs.readFileSync(file(home), "utf8"), before);
 });
 
+test("one that is done is skipped, and put back it still has its place and its link", async (t) => {
+  const home = tmp();
+  const s = await session(t, home);
+  await s.call("add_todos", { todos: [LAUNCH] });
+  changeOwnTodos(home, { op: "update", num: 1, version: 1, data: { done: true, status: "done", doneAt: "2026-12-24T10:00:00.000Z" } });
+  const has = (x) => [x.num, x.title, x.link, x.due, x.from, x.brought];
+  assert.deepEqual([readFeed(home).todos, readFeed(home).done.map(has)], [[], [["1", LAUNCH.title, SLACK, LAUNCH.due, "Slack", true]]]);
+  assert.match((await s.call("add_todos", { todos: [LAUNCH] })).text, /^Nothing new to add\.[^]*same link as #1, which is done$/);
+  changeOwnTodos(home, { op: "update", num: 1, version: 2, data: { done: false, status: "todo", doneAt: null } });
+  assert.deepEqual([readFeed(home).todos.map(has), readFeed(home).done], [[["1", LAUNCH.title, SLACK, LAUNCH.due, "Slack", true]], undefined]);
+});
+
 test("one the person deleted never comes back, by its link or its title, and its number isn't given again", async (t) => {
   const home = tmp();
   const s = await session(t, home);

@@ -11,6 +11,12 @@
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
   lists it. Already on Trail? `trail upgrade` adds it from this version on;
   until then, run `trail init` once.
+- **`trail init` no longer asks which agents your team uses.** Where Claude
+  Code is on your computer it sets that up, and one line names the other
+  agents it found with the command that adds them. It still says what usage
+  stats Trail collects and how to turn them off. Running it again takes no
+  agent out. `--dry-run` lists what plain `init` would write; add `--yes` for
+  every agent found. Where Claude Code isn't found, `init` still asks.
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
@@ -30,6 +36,27 @@
   with the new `add_todos` tool. Each todo says where it came from and opens
   its link. One that is there already, or that you finished or deleted, is
   never added again.
+- **Todos has Follow up, for sessions that finished on a question.** When
+  Claude ends its turn by asking you something, nothing is stopped, so it is
+  first in Todos and no longer in Decisions. It opens back to that session,
+  or gives you the command that resumes one you closed. Decisions, and the
+  line above the prompt that says another session waits, keep to what is
+  stopped until you answer: a permission, a question with choices, a plan.
+- **A question in Follow up is answered from its row.** Each of its choices is
+  a button. A press sends that choice as your answer, in this chat or in the
+  other session it came from, and the row goes. A question with no choices has
+  a box to answer it, when it is from this chat. The row says when it is from
+  the chat beside the pane. For another session it has Open the session in the
+  desktop app, and in a terminal it says which session and folder that is.
+- **What you marked done stays in Todos.** A Done line at the bottom has the
+  count. It opens to the last 20, the newest first, each with Put back. It has
+  the todos of Trail's own list, and those of a connected board that are yours.
+- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
+  are there, and a todo hidden before shows again. Questions and decisions
+  keep it.
+- **An opened todo's buttons have pictures in the desktop app.** Open the
+  session and Work on it keep their words. Move to, Mark done and Delete are
+  a picture each, with the name under the pointer.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

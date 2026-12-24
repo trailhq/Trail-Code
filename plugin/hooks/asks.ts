@@ -17,6 +17,8 @@ export type Ask = {
   at: number
   /** The session went on since, without the person: the question isn't at its end any more. */
   buried?: boolean
+  /** Asked before its session was closed and resumed, so all that is known of it came from its file. */
+  before?: boolean
 }
 
 // One session's file in ~/.trail/inbox/.
@@ -35,6 +37,8 @@ export type Kept = {
   blocked?: Ask
   /** Its turn ended on these. */
   asked: Ask[]
+  /** The choice the person pressed in another session's pane: which question of `asked`, and which of its options. */
+  answer?: { id: string; n: number }
 }
 
 export type Need = { kind: 'changes' | 'stuck'; seq: number; from: string; text: string; at: number; owner?: true }
@@ -62,6 +66,8 @@ export type Item = {
   options?: string[]
   more?: number
   you?: string
+  /** The session's name. */
+  title?: string
   where: string
   at: number
   blocked: boolean
@@ -73,6 +79,35 @@ export type Item = {
   folder?: string
   /** Set for a question the person may put away: the session isn't held up by it. */
   dismiss?: { session: string; id: string }
+  before?: boolean
+}
+
+/**
+ * Whether anything stands still until the person answers. A turn that ended on
+ * a question is over: it is theirs to come back to, not something they hold up.
+ */
+export const holdsUp = (i: Pick<Item, 'kind'>): boolean => i.kind !== 'asked'
+
+/**
+ * The choices a press in the pane can answer with. Only a question a turn ended
+ * on has them, and only while its session runs, to be told. Claude Code's own
+ * questions, a permission and a plan are answered in their session alone.
+ */
+export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && i.open && !i.before ? (i.options ?? []) : [])
+
+/** An answer to a question the session went past says what it answers. */
+export const answering = (ask: Ask, said: string): string => (ask.buried ? `About “${ask.ask}”: ${said}` : said)
+/**
+ * What the person answers a question of this session's with, from the number
+ * of the choice they pressed. `asked` is the session's own memory: from the file
+ * only the two numbers are taken, so no words in it can get into the session. A
+ * question known from the file alone (`before`) takes none.
+ */
+export function answerTo(asked: Ask[], answer: unknown): { ask: Ask; text: string } | null {
+  const { id, n } = (answer ?? {}) as { id?: unknown; n?: unknown }
+  const ask = asked.find((a) => a.id === id)
+  const said = ask && typeof n === 'number' && Number.isInteger(n) ? choicesOf({ ...ask, open: true })[n] : undefined
+  return ask && said ? { ask, text: answering(ask, said) } : null
 }
 
 /** A running session writes its file this often; past OPEN_MS it is closed. */
@@ -100,7 +135,7 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
   let last = parts.pop()
   let options: string[] | undefined
   if (last && last.split('\n').every((l) => LIST.test(l)) && parts.length) {
-    options = last.split('\n').map((l) => cut(line(l.replace(LIST, '')), 80))
+    options = last.split('\n').map((l) => cut(line(l.replace(LIST, '')), 200))
     last = parts.pop()
   }
   if (!last) return null
@@ -174,11 +209,12 @@ export function inboxOf({ kept, shares, session, home, now }: { kept: Kept[]; sh
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
-    const common = { where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
+    const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
     const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
-    for (const a of k.asked) if (now - a.at < KEPT_MS) items.push({ ...of(a), blocked: false, dismiss: { session: k.session, id: a.id } })
+    // One answered from a pane is on its way there.
+    for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: false, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   for (const s of shares) {
     const k = by.get(s.session)

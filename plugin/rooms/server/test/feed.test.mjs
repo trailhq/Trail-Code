@@ -39,7 +39,7 @@ test("with no feed folder, or nothing in it, there is the person's own list, emp
   assert.equal(fs.existsSync(path.join(home, "todos.json")), false);
 });
 
-test("the person's own list shows beside another only while something is on it, and after it", () => {
+test("the person's own list shows beside another only while something is on it, done or not, and after it", () => {
   const home = tmp("feed-own-");
   const ids = () => readFeed(home).sources.map((s) => s.id);
   // A digest of mail lists nothing to do, so a new todo still needs a list.
@@ -50,6 +50,8 @@ test("the person's own list shows beside another only while something is on it, 
   const { num } = changeOwnTodos(home, { op: "add", data: { title: "Typed before", status: "todo", done: false, createdAt: "1" } });
   assert.deepEqual(ids(), ["board", "mail", "@todos"]);
   changeOwnTodos(home, { op: "update", num, version: 1, data: { done: true, status: "done" } });
+  assert.deepEqual([ids(), readFeed(home).done.map((t) => t.title)], [["board", "mail", "@todos"], ["Typed before"]]);
+  changeOwnTodos(home, { op: "delete", num, version: 2 });
   assert.deepEqual(ids(), ["board", "mail"]);
 });
 
@@ -107,6 +109,13 @@ test("a list's own database refills its todos, and nothing else in its file, onl
   assert.equal(f.decisions[0].title, "Keep me");
   assert.deepEqual(f.todos[1].sessions, [{ id: "local_a", title: "On it", status: "running" }, { id: "local_b", title: "", status: "done" }]);
   assert.deepEqual(f.todos[1].subtasks.map((s) => s.session), [undefined, "local_a"]);
+  assert.equal(f.done, undefined);
+  // Its done ones, where they were read too: the person's own, the newest
+  // first, and of one day's as the board gave them. Not read, they stay.
+  const done = [["6", "First", "2026-12-20"], ["8", "Last", "2026-12-22"], ["7", "Before it", "2026-12-22"]].map(([num, title, doneAt]) => doc({ num, title, doneAt, done: true, owners: ["sam"] }));
+  assert.equal(writeFeedTodos(home, "board", docs, T, undefined, [...done, doc({ num: 10, title: "Theirs", owners: ["kim"], done: true }), doc({ num: 11, title: "Open again", owners: ["sam"] })]), true);
+  assert.equal(writeFeedTodos(home, "board", docs, T), true);
+  assert.deepEqual(readFeed(home).done.map((t) => [t.key, t.num, t.title, new Date(t.at).getDate()]), [["board:8", "8", "Last", 22], ["board:7", "7", "Before it", 22], ["board:6", "6", "First", 20]]);
   // Its todos are from now, and its decisions still from when they were written.
   const { updatedAt, decisionsAt } = f.sources.find((s) => s.id === "board");
   assert.deepEqual([updatedAt, decisionsAt], [T, Date.parse("2026-12-22T10:00:00Z")]);
@@ -114,6 +123,13 @@ test("a list's own database refills its todos, and nothing else in its file, onl
   assert.equal(writeFeedTodos(home, "board", [], T - 1), false);
   assert.equal(writeFeedTodos(home, "plain", docs, T), false);
   assert.equal(writeFeedTodos(home, "../plain", docs, T), false);
+});
+
+test("a list can say what is done; one more than the pane shows are read, the last ones", () => {
+  const home = tmp("feed-done-");
+  write(home, "plain.json", { source: "Plain", todos: [], done: [{ title: "" }, null, { id: "a", title: "Said when", doneAt: "2026-12-21T09:00:00Z", link: "http://plain" }, ...Array.from({ length: 30 }, (_, i) => ({ id: String(i), title: `Done ${i}`, doneAt: `2026-11-${String(i + 1).padStart(2, "0")}` })), { id: "b", title: "Never said when" }] });
+  const { done } = readFeed(home);
+  assert.deepEqual([done.length, done[0], done[1].title, done.at(-1).title], [21, { key: "plain:a", source: "Plain", title: "Said when", at: Date.parse("2026-12-21T09:00:00Z") }, "Done 29", "Done 10"]);
 });
 
 test("only a file of the person's own names a board: never one a repo brought", () => {
@@ -235,11 +251,12 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   };
   assert.deepEqual(status().feed.sources.map((x) => [x.name, x.own, x.todos]), [["Your todos", true, 0]]);
   const at = new Date(Date.now() - 2 * 3600_000).toISOString();
-  write(home, "board.json", { source: "Todo board", updatedAt: at, todos: [{ id: "1", title: "One" }], decisions: [{ id: "a", title: "A", at }] });
+  write(home, "board.json", { source: "Todo board", updatedAt: at, todos: [{ id: "1", title: "One" }], done: [{ id: "2", title: "Two", doneAt: "2026-12-20" }], decisions: [{ id: "a", title: "A", at }] });
   const s = status();
   assert.equal(s.feed.sources[0].name, "Todo board");
   assert.equal(s.feed.sources[0].ago, "2h ago");
   assert.equal(s.feed.sources[0].minutes, 120);
   assert.deepEqual(s.feed.todos.map((t) => t.title), ["One"]);
+  assert.deepEqual(s.feed.done.map((t) => t.title), ["Two"]);
   assert.equal(s.feed.decisions[0].ago, "2h ago");
 });
