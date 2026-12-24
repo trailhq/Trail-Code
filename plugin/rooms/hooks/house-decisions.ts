@@ -469,16 +469,21 @@ const BESIDE = 'This chat, beside the pane'
 const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 'your yes to this plan' }
 
 // One of your own sessions stopped until you answer, or someone in a session
-// you shared, waiting on you (../../hooks/inbox.ts). It is answered in that session, and only there.
+// you shared, waiting on you (../../hooks/inbox.ts). It is answered in that
+// session, and only there, but for a question its turn ended on: that one has
+// its choices here, as it would under Follow up (./house-asked.ts).
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
   const s = i.share
   const who = s ? s.from : i.here ? 'This chat' : 'Your Claude'
-  const away = awayOf(i, true)
+  const ended = i.kind === 'asked'
+  const { choices, box } = askingOf('dec', i, act)
+  const away = awayOf(i, !choices.length)
   const resume = i.chat ? null : away?.command
   const asks = s || i.kind === undefined || i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
+  const first = choices.length ? 'dec-o1' : ended && box ? 'dec-own' : 'dec-hide'
   return {
     k,
     key,
@@ -492,8 +497,9 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     title: i.ask,
     context: [
       s ? s.says : null,
+      ended ? (i.here ? 'This is from the chat beside the pane: Claude is stopped until you answer.' : `Your Claude is stopped until you answer, in ${i.where}.`) : null,
       i.detail ?? null,
-      i.options?.length ? `Its choices: ${i.options.join(' · ')}` : null,
+      i.options?.length && !choices.length ? `Its choices: ${i.options.join(' · ')}` : null,
       i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null,
       i.visitor ? `It is for ${i.visitor}, in a session you shared.` : null,
       i.you ? `You last wrote there: “${i.you}”` : null,
@@ -501,19 +507,20 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     ].filter((x): x is string => Boolean(x)),
     draft: null,
     // Asking a teammate about it goes here, once it is built: nothing here does yet.
-    options: [],
-    own: null,
+    // Claude didn't say which of its choices it would take, so none is recommended.
+    options: choices.map((act, at) => ({ n: at + 1, recommended: false, reason: null, act })),
+    own: ended && box ? { placeholder: box.placeholder, send: typed => act.answerAsk(i, typed) } : null,
     goesTo: null,
-    stub: i.here ? 'Answer it in this chat, beside the pane.' : i.chat ? null : away!.line,
+    stub: i.here ? (ended ? null : 'Answer it in this chat, beside the pane.') : i.chat ? null : away!.line,
     ...(i.chat && away ? { where: `${away.line}${away.command ? ` ${away.command}` : ''}` } : {}),
     links: [
       resume ? action('dec-copy', 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
       action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
     ].filter((a): a is Action => a !== null),
     chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
-    select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, 'dec-hide')),
+    select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, first)),
     sub: s ? `${s.from} · your shared session “${s.topic}”` : i.here ? BESIDE : `${who} · ${i.where}`,
-    first: 'dec-hide',
+    first,
     lane: s ? 'share' : 'agent',
     ...LOOSE,
   }
@@ -765,8 +772,8 @@ function itemsLeft(c: Ctx, hidden: ReadonlySet<string>, now: number): Item[] {
   const said = new Set(asksWaiting(c, hidden, now).map(x => reviewOn(c, x, now)?.chat).filter(Boolean))
   return (c.d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat)))
 }
-// Those whose turn ended on a question, the newest first: nothing is held up
-// by them, so they are in Todos and never in Decisions.
+// Those whose turn ended on a question and that said nothing is held up by it,
+// the newest first: they are in Todos and never in Decisions.
 const followUps = (c: Ctx, now: number): Item[] => itemsLeft(c, new Set(c.d.decHidden ?? []), now).filter(i => !holdsUp(i)).sort((a, b) => b.at - a.at)
 
 // Everything that waits on the person, in line: what is due by tomorrow or
@@ -847,7 +854,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} finished on a question: see Follow up in Todos.` : nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
-    keys: `Keys: ${open?.options.length ? `1–${open.options.length} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
+    keys: `Keys: ${open?.options.length ? `${open.options.length > 1 ? `1–${Math.min(open.options.length, MAX_OPTIONS)}` : '1'} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
   }
 }
 

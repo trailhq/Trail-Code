@@ -1763,10 +1763,14 @@ async function decHide($: EngineInterface, i: Item): Promise<void> {
 
 // An answer to a question one of the person's sessions ended on. In this chat
 // it is said here. Another session is handed the choice's number alone, and
-// says the choice itself (../../hooks/inbox.ts).
-async function answerAsk($: EngineInterface, i: Item, answer: number | string): Promise<void> {
+// says the choice itself (../../hooks/inbox.ts). No answer given: the words
+// are those typed in the open decision's box.
+async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
   if (!i.dismiss) return
   const { id } = i.dismiss
+  const answer = given ?? (await read($, decText))
+  if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
+  const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-todos']
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
   else {
@@ -1774,8 +1778,11 @@ async function answerAsk($: EngineInterface, i: Item, answer: number | string): 
     $.ui.toast(sent ? `Sent to that session: ${i.options?.[answer]}` : 'That session isn’t waiting on this any more.', { timeoutMs: 4000 })
     if (!sent) void lookAgain($)
   }
-  await update($, todoOpen, o => (o === hiddenItem(i) ? null : o))
-  void focusFirst($, ['tab-todos'])
+  if (holdsUp(i)) {
+    await update($, decFocusAt, () => null)
+    await setDec($, '')
+  } else await update($, todoOpen, o => (o === hiddenItem(i) ? null : o))
+  void focusFirst($, near)
 }
 
 async function copyCommand($: EngineInterface, text: string, surface: RenderSurface): Promise<void> {

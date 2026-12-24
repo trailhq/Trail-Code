@@ -30,7 +30,8 @@
   first in Todos and no longer in Decisions. It opens back to that session,
   or gives you the command that resumes one you closed. Decisions, and the
   line above the prompt that says another session waits, keep to what is
-  stopped until you answer: a permission, a question with choices, a plan.
+  stopped until you answer: a permission, a question with choices, a plan, or
+  a session that says it can't go on without you, answered there too.
 - **A question in Follow up is answered from its row.** Each of its choices is
   a button. A press sends that choice as your answer, in this chat or in the
   other session it came from, and the row goes. A question with no choices has

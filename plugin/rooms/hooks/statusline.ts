@@ -434,6 +434,7 @@ function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried
   const { Box, Button, Text } = $.ui.resolve(e)
   const buried = buriedHere()
   const others = beside.on ? [] : waiting().filter(i => !i.here && holdsUp(i))
+  const sessions = new Set(others.map(i => i.session)).size
   if (!buried && !others.length) return null
   const putAway = async () => {
     await dismissHere($, buried!.id)
@@ -444,7 +445,7 @@ function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried
     Box,
     { flexDirection: 'row', gap: 1, alignItems: 'center' },
     h(Text, buried ? { color: 'suggestion' } : { dimColor: true }, buried ? 'Still waiting on you:' : 'Waiting on you elsewhere:'),
-    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, buried ? buried.ask : others.length === 1 ? others[0]!.ask : `${others.length} sessions`)),
+    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, buried ? buried.ask : sessions === 1 ? others[0]!.ask : `${sessions} sessions`)),
     buried ? h(Button, { key: 'dismiss-here', label: 'Dismiss', plain: true, dimColor: true, onPress: putAway }) : h(Button, { key: 'open-waiting', label: 'Open', onPress: open }),
   ) as RenderElement
   return { buried: Boolean(buried), row }
