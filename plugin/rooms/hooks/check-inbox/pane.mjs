@@ -129,6 +129,10 @@ function onSuggest() {
   suggest(Number(args[1]), args[2]);
 }
 
+function onOffer() {
+  offer(Number(args[1]), args[2]);
+}
+
 function onAnswered() {
   if (room && event === "answered") {
     noteAnswered(store, Number(args[1]));
@@ -151,7 +155,7 @@ function onClearSent() {
 }
 
 // The events this module answers, for check-inbox.mjs to look up.
-export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
+export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, offer: onOffer, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
 
 // A room seen to its last message, as the pane's own mark (lookedSeq).
 function seenAll(s) {
@@ -196,6 +200,24 @@ function suggest(seq, body) {
       suggested: {
         ...Object.fromEntries(Object.entries(h.suggested ?? {}).filter(([s]) => open.includes(Number(s)))),
         [seq]: { body: text.slice(0, MAX_DRAFT_CHARS), at: Date.now() },
+      },
+    }));
+  }
+  emit({ ok: open.includes(seq) });
+}
+
+// What Claude offered with question `seq`, for the person to settle it: what
+// it is about, and the answers that fit it (hooks/background.ts made them one
+// line each). Only shown: an answer goes on the person's press.
+function offer(seq, given) {
+  if (!Number.isInteger(seq) || seq < 1) throw new Error(`trail: offer needs a message number, got ${args[1]}`);
+  const { about, choices } = JSON.parse(given);
+  const open = room ? store.pending().toAnswer : [];
+  if (open.includes(seq)) {
+    store.updateHookState((h) => ({
+      offered: {
+        ...Object.fromEntries(Object.entries(h.offered ?? {}).filter(([s]) => open.includes(Number(s)))),
+        [seq]: { ...(typeof about === "string" && { about }), ...(Array.isArray(choices) && { choices: choices.filter((c) => typeof c === "string") }) },
       },
     }));
   }

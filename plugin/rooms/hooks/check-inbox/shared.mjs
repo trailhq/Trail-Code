@@ -71,6 +71,13 @@ export function suggestedOpen(open, st = store) {
   return new Map(open.filter((seq) => typeof kept[seq]?.body === "string").map((seq) => [seq, kept[seq].body]));
 }
 
+// What Claude offered with those questions, for the person to settle them:
+// what each is about, and the answers that fit it (hooks/background.ts).
+export function offeredOpen(open, st = store) {
+  const kept = st.hookState().offered ?? {};
+  return new Map(open.filter((seq) => kept[seq]).map((seq) => [seq, kept[seq]]));
+}
+
 // One person's badge, the same on every row the pane draws: their colour
 // from the account the relay vouches for (presence now, else their latest
 // signed message; your own sign-in for you), else from their name. So a

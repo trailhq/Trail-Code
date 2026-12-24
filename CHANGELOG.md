@@ -67,12 +67,31 @@
 - **What you marked done stays in Todos.** A Done line at the bottom has the
   count. It opens to the last 20, the newest first, each with Put back. It has
   the todos of Trail's own list, and those of a connected board that are yours.
-- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
-  are there, and a todo hidden before shows again. Questions and decisions
-  keep it.
-- **An opened todo's buttons have pictures in the desktop app.** Open the
-  session and Work on it keep their words. Move to, Mark done and Delete are
-  a picture each, with the name under the pointer.
+- **Todos have no Hide.** Nobody could tell what it did. Mark as done and
+  Delete are there, and a todo hidden before shows again. Decisions keep it.
+- **Todos is quieter to read.** Each todo is its title and one grey line under
+  it: who asked, where, and how it stands. Red is only for late, urgent and
+  not saved. Headings fold, and Waiting on others, Later and Done start
+  folded.
+- **An opened todo shows what to do next, and only that.** A question has the
+  answers your Claude thinks fit it, one press each, or its draft in a box to
+  change, or an empty box when it doesn't know. Your answer goes from there,
+  with a few seconds to undo it in the same place. Otherwise there is one
+  next step: Start the review, Post the review, Work on it, or Nudge, which
+  has your Claude draft a message to whoever it waits on.
+- **A todo with every subtask ticked asks to be finished.** Work on it gives
+  way to Mark as done, or to Tell Riya it's done where a teammate is on it,
+  which has your Claude draft the message for you to send. Add subtask is
+  beside it, for when there is more to do.
+- **On it is only for what was asked of everyone.** It tells the others you
+  have it. What was asked of you alone no longer has it: your answer says so.
+- **Mark as done, Remind me later and a menu are on each todo.** In the desktop
+  app they show under the pointer; in a terminal they are words in the opened
+  todo. Mark as done on something a teammate asked takes it off your list and
+  tells nobody; on a shared todo it is done for everyone, and says so. Remind
+  me later keeps it in Later for three hours, until tomorrow or until Monday,
+  and it is back sooner if they write about it again. The menu has the rest,
+  such as Open the thread, Move to and Delete.
 - **A shared session can be carried on in the visitor's own Claude Code.** Its
   page has a message to paste into Claude: it adds Trail, reads what you did,
   and goes on from there on their account (for links anyone can open). In

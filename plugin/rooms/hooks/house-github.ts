@@ -36,15 +36,7 @@ export const githubReview = (x: Move, key: string, ends: string) => ({
 const page = (act: Actions, x: Move) => () => act.openLink(x.pr!.url)
 const NEEDS_ROOM = /(^|-)(thread|seen|done|github)$/
 
-// What can be pressed on it, from what one asked in a room has: in Todos,
-export function githubActs(act: Actions, acts: Action[], k: string, x: Move, done: () => void): Action[] {
-  return [
-    ...acts.filter(a => !NEEDS_ROOM.test(a.id)),
-    action(`${k}-github`, `Open in GitHub: ${x.title}`, 'Open in GitHub', undefined, page(act, x)),
-    action(`${k}-done`, 'Done: take it off your lists. Nothing is sent', 'Done', undefined, done),
-  ]
-}
-// and in Decisions.
+// What can be pressed on it in Decisions, from what one asked in a room has.
 export const githubChoices = <T extends { id: string }>(act: Actions, choices: T[], x: Move, done: () => void) => [
   ...choices.filter(o => !NEEDS_ROOM.test(o.id)),
   { id: 'github', label: 'Open in GitHub', reason: null, run: page(act, x) },

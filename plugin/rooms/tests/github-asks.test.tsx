@@ -36,10 +36,11 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
   expect([group!.title, more.length]).toEqual(['Needs your review', 0])
   const [row] = group!.rows
   expect([row!.title, row!.sub, row!.open]).toEqual(['Fix the login page', 'from maya in app · 2h', true])
-  expect(row!.asked).toEqual({ on: 'github', short: 'app · 2h', line: 'maya asked for your review on GitHub, 2h ago (app PR 12).' })
+  expect([row!.line, row!.when]).toEqual(['maya', '2h'])
+  expect(row!.asked).toEqual({ on: 'github', line: 'Asked on GitHub, in app PR 12.' })
   // What needs a message in a room isn't offered.
-  expect(row!.acts.map(a => a.name)).toEqual(['Start the review', 'Open in GitHub', 'Done'])
-  for (const a of row!.acts) a.run()
+  expect([row!.acts.map(a => a.name), row!.menu.map(a => a.name), row!.tick!.name, row!.own]).toEqual([['Start the review'], ['Open in GitHub'], 'Mark as done', null])
+  for (const a of [...row!.acts, ...row!.menu, row!.tick!]) a.run()
   expect(did.map(d => d[0])).toEqual(['startWork', 'openLink', 'askDone'])
   expect(did[1]![1]).toBe('https://github.com/acme/app/pull/12')
   expect((did[2]![2] as { key: string }).key).toBe(LOGIN.key)
@@ -83,7 +84,7 @@ test('once your Claude is on it the row says so, and then that its review is in 
   const over = rowNow('finished')
   expect(over.title).toBe('Needs your review')
   expect(over.rows[0]!.said).toBe('Its session ended its turn. Its review is there: nothing is posted until you say so in it.')
-  expect(over.rows[0]!.acts.map(a => a.name)).toEqual(['Open the session', 'Open in GitHub', 'Done'])
+  expect([over.rows[0]!.acts.map(a => a.name), over.rows[0]!.menu.map(a => a.name)]).toEqual([['Open the session'], ['Open in GitHub']])
 })
 
 test('one a todo is about has no second row: it puts that todo under Needs your review, and marking it done settles it', () => {
@@ -94,7 +95,7 @@ test('one a todo is about has no second row: it puts that todo under Needs your 
   const { did, act } = recorder()
   const row = todosModel(ctx(s, { todoOpen: 'board:7' }), act).groups[0]!.rows[1]!
   expect([row.sub, row.said, row.news]).toEqual(['maya asked for your review on GitHub', 'maya asked for your review on GitHub, 2h ago (app PR 12).', 'asked on GitHub'])
-  row.acts.find(a => a.name === 'Mark done')!.run()
+  row.tick!.run()
   expect(did.map(d => d[0])).toEqual(['askDone', 'saveTodo'])
 })
 
@@ -161,7 +162,7 @@ test('someone else’s todo you follow is yours to review too, and can go back t
   row.moves[0]!.run()
   expect(did.map(d => d[0])).toEqual(['askDone', 'toggleTodoPart'])
   const after = rowOf(s, { decHidden: [did[0]![1] as string], todoParts: ['move|board:7'] })
-  expect([after.group, after.row.moves, after.row.acts.some(a => a.name === 'Move to')]).toEqual(['Waiting on others', [], false])
+  expect([after.group, after.row.moves, after.row.menu.some(a => a.name === 'Move to')]).toEqual(['Waiting on others', [], false])
 })
 
 test('the review you posted from here waits on its author, and is yours again once they push: one row, on a todo or not', () => {
@@ -173,7 +174,7 @@ test('the review you posted from here waits on its author, and is yours again on
   // A todo with no number of its own too.
   expect(todos(room([{ ...todo, num: undefined }], [{ ...PUSHED, onTodo: true }]))).toEqual([['Needs your review', ['Review the login page']]])
   const { row } = rowOf(room([todo], [{ ...PUSHED, onTodo: true }]))
-  expect([row.agent, row.acts[0]!.name, row.acts.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Start the review', true])
+  expect([row.agent, row.acts[0]!.name, row.menu.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Start the review', true])
   expect(todos(room([], []))).toEqual([['Waiting on others', ['Review PR 12']]])
   expect(todos(room([], [PUSHED]))).toEqual([['Needs your review', ['Fix the login page']]])
 })
@@ -181,8 +182,8 @@ test('the review you posted from here waits on its author, and is yours again on
 test('with no todo it is the row an ask gets, with what happened in place of the ask, here and in Decisions', () => {
   const c = ctx({ reviewsAsked: [PUSHED] }, { todoOpen: TODO })
   const row = todosModel(c, recorder().act).groups[0]!.rows[0]!
-  expect([row.title, row.asked!.line]).toEqual(['Fix the login page', 'maya pushed 2 commits since your review, 2h ago (app PR 12).'])
-  expect(row.acts.map(a => a.name)).toEqual(['Start the review', 'Open in GitHub', 'Done'])
+  expect([row.title, row.line, row.asked!.line]).toEqual(['Fix the login page', 'maya · 2 new commits', 'maya pushed 2 commits since your review, in app PR 12.'])
+  expect([row.acts.map(a => a.name), row.menu.map(a => a.name)]).toEqual([['Start the review'], ['Open in GitHub']])
   expect(collect(c, recorder().act)[0]!.context[0]).toBe('maya pushed 2 commits since your review.')
 })
 
@@ -289,7 +290,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(await p.words()).toContain('Needs your review')
       expect(await p.words()).toContain('Fix the login page')
       await p.press(/^td-ask_.*-q$/)
-      expect(await p.words()).toContain('maya asked for your review on GitHub, 2h ago (app PR 12).')
+      expect(await p.words()).toContain('Asked on GitHub, in app PR 12.')
       await p.press(/^td-ask_.*-done$/)
       expect(p.ran).toEqual([['ask-done', LOGIN.key]])
       expect(await p.words()).not.toContain('Fix the login page')
@@ -301,9 +302,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const p = await open($, on, surface, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
     await p.press(/^tab-todos$/)
     expect(await p.words()).toContain('Needs your review')
-    expect(await p.words()).toContain(surface === 'desktop' ? '2 new commits' : 'maya pushed 2 commits since your review')
+    expect((await p.words()).toLowerCase()).toContain('maya pushed 2 commits since your review')
     await p.press(/^td-board_7-q$/)
     expect(await p.words()).toContain('maya pushed 2 commits since your review, 2h ago (app PR 12).')
+    if (surface === 'desktop') await p.press(/^td-board_7-more$/)
     await p.press(/^td-board_7-move$/)
     await p.press(/^td-board_7-to-waiting$/)
     expect(p.ran).toEqual([['ask-done', LOGIN.key]])

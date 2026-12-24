@@ -70,6 +70,9 @@ export const TOOL_PATHS: Record<Exclude<ToolIcon, 'claude'>, string> = {
   chat: '<path d="M4 2.75h8a1.75 1.75 0 0 1 1.75 1.75v5A1.75 1.75 0 0 1 12 11.25H7.5L4.5 13.75v-2.5H4A1.75 1.75 0 0 1 2.25 9.5v-5A1.75 1.75 0 0 1 4 2.75Z"/>',
   work: '<path d="M5 3.25v9.5L12.5 8Z"/>',
   move: '<path d="M2.75 8h10.5M9.25 4l4 4-4 4"/>',
+  tick: '<path d="M3.25 8.4 6.4 11.5 12.75 4.9"/>',
+  clock: '<circle cx="8" cy="8" r="5.75"/><path d="M8 4.9V8l2.1 1.4"/>',
+  more: '<path d="M3.5 8h.01M8 8h.01M12.5 8h.01" stroke-width="2"/>',
   delete: '<path d="M2.75 4.25h10.5M6 4V2.75h4V4M4 4.25l.6 9h6.8l.6-9M6.75 7v3.5M9.25 7v3.5"/>',
   nudge: '<path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1.25H3Z"/><path d="M6.75 14a1.4 1.4 0 0 0 2.5 0"/>',
   github: '<path d="M6 13.5c-3 1-3-1.5-4.25-1.75M10 15v-2.4a2 2 0 0 0-.6-1.6c2-.25 4.1-1 4.1-4.5a3.5 3.5 0 0 0-1-2.4 3.2 3.2 0 0 0-.05-2.4s-.8-.25-2.6 1a9 9 0 0 0-4.7 0C3.35 2.45 2.55 2.7 2.55 2.7a3.2 3.2 0 0 0-.05 2.4 3.5 3.5 0 0 0-1 2.4c0 3.5 2.1 4.25 4.1 4.5a2 2 0 0 0-.6 1.6V15"/>',
@@ -207,3 +210,14 @@ export const NEW_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${BADGE_SIZE} ${BADGE_SIZE}" width="${BADGE_SIZE}" height="${BADGE_SIZE}">` +
   `<rect x="0.75" y="0.75" width="${BADGE_SIZE - 1.5}" height="${BADGE_SIZE - 1.5}" rx="5" fill="none" stroke="#8a877f" stroke-dasharray="2.5 2"/>` +
   `<path d="M9 5.5v7M5.5 9h7" stroke="#8a877f" stroke-width="1.4" stroke-linecap="round"/></svg>`
+
+// Folded or not, beside a heading.
+export const foldSvg = (open: boolean) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="12" height="12"><path d="${open ? 'M4 6l4 4 4-4' : 'M6 4l4 4-4 4'}" fill="none" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+// Where a teammate asked, small and grey beside their name: the cup for a
+// room, the cat for GitHub.
+const CUP = '<path d="M2.5 6.5h9v3.75A3.25 3.25 0 0 1 8.25 13.5h-2.5A3.25 3.25 0 0 1 2.5 10.25ZM11.5 7.5h.5a1.75 1.75 0 0 1 0 3.5h-.6M5.5 2v2M8.5 2v2"/>'
+export const placeSvg = (on: 'coffeehouse' | 'github') =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="#8a877f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${on === 'github' ? TOOL_PATHS.github : CUP}</g></svg>`
+// A todo that is done: a ring with a tick.
+export const doneSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="#5aa86a" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.25"/><path d="M5.4 8.2 7.2 10l3.5-3.8"/></g></svg>'

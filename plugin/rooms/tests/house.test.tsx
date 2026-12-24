@@ -22,6 +22,14 @@ async function pressKeyed(ui: Mounted, base: string): Promise<void> {
   const find = async () => (await ui.findAll({ type: 'Button' })).find(x => at.test(String(x.key)))
   let b = await find()
   // As a person does in the app: open the menu, then press the row.
+  const row = /^(td-.+)-(?:sub|move|give|open|delete|thread|github|work)$/.exec(base)?.[1]
+  if (!b && row) {
+    const more = (await ui.findAll({ type: 'Button' })).find(x => String(x.key).replace(/~\d+$/, '') === `${row}-more`)
+    if (more) {
+      await ui.press({ key: String(more.key) })
+      b = await find()
+    }
+  }
   if (!b && TUCKED.includes(base)) {
     const more = (await ui.findAll({ type: 'Button' })).find(x => /^more-top(~\d+)?$/.test(String(x.key)))
     if (more) {
@@ -3286,6 +3294,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { filled, calls } = await house($, on, surface, true, FED, { ...FIRST_TIME, houseDecHidden: ['td|board:70'] }, HISTORY, {}, { steps: linkSteps(links) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
+    // What waits on others starts folded: its heading, and how many.
+    expect((await texts(ui)).join(' ')).not.toContain('Legal signs the order form')
+    await pressKeyed(ui, 'td-g-waiting-fold')
     let t = await texts(ui)
     const at = (s: string) => t.findIndex(x => x.includes(s))
     expect(t).not.toContain('Needs you')
@@ -3296,9 +3307,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(at('Waiting on others')).toBeLessThan(at('Legal signs the order form'))
     expect(t.some(x => /\d days late/.test(x))).toBe(true)
     // Its number and how far along it is; in the terminal what comes next
-    // too, which the app's one-line row leaves for when it opens.
-    expect(t).toContain('#61')
-    for (const x of surface === 'desktop' ? ['P1', '2/5'] : ['P1 · 2 of 5 done', 'Look at the new board']) expect(t).toContain(x)
+    // too, which the app's row leaves for when it opens.
+    expect(at('#61')).toBeGreaterThan(-1)
+    for (const x of ['P1 · 2 of 5 done', ...(surface === 'terminal' ? ['Look at the new board'] : [])]) expect(t).toContain(x)
     if (surface === 'desktop') expect(t).not.toContain('Look at the new board')
     expect(t).not.toContain('Write the guide')
     expect(t.some(x => x.includes('From Todo board, 5m ago'))).toBe(true)
@@ -3314,24 +3325,31 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // One hidden when todos had Hide shows, and none has it.
     await pressKeyed(ui, 'td-board_70-q')
     t = await texts(ui)
-    expect([t.includes('Legal signs the order form'), t.some(x => /\bhide\b/i.test(x))]).toEqual([true, false])
+    expect([at('Legal signs the order form') > -1, t.some(x => /\bhide\b/i.test(x))]).toEqual([true, false])
     expect(calls).toEqual([])
     await ui.unmount()
   })
 
-  test(`an opened todo's main press has a picture and its words; Move to, Mark done and Delete are pictures that name themselves in the app, and words in a terminal (${surface})`, async ($, on) => {
+  test(`an opened todo shows the one thing to do next; the rest is on the row and in its menu in the app, and words in a terminal (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
     await pressKeyed(ui, 'td-board_61-q')
-    const acts = (await ui.findAll({ type: 'Button' })).map(b => ({ key: String(b.key).replace(/~\d+$/, ''), label: (b as { props?: { label?: string } }).props?.label })).filter(b => /^td-board_61-(work|open|move|done|delete)$/.test(b.key))
+    const mine = async () => (await keysOf(ui)).filter(k => /^td-board_61-(work|open|move|sub|done|later|more|delete)$/.test(k)).map(k => k.slice('td-board_61-'.length))
     const app = surface === 'desktop'
-    expect(acts.map(a => a.key.slice('td-board_61-'.length))).toEqual(app ? ['work', 'open', 'move', 'done', 'delete'] : ['work', 'move', 'open', 'done', 'delete'])
-    expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Move “Ship the decisions pane”', 'Mark “Ship the decisions pane” done', 'Delete “Ship the decisions pane”'] : ['Move to', 'Mark done', 'Delete'])
+    expect((await mine()).sort()).toEqual(app ? ['done', 'later', 'more', 'work'] : ['delete', 'done', 'later', 'move', 'open', 'sub', 'work'])
     const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
-    for (const icon of ['work', 'move', 'done', 'delete'] as const) expect(pics.filter(p => p === toolSvg(icon)).length).toBe(app ? 1 : 0)
-    // Their names are over each under the pointer.
-    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
+    for (const icon of ['tick', 'clock', 'more'] as const) expect(pics.includes(toolSvg(icon))).toBe(app)
+    // Each picture has its name over it under the pointer.
+    if (app) {
+      expect(await texts(ui)).toEqual(expect.arrayContaining(['Mark as done', 'Remind me later', 'More']))
+      await pressKeyed(ui, 'td-board_61-more')
+      expect((await mine()).sort()).toEqual(['delete', 'done', 'later', 'more', 'move', 'open', 'sub', 'work'])
+      // A press in the menu closes it.
+      await pressKeyed(ui, 'td-board_61-move')
+      expect(await mine()).not.toContain('delete')
+      expect(await keysOf(ui)).toContain('td-board_61-to-doing')
+    }
     await ui.unmount()
   })
 
@@ -3496,7 +3514,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(writes()).toEqual([])
     // Undo: it is back, and nothing was ever written.
     await pressKeyed(ui, 'td-board_62-undo')
-    expect(await texts(ui)).toContain('Write the release notes')
+    expect((await texts(ui)).join('\n')).toContain('Write the release notes')
     await clock.advance(6000)
     expect(writes()).toEqual([])
     // Left alone: gone from the list, against the version it read.
@@ -3563,6 +3581,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const named = async (name: string) => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('td-added') && k.endsWith(name))
     await pressKeyed(ui, (await named('-q'))[0]!)
     expect((await texts(ui)).join(' ')).toContain('Not saved: it isn’t on Todo board.')
+    if (surface === 'desktop') await pressKeyed(ui, (await named('-more'))[0]!)
     await pressKeyed(ui, (await named('-delete'))[0]!)
     expect((kept.houseErrands as unknown[]).length).toBe(1)
     expect(writesOf(calls)).toHaveLength(0)
@@ -3584,6 +3603,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     ;(calls as unknown[]).length = 0
     docsNow.list = [NOTES, made]
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-added') && k.endsWith('-q'))!)
+    if (surface === 'desktop') await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-added') && k.endsWith('-more'))!)
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-added') && k.endsWith('-delete'))!)
     expect(writesOf(calls)).toHaveLength(1)
     expect(writesOf(calls)[0]).toContain('"op":"delete","path":"todos/63"')
@@ -3741,7 +3761,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await clock.advance(6000)
       expect(writesOf(calls)).toEqual([])
       expect(toasts.at(-1)).toContain(why)
-      expect(await texts(ui)).toContain('Write the release notes')
+      expect((await texts(ui)).join('\n')).toContain('Write the release notes')
       await ui.unmount()
     })
   }
@@ -3757,7 +3777,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(20_000)
     expect(writesOf(calls)).toHaveLength(1)
     expect(toasts.at(-1)).toContain('someone changed it just now')
-    expect(await texts(ui)).toContain('Write the release notes')
+    expect((await texts(ui)).join('\n')).toContain('Write the release notes')
     await ui.unmount()
   })
 
@@ -3890,7 +3910,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'dc-fd-x_1-q')
     expect((await texts(ui)).some(x => x.includes('Todo #62 Write the release notes'))).toBe(true)
     await pressKeyed(ui, 'dec-todo')
-    expect(await ui.find({ type: 'Button', key: 'td-board_62-delete' })).toBeTruthy()
+    // Opened: what comes next on it shows.
+    expect((await keysOf(ui)).some(k => k === 'td-board_62-work')).toBe(true)
     expect(await texts(ui)).not.toContain('Thing 2')
     await ui.unmount()
   })
@@ -4100,7 +4121,7 @@ for (const surface of ['desktop', 'terminal'] as const)
     const outside = { inRoom: false, feed: FEED, agentsWaiting: WAITS } as unknown as Status
     await house($, on, surface, true, outside)
     const ui = await $.ui.mount({ ...PANE, surface })
-    expect(await texts(ui)).toContain(FEED.todos[0]!.title)
+    expect((await texts(ui)).join('\n')).toContain(FEED.todos[0]!.title)
     await pressKeyed(ui, 'tab-decisions')
     expect(await texts(ui)).toContain('Claude needs your permission to use Bash')
     expect(await texts(ui)).not.toContain('+ Invite')
@@ -4113,7 +4134,7 @@ for (const surface of ['desktop', 'terminal'] as const)
 // no list set up and Activity and Rooms on too.
 for (const surface of ['desktop', 'terminal'] as const)
   for (const allTabs of [true, false])
-    test(`a session that finished on a question is under Follow up in Todos, and Hide takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+    test(`a session that finished on a question is under Follow up in Todos, and its tick takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
       const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
       const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -4123,7 +4144,6 @@ for (const surface of ['desktop', 'terminal'] as const)
       await pressKeyed(ui, 'tab-todos')
       expect((await texts(ui)).join(' ')).toMatch(/follow up/i)
       await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
-      expect((await texts(ui)).some(x => x.includes('Your Claude finished on this question'))).toBe(true)
       await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-hide'))!)
       expect(await texts(ui)).not.toContain('Should the old entries go?')
       expect(toasts).toContain('Hidden until that session asks again.')
@@ -4159,7 +4179,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'tab-todos')
     expect((await texts(ui)).join(' ')).toContain('This chat')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-q'))!)
-    expect(await texts(ui)).toContain('This is from the chat beside the pane: Claude finished on this question.')
+    expect(await texts(ui)).toContain('This chat, beside the pane')
     const box = (await ui.findAll({ type: 'Input' })).find(i => String(i.key).endsWith('-answer'))!
     await ui.input({ key: String(box.key), text: 'yes, post it' })
     expect(ran).toEqual(['yes, post it'])

@@ -333,17 +333,18 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
 // done from here. Red only for what is due now or late.
 export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Input } = el
-  const { press, rowPress, toolWords, takeView } = kit
+  const { press, rowPress, toolWords, takeView, decOwn } = kit
   // The heading's line is dashes, as many as the pane is wide.
-  const groupHead = (key: string, title: string, n: number) => {
-    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6))
-    return (
-      <Box key={key} flexDirection="row" alignItems="center" gap={1} minWidth={0}>
+  // Pressed, it folds what is under it.
+  const groupHead = (a: Action, title: string, n: number, open: boolean) => {
+    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 8))
+    return rowPress(a.id, a.label, a.run, (
+      <Box flexDirection="row" alignItems="center" gap={1} minWidth={0}>
         <Text weight="semibold">{title}</Text>
         {dashes ? <Text dimColor>{'─'.repeat(dashes)}</Text> : null}
-        <Text dimColor>{String(n)}</Text>
+        <Text dimColor>{`${n} ${open ? '▾' : '▸'}`}</Text>
       </Box>
-    )
+    ))
   }
   const label = (key: string, text: string) => <Text key={key} size="footnote" dimColor weight="semibold">{text}</Text>
   // [ ] ticks it off, [x] unticks it.
@@ -366,7 +367,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
   )
   const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
+      <Text dimColor wrap="truncate-end">{r.going ?? `Deleted “${r.title}”`}</Text>
       {toolWords(`${r.k}-tools`, [r.undo])}
     </Box>
   ) : (
@@ -384,23 +385,31 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
         {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
         {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
         {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
+        {r.put ? <Text size="footnote" dimColor>{`back ${r.put}`}</Text> : null}
         {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
       </Box>
       {r.open ? (
         <Box key={`${r.k}-opened`} flexDirection="column">
-          {r.asked ? <Text key={`${r.k}-asked`} dimColor wrap="wrap">{r.asked.line}</Text> : null}
+          {r.asked?.line ? <Text key={`${r.k}-asked`} wrap="wrap">{r.asked.line}</Text> : null}
           {r.agents.flatMap((a, i) => {
             const line = `✻ ${a.words}${a.title ? ` · ${a.title}` : ''}`
-            return [a.open ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a)]
+            const twice = a.open && [...r.acts, ...r.menu].some(x => x.id === a.open!.id)
+            return [a.open && !twice ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a)]
           })}
           {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
-          {takeView(`${r.k}-take`, r.take)}
+          {takeView(`${r.k}-take`, r.take, true)}
+          {r.choices.map(a => rowPress(a.id, a.label, a.run, <Text wrap="wrap" color="claude">{`[${a.name}]`}</Text>))}
+          {r.drafted ? <Text key={`${r.k}-by`} dimColor>Drafted by your Claude. Change it if you like.</Text> : null}
+          {r.useDraft ? toolWords(`${r.k}-use`, [r.useDraft]) : null}
+          {decOwn(r)}
           {r.asking ? asking(r.k, r.asking) : null}
           {r.subs.length ? label(`${r.k}-lh`, 'Subtasks') : null}
           {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
           {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
-          {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
           {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
+          {toolWords(`${r.k}-rest`, [r.tick, r.clock])}
+          {toolWords(`${r.k}-later-at`, r.later)}
+          {toolWords(`${r.k}-menu`, r.menu)}
           {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
           {toolWords(`${r.k}-moves`, r.moves)}
         </Box>
@@ -428,8 +437,8 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
       ) : null}
       {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" gap={can.short ? 0 : 1} flexShrink={0}>
-          {groupHead(`${g.k}-h`, g.title, g.rows.length)}
-          {g.rows.map(row)}
+          {groupHead(g.fold, g.title, g.rows.length, g.open)}
+          {g.open ? g.rows.map(row) : null}
         </Box>
       ))}
       {m.done ? (

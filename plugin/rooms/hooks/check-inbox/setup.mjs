@@ -37,7 +37,7 @@ export const event = args[0];
 // Whether this run has answered already (see emit): a session's start says
 // one thing, not two.
 export let emitted = false;
-const fromMod = ["heard", "status", "history", "wake", "background", "replies-read", "looked", "shown", "later", "undo-later", "suggest", "answerable", "sendcheck", "sent", "take-okay", "return-okay", "mode", "answer-for", "stop-answer-for", "acts", "answered", "seen", "welcomed", "handed-over-seen", "rooms", "publish", "unlist", "inside", "skill", "review-start", "review-run", "switch", "look", "prs", "guide", "share-context", "started", "cleared", "ask-done", "note-offer", "work", "clear-sent", "clear-move", "links", "focus", "share-allow", "share-wait"].includes(event);
+const fromMod = ["heard", "status", "history", "wake", "background", "replies-read", "looked", "shown", "later", "undo-later", "suggest", "offer", "answerable", "sendcheck", "sent", "take-okay", "return-okay", "mode", "answer-for", "stop-answer-for", "acts", "answered", "seen", "welcomed", "handed-over-seen", "rooms", "publish", "unlist", "inside", "skill", "review-start", "review-run", "switch", "look", "prs", "guide", "share-context", "started", "cleared", "ask-done", "note-offer", "work", "clear-sent", "clear-move", "links", "focus", "share-allow", "share-wait"].includes(event);
 // What every event shares, set by setUp() in check-inbox.mjs's order;
 // `room` is read after the pretool hold (readRoom).
 // `link` is the shared session of --link, as links.mjs reads it.
@@ -143,7 +143,7 @@ function lookAt(named, roomNamed) {
 // The shared session a step names, only for a session linked to it and a step
 // that has one; anything else stops here with nothing done.
 async function linkTo(named) {
-  const STEPS = ["wake", "answerable", "sendcheck", "sent", "answered", "suggest", "share-wait"];
+  const STEPS = ["wake", "answerable", "sendcheck", "sent", "answered", "suggest", "offer", "share-wait"];
   const [sid, id] = named.split("/");
   const { linksFor } = await import("../../server/src/session-links.mjs");
   const { linked } = await import("./links.mjs");

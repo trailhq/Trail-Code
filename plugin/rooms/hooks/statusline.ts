@@ -1583,6 +1583,8 @@ async function answerInBackground($: EngineInterface, seq: number, session: Omit
   }
   const tool = (await $.tool.list()).map(t => t.name).find(n => SEND_TOOL.test(n))
   for (const r of repliesIn(said.text, asks)) {
+    // What helps the person settle it, for its row in Todos: only shown.
+    if (r.offer) await inbox($, ['offer', String(r.seq), JSON.stringify(r.offer)]).catch(() => undefined)
     const args = { kind: 'answer', reply_to: r.seq, body: r.text, ...(r.pass && { passed: true }) }
     // Claude Code's own settings for the send tool count here as they do in a
     // turn: only where they allow it does it go. An ask would open a prompt
