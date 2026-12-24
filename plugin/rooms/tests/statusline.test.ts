@@ -27,6 +27,7 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
   // This session's process id, as Claude Code gives the hooks.
   if (opts.pid) on('process.hookEnv', () => ({ value: { CLAUDE_PROJECT_DIR: '/work', CLAUDE_PID: opts.pid } }))
   const shown = {
+    reads: 0,
     toasts: [] as string[],
     prompts: [] as string[],
     lines: [] as string[],
@@ -211,6 +212,7 @@ function engine(on: any, outputs: object[], ticks: number, opts: Options = {}) {
       return { value: { exitCode: 0, stdout: JSON.stringify(opts.background), stderr: '' } }
     }
     expect(e.argv.at(-1)).toBe('status')
+    shown.reads++
     const given: any = outputs[Math.min(poll++, outputs.length - 1)]
     // Most tests describe a pair, where every message is for me; a test of
     // a team room sets the for-me fields itself.
@@ -337,6 +339,38 @@ test('says offline when the room is not connected', async ($, on) => {
   expect(await band($)).toBe('☕️ ○ Trail offline · reconnecting')
 })
 
+// Each read of the room starts a Node process, so with no room on this
+// computer the timer reads once a minute; a room pane on screen, or a room in
+// another folder, has it read every time.
+async function settled(shown: { reads: number }): Promise<void> {
+  for (let last = -1; shown.reads !== last; ) {
+    last = shown.reads
+    await new Promise(resolve => setTimeout(resolve, 500))
+  }
+}
+
+test('with no room on this computer the timer rests between reads', async ($, on) => {
+  const alone = { inRoom: false, dir: '/work/app', offer: null }
+  const shown = engine(on, Array(40).fill(alone), 30, {})
+  await start($)
+  await settled(shown)
+  expect(shown.reads).toBe(3)
+})
+
+test('with no room, the timer reads every time while the pane is open', async ($, on) => {
+  const shown = engine(on, Array(40).fill({ inRoom: false, dir: '/work/app', offer: null }), 10, { roomShown: true })
+  await start($)
+  await settled(shown)
+  expect(shown.reads).toBe(11)
+})
+
+test('with a room in another folder, the timer reads every time', async ($, on) => {
+  const shown = engine(on, Array(40).fill({ inRoom: false, dir: '/work/app', offer: null, houses: [{}] }), 10, {})
+  await start($)
+  await settled(shown)
+  expect(shown.reads).toBe(11)
+})
+
 // Outside a room the line says Coffeehouse is here, dim, with the way in;
 // before, a new install showed nothing at all.
 test('outside a room the line says Trail is here, and its button opens the pane to start or join', async ($, on) => {
@@ -406,7 +440,7 @@ test('Hide removes the outside-a-room line for that folder for good, and says ho
 
 test('a folder hidden in an earlier session draws nothing; another folder still has the line', async ($, on) => {
   on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'hiddenOutside' ? ['/work/app'] : undefined }))
-  engine(on, [{ inRoom: false, dir: '/work/app', offer: null }, { inRoom: false, dir: '/work/other', offer: null }], 1)
+  engine(on, [{ inRoom: false, dir: '/work/app', offer: null }, { inRoom: false, dir: '/work/other', offer: null }], 1, { roomShown: true })
   await start($)
 
   expect(await band($)).toBe('☕️ Trail · Your todos and decisions, and rooms with your team')
@@ -414,7 +448,7 @@ test('a folder hidden in an earlier session draws nothing; another folder still 
 
 test('a hidden folder still shows the room once it is in one', async ($, on) => {
   on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'hiddenOutside' ? ['/work/app'] : undefined }))
-  engine(on, [{ inRoom: false, dir: '/work/app', offer: null }, { ...ME, others: [], unread: 0, latest: null, memberCount: 1 }], 1)
+  engine(on, [{ inRoom: false, dir: '/work/app', offer: null }, { ...ME, others: [], unread: 0, latest: null, memberCount: 1 }], 1, { roomShown: true })
   await start($)
   expect(await band($)).toBe('☕️ ○ Just you so far')
 })

@@ -84,6 +84,8 @@ type Status = {
   elsewhere?: Elsewhere[]
   // My other coffeehouses with something for me; absent from an older script.
   otherHouses?: OtherHouse[]
+  // Outside a room: every room on this computer. Absent with none.
+  houses?: unknown[]
   // Whether I told main about the room I'm in; absent from an older script.
   toldMain?: boolean
   // Members of the coffeehouse who aren't in this room; absent from an
@@ -323,7 +325,7 @@ function roomKey(s: Status): string {
 // is at this session: one in a terminal, or one an app draws on (the desktop
 // app runs a session without a terminal, so isInteractive alone misses it),
 // and not a -p run or a script.
-export type Session = { busy: boolean; typing: boolean; interactive: boolean; terminal?: boolean; startedAt?: number; usedAt?: number; hasLinks?: boolean; hasTalked?: boolean; isAnswering?: boolean }
+export type Session = { busy: boolean; typing: boolean; interactive: boolean; terminal?: boolean; startedAt?: number; usedAt?: number; hasLinks?: boolean; hasTalked?: boolean; isAnswering?: boolean; noRoom?: boolean; rested?: number; restedIn?: string }
 
 // Whether the main turn now running is one Coffeehouse started for a message, and
 // what it may send: `draft` (the default) or `answer` (auto-answer is on).
@@ -478,6 +480,9 @@ async function allowedInReview($: EngineInterface, e: { tool: string }): Promise
 }
 
 const POLL_MS = 4000
+// With no room on this computer the line changes only with the todos and
+// decisions, so it is read this often: each read starts a Node process.
+const RESTING_POLLS = 15
 
 // Never more than two names, then how many more ("Sam, Alex +3").
 const MAX_NAMES = 2
@@ -1443,6 +1448,7 @@ function show($: EngineInterface, shown: Shown, next: Headline | undefined): voi
 async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended): Promise<void> {
   let s = (await inbox($, ['status'])) as Status
   session.hasLinks = s.hasLinks === true
+  session.noRoom = !s.inRoom && !s.hasLinks && !s.houses?.length && !s.otherHouses?.length
   session.interactive ||= await inDesktopApp($)
   // A review request goes to a review session of its own and never to this
   // one. Where that can't be done (no tmux, or a run that failed) it waits for
@@ -1758,6 +1764,21 @@ async function safePoll($: EngineInterface, seen: Seen, session: Omit<Session, '
   await pollLinks($, seen, session, unattended).catch(() => undefined)
 }
 
+// The timer's read. With no room anywhere it rests between reads, unless the
+// room pane is open (a room can be started there), a turn just ended (its
+// Claude may have started or joined one) or the session moved folder.
+async function timedPoll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended): Promise<void> {
+  if (session.noRoom) {
+    session.rested = (session.rested ?? 0) + 1
+    const cwd = await $.session.cwd().catch(() => undefined)
+    const moved = session.restedIn !== undefined && cwd !== session.restedIn
+    session.restedIn = cwd
+    if (session.rested < RESTING_POLLS && !moved && !(await roomOnScreen($))) return
+  }
+  session.rested = 0
+  await safePoll($, seen, session, shown, unattended)
+}
+
 // `hidden`: the folders the person hid the outside-a-room line for.
 type HeadlineState = { seen: Seen; session: Omit<Session, 'typing'>; shown: Shown; unattended: Unattended; hidden: Set<string> }
 
@@ -1798,7 +1819,7 @@ async function startHeadline($: EngineInterface, e: SessionStartInput): Promise<
   session.interactive = session.terminal
   await loadHidden($, hidden).catch(() => undefined)
   await safePoll($, seen, session, shown, unattended)
-  $.clock.every(POLL_MS, () => safePoll($, seen, session, shown, unattended))
+  $.clock.every(POLL_MS, () => timedPoll($, seen, session, shown, unattended))
 }
 
 // The headline's start, in this file so it passes $ only to its own
@@ -2014,6 +2035,7 @@ export const headlineHooks: Hooks = on => {
     if (e.agentId === undefined) {
       session.busy = false
       session.hasTalked = true
+      session.rested = RESTING_POLLS
       unattended.now = null
       unattended.link = null
       unattended.reviewNow = false
