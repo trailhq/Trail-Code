@@ -106,7 +106,7 @@ test("where Trail is just for them, nothing offers a room, an invite or sharing 
       return { start, line: ann.hook("status").offer, repo: here.here.repo, open: here.open.length, joins: autoJoinPlan({ home: ann.home, projectDir: ann.folder }) !== null };
     };
     const team = offered();
-    assert.match(team.start, /This repo has a coffeehouse/);
+    assert.match(team.start, /This repo has a room/);
     assert.deepEqual({ ...team, start: "" }, { start: "", line: { kind: "repo", name: "the team" }, repo: true, open: 1, joins: elsewhere });
 
     setJustMe(ann.folder, true, ann.env);
@@ -214,7 +214,7 @@ test("the first run still brings the person's Coffeehouse rooms, and their hooks
   const old = new Store(join(ann.user, ".coffeehouse"), ann.folder);
   old.saveRoom({ relayUrl: RELAY, room: "r1", token: "t", key: "k", name: "Ann", member: "m" });
   const hook = launched(ann);
-  assert.match(hook("SessionStart", { source: "startup" }).said, /in a coffeehouse as Ann/);
+  assert.match(hook("SessionStart", { source: "startup" }).said, /in a room as Ann/);
   assert.equal(new Store(ann.home, ann.folder).room()?.room, "r1");
   assert.equal(hook("UserPromptSubmit", { prompt: "hi" }).node, true);
 });
