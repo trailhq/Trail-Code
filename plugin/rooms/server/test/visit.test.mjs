@@ -373,6 +373,13 @@ test("with no answer in time, it says the reply will show later", async () => {
   });
 });
 
+test("I got the context waits for no answer, as none comes", async () => {
+  await visiting(null, async (call, { r }) => {
+    assert.equal((await call("message_session", { message: "I got the context" })).text, "Sent. It shows in Anay's session, and asks for no reply.");
+    assert.equal(r.seen.sent[0].body, "I got the context");
+  });
+});
+
 test("a session that is closed, or passes the question on, is said at once", async () => {
   await visiting(() => [{ kind: "tell", body: CLOSED_LINE("Anay") }], async (call) => {
     const said = await call("message_session", { message: "Which fix?" });

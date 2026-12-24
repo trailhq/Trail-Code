@@ -214,6 +214,9 @@ async function messageSession({ message, share }) {
   }
   // The reply shows in the session that asked, whichever one joined.
   if (!visitsFrom(home, room, HOST_PID)) leaveWaiting(home, { room, pid: HOST_PID });
+  // Their Claude is asked to send exactly this (join), and it starts no turn
+  // there (src/share/room.ts `isNotice`): no answer to wait for.
+  if (/^\W*i got the context\W*$/i.test(message)) return sent([`Sent. It shows in ${host}'s session, and asks for no reply.`]);
   const got = await replyTo(open, host, seq, REPLY_WAIT_MS);
   if (!got) {
     if (open.conn.refused) return sent([`Sent, but no answer came: ${overWords(open.conn.refused)}.`]);
