@@ -1,4 +1,6 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+
+import { reviewsAskedOf } from './github-asks'
 
 // The room pane's view of the room, apart from the engine so it can be tested
 // alone: who is here, what was said and what needs you. Each person is drawn
@@ -117,6 +119,8 @@ export type Status = {
   // here (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Reviews asked of the person on GitHub (github-asks.ts).
+  reviewsAsked?: unknown
   rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
@@ -337,7 +341,7 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
 const FEED_KEY = /^[^\u0000-\u001f\u007f]{1,300}$/
 const CHAT_ID = /^local_[A-Za-z0-9-]{1,64}$/
 export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
-  const f = s.feed as { sources?: unknown; todos?: unknown; decisions?: unknown } | undefined
+  const f = s.feed as { sources?: unknown; todos?: unknown; decisions?: unknown; done?: unknown } | undefined
   if (!f || typeof f !== 'object') return null
   const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : null)
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null)
@@ -354,8 +358,11 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const at = x.db as { artifact?: unknown; collection?: unknown; me?: unknown } | undefined
     const me = text(at?.me, 40)
     const db = me && typeof at?.artifact === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(at.artifact) && typeof at.collection === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(at.collection) ? { artifact: at.artifact, collection: at.collection, me } : null
-    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
+    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const, ...(typeof x.looking === 'string' ? { looking: text(x.looking, 100) ?? '' } : {}) } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
   })
+  const dayOf = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null)
+  // Claude brought it to Trail's own list, and from where.
+  const broughtOf = (x: Record<string, unknown>) => (x.brought === true ? { brought: true as const, ...(text(x.from, 30) ? { from: text(x.from, 30)! } : {}) } : {})
   const todos: FeedTodo[] = list(f.todos, 400).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
     const title = text(x.title, 200)
@@ -364,7 +371,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const status = x.status === 'doing' || x.status === 'review' || x.status === 'waiting' ? x.status : 'todo'
     const num_ = text(x.num, 20)
     const note = text(x.note, 200)
-    const due = typeof x.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.due) ? x.due : null
+    const due = dayOf(x.due)
     const priority = typeof x.priority === 'number' && [0, 1, 2, 3].includes(x.priority) ? x.priority : null
     const link = https(x.link)
     const owners = Array.isArray(x.owners) ? x.owners.slice(0, 8).map(o => text(o, 60)).filter((o): o is string => Boolean(o)) : []
@@ -377,7 +384,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
       return name ? [{ title: name, done: s.done === true, ...(https(s.link) ? { link: https(s.link)! } : {}), ...(typeof s.session === 'string' && CHAT_ID.test(s.session) ? { session: s.session } : {}) }] : []
     })
     const sessions = list(x.sessions, 8).flatMap(s => (typeof s.id === 'string' && CHAT_ID.test(s.id) ? [{ id: s.id, title: text(s.title, 120) ?? '', ...(s.status === 'running' || s.status === 'needs you' || s.status === 'idle' || s.status === 'done' ? { status: s.status as 'running' | 'needs you' | 'idle' | 'done' } : {}) }] : []))
-    return [{ key, source, title, status, mine: x.mine !== false, ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}) }]
+    return [{ key, source, title, status, mine: x.mine !== false, ...(next ? { next } : {}), ...(left.length ? { left } : {}), ...(subtasks.length ? { subtasks } : {}), ...(sessions.length ? { sessions } : {}), ...(num_ ? { num: num_ } : {}), ...(note ? { note } : {}), ...(due ? { due } : {}), ...(priority !== null ? { priority } : {}), ...(link ? { link } : {}), ...(owners.length ? { owners } : {}), ...(steps ? { steps } : {}), ...broughtOf(x) }]
   })
   const decisions: FeedDecision[] = list(f.decisions, 100).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
@@ -392,10 +399,20 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const ago = text(x.ago, 20)
     const minutes = num(x.minutes)
     const todo = text(x.todo, 20)
-    const due = typeof x.due === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(x.due) ? x.due : null
+    const due = dayOf(x.due)
     return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
   })
-  return { sources, todos, decisions }
+  const done: FeedDone[] = list(f.done, 21).flatMap(x => {
+    const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
+    const title = text(x.title, 200)
+    const source = text(x.source, 60)
+    if (!key || !title || !source) return []
+    const n = text(x.num, 20)
+    const link = https(x.link)
+    const at = num(x.at)
+    return [{ key, source, title, ...(n ? { num: n } : {}), ...(link ? { link } : {}), ...(dayOf(x.due) ? { due: dayOf(x.due)! } : {}), ...(at !== null ? { at } : {}), ...broughtOf(x) }]
+  })
+  return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }
 
 // What answers for the person here, as the pane may show it. Null from an
@@ -461,6 +478,7 @@ function waitsOf(s: Status) {
   return {
     ...(Array.isArray(s.agentsWaiting) ? { agentsWaiting: agentsWaitingOf(s) } : {}),
     ...(Array.isArray(s.sessionQuestions) ? { sessionQuestions: sessionQuestionsOf(s) } : {}),
+    ...(Array.isArray(s.reviewsAsked) ? { reviewsAsked: reviewsAskedOf(s) } : {}),
     ...(feed ? { feed } : {}),
   }
 }

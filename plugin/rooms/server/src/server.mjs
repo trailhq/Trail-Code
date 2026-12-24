@@ -22,6 +22,7 @@ import { useEnvironmentProxy } from "./proxy.mjs";
 import { FEATURES, HOST_PID, NO_FOLDER, PLUGIN_ROOT, VERSION, autoJoining, connection, drafted, fail, followRequestSession, home, log, server, sessionDir, signIn, standingCodeRun, store } from "./context.mjs";
 import { connect, markOffline, safeFollow } from "./connection.mjs";
 import { dropHouse, others } from "./houses.mjs";
+import { FOR_FIRST } from "./first-todos.mjs";
 import { autoJoin } from "./joining.mjs";
 import { watchForWake } from "./wake-command.mjs";
 import { registerBadge } from "./tools/badge.mjs";
@@ -34,6 +35,7 @@ import { registerRooms } from "./tools/rooms.mjs";
 import { registerSignIn } from "./tools/signin.mjs";
 import { pendingJoins, registerStartJoin } from "./tools/start-join.mjs";
 import { registerStatus } from "./tools/status.mjs";
+import { registerTodos } from "./tools/todos.mjs";
 import { registerVisit } from "./tools/visit.mjs";
 
 export { welcomeBrief } from "./tools/start-join.mjs";
@@ -84,9 +86,9 @@ const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);
   defined.set(name, [config, handler]);
 };
-for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit]) register(define);
+for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
-for (const name of ordered) tool(name, ...defined.get(name));
+for (const name of ordered) if (!FOR_FIRST || name === "add_todos") tool(name, ...defined.get(name));
 
 // On exit, also your other coffeehouses this session listened to or used:
 // offline the same way, and the claim to listen given up, so another

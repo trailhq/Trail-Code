@@ -4,9 +4,11 @@ import type { EngineInterface, RenderElement, RenderInput, RenderNode, SessionSt
 
 import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
+import { holdsUp } from '../../hooks/asks'
 import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
 import { namesFeed, SAYS } from '../../hooks/visitor'
 import type { SendCheck } from './one-yes'
+import { newAsks, notStartedOf, reviewToasts } from './github-asks'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
 import { repliesIn } from './background'
 import type { Asks } from './background'
@@ -132,6 +134,8 @@ type Status = {
   awaiting?: number
   // `ready`: Claude drafted a reply to it, waiting on its card for a press.
   waitingOnMe?: (Quoted & { ready?: boolean })[]
+  // Reviews asked of me on GitHub (github-asks.ts).
+  reviewsAsked?: unknown
   // Messages addressed to me, not questions, that I haven't marked done or
   // replied to; and how many things need me in all. Absent from a script
   // before Needs you.
@@ -312,7 +316,7 @@ const COLORS: Record<Tone, string> = { attention: 'error', news: 'suggestion', q
 // `otherHouses`: the same, per other coffeehouse of mine.
 // `archived` / `handedOverAt`: the archived room and the hand-over already
 // said this session, so a mark that fails to save doesn't say it every poll.
-export type Seen = { toastSeq: Record<string, number>; wakeSeq: Record<string, number>; wakeSince?: Record<string, number>; lastJoinAt: number; isFirstPoll: boolean; elsewhere?: Record<string, number>; otherHouses?: Record<string, number>; elsewhereSeq?: Record<string, number>; otherHousesAt?: Record<string, number>; leftWoken?: Record<string, number>; archived?: string; handedOverAt?: number; links: Set<string> }
+export type Seen = { toastSeq: Record<string, number>; wakeSeq: Record<string, number>; wakeSince?: Record<string, number>; lastJoinAt: number; isFirstPoll: boolean; elsewhere?: Record<string, number>; otherHouses?: Record<string, number>; elsewhereSeq?: Record<string, number>; otherHousesAt?: Record<string, number>; leftWoken?: Record<string, number>; reviews?: Set<string>; archived?: string; handedOverAt?: number; links: Set<string> }
 
 export function freshSeen(): Seen {
   return { toastSeq: {}, wakeSeq: {}, lastJoinAt: 0, isFirstPoll: true, links: new Set() }
@@ -432,7 +436,8 @@ const READS: Record<string, string> = { Read: 'file_path', Grep: 'path', Glob: '
 function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried: boolean; row: RenderElement } | null {
   const { Box, Button, Text } = $.ui.resolve(e)
   const buried = buriedHere()
-  const others = beside.on ? [] : waiting().filter(i => !i.here)
+  const others = beside.on ? [] : waiting().filter(i => !i.here && holdsUp(i))
+  const sessions = new Set(others.map(i => i.session)).size
   if (!buried && !others.length) return null
   const putAway = async () => {
     await dismissHere($, buried!.id)
@@ -443,7 +448,7 @@ function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried
     Box,
     { flexDirection: 'row', gap: 1, alignItems: 'center' },
     h(Text, buried ? { color: 'suggestion' } : { dimColor: true }, buried ? 'Still waiting on you:' : 'Waiting on you elsewhere:'),
-    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, buried ? buried.ask : others.length === 1 ? others[0]!.ask : `${others.length} sessions`)),
+    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, buried ? buried.ask : sessions === 1 ? others[0]!.ask : `${sessions} sessions`)),
     buried ? h(Button, { key: 'dismiss-here', label: 'Dismiss', plain: true, dimColor: true, onPress: putAway }) : h(Button, { key: 'open-waiting', label: 'Open', onPress: open }),
   ) as RenderElement
   return { buried: Boolean(buried), row }
@@ -572,8 +577,18 @@ function outsideLine(s: Status): Headline {
   // So do the reviews going on for me, in place of the words on how to start
   // here, which would leave them no room; the button still says it.
   const { actNote, goingNote } = reviewsOf(s)
+  const outside = typeof s.dir === 'string' ? s.dir : ''
+  // A review asked of me on GitHub needs no room: it leads here too.
+  const asked = newAsks(s)
+  if (asked.length) return { icon: '↩', ...askedLead(asked), tone: 'news', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside }
   const lead = actNote.act || goingNote.reviewing ? 'Trail' : offered ? named : NO_ROOM
-  return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside: typeof s.dir === 'string' ? s.dir : '' }
+  return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside }
+}
+
+// Who asked me, and what: the newest one's words where one person did.
+function askedLead(asked: Quoted[]): { lead: string; quote?: string } {
+  const askers = [...new Set(asked.map(a => a.who))]
+  return askers.length === 1 ? { lead: `${askers[0]} asked you`, quote: asked[0]!.quote } : { lead: `${someNames(askers)} asked you` }
 }
 
 const opensOn = (q: Quoted): { opens?: number } => (q.seq === undefined ? {} : { opens: q.seq })
@@ -587,7 +602,7 @@ export function headline(s: Status): Headline | undefined {
   const none = { notes: {}, unread: 0 }
   if (!s.connected) return { ...none, icon: '○', lead: 'Trail offline · reconnecting', tone: 'trouble' }
 
-  const asked = s.waitingOnMe ?? []
+  const asked = [...(s.waitingOnMe ?? []), ...newAsks(s)]
   const replies = s.replies ?? []
   const answered = s.answeredForYou ?? []
   const waiting = s.waitingOn ?? []
@@ -655,12 +670,8 @@ export function headline(s: Status): Headline | undefined {
   // A question to me says who asked, until the person marks it done, says
   // they're on it, or answers.
   if (asked.length) {
-    const askers = [...new Set(asked.map(a => a.who))]
-    const main =
-      askers.length === 1
-        ? { lead: `${askers[0]} asked you`, quote: asked[0]!.quote }
-        : { lead: `${someNames(askers)} asked you` }
-    const ready = asked.some(a => a.ready) ? { tail: 'reply ready' } : {}
+    const main = askedLead(asked)
+    const ready = (s.waitingOnMe ?? []).some(a => a.ready) ? { tail: 'reply ready' } : {}
     return { ...rest, ...main, ...ready, icon: '↩', tone: 'news', notes: below('answered', 'waiting') }
   }
   // A question put to me in another room I follow: nothing wakes for it, so
@@ -1476,6 +1487,7 @@ async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typi
     await inbox($, ['review-start', await sessionId($)])
     s = (await inbox($, ['status'])) as Status
   }
+  if (s.reviewsAsked) s = { ...s, reviewsAsked: notStartedOf(s, await $.store.get('houseWorkStarted').catch(() => undefined)) }
   shown.answered = s.inRoom ? (s.answeredForYou ?? []).length : 0
   show($, shown, headline(s))
   await sayRoomNews($, s, seen)
@@ -1484,7 +1496,7 @@ async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typi
   if (toast) $.ui.toast(toast, { timeoutMs: 8000 })
   for (const joined of joinToasts(s, seen, folder)) $.ui.toast(joined, { timeoutMs: 8000 })
   for (const other of elsewhereToasts(s, seen, folder)) $.ui.toast(other, { timeoutMs: 8000 })
-  for (const other of otherHouseToasts(s, seen)) $.ui.toast(other, { timeoutMs: 8000 })
+  for (const other of [...otherHouseToasts(s, seen), ...reviewToasts(s, seen)]) $.ui.toast(other, { timeoutMs: 8000 })
 
   // Only a coffeehouse agent's session is started for a message. In the
   // person's own, nothing is: a question is answered in the background.

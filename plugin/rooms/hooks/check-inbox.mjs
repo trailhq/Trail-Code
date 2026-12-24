@@ -99,6 +99,7 @@
 //   history.mjs        the room pane's History
 //   for-you.mjs        For you, other coffeehouses, pull requests (prs,
 //                      work, started, notify)
+//   github-asks.mjs    reviews asked of the person on GitHub (ask-done)
 //   background.mjs     teammates' questions, answered in the background
 //   reviews.mjs        reviews in the background
 //   links.mjs          the shared sessions a session shared or joined
@@ -113,6 +114,7 @@ import * as checks from "./check-inbox/checks.mjs";
 import * as reviews from "./check-inbox/reviews.mjs";
 import * as status from "./check-inbox/status.mjs";
 import * as forYou from "./check-inbox/for-you.mjs";
+import * as githubAsks from "./check-inbox/github-asks.mjs";
 import * as pane from "./check-inbox/pane.mjs";
 import * as history from "./check-inbox/history.mjs";
 import * as wakes from "./check-inbox/wakes.mjs";
@@ -147,7 +149,7 @@ if (FEATURES.serverWake && event === "pretool") {
 readRoom();
 
 // The module's and the panes' steps, each answered by its area's module.
-const ON = { ...checks.events, ...reviews.events, ...status.events, ...forYou.events, ...pane.events, ...history.events, ...wakes.events, ...background.events, ...handOver.events, ...links.events, ...focus.events, ...artifacts.events };
+const ON = { ...checks.events, ...reviews.events, ...status.events, ...forYou.events, ...githubAsks.events, ...pane.events, ...history.events, ...wakes.events, ...background.events, ...handOver.events, ...links.events, ...focus.events, ...artifacts.events };
 if (Object.hasOwn(ON, event)) {
   await ON[event]();
   process.exit(0);

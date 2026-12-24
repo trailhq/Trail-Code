@@ -19,6 +19,12 @@ process.env.COFFEEHOUSE_HOME ??= path.join(empty, "coffeehouse");
 const HOME = { HOME: path.join(empty, "home"), USERPROFILE: path.join(empty, "home") };
 fs.mkdirSync(HOME.HOME);
 Object.assign(process.env, HOME);
+// Nor their GitHub: a status reads it in the background with the gh it finds
+// first (server/src/pr-state.mjs). This one is signed in to nothing.
+const bin = path.join(empty, "bin");
+fs.mkdirSync(bin);
+fs.writeFileSync(path.join(bin, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+process.env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ""}`;
 for (const name of ["spawn", "spawnSync", "execFile", "execFileSync"]) {
   const run = child_process[name];
   const withHome = (...args) => run(...args.map((a) => (a && typeof a === "object" && !Array.isArray(a) && a.env ? { ...a, env: { ...HOME, ...a.env } } : a)));

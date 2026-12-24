@@ -15,6 +15,7 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomItem, RoomModel, RoomsModel } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
+import type { Asking } from './house-asked'
 import type { AgentOn, DecisionsModel, SubRow, TodoRow, TodosModel } from './house-decisions'
 import type { Abilities } from './surface'
 
@@ -354,6 +355,15 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   ) : null)
   const sub = (s: SubRow) => rowPress(s.toggle.id, s.toggle.label, s.toggle.run, <Text wrap="wrap" dimColor={s.done}>{`${s.done ? '[x]' : '[ ]'} ${s.title}`}</Text>)
+  // A question a session ended on: its choices, one a line, then which session
+  // it is, as a terminal opens no other chat.
+  const asking = (k: string, x: Asking) => (
+    <Box key={`${k}-asking`} flexDirection="column" minWidth={0}>
+      {x.choices.map(a => rowPress(a.id, a.label, a.run, <Text wrap="wrap" color="claude">{`[${a.name}]`}</Text>))}
+      {x.box && Input ? <Input key={x.box.key} placeholder={x.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => x.box!.submit(value)} /> : null}
+      {x.away ? <Text key={`${k}-away`} dimColor wrap="wrap">{x.away.line}</Text> : null}
+    </Box>
+  )
   const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
@@ -385,11 +395,12 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           })}
           {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
           {takeView(`${r.k}-take`, r.take)}
+          {r.asking ? asking(r.k, r.asking) : null}
           {r.subs.length ? label(`${r.k}-lh`, 'Subtasks') : null}
           {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
           {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
-          {toolWords(`${r.k}-tools`, r.acts)}
+          {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
           {toolWords(`${r.k}-moves`, r.moves)}
         </Box>
       ) : null}
@@ -420,6 +431,17 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {g.rows.map(row)}
         </Box>
       ))}
+      {m.done ? (
+        <Box key="td-g-done" flexDirection="column" flexShrink={0}>
+          {rowPress(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, <Text><Text weight="semibold">Done</Text><Text dimColor>{` ${m.done.count} ${m.done.open ? '▾' : '▸'}`}</Text></Text>)}
+          {m.done.rows.map(r => (
+            <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
+              <Text dimColor wrap="truncate-end">{[r.num ? `#${r.num}` : null, r.title, r.when].filter(Boolean).join('  ')}</Text>
+              {toolWords(`${r.k}-tools`, [r.back])}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
       {m.sources ? <Text key="todos-from" size="footnote" dimColor wrap="wrap">{m.sources}</Text> : null}
       {m.refresh?.reading ? <Text key="todos-reading" size="footnote" dimColor>Reading…</Text> : m.refresh?.act ? toolWords('todos-refresh-at', [m.refresh.act]) : null}
       {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}

@@ -59,7 +59,7 @@ test("the same add asked for twice is one todo", () => {
   assert.equal(add(home, "Once", { createdAt: "later" }), 2);
 });
 
-test("a todo's group, subtasks and session reach the pane; a done one leaves it and stays in the file", () => {
+test("a todo's group, subtasks and session reach the pane; a done one goes to its done ones and stays in the file", () => {
   const home = tmp();
   add(home, "Launch", { link: "https://example.com/launch" });
   add(home, "Tidy");
@@ -74,6 +74,9 @@ test("a todo's group, subtasks and session reach the pane; a done one leaves it 
   put(4, { done: true, status: "done", doneAt: "2026-12-23" });
   assert.deepEqual(titles(home), ["#2 Tidy"]);
   assert.equal(onDisk(home).todos[0].title, "Launch");
+  changeOwnTodos(home, { op: "update", num: 2, version: 1, data: { done: true, status: "done", doneAt: "2026-12-23T22:01:07.120Z" } });
+  const { todos, done } = readFeed(home);
+  assert.deepEqual([todos, done.map((t) => [t.key, t.num, t.title, t.link])], [[], [["@todos:2", "2", "Tidy", undefined], ["@todos:1", "1", "Launch", "https://example.com/launch"]]]);
 });
 
 test("sessions adding at the same moment lose nothing, and no two get one number", async () => {

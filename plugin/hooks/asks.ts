@@ -17,6 +17,10 @@ export type Ask = {
   at: number
   /** The session went on since, without the person: the question isn't at its end any more. */
   buried?: boolean
+  /** Asked before its session was closed and resumed, so all that is known of it came from its file. */
+  before?: boolean
+  /** The session said it can't go on until the person answers. Only the desktop app's box says so. */
+  blocked?: boolean
 }
 
 // One session's file in ~/.trail/inbox/.
@@ -35,6 +39,8 @@ export type Kept = {
   blocked?: Ask
   /** Its turn ended on these. */
   asked: Ask[]
+  /** The choice the person pressed in another session's pane: which question of `asked`, and which of its options. */
+  answer?: { id: string; n: number }
 }
 
 export type Item = {
@@ -48,6 +54,8 @@ export type Item = {
   options?: string[]
   more?: number
   you?: string
+  /** The session's name. */
+  title?: string
   where: string
   at: number
   blocked: boolean
@@ -59,6 +67,36 @@ export type Item = {
   folder?: string
   /** Set for a question the person may put away: the session isn't held up by it. */
   dismiss?: { session: string; id: string }
+  before?: boolean
+}
+
+/**
+ * Whether anything stands still until the person answers. A turn that ended on
+ * a question is over: it is theirs to come back to, not something they hold up,
+ * unless its session said it is stopped until they answer.
+ */
+export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>): boolean => i.kind !== 'asked' || i.blocked === true
+
+/**
+ * The choices a press in the pane can answer with. Only a question a turn ended
+ * on has them, and only while its session runs, to be told. Claude Code's own
+ * questions, a permission and a plan are answered in their session alone.
+ */
+export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && i.open && !i.before ? (i.options ?? []) : [])
+
+/** An answer to a question the session went past says what it answers. */
+export const answering = (ask: Ask, said: string): string => (ask.buried ? `About “${ask.ask}”: ${said}` : said)
+/**
+ * What the person answers a question of this session's with, from the number
+ * of the choice they pressed. `asked` is the session's own memory: from the file
+ * only the two numbers are taken, so no words in it can get into the session. A
+ * question known from the file alone (`before`) takes none.
+ */
+export function answerTo(asked: Ask[], answer: unknown): { ask: Ask; text: string } | null {
+  const { id, n } = (answer ?? {}) as { id?: unknown; n?: unknown }
+  const ask = asked.find((a) => a.id === id)
+  const said = ask && typeof n === 'number' && Number.isInteger(n) ? choicesOf({ ...ask, open: true })[n] : undefined
+  return ask && said ? { ask, text: answering(ask, said) } : null
 }
 
 /** A running session writes its file this often; past OPEN_MS it is closed. */
@@ -86,7 +124,7 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
   let last = parts.pop()
   let options: string[] | undefined
   if (last && last.split('\n').every((l) => LIST.test(l)) && parts.length) {
-    options = last.split('\n').map((l) => cut(line(l.replace(LIST, '')), 80))
+    options = last.split('\n').map((l) => cut(line(l.replace(LIST, '')), 200))
     last = parts.pop()
   }
   if (!last) return null
@@ -103,12 +141,12 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
 
 /** The desktop app's next-step box, which says what a turn leaves to the person better than its text does. */
 export const BOX_TOOL = /(?:^|__)wrap_up$/
-export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[] } | null {
+export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[]; blocked?: true } | null {
   const ask = line(str(input.ask))
   if (!ask) return null
   const options = (Array.isArray(input.actions) ? input.actions : []).map((a) => cut(str((a as { label?: unknown } | null)?.label), 80)).filter(Boolean)
   const detail = line(str(input.recap))
-  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...(options.length && { options }) }
+  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...(options.length && { options }), ...(input.blocked === true && { blocked: true }) }
 }
 
 /** What a call that waits for the person asks of them. */
@@ -159,11 +197,12 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
-    const common = { where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
+    const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
     const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
-    for (const a of k.asked) if (now - a.at < KEPT_MS) items.push({ ...of(a), blocked: false, dismiss: { session: k.session, id: a.id } })
+    // One answered from a pane is on its way there.
+    for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }

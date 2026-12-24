@@ -25,9 +25,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { dismiss, lookAgain, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, dismiss, lookAgain, waiting } = await import(pathToFileURL(built).href);
+const { register, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
@@ -148,6 +148,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
+    /** Presses choice `n` of another session's question, as its pane does. */
+    answerThere: (i: Item, n: number): Promise<boolean> => answerThere($, i.dismiss, n),
+    /** Answers this session's own question; `went`: whether the chat took it. */
+    async answerHere(i: Item, answer: number | string, went = true): Promise<string | null> {
+      const said = saysHere(i.dismiss!.id, answer);
+      if (said) await answerHere($, i.dismiss!.id, async () => went);
+      return said;
+    },
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };

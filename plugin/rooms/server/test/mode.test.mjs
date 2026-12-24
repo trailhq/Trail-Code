@@ -414,7 +414,7 @@ test("Clear takes a review of my pull request off For you and its counts, sends 
     fs.mkdirSync(path.join(r.home, "github"), { recursive: true });
     const pr = { state: "OPEN", title: "Fix the badge", author: "alex-gh", decision: null, closedAt: null, reviews, requested: [], at: Date.now() };
     // Just read, so no status starts a read of its own over it (prsDue).
-    fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ login: "alex-gh", hosts: ["github.com"], loginAt: Date.now(), prs: { "github.com/acme/app#41": pr } }));
+    fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ login: "alex-gh", hosts: ["github.com"], loginAt: Date.now(), asksAt: Date.now(), prs: { "github.com/acme/app#41": pr } }));
   };
   github(review("APPROVED", 1));
   const shown = hook(r, "status");
@@ -485,6 +485,10 @@ const status = (r) => hook(r, "status");
 test("a review their Claude posted in a turn they didn't start stays for them to read until Done, whatever case their name was written in", () => {
   const r = room({ saved: { name: "alex" } });
   setMode(r.home, "auto");
+  // Read from GitHub a moment ago, so no read of it starts beside the test and
+  // writes over what the test puts there.
+  fs.mkdirSync(path.join(r.home, "github"), { recursive: true });
+  fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ triedAt: Date.now() }));
   const pr = "https://github.com/acme/app/pull/7";
   const commit = "a".repeat(40);
   const request = (seq, to) => ask(seq, { to, review: { pr, commit, kind: "request" } });
@@ -508,7 +512,6 @@ test("a review their Claude posted in a turn they didn't start stays for them to
   assert.deepEqual(m.handled.map(({ ago, ...x }) => x), [{ seq: 187, who: "Priya", review: true, pr, title: "Review PR 7", said: run.verdict, url: run.posted.url, room: "main", take: { state: "posted", at: run.stateAt, verdict: run.verdict, url: run.posted.url } }]);
 
   // What GitHub says of it: open, and approved by nobody.
-  fs.mkdirSync(path.join(r.home, "github"), { recursive: true });
   const github = (more) => fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ hosts: ["github.com"], login: "alexgh", triedAt: Date.now(), loginAt: Date.now(), prs: { "github.com/acme/app#7": { state: "OPEN", title: "Block a list", author: "priyagh", decision: null, reviews: [], at: Date.now(), ...more } } }));
   const approval = { login: "samgh", bot: false, state: "APPROVED", at: new Date().toISOString() };
   for (const [more, unapproved] of [[{}, true], [{ decision: "REVIEW_REQUIRED", reviews: [approval] }, true], [{ reviews: [approval] }, undefined], [{ decision: "APPROVED" }, undefined], [{ state: "MERGED" }, undefined]]) {

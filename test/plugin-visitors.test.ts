@@ -14,6 +14,7 @@ import { claudeCode } from "./plugin-engine.js";
 const SHARE = "mcp__plugin_trail_share__share_session";
 const CLOSE = "mcp__plugin_trail_share__close_share";
 const MESSAGES = "mcp__trail__visitor_messages";
+const TODOS = ["mcp__plugin_trail_rooms__add_todos", "mcp__plugin_trail_rooms__list_todos"];
 const TALK = { topic: "the crash", summary: "It indexes an empty string." };
 
 /** A session in a visitor's turn. */
@@ -98,7 +99,7 @@ const TALKS = /visitors can talk here but not make changes/;
 
 test("no tool runs in a visitor's turn, not even one the settings allow, and nothing is asked of the person", async () => {
   const { cc } = await visited({ rules: { Read: "allow", ToolSearch: "allow" } });
-  for (const tool of ["Read", "Bash", "ToolSearch", "Agent", "AskUserQuestion", "CronCreate", SHARE, CLOSE, MESSAGES, "mcp__plugin_coffeehouse_coffeehouse__send"]) denied(await cc.call(tool), TALKS);
+  for (const tool of ["Read", "Bash", "ToolSearch", "Agent", "AskUserQuestion", "CronCreate", SHARE, CLOSE, MESSAGES, "mcp__plugin_coffeehouse_coffeehouse__send", ...TODOS]) denied(await cc.call(tool), TALKS);
   denied(await cc.call("Read", {}, "agent-9"), TALKS);
   assert.deepEqual([cc.ran, cc.asked], [[], []]);
 });
@@ -163,7 +164,7 @@ test("once a visitor's words are read, nothing else runs until the person types 
   assert.doesNotMatch((await cc.call(MESSAGES, { visitor: "Cy" })).result, /evil/, "only who was asked for");
   assert.equal((await cc.call("Read")).result, "ok", "a name alone holds nothing up");
   assert.match((await cc.call(MESSAGES)).result, /evil/);
-  for (const tool of ["Bash", "Read", "Agent", SHARE]) denied(await cc.call(tool), /visitor's words were read in this turn/);
+  for (const tool of ["Bash", "Read", "Agent", SHARE, ...TODOS]) denied(await cc.call(tool), /visitor's words were read in this turn/);
   await cc.end();
   await cc.prompt("go on", { kind: "task-notification" });
   denied(await cc.call("Bash"), /visitor's words were read/);
