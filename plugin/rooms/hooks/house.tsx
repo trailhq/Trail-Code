@@ -36,7 +36,7 @@ import { saveToLocal } from './house-local'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, sourceOf, hiddenItem, hiddenTodo, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
-import { forgetWindow, noteWindow, opensAtFoot, paneRows } from './pane-rows'
+import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
 import type { Abilities } from './surface'
 import { abilitiesOf, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
@@ -1576,6 +1576,8 @@ async function decFocus($: EngineInterface, key: string | null, first: string): 
   await update($, decFocusAt, () => key)
   await setDec($, unsentWords.get(key ?? '') ?? '')
   void focusFirst($, [first, 'tab-decisions'])
+  const title = decKeys?.rows?.get(key ?? '')
+  if (title) showOpened($, openedRow(title))
 }
 
 // From a decision to its todo, opened.
@@ -1891,13 +1893,20 @@ async function showTab($: EngineInterface, to: 'decisions' | 'todos' | 'activity
 // After a switch of screen, once the new one is drawn: scrolling as the
 // press lands moves the screen being left, and the next keeps its place.
 // Twice, as a long room may still be laying out at the first.
-function scrollSoon($: EngineInterface, to: 'start' | 'end'): void {
+function scrollSoon($: EngineInterface, to: 'start' | 'end' | { key: string }): void {
   void (async () => {
     for (const ms of [120, 400]) {
       await $.clock.sleep(ms).catch(() => undefined)
       await $.ui.scroll({ in: PANE, to }).catch(() => undefined)
     }
   })()
+}
+
+// What a press opened in place comes into view: whole where it fits, from its
+// first line where it doesn't. Only in a terminal, where it can open under the
+// pane's last row.
+function showOpened($: EngineInterface, key: string): void {
+  if (!drawnOn?.pageScroll) scrollSoon($, { key })
 }
 
 // `seq`: a message there to open once the room is switched to, from For
@@ -3067,6 +3076,7 @@ export const houseHooks: Hooks = on => {
             await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}`), ...(was ? [] : [`${part}|${key}`])])
             // The keyboard goes with the box, or what is typed goes to the chat.
             if (part === 'sub') await focusFirst($, [`${todoKey({ key })}-sub${was ? '' : '-title'}`])
+            else if (!was) showOpened($, `${todoKey({ key })}-moves`)
           })(),
         toggleNewTodo: () =>
           void (async () => {
@@ -3109,6 +3119,10 @@ export const houseHooks: Hooks = on => {
         openTodo: key => {
           void update($, todoParts, () => [])
           void update($, todoOpen, o => (o === key ? null : key))
+          // The one that was open above it closes, and the keyboard's place moves.
+          const title = `${todoKey({ key })}-q`
+          void focusFirst($, [title])
+          showOpened($, openedRow(title))
         },
         openLink: url => void openLink($, url),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),

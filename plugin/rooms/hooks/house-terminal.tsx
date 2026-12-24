@@ -3,8 +3,8 @@
 // (beside it, or under it where the pane is narrow). It draws a model from
 // house-model.ts and decides only how it looks; it never adds or drops an
 // action (AGENTS.md, principle 7). Its sizes: surface.ts's narrow (under
-// NARROW_COLUMNS cells) and short (under SHORT_ROWS rows, an 80x30 window's
-// inline pane).
+// NARROW_COLUMNS cells) and short (under SHORT_ROWS rows, a pane
+// above the prompt in a window of fewer than 44).
 //
 // What it leaves out, and why: pictures (the faces are initials), the hover
 // bars (their actions are the row's words), and the claude:// links to the

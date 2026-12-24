@@ -4,7 +4,7 @@ import { trailInbox, trailOwn, trailTimer } from './trail-own'
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
 import { arrivalOf, joinedOf } from '../hooks/house-model'
-import { opensAtFoot } from '../hooks/pane-rows'
+import { openedRow, opensAtFoot } from '../hooks/pane-rows'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
 import { roomView } from '../hooks/room-scene'
 import type { Status } from '../hooks/room-scene'
@@ -1831,23 +1831,22 @@ async function scrollsAboveBox(ui: { drawn: () => Promise<unknown> }, input: str
   return !inside
 }
 
-// The line above the prompt stays while the pane is open: inline, the pane
-// and that line and the prompt share half the window's rows, so the pane
-// asks for what leaves them room, by the window's height.
-test('in a terminal the pane asks for the rows that leave the line above the prompt in sight', async ($, on) => {
+// Inline, the pane, the line above the prompt, the prompt and the chat share
+// the window: the pane asks for what leaves the chat a quarter of it.
+test('in a terminal the pane asks for the rows an opened todo needs, and leaves the prompt and some chat in sight', async ($, on) => {
   const { opens } = await house($, on, 'terminal')
-  // Nothing measured yet: as before.
+  // Nothing measured yet.
   expect(opens.at(-1)).toMatchObject({ id: 'house-next', rows: 24 })
   const ui = await $.ui.mount({ ...sized(78, 8, 'inline'), viewport: { columns: 80, rows: 30 } } as never)
   await ui.drawn()
-  expect(opens.at(-1)).toMatchObject({ id: 'house-next', rows: 7 })
+  expect(opens.at(-1)).toMatchObject({ id: 'house-next', rows: 14 })
   expect(opens.at(-1)!.focus).toBeUndefined()
   await ui.unmount()
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true, rows: 7 })
+  expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true, rows: 14 })
   const tall = await $.ui.mount({ ...sized(78, 8, 'inline'), viewport: { columns: 80, rows: 40 } } as never)
   await tall.drawn()
-  expect(opens.at(-1)).toMatchObject({ rows: 12 })
+  expect(opens.at(-1)).toMatchObject({ rows: 22 })
   await tall.unmount()
   // Docked beside the transcript the rows mean nothing: no new ask.
   const n = opens.length
@@ -1862,7 +1861,7 @@ test('the line above the prompt tells the pane how tall the window is, before it
   await band.drawn()
   await band.unmount()
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true, rows: 17 })
+  expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true, rows: 29 })
 })
 
 // A hand-over in a short pane takes one row each, its buttons beside the
@@ -3979,6 +3978,41 @@ test('the pane opens at the top of a list, and at a room’s newest message', ()
   expect([at({ depth: 2 }), at({ view: outside, depth: 2 }), at({}), at({ view: outside })]).toEqual([false, false, false, false])
   // A room's messages, Activity, and the seat that asks for a name.
   expect([at({ roomOpen: true }), at({ activityTab: true }), at({ view: outside, seated: true })]).toEqual([true, true, true])
+})
+
+test('in a terminal, what a press opens in Todos and Decisions is a row to bring into view, with the keyboard on it', async ($, on) => {
+  const clock = mock.clock(on)
+  const moved: string[] = []
+  ;(on as any)('ui.focus', { plugin: '*' }, (_: unknown, e: Record<string, unknown>) => {
+    moved.push(String(e.element ?? e.key))
+    return {}
+  })
+  await house($, on, 'terminal', true, { ...DECIDING, feed: FEED } as unknown as Status, { ...FIRST_TIME }, HISTORY, {}, { clock: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const press = async (k: string) => {
+    await pressKeyed(ui, k)
+    for (const ms of [150, 150, 300]) await clock.advance(ms)
+  }
+  // What the row holds: the title pressed, and what it opened.
+  const inRow = async (title: string) => {
+    const keys: string[] = []
+    walk(await ui.drawn(), n => {
+      if (keyOfNode(n) === openedRow(title)) walk(n, m => void keys.push(keyOfNode(m) ?? ''))
+    })
+    return keys
+  }
+  await press('tab-todos')
+  await press('td-board_61-q')
+  expect(await inRow('td-board_61-q')).toEqual(expect.arrayContaining(['td-board_61-q', 'td-board_61-opened']))
+  // Another one closes the first, whose buttons go from above it.
+  await press('td-board_62-q')
+  expect(moved.at(-1)).toBe('td-board_62-q')
+  await press('td-board_62-move')
+  expect(await inRow('td-board_62-q')).toEqual(expect.arrayContaining(['td-board_62-q', 'td-board_62-moves']))
+  await press('tab-decisions')
+  await press('dc-seq_150_Prats-q')
+  expect(await inRow('dc-seq_150_Prats-q')).toEqual(expect.arrayContaining(['dc-seq_150_Prats-q', 'dec-opened', 'dec-o1']))
+  await ui.unmount()
 })
 
 // Todos and what your sessions ask need no coffeehouse: with either, a folder
