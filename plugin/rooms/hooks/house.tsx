@@ -29,7 +29,7 @@ import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, go, makeAgentPrompt, peopleOf, stopAgentPrompt } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
-import { INVITE_HOURS, contextOf } from './house-model'
+import { INVITE_HOURS, contextOf, openInvite } from './house-model'
 import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
@@ -449,7 +449,8 @@ async function firstStop($: EngineInterface, s: Screen): Promise<string | null> 
   if (s.kind === 'newroom') return 'room-name'
   if (s.kind === 'invite') {
     const v = await read($, view)
-    return v?.kind === 'room' && (v.room ?? 'main') !== 'main' ? 'add-name' : 'make-invite'
+    if (v?.kind === 'room' && (v.room ?? 'main') !== 'main') return 'add-name'
+    return openInvite(await read($, invite), v?.kind === 'room' ? v.arrivedLast : undefined) ? 'copy' : 'make-invite'
   }
   if (s.kind === 'peek') return 'peek-join'
   if (s.kind === 'decisions') return 'tab-decisions'
@@ -2084,9 +2085,9 @@ async function copyInvite($: EngineInterface, press: UiPressArgument): Promise<v
 // why; if it couldn't be copied, it is on show with Copy invite.
 async function generateInvite($: EngineInterface, press: UiPressArgument): Promise<void> {
   const prev = await read($, invite)
-  const now = Date.now()
-  // One past its hours is no use to anyone: it is replaced, not listed.
-  if (prev !== null && prev.oneTime && prev.madeAt !== undefined && now - prev.madeAt >= INVITE_HOURS * 60 * 60 * 1000) await update($, invite, () => null)
+  const v = await read($, view)
+  // One used or past its hours is no use to anyone: it is replaced, not listed.
+  if (prev !== null && !openInvite(prev, v?.kind === 'room' ? v.arrivedLast : undefined)) await update($, invite, () => null)
   await makeInvite($, false, true)
   const made = await read($, invite)
   if (!made || made.madeAt === prev?.madeAt) return

@@ -44,7 +44,7 @@ import type { CafeSeat } from './cafe-scene'
 import type { HowToUse, Screen, Seat } from './house-scene'
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, facesOf, rootOf, seatLabel, seatOf } from './house-scene'
 import type { Actions, El, HouseData, Msg, Target } from './house-model'
-import { INVITE_HOURS, action, arrivalOf, contextOf, homeModel, joinedOf, keyOf, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
+import { INVITE_HOURS, action, arrivalOf, contextOf, homeModel, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms, terminalRow, terminalTodos } from './house-terminal'
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos } from './house-app'
 import { answeredModel, decisionsModel, pendingOf, rulesModel, todosModel } from './house-decisions'
@@ -437,9 +437,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const once = made ? made.oneTime === true : view.visibility === 'private'
     const now = Date.now()
     // The invite on show: the one made as the coffeehouse opened, or the
-    // last one generated. A one-time invite past its hours is no use to
-    // anyone, so it isn't shown, and Generate an invite makes the next.
-    const open = made && !(once && made.madeAt !== undefined && now - made.madeAt >= INVITE_HOURS * 60 * 60 * 1000) ? made : null
+    // last one generated. A one-time invite that is used or past its hours
+    // is no use to anyone, so it isn't shown, and Generate an invite makes
+    // the next.
+    const open = openInvite(made, view.arrivedLast, now)
     const n = open?.n ?? 1
     const sent = once && !short ? (open?.sent ?? []).filter(s => now - s.madeAt < INVITE_HOURS * 60 * 60 * 1000) : []
     // The café across the pane's whole width, past its margin at the sides,
@@ -1329,8 +1330,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // Someone already in the coffeehouse is added by name; someone new gets
   // an invite. Main has everyone, so it only invites.
   const byName = room !== 'main' && Input
-  const addSheet = () =>
-    sheet('add', `Add people to #${room}`, [
+  const addSheet = () => {
+    const made = openInvite(d.invite, view.arrivedLast)
+    return sheet('add', `Add people to #${room}`, [
       byName ? (
         <Box key="by-name" flexDirection="column" gap="xs">
           {small('by-name-h', 'Already in this room')}
@@ -1343,14 +1345,15 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         </Box>
       ) : null,
       byName ? small('new-h', 'New to it') : null,
-      d.invite ? (
+      made ? (
         <Box key="code" flexDirection="column" gap="xs">
           <Box key="code-box" {...(graphic ? { backgroundColor: CHIP, paddingX: 'sm' as const, paddingY: 'sm' as const, ...round } : {})}>
-            <Text mono wrap="wrap">{d.invite.join}</Text>
+            <Text mono wrap="wrap">{made.join}</Text>
           </Box>
           <Box key="copy-row" flexDirection="row" alignItems="center" gap={1}>
             <Button key="copy" label={d.copied ? '✓ Copied' : 'Copy invite'} variant="primary" onPress={act.copyInvite} />
-            {small('once', d.invite.oneTime ? 'Works once, for one person' : 'Works for anyone you send it to')}
+            {made.oneTime ? <Button key="new-invite" label="New invite" variant="secondary" onPress={act.generateInvite} /> : null}
+            {small('once', made.oneTime ? 'Works once, for one person' : 'Works for anyone you send it to')}
           </Box>
         </Box>
       ) : (
@@ -1363,6 +1366,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       ),
       unlistLine(),
     ])
+  }
 
   const newRoomSheet = () =>
     sheet('newroom', 'New room', [

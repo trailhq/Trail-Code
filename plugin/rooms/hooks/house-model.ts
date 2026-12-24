@@ -18,6 +18,13 @@ import type { Item } from '../../hooks/asks'
 // How long a one-time invite lasts (the relay's policy; the invite's own
 // words say the same).
 export const INVITE_HOURS = 12
+// The invite on hand, while it still lets someone in. A one-time one doesn't
+// past its hours, nor once somebody has joined since it was made: the pane
+// isn't told whose invite they used, and a used code turns the next one away.
+export function openInvite(made: MadeInvite | null, joinedLast: number | undefined, now = Date.now()): MadeInvite | null {
+  if (!made?.oneTime || made.madeAt === undefined) return made
+  return now - made.madeAt >= INVITE_HOURS * 60 * 60 * 1000 || (joinedLast ?? 0) > made.madeAt ? null : made
+}
 
 export type El = Pick<Elements['terminal'], 'Box' | 'Text' | 'Button' | 'Markdown'> & {
   Input?: Elements['terminal']['Input']

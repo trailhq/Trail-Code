@@ -281,6 +281,8 @@ export type RoomView =
       // When the first of them was seen (ms): a message in the room since
       // then ends the arrival screen. Absent with `arrived`.
       arrivedAt?: number
+      // And the last: a one-time invite made before it is taken as used.
+      arrivedLast?: number
       // Whose invite the person joined with, when the invite said. A
       // teammate's name: shown, never acted on.
       invitedBy?: string

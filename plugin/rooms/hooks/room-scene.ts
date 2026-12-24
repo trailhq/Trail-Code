@@ -521,7 +521,7 @@ export function roomView(s: Status): RoomView {
     // script.
     work: s.work && typeof s.work === 'object' ? s.work : {},
     ...(Array.isArray(s.joined) && s.joined.length ? { arrived: [...new Set(s.joined.map(j => j?.name).filter((n): n is string => typeof n === 'string' && n !== ''))] } : {}),
-    ...(Array.isArray(s.joined) && s.joined.some(j => Number.isFinite(j?.at)) ? { arrivedAt: Math.min(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))) } : {}),
+    ...(Array.isArray(s.joined) && s.joined.some(j => Number.isFinite(j?.at)) ? { arrivedAt: Math.min(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))), arrivedLast: Math.max(...s.joined.map(j => j?.at).filter((n): n is number => Number.isFinite(n))) } : {}),
     ...(typeof s.invitedBy === 'string' && s.invitedBy.trim() ? { invitedBy: s.invitedBy.trim().slice(0, 40) } : {}),
     moves: s.moves && Array.isArray(s.moves.yours) ? { yours: s.moves.yours, ...(Array.isArray(s.moves.handled) ? { handled: s.moves.handled } : {}), ...(Array.isArray(s.moves.elsewhere) ? { elsewhere: s.moves.elsewhere } : {}), waiting: s.moves.waiting ?? [], closed: s.moves.closed ?? [], github: s.moves.github === 'on' ? 'on' : 'off' } : null,
     sentForYou: (Array.isArray(s.sentForYou) ? s.sentForYou : []).filter(m => typeof m?.seq === 'number' && typeof m.body === 'string').map(m => ({ seq: m.seq, to: (m.to ?? []).map(String), body: m.body, ago: String(m.ago ?? '') })),

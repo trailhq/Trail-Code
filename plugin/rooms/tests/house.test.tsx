@@ -2471,6 +2471,33 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
+  test(`+ Invite never shows a one-time code somebody has used, and New invite makes the next (${surface})`, async ($, on) => {
+    let status: object = { ...STATUS, moves: MOVES, visibility: 'private' }
+    let n = 0
+    on('ui.copy', () => ({ value: { isCopied: true as const } }))
+    const { calls } = await house($, on, surface, true, status as Status, {}, HISTORY, {}, {
+      server: c => (c.tool === 'invite' ? { text: INVITE_SAID.replace('K7QM', `AAA${++n}`) } : { text: 'Sent.' }),
+      steps: argv => (argv.includes('status') ? status : undefined),
+    })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const code = async () => /AAA\d/.exec((await texts(ui)).join('\n'))?.[0]
+    await pressKeyed(ui, 'invite-top')
+    await pressKeyed(ui, 'make-invite')
+    expect(await code()).toBe('AAA1')
+    // Whether it was used can't always be told, so another is one press away.
+    await pressKeyed(ui, 'new-invite')
+    expect(await code()).toBe('AAA2')
+    expect(calls.filter(c => c.tool === 'invite')).toHaveLength(2)
+    // Somebody joined: the code may be theirs, so it is gone.
+    status = { ...status, joined: [{ name: 'Anay', at: Date.now() - 60 * 60 * 1000 }, { name: 'Prats', at: Date.now() + 1 }] }
+    await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+    await pressKeyed(ui, 'invite-top')
+    expect(await code()).toBeUndefined()
+    await pressKeyed(ui, 'make-invite')
+    expect(await code()).toBe('AAA3')
+    await ui.unmount()
+  })
+
   test(`outside a room, a code joins by the command and one in another folder opens there (${surface})`, async ($, on) => {
     const rooms = { ...REPO({ published: true }), name: 'Ani', joined: [{ label: 'coffeehouse', path: '/code/coffeehouse', shown: '~/code/coffeehouse' }], open: [{ label: 'docs', path: '/code/docs', shown: '~/code/docs', file: '.coffeehouse.json', here: false }] }
     const { filled } = await house($, on, surface, true, { inRoom: false } as unknown as Status, {}, [], {}, { steps: argv => (argv.includes('rooms') ? rooms : undefined) })
