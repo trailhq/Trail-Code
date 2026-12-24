@@ -230,7 +230,7 @@ export function askFor(connected: Connected[], here: { prs: string[]; sessions: 
       "Add them with one call to add_todos. For each:",
       "- title: what I have to do, in one short plain line that starts with a verb and says who it is for. Your own words, not a copy of theirs.",
       "- link: the link to it, if it has one",
-      "- due: the day it was asked for or I promised it, worked out from when that was written. Give it even when it has passed, and here, not in a note. Only if a day was said",
+      "- due: the day it was asked for or I promised it, worked out from when that was written. Give it even when it has passed, and only here. Only if a day was said",
       `- from: where you found it: ${(talk ? connected.map((c) => c.place.name) : [...connected.map((c) => c.place.name), ...(here.prs.length ? ["GitHub"] : []), ...(here.sessions.length ? ["Claude Code"] : [])]).map((n) => `"${n}"`).join(" or ")}`,
     ].join("\n"),
   ].join("\n\n");
