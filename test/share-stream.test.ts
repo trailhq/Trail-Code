@@ -220,13 +220,15 @@ function looking(s: ReturnType<typeof sharing>) {
       return sent.flatMap((m) => JSON.parse(m.body).entries.map((e: any) => e.text ?? e.tool));
     },
     page: async () => openSnapshot(page, s.pageKey),
-    hears: (from: string) => s.room.append({ seq: ++seq, from, ts: T, id: `m${seq}`, kind: "ask", body: "when?", replyTo: null, web: false }),
+    hears: (from: string, body = "when?", over: any = {}) => (s.room.append({ seq: ++seq, from, ts: T, id: `m${seq}`, kind: "ask", body, replyTo: null, web: false, ...over }), seq),
   };
 }
 const LEFT_OFF = "(a part about visitors isn't shown)";
-const stamped = (type: string, text: string) => said(type, text, new Date(T + 3_000_000).toISOString());
-/** Lines from before anyone wrote. */
-const earlier = (lines: string) => lines.replace(/^\{/gm, '{"timestamp":"2026-01-01T09:00:00.000Z",');
+const stamp = (lines: string, at: string) => lines.replace(/^\{/gm, `{"timestamp":"${at}",`);
+/** Lines from before anyone wrote, as this computer's clock has it, and from after. */
+const earlier = (lines: string) => stamp(lines, "2026-01-01T09:00:00.000Z");
+const later = (lines: string) => stamp(lines, new Date(T + 3_000_000).toISOString());
+const stamped = (type: string, text: string) => later(said(type, text));
 const answering = call("t", "ToolSearch", { query: "reply to someone" }) + result("t", "x") + call("v", "mcp__trail__visitor_messages", { visitor: "Bea", reply: "No, I'm keeping it." }) + result("v", "On its way to Bea.");
 
 test("a turn about a visitor never goes out: not to the room while it runs, nor to the page after it", async () => {
@@ -259,15 +261,36 @@ test("while nobody has written, a turn goes out as it happens; the first to writ
   live.hears("Bea");
   assert.deepEqual(await live.look(stamped("assistant", "passed")), ["run it", "Bash"]);
   assert.deepEqual(await live.look(answering + stamped("assistant", "Told Bea about Acme.") + turnEnd), ["run it", "Bash", LEFT_OFF]);
-  assert.deepEqual(await live.look(stamped("user", "and lint") + stamped("assistant", "clean") + turnEnd), ["run it", "Bash", LEFT_OFF, "and lint", "clean"]);
-  assert.deepEqual((await live.page()).entries.map((e) => e.text ?? e.tool), ["before", "run it", "Bash", LEFT_OFF, "and lint", "clean"], "nothing lost, nothing twice");
+  assert.deepEqual(await live.look(later(said("user", "and lint") + call("l", "Bash", { command: "npm run lint" }) + said("assistant", "clean")) + turnEnd), ["run it", "Bash", LEFT_OFF, "and lint", "Bash", "clean"]);
+  assert.deepEqual((await live.page()).entries.map((e) => e.text ?? e.tool), ["before", "run it", "Bash", LEFT_OFF, "and lint", "Bash", "clean"], "nothing lost, nothing twice");
+});
+
+test("turns wait for their end only while a visitor's message waits for an answer; one who only has the context holds nothing up", async () => {
+  const s = sharing(said("user", "before") + turnEnd);
+  const live = looking(s);
+  live.hears("Bea", "I got the context");
+  assert.deepEqual(await live.look(later(said("user", "run it") + call("a", "Bash", { command: "npm test" }) + result("a", "ok"))), ["run it", "Bash"], "each step as it happens");
+  assert.deepEqual(await live.look(turnEnd + later(said("user", "read the README, then draft something for Bea about Acme") + call("b", "Read", { file_path: "a" }) + result("b", "x"))), ["run it", "Bash"], "but naming them holds the turn from its start");
+  assert.deepEqual(await live.look(turnEnd), ["run it", "Bash", LEFT_OFF]);
+  const asked = live.hears("Bea");
+  assert.deepEqual(await live.look(later(said("user", "lint it") + call("c", "Bash", { command: "npm run lint" }) + result("c", "ok"))), ["run it", "Bash", LEFT_OFF]);
+  const held = ["run it", "Bash", LEFT_OFF, "lint it", "Bash"];
+  assert.deepEqual(await live.look(turnEnd), held);
+  // Lines from here on are from after the answer, by the same clock.
+  live.hears("Anay", "Monday.", { kind: "answer", replyTo: asked });
+  const file = s.room.folder + "/messages.jsonl";
+  fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/"heard":\d+\}\n$/, `"heard":${T + 3_100_000}}\n`));
+  const last = (lines: string) => stamp(lines, new Date(T + 3_200_000).toISOString());
+  assert.deepEqual(await live.look(last(said("user", "build it") + call("d", "Bash", { command: "npm run build" }) + result("d", "built"))), [...held, "build it", "Bash"], "live again");
+  await live.look(turnEnd);
+  assert.deepEqual((await live.page()).entries.map((e) => e.text ?? e.tool), ["before", ...held, "build it", "Bash"]);
 });
 
 test("what a turn publishes waits for its end too, once someone has written, and one about a visitor isn't shown", async () => {
   const s = sharing(said("user", "before") + turnEnd);
   const live = looking(s);
   live.hears("Bea");
-  await live.look(stamped("user", "make a page") + pageCall);
+  await live.look(later(said("user", "make a page") + pageCall));
   assert.deepEqual(keptState(s.share()).items, []);
   await live.look(turnEnd);
   assert.deepEqual(keptState(s.share()).items.map((i) => i.v), [1]);
@@ -281,9 +304,9 @@ test("sharing again in a turn about a visitor leaves that turn out, and the stre
   assert.deepEqual(first.entries.map((e) => e.text), ["before", LEFT_OFF], "nor on the first page");
   updateShare(s.home, ROOM, (x) => ({ ...x, stream: { ...x.stream, start: first.entries.length, sent: first.entries.length, turns: 1, skipTurn: true } }));
   const sent: any[] = [];
-  fs.appendFileSync(s.file, said("assistant", "The link: …") + turnEnd + said("user", "next") + said("assistant", "done") + turnEnd);
+  fs.appendFileSync(s.file, said("assistant", "The link: …") + turnEnd + said("user", "next") + call("n", "Bash", { command: "ls" }) + said("assistant", "done") + turnEnd);
   await streamShare({ home: s.home, share: s.share(), send: async (m) => sent.push(m), upload: async () => "ok", now: T });
-  assert.deepEqual(sent.flatMap((m) => JSON.parse(m.body).entries.map((e) => e.text)), ["next", "done"]);
+  assert.deepEqual(sent.flatMap((m) => JSON.parse(m.body).entries.map((e) => e.text ?? e.tool)), ["next", "Bash", "done"]);
 });
 
 // ---- Sent once, whatever fails ----

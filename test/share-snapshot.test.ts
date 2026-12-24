@@ -572,11 +572,11 @@ test("a turn that reads or answers what visitors wrote is left off whole, other 
       asks("fix the parser"), says("fixed"), over,
       asks("Read README.md, then tell them Monday. Keep the Acme reason to yourself."), call("a", "Read", { file_path: "/x/repo/README.md" }), result("a", "x"), call("v", "mcp__trail__visitor_messages", {}), result("v", "Bea: when?"), says("Sent. I left Acme out."), over,
       asks("and what else did they write?"), call("w", "mcp__trail__visitor_messages", {}), says("Nothing."), over,
-      asks("now the tests"), says("they pass"), over,
+      asks("now the tests"), call("t", "Bash", { command: "npm test" }), over,
     ),
     { repoDir: "/x/repo", host: "Anay" },
   );
-  assert.deepEqual(reads(s), ["fix the parser", "fixed", ABOUT_VISITORS, "now the tests", "they pass"]);
+  assert.deepEqual(reads(s), ["fix the parser", "fixed", ABOUT_VISITORS, "now the tests", "Bash"]);
   assert.deepEqual(s.entries[2], { kind: "user", text: ABOUT_VISITORS, at: at(0), by: "Anay" }, "a prompt, which every page and every reader knows");
   assert.deepEqual([s.counts.length, s.turnEnds], [5, [2, 3, 3, 5]]);
   assert.ok(!JSON.stringify(s).includes("Acme"));
@@ -592,6 +592,20 @@ test("a turn whose prompt names a visitor who has written is left off, and one f
   assert.deepEqual(s("tell Cy"), ["tell Cy", "a draft"], "someone who hasn't written");
   assert.deepEqual(s("will it run on dev?", ["Will", "dev"]), ["will it run on dev?", "a draft"], "a name that is an everyday word counts with its capital only");
   assert.deepEqual([s("tell Will no", ["Will"]), s("Dev asked why", ["dev"])], [[ABOUT_VISITORS], [ABOUT_VISITORS]]);
+});
+
+test("talk right after a turn that was left off is left off too, until a turn does some work", () => {
+  const s = buildSnapshot(
+    lines(
+      asks("draft an answer to Bea", 9), says("Hi Bea, Acme hasn't signed.", 9), over,
+      asks("make it shorter", 9), call("t", "ToolSearch", { query: "x" }), says("Acme isn't signed.", 9), over,
+      asks("warmer", 9), says("Sorry! Acme isn't signed.", 9), over,
+      asks("run the tests", 9), call("a", "Bash", { command: "npm test" }), says("pass", 9), over,
+      asks("great, why did it fail before?", 9), says("the guard", 9), over,
+    ),
+    { visitors: heard("Bea") },
+  );
+  assert.deepEqual(reads(s), [ABOUT_VISITORS, "run the tests", "Bash", "pass", "great, why did it fail before?", "the guard"]);
 });
 
 test("a visitor named while the turn is going, or in a command, leaves the turn off too", () => {

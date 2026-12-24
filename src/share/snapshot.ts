@@ -10,8 +10,8 @@
  * Thinking and subagents aren't shared. Secrets go (clean.ts). So do the steps
  * that made the share, and any that read trail's or Coffeehouse's own folder.
  * A step on a file outside the repo is flagged for the person, not dropped.
- * A turn about a visitor goes whole: what the person tells their agent about
- * someone reading along is between those two.
+ * A turn about a visitor goes whole, and so does talk right after it: what the
+ * person tells their agent about someone reading along is between those two.
  *
  * Pure: it reads only the transcript text it is given.
  */
@@ -152,11 +152,13 @@ export interface Shared {
   host?: string | null;
   /** Who has written in the share, and when each was first heard from (needs.ts). */
   visitors?: ReadonlyMap<string, number>;
+  /** When a message of theirs waited for an answer: from, until. */
+  waits?: readonly (readonly [number, number])[];
   /** Since when what the session does is sent as it happens. Absent for a page that isn't out yet. */
   since?: number;
 }
 
-export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null, visitors = new Map(), since }: Where & Shared = {}): Built {
+export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null, visitors = new Map(), waits = [], since }: Where & Shared = {}): Built {
   const removed: Removed = { context: 0, secrets: 0, coffeehouse: 0 };
   const entries: Entry[] = [];
   const counts: Removed[] = [];
@@ -166,19 +168,24 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
   let woken = false;
   // Who has written, from when, and what names them. A prompt from before that names a teammate, not a visitor.
   const writers = [...visitors].map(([name, heard]) => ({ heard, isNamed: namer(name) }));
-  const firstHeard = Math.min(...writers.map((w) => w.heard));
   const namesOne = (words: string, at: string | null) => writers.some((w) => !(Date.parse(at ?? '') < w.heard) && w.isNamed(words));
   // The turn being read, and whether it is about visitors: it read or answered
   // what they wrote, or the person's own words in it name one. That may show
-  // only at its end, so once anyone has written none of a turn goes out before
-  // then. `out`: up to where it may have gone, before anyone had.
-  let turn = { out: 0, works: false, about: false };
-  const goesAtOnce = (at: string | null | undefined) => {
+  // only at its end, so while a message waits for an answer (`held`) none of a
+  // turn goes out before then. `out`: up to where it may have gone already.
+  const start = () => ({ out: entries.length, works: false, held: false, about: false });
+  let turn = start();
+  // Whether the last turn was left out: talk right after it ("make it shorter")
+  // is about the same thing, for all anyone can tell, until a turn does work.
+  let leftOut = false;
+  const goes = (at: string | null | undefined): boolean => {
     const when = Date.parse(at ?? '');
-    return since !== undefined && !(when < since) && (firstHeard === Infinity || when < firstHeard);
+    turn.held ||= waits.some(([from, until]) => !(when < from) && !(when >= until));
+    return since !== undefined && !(when < since) && !turn.held;
   };
   const turnOver = () => {
-    if (turn.about && entries.length > turn.out) {
+    if (turn.about || turn.works || entries.length > turn.out) leftOut = turn.about || (leftOut && !turn.works);
+    if (leftOut && entries.length > turn.out) {
       const { at } = entries[turn.out]!;
       entries.length = counts.length = turn.out;
       for (const p of [...publishes, ...publishing.values()]) if (p.entry !== null && p.entry >= turn.out) p.entry = null;
@@ -187,7 +194,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
         counts.push({ ...removed });
       }
     }
-    turn = { out: entries.length, works: false, about: false };
+    turn = start();
   };
   const add = (entry: Entry): number | null => {
     if (entry.kind === 'user') {
@@ -202,7 +209,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (entry.kind === 'tool' && entry.tool !== 'ToolSearch') turn.works = true;
     counts.push({ ...removed });
     entries.push(entry);
-    if (turn.works && !turn.about && goesAtOnce(entry.at)) turn.out = entries.length;
+    if (goes(entry.at) && turn.works && !turn.about) turn.out = entries.length;
     return entries.length - 1;
   };
   const inputs = new Map<Entry, any>();

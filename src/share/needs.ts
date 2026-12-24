@@ -5,7 +5,7 @@
  */
 import type { Share } from './records.js';
 import { waitingMessages } from './replies.js';
-import { openRoom } from './room.js';
+import { isNotice, openRoom } from './room.js';
 
 export interface Need {
   seq: number;
@@ -26,6 +26,12 @@ export function firstHeard(share: Share): Map<string, number> {
   for (const m of openRoom(share.folder).messages()) if (m.from !== share.name && !by.has(m.from)) by.set(m.from, m.heard ?? m.ts);
   return by;
 }
+/** When something visitors wrote waited for an answer, as [from, until]. */
+export const waitsOf = (share: Share): [number, number][] =>
+  openRoom(share.folder)
+    .asked(share.name)
+    .filter(({ m }) => !isNotice(m))
+    .map(({ m, answer }) => [m.heard ?? m.ts, answer ? (answer.heard ?? answer.ts) : Infinity]);
 export const writersOf = (share: Share): string[] => [...firstHeard(share).keys()];
 
 export function needsOf(share: Share): Need[] {

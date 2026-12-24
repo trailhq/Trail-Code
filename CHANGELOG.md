@@ -30,9 +30,10 @@
   nothing. Visitors can't make changes in your
   session any more. What you tell Claude about them stays with you: a turn
   that reads or answers their messages, or in which you name one of them, is
-  left off the page, which says a part isn't shown. To tell which those are,
-  a turn goes to the page once it ends from the first message on; until then
-  the page shows each step as it happens.
+  left off the page with any talk right after it, and the page says a part
+  isn't shown. To tell which those are, a turn goes to the page once it ends
+  while a message waits for your answer; otherwise the page shows each step
+  as it happens.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

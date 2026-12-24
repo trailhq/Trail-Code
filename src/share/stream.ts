@@ -1,9 +1,9 @@
 /**
  * A shared session's work, sent to its room as it happens.
  *
- * A turn goes out as it happens, from its first step on, until someone has
- * written in the share. From then on each waits for its end: whether it is
- * about a visitor, and so isn't sent, may show only there (snapshot.ts, `settled`).
+ * A turn goes out as it happens, from its first step on. While something a
+ * visitor wrote waits for an answer it goes at its end: whether it is about
+ * them, and so isn't sent, may show only there (snapshot.ts, `settled`).
  *
  * The session's transcript, the one it was shared from and no other, is made
  * fit to share exactly as the page is (snapshot.ts), and the entries that are
@@ -23,7 +23,7 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
 import type { Outgoing } from './connection.js';
-import { firstHeard } from './needs.js';
+import { firstHeard, waitsOf } from './needs.js';
 import { readPage } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';
@@ -165,7 +165,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   }
   // A last line still being written waits for the next look.
   const whole = text.slice(0, text.lastIndexOf('\n') + 1);
-  const snapshot = buildSnapshot(whole, { repoDir: stream.repoDir, home: homedir(), host: share.name, visitors: firstHeard(share), since: share.createdAt });
+  const snapshot = buildSnapshot(whole, { repoDir: stream.repoDir, home: homedir(), host: share.name, visitors: firstHeard(share), waits: waitsOf(share), since: share.createdAt });
   if (stream.skipTurn) {
     // What is published in the rest of the turn that shared is left out with
     // it. Noted before any is kept: each is looked at once.
