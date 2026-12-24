@@ -480,7 +480,7 @@ grouped(program.command("upgrade"), GROUP.setup)
     // laptop (never with --no-global). npx leaves no package to keep it current.
     if (result.ran && commandOnPath("claude") && existsSync(join(globalHelpersDir(homedir()), "graft-hooks.cjs"))) {
       const { on, lines } = addPlugin();
-      if (on && lines.length) lines.push(`  In a new session, ${PANE_LINE}`);
+      if (on && lines.length) lines.push('  Next: start a new Claude Code session.', `  ${PANE_LINE}`);
       for (const l of lines) console.log(l);
     }
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
@@ -2143,7 +2143,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     // The last lines: how to add the plugin by hand when it didn't go in, and what to do next. --verbose's epilogue has the prompt.
     for (const l of [...(plugin.on ? [] : plugin.lines), ...tryLines(verbose ? null : ending, plugin.on)]) console.error(l);
     if (pair && !process.stdout.isTTY)
-      console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there${plugin.on ? ", then start a new Claude Code session in this repo, where Trail opens beside the chat" : ""}. If it isn't open, the link is ${pair.url}`);
+      console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there${plugin.on ? ", then start a new Claude Code session in this repo and type /inbox in it to open Trail" : ""}. If it isn't open, the link is ${pair.url}`);
 
     // Run by an agent, not a person: the last line tells it to ask about the
     // commit, since the person never saw the picker and Claude Code folds the rest.

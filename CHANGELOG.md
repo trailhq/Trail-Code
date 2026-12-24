@@ -4,8 +4,8 @@
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
   Claude Code, with a question or without (`--yes`, `--agents auto`,
-  `--pair`, `--connect`), it now adds Trail's plugin too: a pane beside the
-  chat with your todos and decisions, rooms with teammates, and sharing a
+  `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
+  your todos and decisions and your rooms with teammates, and share a
   session as a link. It is for all your projects, and init ends with how to
   see it. `claude plugin uninstall trail@trail-code` takes it out, and init
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
