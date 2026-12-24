@@ -211,9 +211,12 @@ function startedOn(c: Ctx, x: Move): boolean {
 // about again has the same key.
 const workKey = (x: Move) => `mv|${x.house ?? ''}|${x.room ?? ''}|${x.key}`
 
-// Everything teammates put to the person, in the coffeehouse on screen and in
-// their others.
-const askedAll = (c: Ctx): Move[] => [...(c.moves?.yours ?? []), ...(c.moves?.elsewhere ?? [])]
+// What teammates put to the person. Both lists show the room on screen's own
+// (`askedHere`); its name, at the top, is where they change room. What their
+// other rooms ask is read all the same (`askedAll`), for a todo here that is
+// about the same pull request.
+const askedHere = (c: Ctx): Move[] => c.moves?.yours ?? []
+const askedAll = (c: Ctx): Move[] => [...askedHere(c), ...(c.moves?.elsewhere ?? [])]
 
 export const askedKey = (x: Move) => `dc-${keyOf(x.key)}${x.room ? `-${keyOf(x.room)}` : ''}${x.house ? `-in-${keyOf(x.house)}` : ''}`
 const hiddenAsked = (x: Move) => `${askedKey(x)}#${x.seq}`
@@ -341,9 +344,9 @@ const handledAll = (c: Ctx): HandledAsk[] => {
 }
 // A review goes once nothing is left of it for the person (merged, closed, or
 // approved by them), and one about a pull request that a todo of theirs covers
-// is that todo's.
+// is that todo's. Another room's is in that room's lists.
 const handledAsks = (c: Ctx): HandledAsk[] =>
-  handledAll(c).filter(x => !x.review || (!x.settled && !tieOfPull(c, x.url ?? x.pr)))
+  handledAll(c).filter(x => !x.house).filter(x => !x.review || (!x.settled && !tieOfPull(c, x.url ?? x.pr)))
 const didWords = (x: HandledAsk) => (x.mine ? 'you posted your review' : x.review ? 'your Claude reviewed it' : 'your Claude answered it')
 const agoOf = (x: HandledAsk) => (/^0m|just now/.test(x.ago) ? 'just now' : `${x.ago.replace(/\s*ago$/, '')} ago`)
 function handledLines(x: HandledAsk): string[] {
@@ -753,7 +756,7 @@ export function answeredRows(c: Ctx, now = Date.now()): AnsweredRow[] {
 export const rulesOn = (c: Ctx) => (c.d.view.mode === 'auto' ? 1 : 0) + (c.d.view.rules?.people.length ?? 0)
 
 // Teammates' asks that wait on the person's answer.
-const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] => askedAll(c).filter(x => {
+const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] => askedHere(c).filter(x => {
   if (!DECIDED.has(x.kind) || x.seq <= 0 || hidden.has(hiddenAsked(x))) return false
   // A review under way comes back once it needs the person.
   const review = reviewOn(c, x, now)
@@ -766,8 +769,18 @@ function itemsLeft(c: Ctx, hidden: ReadonlySet<string>, now: number): Item[] {
   return (c.d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat)))
 }
 // Those whose turn ended on a question, the newest first: nothing is held up
-// by them, so they are in Todos and never in Decisions.
-const followUps = (c: Ctx, now: number): Item[] => itemsLeft(c, new Set(c.d.decHidden ?? []), now).filter(i => !holdsUp(i)).sort((a, b) => b.at - a.at)
+// by them, so they are in Todos and never in Decisions. Each is under the room
+// its folder is in (`away`: the other rooms'), and one in no room's folder is
+// under every room, having none to be found in.
+function followUps(c: Ctx, now: number, away = false): Item[] {
+  return itemsLeft(c, new Set(c.d.decHidden ?? []), now).filter(i => !holdsUp(i) && (!i.here && inOtherRoom(c, i.folder)) === away).sort((a, b) => b.at - a.at)
+}
+function inOtherRoom(c: Ctx, folder: string | undefined): boolean {
+  const over = (c.d.view.roomFolders ?? []).filter(f => folder?.startsWith(f.path) && /^$|^[\\/]/.test(folder.slice(f.path.length)))
+  // A repo within another's folder is its own.
+  const nearest = over.sort((a, b) => b.path.length - a.path.length)[0]
+  return nearest?.here === false
+}
 
 // Everything that waits on the person, in line: what is due by tomorrow or
 // belongs to a todo that is due or late, the soonest first; then teammates,
@@ -969,7 +982,7 @@ export type TodoGroup = { k: string; title: string; state: GroupState; rows: Tod
 // `create`: a new todo, which starts in the prompt too. Null with no list to
 // put it on.
 // `box`: the box for a new todo is open, and what its Enter does.
-export type TodosModel = { done: DoneModel | null; create: Action | null; box: { placeholder: string; submit: (title: string) => void } | null; groups: TodoGroup[]; empty: { title: string; line: string } | null; sources: string; refresh: { act: Action | null; reading: boolean; failed: string | null } | null }
+export type TodosModel = { elsewhere: Action | null; done: DoneModel | null; create: Action | null; box: { placeholder: string; submit: (title: string) => void } | null; groups: TodoGroup[]; empty: { title: string; line: string } | null; sources: string; refresh: { act: Action | null; reading: boolean; failed: string | null } | null }
 
 // Where a todo can stand, as its group's heading and Move to both say it.
 export const GROUPS: Record<TodoState, string> = { todo: 'To do', doing: 'Working on', review: 'Needs your review', waiting: 'Waiting on others' }
@@ -1104,13 +1117,13 @@ const isReviewOf = (title: string, link: string | undefined) => /^review\b/i.tes
 const notStarted = (c: Ctx, key: string) => (c.d.notStarted?.[key] ? `Couldn’t start a new session here, so the review waits: ${c.d.notStarted[key]}` : null)
 
 // Teammates' asks as todos: each question, review or merge put to the person
-// by name, in any of their coffeehouses, from the messages themselves. So it
-// is there whichever session read it, it is one however often it is asked,
+// by name in the room on screen, from the messages themselves. So it is there
+// whichever session read it, it is one however often it is asked,
 // and it goes when it is settled: answered, done, reviewed, merged, or taken
 // back. One about a pull request that is a todo already is that todo's.
-function asksOf(c: Ctx): Move[] {
+function asksOf(c: Ctx, from = askedHere(c)): Move[] {
   const done = c.d.decPending?.done ? c.d.decPending.key : null
-  return askedAll(c).filter(x => x.ask && x.seq > 0 && hiddenAsked(x) !== done && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
+  return from.filter(x => x.ask && x.seq > 0 && hiddenAsked(x) !== done && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
 }
 const askTodoKey = (x: Move) => `ask:${workKey(x)}`
 const askIsDoing = (c: Ctx, x: Move) => startedOn(c, x) || (x.acted ?? []).some(a => a.kind === 'seen' && (a.by === c.me || a.by === 'You'))
@@ -1433,12 +1446,15 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const own = feed?.sources.find(s => s.own)
   const problem = feed?.sources.find(s => s.problem)?.problem
   const alone = own && !feed!.sources.some(s => s.list && !s.own)
+  // What is on their other rooms' lists is a count, and the way there.
+  const away = d.view.houses?.length ? asksOf(c, c.moves?.elsewhere ?? []).length + (own?.elsewhere ?? 0) + followUps(c, now, true).length : 0
   return {
+    elsewhere: away ? action('todos-elsewhere', `${away} more in your other rooms: choose the room to see`, `${away} more in your other rooms`, undefined, () => act.go({ kind: 'houses' })) : null,
     create: board ? action('todo-new', `New todo in ${board}`, 'New todo', undefined, act.toggleNewTodo) : null,
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
     done: doneOf(c, act, errands, t => listOf(c, t.source, t.link), now),
-    empty: groups.length ? null : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
+    empty: groups.length ? null : alone ? { title: 'Nothing on your list.', line: `Press New todo and type one. It’s kept on this computer, and every session ${own.place ? 'in this room' : 'here'} shows it.` } : feed?.sources.length ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
     sources: names.join(' · '),
     refresh: live.length || problem || unread ? {
       act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,

@@ -20,10 +20,18 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
+- **Todos and Decisions show the room you're in.** They listed what teammates
+  asked in every room of yours, whichever repo you were working in. Now each
+  shows only the room named at the top, and that name is where you change
+  room. Your own sessions that stopped on a question are listed the same
+  way; one held up until you answer is a decision wherever it runs. What
+  waits in your other rooms is a count under your todos. On the list Trail
+  keeps, a todo you type belongs to the room you typed it in; ones typed
+  before this show in every room.
 - **Todos work with nothing set up.** Someone whose tools list no todos has a
   list of their own on the Todos tab: New todo, groups, subtasks, delete with
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
-  folder, and every session there shows it. It needs no account, network or
+  folder, for every session there. It needs no account, network or
   model. Anyone with a list from another tool keeps that one.
 - **Todos has Follow up, for sessions that finished on a question.** When
   Claude ends its turn by asking you something, nothing is stopped, so it is

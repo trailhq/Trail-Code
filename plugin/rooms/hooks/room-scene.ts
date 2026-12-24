@@ -121,6 +121,9 @@ export type Status = {
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
+  // The folders of the person's rooms, and which are this room's; absent from
+  // older scripts and outside a room.
+  roomFolders?: unknown
   // That session, or the one of someone else's that coffeehouse is; and every
   // session shared or visited.
   share?: unknown
@@ -354,7 +357,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const at = x.db as { artifact?: unknown; collection?: unknown; me?: unknown } | undefined
     const me = text(at?.me, 40)
     const db = me && typeof at?.artifact === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(at.artifact) && typeof at.collection === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(at.collection) ? { artifact: at.artifact, collection: at.collection, me } : null
-    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
+    return [{ id, name, ...(db ? { db } : {}), ...(link ? { link } : {}), ...(file ? { file } : {}), ...(x.list === true ? { list: true as const } : {}), ...(x.own === true ? { own: true as const } : {}), ...(typeof x.place === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(x.place) ? { place: x.place } : {}), ...(num(x.elsewhere) ? { elsewhere: Math.floor(num(x.elsewhere)!) } : {}), ...(text(x.problem, 1200) ? { problem: text(x.problem, 1200)! } : {}), updatedAt, ago: text(x.ago, 20) ?? '', ...(text(x.decisionsAgo, 20) ? { decisionsAgo: text(x.decisionsAgo, 20)! } : {}), minutes: Math.floor(num(x.minutes) ?? 0), todos: Math.floor(num(x.todos) ?? 0), decisions: Math.floor(num(x.decisions) ?? 0) }]
   })
   const todos: FeedTodo[] = list(f.todos, 400).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
@@ -468,7 +471,9 @@ export function sharedSessions(s: Pick<Status, 'sessions'>): SharedSessions | nu
 // The person's lists and what their sessions wait on them for: theirs in any folder.
 function waitsOf(s: Status) {
   const feed = feedOf(s)
+  const folders = (Array.isArray(s.roomFolders) ? s.roomFolders : []).flatMap((f: { path?: unknown; here?: unknown } | null) => (typeof f?.path === 'string' && f.path ? [{ path: f.path, here: f.here === true }] : []))
   return {
+    ...(folders.length ? { roomFolders: folders } : {}),
     ...(Array.isArray(s.agentsWaiting) ? { agentsWaiting: agentsWaitingOf(s) } : {}),
     ...(Array.isArray(s.sessionQuestions) ? { sessionQuestions: sessionQuestionsOf(s) } : {}),
     ...(feed ? { feed } : {}),

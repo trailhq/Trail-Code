@@ -1,5 +1,6 @@
 // The room's state as JSON, for the status line and the room pane.
 
+import os from "node:os";
 import path from "node:path";
 import { agentName } from "../../server/src/agent.mjs";
 import { firstWords, headlineItems, needsYou, roomPresence } from "../../server/src/inbox.mjs";
@@ -14,7 +15,7 @@ import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
-import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
+import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares, yourHouses } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
 import { wakeSince } from "./checks.mjs";
 import { allOtherHouses, otherHousesNews, wasCleared, whoseMove, workNow } from "./for-you.mjs";
@@ -112,15 +113,19 @@ function questionsAsked(now = Date.now()) {
 
 // Todos and what waits on the person from outside Coffeehouse, as their own
 // tools left them in the feed folder (server/src/feed.mjs), for the pane's
-// Todos and Decisions. Absent when the folder is empty or missing.
-function feedFor(now = Date.now()) {
+// Todos and Decisions. Absent when the folder is empty or missing. In a room,
+// a todo typed in another of the person's rooms is that one's, and one typed
+// here is this one's (`place`).
+function feedFor(houses, now = Date.now()) {
   try {
-    const f = readFeed(homeDir());
+    const here = room?.room;
+    const others = new Set(here ? houses.map(idOf).filter((id) => id && id !== here) : []);
+    const f = readFeed(homeDir(), undefined, { others });
     if (!f) return {};
     const since = (t) => ({ ago: ago(Math.max(0, now - t)), minutes: Math.max(0, Math.round((now - t) / 60000)) });
     return {
       feed: {
-        sources: f.sources.map((s) => ({ ...s, ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}) })),
+        sources: f.sources.map((s) => ({ ...s, ...(s.own && here && { place: here }), ...since(s.updatedAt), ...(s.decisionsAt ? { decisionsAgo: since(s.decisionsAt).ago } : {}) })),
         todos: f.todos,
         ...(f.done && { done: f.done }),
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
@@ -144,10 +149,23 @@ function reviewsFor(roomId) {
   return lines.length ? { reviews: lines } : {};
 }
 
+const idOf = (h) => h.store.room()?.room;
+
+// Whose room each folder of the person's is, so their own sessions show under
+// the todos of the room they work in. As the pane says a folder, with ~.
+function roomFolders(houses) {
+  if (!room) return {};
+  const home = os.homedir();
+  const shown = (f) => (f === home || f.startsWith(`${home}${path.sep}`) ? `~${f.slice(home.length)}` : f);
+  const list = houses.filter((h) => !h.kind).flatMap((h) => h.folders.map((f) => ({ path: shown(f), here: idOf(h) === room.room })));
+  return list.length ? { roomFolders: list } : {};
+}
+
 // What waits on the person from outside any room: said in every folder.
 function waitsNow() {
   const waiting = agentsWaiting();
-  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...feedFor() };
+  const houses = yourHouses(homeDir());
+  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...feedFor(houses), ...roomFolders(houses) };
 }
 
 function printStatus() {

@@ -843,21 +843,40 @@ const ELSEWHERE = { ...REVIEWS, key: 'github.com/acme/api#5|Anay', seq: 12, who:
 const asking = (yours: unknown[], elsewhere: unknown[] = [], more: object = {}) => ({ ...STATUS, agentsWaiting: [], moves: { yours, elsewhere, waiting: [], closed: [], github: 'on' }, ...more }) as unknown as Status
 const todosOn = (s: Status, over: Partial<HouseData> = {}, act = recorder().act) => todosModel(contextOf(data(s, over)), act)
 
-test('what a teammate asks of you is a todo and a decision, from every room of yours; a note or an update is neither', () => {
-  const s = asking([ASKED, REVIEWS, NOTE], [ELSEWHERE])
+test('what a teammate asks of you in this room is a todo and a decision; a note or an update is neither', () => {
+  const s = asking([ASKED, REVIEWS, NOTE])
   const m = todosOn(s)
   expect(m.groups.map(g => [g.state, g.rows.map(r => [r.title, r.sub])])).toEqual([
-    ['review', [['Review api PR 5 · Cut the cache', 'from Anay in pricing · 12m'], ['Review PR 37 · Rewrite the README', 'from Rushabh · 12m']]],
+    ['review', [['Review PR 37 · Rewrite the README', 'from Rushabh · 12m']]],
     ['todo', [['Can you turn off the old account', 'from Prats · 2h']]],
   ])
   const all = collect(contextOf(data(s)), recorder().act)
   expect(all.map(x => x.title).sort()).toEqual(m.groups.flatMap(g => g.rows).map(r => r.title).sort())
   // Each says it is in the other list, and opens it there.
   const { did, act } = recorder()
-  const x = decisionsModel(contextOf(data(s, { decFocus: all.find(d => d.who === 'Anay')!.key })), act).focused!
-  expect([x.sub, x.todoLine!.text]).toEqual(['Anay · in pricing', 'In your todos'])
+  const x = decisionsModel(contextOf(data(s, { decFocus: all.find(d => d.who === 'Rushabh')!.key })), act).focused!
+  expect([x.sub, x.todoLine!.text]).toEqual(['Rushabh · #general', 'In your todos'])
   x.todoLine!.act!.run()
   expect(did.at(-1)).toEqual(['toTodo', m.groups[0]!.rows[0]!.key])
+})
+
+test('what your other rooms ask is in neither list here: it is counted under Todos, and one press goes to choose the room', () => {
+  const houses = [{ house: 'pricing', forMe: 1, ask: null }]
+  const HANDLED = { seq: 12, who: 'Anay', room: 'main', house: 'pricing', review: false, title: 'Say which port it is', said: 'It is 8080.', ago: '5m' }
+  const s = asking([ASKED], [ELSEWHERE], { houses, moves: { yours: [ASKED], elsewhere: [ELSEWHERE], handled: [HANDLED], waiting: [], closed: [], github: 'on' } })
+  const { did, act } = recorder()
+  const m = todosOn(s, {}, act)
+  expect(m.groups.flatMap(g => g.rows.map(r => r.title))).toEqual(['Can you turn off the old account'])
+  expect(collect(contextOf(data(s)), act).map(x => x.title)).toEqual(['Can you turn off the old account'])
+  expect(m.elsewhere!.name).toBe('1 more in your other rooms')
+  m.elsewhere!.run()
+  expect(did).toEqual([['go', { kind: 'houses' }]])
+  // Nothing there, or nowhere to go: nothing is said.
+  expect(todosOn(asking([ASKED], [], { houses })).elsewhere).toBe(null)
+  expect(todosOn(asking([ASKED], [ELSEWHERE])).elsewhere).toBe(null)
+  // A todo here about the same pull request still knows the review asked for there.
+  const feed = { ...FEED, decisions: [], todos: [{ key: 'board:9', source: 'Todo board', num: '9', title: 'Cut the cache', status: 'review', link: ELSEWHERE.pr.url, mine: true }] }
+  expect(todosOn(asking([], [ELSEWHERE], { feed, houses }), { todoOpen: 'board:9' }).groups[0]!.rows[0]!.acts[0]!.name).toBe('Start the review')
 })
 
 test('an opened ask: work on it, answer it, open its thread, say on it or done; what was written is in no prompt', () => {
@@ -878,7 +897,7 @@ test('an opened ask: work on it, answer it, open its thread, say on it or done; 
 
 test('the urgent come first, the newest of them on top, and say so', () => {
   const now = { ...ASKED, urgent: true, askedAt: 3000, ago: '5m' }
-  const s = asking([REVIEWS, now], [{ ...ELSEWHERE, urgent: true }])
+  const s = asking([REVIEWS, now, { ...ELSEWHERE, house: undefined, urgent: true }])
   const rows = todosOn(s).groups.flatMap(g => g.rows)
   expect(rows.map(r => [r.asked!.line.split(' ')[0], r.due, r.hot])).toEqual([['Anay', 'urgent', true], ['Rushabh', null, false], ['Prats', 'urgent', true]])
   const m = decisionsModel(contextOf(data(s)), recorder().act)
@@ -970,12 +989,12 @@ test('a review nothing starts by itself says it waits for you, and one press sta
 
 test('what your Claude dealt with in a turn you didn’t start is to read in both lists: who, what came of it, the review, and a Done that sends nothing', () => {
   const HANDLED = { seq: 187, who: 'Prats', room: 'general', review: true, title: 'Review PR 37', said: 'asks for changes before the list is set', url: 'https://github.com/acme/app/pull/37#pullrequestreview-1', unapproved: true, ago: '2h' }
-  const ANSWERED = { seq: 12, who: 'Anay', room: 'main', house: 'pricing', review: false, title: 'Say which port it is', said: 'It is 8080.', ago: '5m' }
+  const ANSWERED = { seq: 12, who: 'Anay', room: 'main', review: false, title: 'Say which port it is', said: 'It is 8080.', ago: '5m' }
   const s = asking([ASKED], [], { moves: { yours: [ASKED], handled: [HANDLED, ANSWERED], waiting: [], closed: [], github: 'on' } })
   const rows = todosOn(s).groups.find(g => g.state === 'review')!.rows
   expect(rows.map(r => [r.title, r.asked!.short, r.sub])).toEqual([
     ['Review PR 37', 'your Claude reviewed it', 'from Prats · your Claude reviewed it · not approved yet'],
-    ['Say which port it is', 'your Claude answered it', 'from Anay in pricing · your Claude answered it'],
+    ['Say which port it is', 'your Claude answered it', 'from Anay · your Claude answered it'],
   ])
   const { did, act } = recorder()
   const r = todosOn(s, { todoOpen: rows[0]!.key }, act).groups.find(g => g.state === 'review')!.rows[0]!
@@ -1183,6 +1202,18 @@ test('a session that finished on a question is a todo to follow up, first in the
   const groups = todosModel(c, act).groups
   expect(groups.map(g => g.title)).toEqual(['Follow up', 'Needs your review'])
   expect(groups[0]!.rows.map(r => r.title)).toEqual(['Merge it?', 'Which copy goes first?'])
+})
+
+test('a follow-up is under the room its folder is in: another room’s is only counted, and what holds you up is a decision wherever it is', () => {
+  const { act } = recorder()
+  const roomFolders = [{ path: '~/code', here: true }, { path: '~/code/web', here: false }, { path: '~/code/app', here: true }]
+  const at = (folder: string, more: object = {}) => ({ ...FOLLOW, key: folder, session: folder, ask: folder, folder, ...more })
+  const items = [at('~/code/web'), at('~/code/web/src'), at('~/code/webby'), at('~/code/app/.claude/worktrees/x'), at('~/notes'), at('~/code/web', { key: 'moved', ask: 'moved', here: true }), at('~/code/web', { key: 'held', kind: 'permission', blocked: true, open: true, ask: 'held' })]
+  const c = contextOf(data({ ...QUIET, houses: [{ house: 'web', forMe: 0, ask: null }], roomFolders } as unknown as Status, { items }))
+  const m = todosModel(c, act)
+  expect(m.groups[0]!.rows.map(r => r.title).sort()).toEqual(['moved', '~/code/app/.claude/worktrees/x', '~/code/webby', '~/notes'])
+  expect(m.elsewhere!.name).toBe('2 more in your other rooms')
+  expect(collect(c, act).map(x => x.title)).toEqual(['held'])
 })
 
 test('a follow-up needs no list set up, and Decisions says where it went', () => {

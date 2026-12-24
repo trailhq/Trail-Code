@@ -143,9 +143,13 @@ export type FeedDecision = { key: string; source: string; title: string; text?: 
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
 // `own`: the list Trail itself keeps on this computer (own-todos.mjs), which
-// the pane writes to at once. `problem`: what went wrong with its file.
-export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
+// the pane writes to at once; `place` is the room a todo typed now is for, and
+// `elsewhere` how many on it are for the person's other rooms, which aren't
+// listed here. `problem`: what went wrong with its file.
+export type FeedSource = { id: string; name: string; link?: string; file?: string; list?: true; own?: true; place?: string; elsewhere?: number; problem?: string; db?: { artifact: string; collection: string; me: string }; updatedAt: number; ago: string; minutes: number; decisionsAgo?: string; todos: number; decisions: number }
 // `done`: the last todos marked done, the newest first.
+// A folder of one of the person's rooms, and whether it is the room on screen.
+export type RoomFolder = { path: string; here: boolean }
 export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[]; done?: FeedDone[] }
 // What answers for the person here, for the room pane's Rules: the people
 // always allowed who count here (with the login the relay vouched for, and
@@ -177,7 +181,7 @@ export type RoomView =
   // first, to move this session to one. Absent when there is none.
   // `feed`, `agentsWaiting`, `sessionQuestions`: as in a room, for Todos and
   // Decisions, which need none.
-  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[] }
+  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; roomFolders?: RoomFolder[] }
   | { kind: 'error'; why: string }
   | {
       kind: 'room'
@@ -307,6 +311,7 @@ export type RoomView =
       // what answers for them here. Absent from an older script.
       agentsWaiting?: AgentWaiting[]
       sessionQuestions?: SessionQuestion[]
+      roomFolders?: RoomFolder[]
       feed?: Feed
       rules?: Rules | null
     }

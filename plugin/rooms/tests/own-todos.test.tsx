@@ -36,7 +36,7 @@ function feedFrom(list: OwnList, more: object = {}) {
 }
 
 type Disk = { list: OwnList; broken?: string }
-type Opts = { status?: object; clock?: boolean; app?: boolean }
+type Opts = { status?: object; clock?: boolean; app?: boolean; source?: object }
 async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', disk: Disk, kept: Record<string, unknown> = {}, opts: Opts = {}) {
   // What would need an account, a model or the network.
   const beyond: string[] = []
@@ -50,7 +50,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', disk
       if (next) disk.list = next
       return ran(said)
     }
-    if (e.argv.includes('status')) return ran({ ...(opts.status ?? ROOM), feed: feedFrom(disk.list) })
+    if (e.argv.includes('status')) return ran({ ...(opts.status ?? ROOM), feed: feedFrom(disk.list, opts.source) })
     if (e.argv.includes('history')) return ran({ messages: [] })
     return ran({ ok: true })
   })
@@ -139,6 +139,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await words(ui)).not.toContain('Fix the login page')
     expect(beyond).toEqual([])
     expect(calls).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`a todo typed in a room is that room’s (${surface})`, async ($, on) => {
+    const disk = empty()
+    await open($, on, surface, disk, {}, { source: { place: 'room-a' } })
+    const ui = await mount($)
+    await press(ui, 'tab-todos')
+    await press(ui, 'todo-new')
+    await ui.input({ key: 'todo-title', text: 'Fix the login page' })
+    expect(of(disk, 1)).toMatchObject({ title: 'Fix the login page', place: 'room-a' })
     await ui.unmount()
   })
 
@@ -283,6 +294,14 @@ test('a new todo goes on the list the person has from elsewhere, even an empty o
   const alone = see({ sources: [BOARD], todos: [TODO], decisions: [] })
   expect([alone.sources, alone.refresh, alone.create?.label]).toEqual(['From Todo board, 5m ago', null, 'New todo in Todo board'])
   expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything on your lists is done.')
+})
+
+test('todos typed in your other rooms are counted, with a way there', () => {
+  const sources = [{ ...OWN.sources[0], place: 'room-a', elsewhere: 2 }]
+  const inRoom = (feed: object, houses: object[]) => todosModel(contextOf({ can: abilitiesOf({ surface: 'terminal', props: { bodyColumns: 60 } } as never, {} as never), nav: [{ kind: 'todos' }], view: roomView({ ...ROOM, feed, houses } as unknown as Status) as InRoom, heard: [], people: peopleOf(roomView(ROOM as unknown as Status) as InRoom, []), me: 'Maya' } as unknown as HouseData), act)
+  expect(inRoom({ ...OWN, sources }, [{ house: 'pricing', forMe: 0, ask: null }]).elsewhere?.name).toBe('2 more in your other rooms')
+  expect(inRoom({ ...OWN, sources, todos: [] }, []).empty?.line).toContain('every session in this room shows it')
+  expect(see({ ...OWN, todos: [] }).empty?.line).toContain('every session here shows it')
 })
 
 test('a damaged file is said under the list', () => {

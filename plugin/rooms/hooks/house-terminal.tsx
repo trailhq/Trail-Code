@@ -442,6 +442,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           ))}
         </Box>
       ) : null}
+      {m.elsewhere ? toolWords('todos-elsewhere-at', [m.elsewhere]) : null}
       {m.sources ? <Text key="todos-from" size="footnote" dimColor wrap="wrap">{m.sources}</Text> : null}
       {m.refresh?.reading ? <Text key="todos-reading" size="footnote" dimColor>Reading…</Text> : m.refresh?.act ? toolWords('todos-refresh-at', [m.refresh.act]) : null}
       {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}

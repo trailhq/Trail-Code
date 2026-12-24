@@ -40,7 +40,9 @@
 // The pane asks the app how each is doing.
 //
 // One list is Trail's own (own-todos.mjs), for someone whose tools write none:
-// its file isn't in this folder, and the source says so (`own`).
+// its file isn't in this folder, and the source says so (`own`). A todo on it
+// may name the room it was typed in (`place`, the room's id), and is then
+// listed in that room only: `others` below.
 //
 // A list kept in a claude.ai artifact's database can say so:
 //
@@ -326,8 +328,11 @@ const namesIn = (dir) => {
 };
 
 // Every source, by its file's name. Absent or unreadable files are left out;
-// a file that isn't one is not an error.
-export function readFeed(home, from = oldHome()) {
+// a file that isn't one is not an error. `others`: the ids of the person's
+// other rooms, whose todos on Trail's own list are counted (`elsewhere`) and
+// not listed. A room they have left is none of them, so no todo goes missing
+// with its room.
+export function readFeed(home, from = oldHome(), { others = new Set() } = {}) {
   const names = [...new Set([...namesIn(home), ...(from ? namesIn(from) : [])])].sort().slice(0, MAX_FILES * 4);
   const sources = [];
   const todos = [];
@@ -358,7 +363,7 @@ export function readFeed(home, from = oldHome()) {
     todos.push(...t.filter((x) => !seenTodos.has(x.key) && seenTodos.add(x.key)));
     decisions.push(...d.filter((x) => !seenDecisions.has(x.key) && seenDecisions.add(x.key)));
   }
-  const own = ownSource(home, sources);
+  const own = ownSource(home, sources, others);
   if (own) {
     sources.push(own.source);
     todos.push(...own.todos);
@@ -373,7 +378,7 @@ export function readFeed(home, from = oldHome()) {
 // and what they typed before they had it doesn't go.
 const OWN = "@todos";
 const OWN_NAME = "Your todos";
-function ownSource(home, sources, now = Date.now()) {
+function ownSource(home, sources, others, now = Date.now()) {
   const alone = !sources.some((s) => s.list);
   const source = (more) => ({ id: OWN, name: OWN_NAME, own: true, list: true, decisions: 0, ...more });
   let got;
@@ -383,11 +388,15 @@ function ownSource(home, sources, now = Date.now()) {
     // There, and it can't be opened: said, never shown as an empty list.
     return { source: source({ updatedAt: now, todos: 0, problem: `Your todos couldn’t be read (${err.code ?? err.message}).` }), todos: [], done: [] };
   }
-  const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
-    .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
-    .filter(Boolean);
-  const done = doneOf(OWN, OWN_NAME, got.list.todos.filter((t) => t.done === true).reverse());
-  if (!alone && !todos.length && !done.length && !got.damaged) return null;
+  const listed = (all) =>
+    todosFromDocs(all.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
+      .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
+      .filter(Boolean);
+  const here = got.list.todos.filter((t) => !others.has(t.place));
+  const todos = listed(here);
+  const elsewhere = listed(got.list.todos.filter((t) => others.has(t.place))).length;
+  const done = doneOf(OWN, OWN_NAME, here.filter((t) => t.done === true).reverse());
+  if (!alone && !todos.length && !elsewhere && !done.length && !got.damaged) return null;
   let updatedAt;
   try {
     updatedAt = fs.statSync(got.file).mtimeMs;
@@ -395,5 +404,5 @@ function ownSource(home, sources, now = Date.now()) {
     // None yet: empty as of this minute.
     updatedAt = Math.floor(now / 60_000) * 60_000;
   }
-  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos, done };
+  return { source: source({ file: got.file, updatedAt, todos: todos.length, ...(elsewhere && { elsewhere }), ...(got.damaged && { problem: `The file your todos are in was damaged, so check that nothing is missing. The damaged file is kept: ${got.damaged}` }) }), todos, done };
 }

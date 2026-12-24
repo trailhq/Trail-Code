@@ -55,6 +55,24 @@ test("the person's own list shows beside another only while something is on it, 
   assert.deepEqual(ids(), ["board", "mail"]);
 });
 
+test("a todo typed in another of your rooms is counted here and not listed; one from no room, or a room you left, is listed", () => {
+  const home = tmp("feed-place-");
+  const add = (title, place) => changeOwnTodos(home, { op: "add", data: { title, status: "todo", done: false, createdAt: title, subtasks: [], agents: [], ...(place && { place }) } });
+  add("Typed here", "here");
+  add("Typed there", "there");
+  add("Typed before rooms had their own");
+  add("Typed in a room since left", "left");
+  const f = readFeed(home, null, { others: new Set(["there"]) });
+  assert.deepEqual(f.todos.map((t) => t.title), ["Typed here", "Typed before rooms had their own", "Typed in a room since left"]);
+  assert.deepEqual([f.sources[0].todos, f.sources[0].elsewhere], [3, 1]);
+  assert.equal(readFeed(home, null).todos.length, 4);
+  // Beside another list, with nothing of its own here, it still says what is there.
+  write(home, "board.json", { source: "Todo board", todos: [] });
+  changeOwnTodos(home, { op: "delete", num: 3, version: 1 });
+  const only = readFeed(home, null, { others: new Set(["here", "there", "left"]) });
+  assert.deepEqual(only.sources.map((x) => [x.name, x.todos, x.elsewhere]), [["Todo board", 0, undefined], ["Your todos", 0, 3]]);
+});
+
 test("each file is a source: its todos and decisions, keyed by the file and the item", () => {
   const home = tmp("feed-one-");
   write(home, "board.json", {
@@ -259,4 +277,14 @@ test("the pane's status carries the feed with how long ago each source wrote, an
   assert.deepEqual(s.feed.todos.map((t) => t.title), ["One"]);
   assert.deepEqual(s.feed.done.map((t) => t.title), ["Two"]);
   assert.equal(s.feed.decisions[0].ago, "2h ago");
+  // In a room, a new todo is that room's, and another room's stays there.
+  const other = path.join(tmp("feed-proj-"), "other");
+  fs.mkdirSync(other, { recursive: true });
+  new Store(home, other).saveRoom({ relayUrl: "https://relay.example", room: "r2", token: "t", key: newKey(), name: "Me", member: "m" });
+  for (const place of ["r1", "r2"]) changeOwnTodos(home, { op: "add", data: { title: `In ${place}`, status: "todo", done: false, createdAt: place, subtasks: [], agents: [], place } });
+  const own = status().feed;
+  assert.deepEqual(own.todos.map((t) => t.title), ["One", "In r1"]);
+  assert.deepEqual(own.sources.filter((x) => x.own).map((x) => [x.place, x.elsewhere]), [["r1", 1]]);
+  // And the pane can tell which room a session's folder is in.
+  assert.deepEqual(new Set(status().roomFolders.map((f) => `${f.path} ${f.here}`)), new Set([`${fs.realpathSync(folder)} true`, `${fs.realpathSync(other)} false`]));
 });

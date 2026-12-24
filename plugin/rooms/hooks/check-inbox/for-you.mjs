@@ -453,9 +453,9 @@ function takeOn(st, x) {
 }
 
 // What was put to the person by name in their other coffeehouses on this
-// computer (`ask`, moves.mjs), each naming its coffeehouse: so it is on their
-// list whichever one the pane shows. Not a shared session's: its visitors ask
-// that session.
+// computer (`ask`, moves.mjs), each naming its coffeehouse: the pane counts
+// them under the todos of the one it shows, and lists them there once the
+// person changes to it. Not a shared session's: its visitors ask that session.
 function askedElsewhere() {
   const out = [];
   for (const h of otherHousesForYou()) {

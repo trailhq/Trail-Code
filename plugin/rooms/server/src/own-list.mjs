@@ -6,6 +6,7 @@
 //     "todos": [{ "num": 1, "version": 2, "title": "Fix the login page",
 //                 "status": "doing", "done": false, "doneAt": null,
 //                 "createdAt": "2026-12-23T22:01:07.120Z", "link": "https://…",
+//                 "place": "<the id of the room it was typed in>",
 //                 "subtasks": [{ "title": "Write the test", "done": true }],
 //                 "agents": [{ "sessionId": "local_…", "title": "…", "status": "running" }] }] }
 //

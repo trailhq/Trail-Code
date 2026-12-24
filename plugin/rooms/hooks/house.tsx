@@ -1214,7 +1214,7 @@ async function sendErrands($: EngineInterface): Promise<void> {
       const t = seen?.feed?.todos.find(is)
       const was = t ?? seen?.feed?.done?.find(is)
       const which = { num: was?.num ?? (e.addedAt ? e.num : undefined), mine: t?.mine ?? (was || e.addedAt ? true : undefined) }
-      said.push(await (board ? saveToBoard($, board, e, which) : saveToLocal($, e, which)).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
+      said.push(await (board ? saveToBoard($, board, e, which) : saveToLocal($, e, { ...which, ...(to.place ? { place: to.place } : {}) })).then(got => ({ e, ok: true, why: '', num: got }), err => ({ e, ok: false, why: oneLine(err instanceof Error ? err.message : String(err)) })))
     }
     await settle($, said)
     if (to.own) {

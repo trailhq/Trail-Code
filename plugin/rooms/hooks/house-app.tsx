@@ -589,6 +589,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           ))}</Box> : null}
         </Box>
       ) : null}
+      {m.elsewhere ? <Box key="todos-elsewhere-row" flexDirection="row" flexShrink={0}>{chip(m.elsewhere, m.elsewhere.name)}</Box> : null}
       {m.sources ? (
         <Box key="todos-from-row" flexDirection="column" flexShrink={0}>
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">

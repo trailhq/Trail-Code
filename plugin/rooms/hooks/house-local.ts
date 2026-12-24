@@ -51,9 +51,9 @@ async function find($: EngineInterface, e: Errand, num: string | undefined): Pro
 const TRIES = 6
 
 // One change, written. Resolves with a new todo's number, as saveToBoard does.
-export async function saveToLocal($: EngineInterface, e: Errand, seen: { num?: string }): Promise<string | undefined> {
+export async function saveToLocal($: EngineInterface, e: Errand, seen: { num?: string; place?: string }): Promise<string | undefined> {
   if (e.kind === 'add') {
-    const { num } = await ask($, { op: 'add', data: { title: e.title, status: 'todo', done: false, doneAt: null, createdAt: madeAt(e.at), subtasks: [], agents: [], ...(e.link ? { link: e.link } : {}) } })
+    const { num } = await ask($, { op: 'add', data: { title: e.title, status: 'todo', done: false, doneAt: null, createdAt: madeAt(e.at), subtasks: [], agents: [], ...(e.link ? { link: e.link } : {}), ...(seen.place ? { place: seen.place } : {}) } })
     return String(num)
   }
   for (let tries = 1; tries <= TRIES; tries++) {
