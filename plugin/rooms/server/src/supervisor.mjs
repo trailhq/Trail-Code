@@ -64,11 +64,11 @@ const CRASH_WINDOW_MS = 60 * 1000;
 // How long a server stopped by the supervisor gets to close before it is killed.
 const STOP_MS = 5000;
 
-const STOPPED_MID_CALL = "Coffeehouse's server stopped while answering this. It has started again: try once more.";
-const NO_ANSWER = "Coffeehouse's server didn't answer this in time, so it was given up on. Try once more; if it keeps happening, reconnect coffeehouse in /mcp.";
-const WENT_BACK = (bad, good) => `Coffeehouse's server ${bad} kept stopping, so this session went back to ${good}. Try once more.`;
+const STOPPED_MID_CALL = "Trail's server stopped while answering this. It has started again: try once more.";
+const NO_ANSWER = "Trail's server didn't answer this in time, so it was given up on. Try once more; if it keeps happening, reconnect trail in /mcp.";
+const WENT_BACK = (bad, good) => `Trail's server ${bad} kept stopping, so this session went back to ${good}. Try once more.`;
 const GAVE_UP = (version, times) =>
-  `Coffeehouse's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. Reconnect coffeehouse in /mcp, or start a new session, to start it again.`;
+  `Trail's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. reconnect trail in /mcp, or start a new session, to start it again.`;
 
 // engine: the server file to run first, <plugin>/server/dist/server.mjs.
 // standbyMs: how long the server a session moved from is kept running at
@@ -129,8 +129,8 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     }
     // Node reports a process it couldn't start here, often with no exit.
     c.child.on("error", (err) => {
-      if (c.child.pid !== undefined || c.exited) return log(`coffeehouse: the server's process: ${err.message}`);
-      log(`coffeehouse: couldn't start the server: ${err.message}`);
+      if (c.child.pid !== undefined || c.exited) return log(`trail: the server's process: ${err.message}`);
+      log(`trail: couldn't start the server: ${err.message}`);
       stopped(c, null, `couldn't start: ${err.code ?? err.message}`);
     });
     c.child.stdin.on("error", () => {});
@@ -302,7 +302,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     if (c.came && standby === c.came.from) {
       fail(STOPPED_MID_CALL);
       refused.add(c.came.id);
-      log(`coffeehouse: ${c.version ?? "the newer server"} stopped (${c.exited}) soon after the move; back to ${standby.version ?? "the server before it"}`);
+      log(`trail: ${c.version ?? "the newer server"} stopped (${c.exited}) soon after the move; back to ${standby.version ?? "the server before it"}`);
       current = standby;
       standby = null;
       return flush();
@@ -319,7 +319,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     while (crashes.length && now - crashes[0] > CRASH_WINDOW_MS) crashes.shift();
     if (crashes.length > MAX_CRASHES) return keepsStopping(c);
     fail(STOPPED_MID_CALL);
-    log(`coffeehouse: the server stopped (${c.exited}); starting it again`);
+    log(`trail: the server stopped (${c.exited}); starting it again`);
     run(c.file, c.root, c.came);
   }
 
@@ -331,7 +331,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     // One that is running but won't take the handshake is stopped, which
     // brings it back here.
     handshake(again).then(flush, (err) => {
-      log(`coffeehouse: the server didn't start again: ${err.message}`);
+      log(`trail: the server didn't start again: ${err.message}`);
       if (!again.exited) again.child.kill("SIGTERM");
     });
   }
@@ -348,10 +348,10 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       refused.add(c.came.id);
       crashes.length = 0;
       fail(WENT_BACK(c.version ?? "the newer version", from.version ?? "the version before it"));
-      log(`coffeehouse: ${c.version ?? "the newer server"} stopped ${times} times in a minute (last: ${c.exited}); back to ${from.version ?? "the version before it"}, from its own folder`);
+      log(`trail: ${c.version ?? "the newer server"} stopped ${times} times in a minute (last: ${c.exited}); back to ${from.version ?? "the version before it"}, from its own folder`);
       return run(from.file, from.root, from.came);
     }
-    log(`coffeehouse: the server stopped ${times} times in a minute (last: ${c.exited}); giving up`);
+    log(`trail: the server stopped ${times} times in a minute (last: ${c.exited}); giving up`);
     fail(GAVE_UP(c.version, times), true);
     standby?.child.kill("SIGTERM");
     output.write("", () => process.exit(1));
@@ -366,7 +366,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       if (now - call.at < callMaxMs) continue;
       calls.delete(k);
       gaveUp.add(k);
-      log(`coffeehouse: no answer to a ${call.method} call in ${Math.round(callMaxMs / 1000)}s; gave it an error`);
+      log(`trail: no answer to a ${call.method} call in ${Math.round(callMaxMs / 1000)}s; gave it an error`);
       write(JSON.stringify({ jsonrpc: "2.0", id: call.id, error: { code: -32603, message: NO_ANSWER } }));
     }
   }
@@ -396,7 +396,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     if (!answer || c !== current || !answer.to) return;
     const holds = Array.isArray(answer.holds) ? answer.holds.filter((h) => typeof h === "string") : [];
     if (holds.length) {
-      if (holds.join() !== lastHolds) log(`coffeehouse: ${answer.to.version} is installed; waiting for ${holds.join(", ")}`);
+      if (holds.join() !== lastHolds) log(`trail: ${answer.to.version} is installed; waiting for ${holds.join(", ")}`);
       lastHolds = holds.join();
       return;
     }
@@ -408,7 +408,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     const why = refusal(answer.to);
     if (why) {
       refused.add(id);
-      return log(`coffeehouse: won't run ${answer.to.engine}: ${why}`);
+      return log(`trail: won't run ${answer.to.engine}: ${why}`);
     }
     if (!quiet()) return;
     await move(answer.to, id);
@@ -424,7 +424,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       standby = null;
       retire(kept);
     }
-    log(`coffeehouse: moving this session's server to ${to.version} (from ${old.version ?? "an unknown version"})`);
+    log(`trail: moving this session's server to ${to.version} (from ${old.version ?? "an unknown version"})`);
     const fresh = start(path.resolve(to.engine), path.resolve(to.root));
     fresh.came = { from: old, id };
     try {
@@ -434,7 +434,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       refused.add(id);
       fresh.retired = true;
       fresh.child.kill("SIGTERM");
-      log(`coffeehouse: couldn't move to ${to.version}: ${err.message}; staying on ${old.version ?? "the running version"}`);
+      log(`trail: couldn't move to ${to.version}: ${err.message}; staying on ${old.version ?? "the running version"}`);
       // The old one stopped while the new one started: start it again now.
       if (old.exited) return restart(old);
       return flush();
@@ -454,7 +454,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       setTimeout(() => letGo(old, true), standbyMaxMs).unref();
     }
     flush();
-    log(`coffeehouse: this session's server is now ${fresh.version ?? to.version}`);
+    log(`trail: this session's server is now ${fresh.version ?? to.version}`);
   }
 
   // Stops the kept server once the one after it has answered a call and its
@@ -501,6 +501,6 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
   flush();
   setInterval(() => {
     giveUpOnOld();
-    void poll().catch((err) => log(`coffeehouse: couldn't check for a newer server: ${err.message}`));
+    void poll().catch((err) => log(`trail: couldn't check for a newer server: ${err.message}`));
   }, Math.min(pollMs, callMaxMs)).unref();
 }

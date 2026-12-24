@@ -1,6 +1,6 @@
 ---
 name: stats
-description: "How this room is being used, and whether Coffeehouse is saving time: questions, time to answer, who works with whom."
+description: "How this room is being used, and whether Trail is saving time: questions, time to answer, who works with whom."
 disable-model-invocation: true
 ---
 

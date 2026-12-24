@@ -166,7 +166,7 @@ export function heldAs(h) {
 }
 
 export function denyTool(reason) {
-  emit({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `coffeehouse: ${reason}` } });
+  emit({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: `trail: ${reason}` } });
 }
 
 // Why a turn nobody started may not send this answer, or null when it may:
@@ -341,7 +341,7 @@ function actsNow(seq, sid, tool) {
       recent: shownToActs(settings(home), store, store.messages().filter((m) => m.seq >= since)).length,
     };
   } catch (err) {
-    process.stderr.write(`coffeehouse: couldn't check who this turn is for, so it is held: ${err.message}\n`);
+    process.stderr.write(`trail: couldn't check who this turn is for, so it is held: ${err.message}\n`);
     return null;
   }
 }
@@ -361,7 +361,7 @@ export function gateTool() {
   // house named is refused, this folder's own too (it is never needed), and
   // for every tool, the review's too, before anything is let through.
   if (args.house !== undefined && args.house !== null && !(typeof args.house === "string" && args.house.trim() === "")) {
-    return denyTool("with nobody at the keyboard, this turn reads and answers only in the coffeehouse it was woken in. Leave the house argument out.");
+    return denyTool("with nobody at the keyboard, this turn reads and answers only in the room it was woken in. Leave the house argument out.");
   }
   // A turn woken for a review request may also review it: the review tool's
   // reading actions and nothing else. Whether it is such a turn was decided
@@ -371,7 +371,7 @@ export function gateTool() {
   // request: it only reads, and the server checks it answers their request.
   if (wokenFeedback(tool, args)) return;
   if (!WOKEN_TOOLS.test(tool)) {
-    return denyTool(`this turn started because a teammate's message arrived while nobody was at the keyboard, so only reading and replying through Coffeehouse can run in it (not ${tool || "this tool"}). Tell your user what the message asks and wait for them.`);
+    return denyTool(`this turn started because a teammate's message arrived while nobody was at the keyboard, so only reading and replying through Trail can run in it (not ${tool || "this tool"}). Tell your user what the message asks and wait for them.`);
   }
   // Opening the grouped inbox clears "answered for you", which only the
   // person reading it should.
@@ -404,7 +404,7 @@ function noteAutomatic(rid, seq) {
   try {
     house.updateHookState((h) => noteAutomaticAnswer(h, rid, seq));
   } catch (err) {
-    process.stderr.write(`coffeehouse: couldn't note #${seq}'s answer as going without the person: ${err.message}\n`);
+    process.stderr.write(`trail: couldn't note #${seq}'s answer as going without the person: ${err.message}\n`);
   }
 }
 

@@ -58,7 +58,7 @@ export function titleOf(s: Screen): string {
     case 'newroom':
       return 'New room'
     case 'houses':
-      return 'Your coffeehouses'
+      return 'Your team rooms'
     case 'sessions':
       return 'Shared sessions'
     case 'howto':
@@ -366,10 +366,10 @@ export function timelineOf(heard: readonly Heard[]): Heard[] {
 // New agent: Claude makes it, from what the person says it does. The pane
 // only starts the sentence.
 export function makeAgentPrompt(room: string | null): string {
-  return `Make me a coffeehouse agent${room ? ` in #${room}` : ''} that `
+  return `Make me a room agent${room ? ` in #${room}` : ''} that `
 }
 
 export function stopAgentPrompt(s: Seat): string {
-  return `Stop my coffeehouse agent "${s.name}"`
+  return `Stop my room agent "${s.name}"`
 }
 

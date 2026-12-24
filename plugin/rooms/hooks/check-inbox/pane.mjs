@@ -150,7 +150,7 @@ function seenAll(s) {
 
 // The person pressed Mark all read in the room pane, up to `seq`.
 function markLooked(seq) {
-  if (!Number.isInteger(seq) || seq < 1) throw new Error(`coffeehouse: ${event} needs a message number, got ${args[1]}`);
+  if (!Number.isInteger(seq) || seq < 1) throw new Error(`trail: ${event} needs a message number, got ${args[1]}`);
   if (room) {
     store.updateHookState((h) => {
       const change = {
@@ -166,7 +166,7 @@ function markLooked(seq) {
 // Later and Undo, from a room pane before Needs you: nothing to do now (Done
 // closes a message instead), so older panes get a plain yes.
 function setAside(seq) {
-  if (!Number.isInteger(seq) || seq < 1) throw new Error(`coffeehouse: ${event} needs a message number, got ${args[1]}`);
+  if (!Number.isInteger(seq) || seq < 1) throw new Error(`trail: ${event} needs a message number, got ${args[1]}`);
   emit({ ok: Boolean(room) });
 }
 
@@ -175,9 +175,9 @@ function setAside(seq) {
 // until the person presses Send, or says yes to it in the chat. Only an open
 // question takes one, and an answered question's draft is dropped.
 function suggest(seq, body) {
-  if (!Number.isInteger(seq) || seq < 1) throw new Error(`coffeehouse: suggest needs a message number, got ${args[1]}`);
+  if (!Number.isInteger(seq) || seq < 1) throw new Error(`trail: suggest needs a message number, got ${args[1]}`);
   const text = String(body ?? "").trim();
-  if (!text) throw new Error("coffeehouse: suggest needs the reply's text");
+  if (!text) throw new Error("trail: suggest needs the reply's text");
   const open = room ? store.pending().toAnswer : [];
   if (open.includes(seq)) {
     store.updateHookState((h) => ({

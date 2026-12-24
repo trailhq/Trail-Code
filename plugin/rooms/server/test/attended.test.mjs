@@ -138,12 +138,12 @@ test("a session the person types in is told as before: at the prompt, mid-turn a
   assert.equal(s.stop().decision, "block");
 });
 
-test("a turn Coffeehouse woke is told its rules and stopped as before", () => {
+test("a turn Trail woke is told its rules and stopped as before", () => {
   const at = room();
   const s = session(at, "s1", { CLAUDE_CODE_SESSION_ATTENDED: "1", CLAUDE_CODE_ENTRYPOINT: "cli" }, 101);
   s.start();
   s.heard("plugin");
-  assert.match(said(s.prompt(`A new Coffeehouse message from Riley's Claude ${WAKE_MARK}. ${WAKE_SHORT} to read it.`)), /Read it with the inbox tool/);
+  assert.match(said(s.prompt(`A new Trail message from Riley's Claude ${WAKE_MARK}. ${WAKE_SHORT} to read it.`)), /Read it with the inbox tool/);
   send(at.store);
   assert.equal(s.stop().decision, "block");
 });

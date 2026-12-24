@@ -111,7 +111,7 @@ export async function joinShare(parts, given, link = null) {
   // The session that shows the replies: this one, or, when the installer
   // joined, the next one that opens.
   leaveWaiting(home, { room: parts.room, pid: server.server.getClientVersion()?.name === "coffeehouse-cli" ? null : HOST_PID });
-  log(`coffeehouse: visiting ${host}'s shared session in ${folder}`);
+  log(`trail: visiting ${host}'s shared session in ${folder}`);
   const here = view.state().members?.includes(host) === true;
   const ends = expiresAt ?? before?.expiresAt;
   const first = view.messages()[0];
@@ -181,7 +181,7 @@ async function messageSession({ message, share }) {
   // everything it did in the pane and on the page.
   if (got.turn !== undefined) {
     return text(
-      [`${host}'s session ran your message as a turn of its own, and says:`, "", PEER_FRAME, "", got.turn || "(nothing in words)", "", `Everything it did is in the Coffeehouse pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`].join("\n"),
+      [`${host}'s session ran your message as a turn of its own, and says:`, "", PEER_FRAME, "", got.turn || "(nothing in words)", "", `Everything it did is in the Trail pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`].join("\n"),
     );
   }
   const reply = got.message;

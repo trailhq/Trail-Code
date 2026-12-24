@@ -47,6 +47,14 @@ const DEAD_AFTER = 2;
 // before private rooms ignores it.
 // `hours`: how long a shared session's room stays open; the answer then says
 // when it ends (expiresAt). Only for a relay whose /config has shareHours.
+// The relay is Coffeehouse's, and says so in what it answers: a person reads
+// those words as Trail's.
+export const relayWords = (text) =>
+  String(text)
+    .replace(/(?<![\w.@/-])coffeehouse(s?)(?![\w.-]*\.json|[\w-])/g, "room$1")
+    .replace(/(?<![\w-])Coffeehouse(?![\w-])/g, "Trail");
+export const relaySaid = async (res) => relayWords(await res.text());
+
 export async function createRoom(relayUrl, creator, visibility = null, fetchImpl = fetch, kind = null, { hours } = {}) {
   const res = await relayFetch(
     relayUrl,
@@ -58,7 +66,7 @@ export async function createRoom(relayUrl, creator, visibility = null, fetchImpl
     },
     fetchImpl,
   );
-  if (!res.ok) throw new Error(`relay at ${relayUrl} refused to create a room: ${res.status} ${await res.text()}`);
+  if (!res.ok) throw new Error(`relay at ${relayUrl} refused to create a room: ${res.status} ${await relaySaid(res)}`);
   return res.json();
 }
 
@@ -82,7 +90,7 @@ export async function registerRepoRoom(room, repoKey, { label, sealed = null, as
   const body = { room: room.room, token: room.token, member: room.member, label, ...(sealed && { sealed }), ...(ask && { ask }) };
   const res = await relayFetch(room.relayUrl, `/repos/${repoKey}/rooms`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }, fetchImpl);
   if (res.ok) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404) return /no repo directory/.test(why) ? "off" : "unsupported";
   throw new Error(why || `the relay answered ${res.status}`);
 }
@@ -97,7 +105,7 @@ export async function unregisterRepoRoom(room, repoKey, fetchImpl = fetch) {
     fetchImpl,
   );
   if (res.ok) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404) return /no repo directory/.test(why) ? "off" : "unsupported";
   throw new Error(why || `the relay answered ${res.status}`);
 }
@@ -107,7 +115,7 @@ export async function unregisterRepoRoom(room, repoKey, fetchImpl = fetch) {
 export async function listRepoRooms(relayUrl, repoKey, fetchImpl = fetch) {
   const res = await relayFetch(relayUrl, `/repos/${repoKey}/rooms`, { method: "GET" }, fetchImpl);
   if (res.status === 404) return /no repo directory/.test(await res.text()) ? "off" : "unsupported";
-  if (!res.ok) throw new Error((await res.text()) || `the relay answered ${res.status}`);
+  if (!res.ok) throw new Error((await relaySaid(res)) || `the relay answered ${res.status}`);
   const body = await res.json();
   return Array.isArray(body?.rooms) ? body.rooms : [];
 }
@@ -121,7 +129,7 @@ export async function redeemTicket(invite, { ticket, member, name }, fetchImpl =
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticket, member, name }) },
     fetchImpl,
   );
-  if (!res.ok) throw new Error((await res.text()) || `the relay answered ${res.status}`);
+  if (!res.ok) throw new Error((await relaySaid(res)) || `the relay answered ${res.status}`);
 }
 
 // Stores an invite code's sealed copy on the room's relay, as a member.
@@ -138,7 +146,7 @@ export async function uploadCode(room, { lookup, sealed, ticketHash = null }, fe
     fetchImpl,
   );
   if (res.ok) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404 && !/no such room/.test(why)) return RELAY_FALLBACK.test(why) ? "unsupported" : "unreachable";
   throw new Error(why || `the relay answered ${res.status}`);
 }
@@ -156,7 +164,7 @@ export async function leaveRoom(room, fetchImpl = fetch) {
     fetchImpl,
   );
   if (res.ok) return res.json();
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404 && !/no such room/.test(why)) return RELAY_FALLBACK.test(why) ? "unsupported" : "unreachable";
   throw new Error(why || `the relay answered ${res.status}`);
 }
@@ -190,7 +198,7 @@ export async function uploadSnapshot(room, data, fetchImpl = fetch) {
     fetchImpl,
   );
   if (res.ok) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404 && RELAY_FALLBACK.test(why)) return "unsupported";
   if (res.status === 413) return "too big";
   if (res.status === 410) return "closed";
@@ -222,7 +230,7 @@ export const putArtifacts = async (room, { data, keep }, fetchImpl = fetch) =>
 // other refusal.
 async function artifactSaid(res) {
   if (res.ok) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404 && RELAY_FALLBACK.test(why)) return "unsupported";
   if (res.status === 413 && why === "the share is full") return "full";
   if (res.status === 410) return "closed";
@@ -239,7 +247,7 @@ export async function closeHouse(room, fetchImpl = fetch) {
     fetchImpl,
   );
   if (res.ok || res.status === 410) return "ok";
-  const why = await res.text();
+  const why = await relaySaid(res);
   if (res.status === 404 && RELAY_FALLBACK.test(why)) return "unsupported";
   throw new Error(why || `the relay answered ${res.status}`);
 }
@@ -255,7 +263,7 @@ export async function fetchCode(relayUrl, lookup, fetchImpl = fetch) {
   if (res.status === 404) return null;
   // 410: used up, or the room's invite changed; the relay says which. Too
   // many lookups (429) or a relay error (5xx) may pass: transient.
-  if (!res.ok) throw Object.assign(new Error((await res.text()).slice(0, 200) || `the relay answered ${res.status}`), { fromRelay: true, transient: res.status === 429 || res.status >= 500 });
+  if (!res.ok) throw Object.assign(new Error((await relaySaid(res)).slice(0, 200) || `the relay answered ${res.status}`), { fromRelay: true, transient: res.status === 429 || res.status >= 500 });
   const body = await res.json();
   return typeof body?.sealed === "string" ? body.sealed : null;
 }
@@ -454,7 +462,7 @@ export class RelayConnection {
       saved = null;
     }
     if (saved?.room === this.room.room) return true;
-    if (!this.closed) this.log(`coffeehouse: this folder is no longer in room ${this.room.room}; closing its connection`);
+    if (!this.closed) this.log(`trail: this folder is no longer in room ${this.room.room}; closing its connection`);
     this.close();
     return false;
   }
@@ -469,7 +477,7 @@ export class RelayConnection {
       write();
       return true;
     } catch (err) {
-      this.log(`coffeehouse: couldn't write to this folder's room: ${err.message}`);
+      this.log(`trail: couldn't write to this folder's room: ${err.message}`);
       this.stillHere();
       return false;
     }
@@ -529,7 +537,7 @@ export class RelayConnection {
       // One frame at a time, in the order they came: the relay sends the new
       // list of rooms before the notice that answers a join, and a room's
       // messages only after the list that says I follow it.
-      this.handling = (this.handling ?? Promise.resolve()).then(() => this.handle(raw)).catch((err) => this.log(`coffeehouse: dropped a frame: ${err.message}`));
+      this.handling = (this.handling ?? Promise.resolve()).then(() => this.handle(raw)).catch((err) => this.log(`trail: dropped a frame: ${err.message}`));
     };
 
     ws.onerror = (event) => {
@@ -549,7 +557,7 @@ export class RelayConnection {
       }
       // 410: the coffeehouse was closed by its creator (a shared session's).
       if (status === "410") {
-        this.refused = "this coffeehouse was closed";
+        this.refused = "this room was closed";
         this.lastError = this.refused;
         return;
       }
@@ -621,8 +629,9 @@ export class RelayConnection {
       return;
     }
     if (frame.type === "error") {
+      frame.error = relayWords(frame.error);
       this.lastError = frame.error;
-      this.log(`Coffeehouse relay error: ${frame.error}`);
+      this.log(`Trail relay error: ${frame.error}`);
       // A relay that names the send it refused answers that send. One from
       // before that names none, so its error goes to the owner action
       // waiting, as it always did, and the send times out with lastError.
@@ -701,8 +710,8 @@ export class RelayConnection {
       return;
     }
     if (frame.type === "notice") {
-      this.log(`coffeehouse: ${frame.text}`);
-      this.waiters.shift()?.resolve(String(frame.text));
+      this.log(`trail: ${frame.text}`);
+      this.waiters.shift()?.resolve(relayWords(frame.text));
       return;
     }
     if (frame.type === "rooms") {
@@ -758,12 +767,12 @@ export class RelayConnection {
       if (!key) throw new Error("no key for this room on this device");
       body = await decrypt(key, frame.payload, context);
     } catch {
-      this.log(`coffeehouse: message #${frame.seq} from ${frame.from} doesn't decrypt with this room's key`);
+      this.log(`trail: message #${frame.seq} from ${frame.from} doesn't decrypt with this room's key`);
       store.noteUnreadable({ seq: frame.seq, from: isPlainName(frame.from) ? frame.from : "a teammate", ts: frame.ts });
       return;
     }
     if (body.from !== frame.from || body.id !== frame.id || !isPlainName(body.from)) {
-      this.log(`coffeehouse: dropped message #${frame.seq}: its sealed sender or id doesn't match the relay's`);
+      this.log(`trail: dropped message #${frame.seq}: its sealed sender or id doesn't match the relay's`);
       return;
     }
     // A reaction is kept only as done, seen or none, on a message by number
@@ -778,7 +787,7 @@ export class RelayConnection {
       return;
     }
     if (!KINDS.includes(body.kind) && !reaction) {
-      this.log(`coffeehouse: skipped message #${frame.seq}: a kind this plugin doesn't know`);
+      this.log(`trail: skipped message #${frame.seq}: a kind this plugin doesn't know`);
       return;
     }
     const message = {
@@ -831,7 +840,7 @@ export class RelayConnection {
       this.deciding.add(key);
       this.askedReview(store, m)
         .then((asked) => !this.closed && this.stillHere() && store.decideAsked(m.seq, asked))
-        .catch((err) => this.log(`coffeehouse: couldn't decide whether #${m.seq} asks for a review: ${err.message}`))
+        .catch((err) => this.log(`trail: couldn't decide whether #${m.seq} asks for a review: ${err.message}`))
         .finally(() => this.deciding.delete(key));
     }
   }
@@ -856,7 +865,7 @@ export class RelayConnection {
   // id: the message's own id, for a message several of the person's
   // processes may send (the relay keeps one per id); left out, a new one.
   async send({ kind, body, reply_to = null, to = null, status = null, review = null, passed = false, room = null, event = "message_sent", sentBy = "person", id: given = null }, timeoutMs = 10_000) {
-    if (room && !this.roomsSupported) throw new Error("this coffeehouse's relay doesn't keep rooms, or isn't connected yet");
+    if (room && !this.roomsSupported) throw new Error("this team room's relay doesn't keep rooms, or isn't connected yet");
     const id = typeof given === "string" && given ? given : randomUUID();
     const client = plainClient(this.client());
     const key = room ? this.keyForRoom(room) : this.room.key;
@@ -948,7 +957,7 @@ export class RelayConnection {
       if (ws.readyState !== 1 /* OPEN */) return;
       if (Date.now() - this.lastPong > this.heartbeatMs * DEAD_AFTER) {
         this.lastError = `the relay at ${this.room.relayUrl} stopped answering; reconnecting`;
-        this.log(`coffeehouse: ${this.lastError}`);
+        this.log(`trail: ${this.lastError}`);
         this.stopWatching();
         if (typeof ws.terminate === "function") ws.terminate();
         else ws.close();
@@ -958,8 +967,8 @@ export class RelayConnection {
       this.reportTurn();
       this.decideAllAsked();
       this.live();
-      void this.sendLook().catch((err) => this.log(`coffeehouse: couldn't send your character: ${err.message}`));
-      void this.sendGuideEvents().catch((err) => this.log(`coffeehouse: couldn't send the guide's counts: ${err.message}`));
+      void this.sendLook().catch((err) => this.log(`trail: couldn't send your character: ${err.message}`));
+      void this.sendGuideEvents().catch((err) => this.log(`trail: couldn't send the guide's counts: ${err.message}`));
     }, this.heartbeatMs);
     this.heartbeat.unref?.();
   }
@@ -994,7 +1003,7 @@ export class RelayConnection {
   renewWith(token) {
     return signInToRelay(this.room, token)
       .then(({ login, owner }) => {
-        this.log("coffeehouse: renewed GitHub sign-in");
+        this.log("trail: renewed GitHub sign-in");
         if (!this.stillHere()) return false;
         this.store.saveRoom({ ...this.store.room(), github: { token, login, owner: owner === true, checkedAt: Date.now() } });
         this.connect();
@@ -1132,9 +1141,9 @@ export class RelayConnection {
   live() {
     if (!this.onLive || this.closed) return;
     try {
-      void Promise.resolve(this.onLive(this)).catch((err) => this.log(`coffeehouse: ${err.message}`));
+      void Promise.resolve(this.onLive(this)).catch((err) => this.log(`trail: ${err.message}`));
     } catch (err) {
-      this.log(`coffeehouse: ${err.message}`);
+      this.log(`trail: ${err.message}`);
     }
   }
 
@@ -1143,9 +1152,9 @@ export class RelayConnection {
   // private room gets a key of its own, wrapped for this device: only the
   // devices it is later wrapped for (addToInnerRoom) can read the room.
   async createInnerRoom(name, { visibility = "public" } = {}) {
-    if (!this.roomsSupported) throw new Error("this coffeehouse's relay doesn't keep rooms, or isn't connected yet");
+    if (!this.roomsSupported) throw new Error("this team room's relay doesn't keep rooms, or isn't connected yet");
     if (!isRoomName(name)) throw new Error("a room's name is 1 to 32 lowercase letters, digits or hyphens");
-    if (visibility === "private" && !this.features.has("private")) throw new Error("this coffeehouse's relay doesn't keep private rooms yet; start an open one, or ask whoever runs the relay to update it");
+    if (visibility === "private" && !this.features.has("private")) throw new Error("this team room's relay doesn't keep private rooms yet; start an open one, or ask whoever runs the relay to update it");
     const rid = randomBytes(8).toString("hex");
     const meta = await encrypt(this.room.key, { v: 1, name }, roomMetaContext(this.room.room, rid));
     if (visibility !== "private") {
@@ -1171,20 +1180,20 @@ export class RelayConnection {
   // for each of their devices whose public key unseals with the coffeehouse
   // key under their name; a device of anyone else's is never given it.
   async addToInnerRoom(rid, name) {
-    if (!this.roomsSupported || !this.features.has("add")) throw new Error("this coffeehouse's relay can't add people to rooms yet; tell them the room's name, and they can join it");
-    if (!isPlainName(name)) throw new Error("that isn't a name in this coffeehouse");
+    if (!this.roomsSupported || !this.features.has("add")) throw new Error("this team room's relay can't add people to rooms yet; tell them the room's name, and they can join it");
+    if (!isPlainName(name)) throw new Error("that isn't a name in this room");
     const r = this.store.rooms().list.find((x) => x.id === rid);
     if (r?.visibility !== "private") return this.admin({ type: "room_add", room: rid, name });
     const roomKey = this.roomKeys.get(rid);
     if (!roomKey) throw new Error(`this device has no key for #${r.name}, so it can't hand one to ${name}`);
     const keys = [];
     const asked = await this.askKeys(name);
-    if (!asked.member) throw new Error(`nobody called ${name} is in this coffeehouse; send them an invite`);
+    if (!asked.member) throw new Error(`nobody called ${name} is in this room; send them an invite`);
     for (const { kid, pub } of asked.keys) {
       const theirs = await this.openMemberKey(name, kid, pub);
       if (theirs) keys.push({ kid, box: wrapKey(roomKey, theirs, roomKeyInfo(this.room.room, rid, r.epoch ?? 0, kid)) });
     }
-    if (!keys.length) throw new Error(`${name} needs to update Coffeehouse before they can be added to a private room`);
+    if (!keys.length) throw new Error(`${name} needs to update Trail before they can be added to a private room`);
     return this.admin({ type: "room_add", room: rid, name, keys });
   }
 
@@ -1360,20 +1369,20 @@ export class RelayConnection {
   // The relay sends the new list first, so it is saved by the time this
   // resolves.
   joinInnerRoom(rid) {
-    if (!this.roomsSupported) return Promise.reject(new Error("this coffeehouse's relay doesn't keep rooms, or isn't connected yet"));
+    if (!this.roomsSupported) return Promise.reject(new Error("this team room's relay doesn't keep rooms, or isn't connected yet"));
     return this.admin({ type: "room_join", room: rid, ...this.pluginField() });
   }
 
   // Archives a room (its starter, or the coffeehouse's creator or owner):
   // gone from every list, its name kept taken. Resolves with the relay's notice.
   archiveInnerRoom(rid) {
-    if (!this.roomsSupported) return Promise.reject(new Error("this coffeehouse's relay doesn't keep rooms, or isn't connected yet"));
+    if (!this.roomsSupported) return Promise.reject(new Error("this team room's relay doesn't keep rooms, or isn't connected yet"));
     this.synced.delete(rid);
     return this.admin({ type: "room_archive", room: rid });
   }
 
   leaveInnerRoom(rid) {
-    if (!this.roomsSupported) return Promise.reject(new Error("this coffeehouse's relay doesn't keep rooms, or isn't connected yet"));
+    if (!this.roomsSupported) return Promise.reject(new Error("this team room's relay doesn't keep rooms, or isn't connected yet"));
     this.synced.delete(rid);
     return this.admin({ type: "room_leave", room: rid });
   }

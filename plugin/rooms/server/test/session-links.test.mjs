@@ -136,7 +136,7 @@ test("dropping a visit removes its folder, its messages and its links, and leave
   assert.ok(fs.existsSync(two.folder) && fs.existsSync(two.store.dir));
 });
 
-test("a visit whose saved folder isn't Coffeehouse's own is forgotten without removing that folder", () => {
+test("a visit whose saved folder isn't Trail's own is forgotten without removing that folder", () => {
   const home = tmp();
   const { visit } = visited(home);
   const theirs = tmp();

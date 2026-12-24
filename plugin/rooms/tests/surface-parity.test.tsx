@@ -39,7 +39,7 @@ const SAME_ACTION: { desktop: RegExp; terminal: string[]; why: string }[] = [
 const PANE = {
   plugin: 'trail',
   component: 'Pane',
-  props: { title: 'Coffeehouse', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  props: { title: 'Trail', isFocused: false, bodyColumns: 48, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
 } as const
 
 const msg = (seq: number, from: string, kind: string, to: string[], body: string, extra: Partial<Heard> = {}): Heard => ({ seq, from, kind, to, ago: `${seq % 60}m ago`, minutes: seq % 60, body, reactions: [], agent: 'Claude', ...extra })
@@ -183,7 +183,7 @@ async function house($: Kit[0], on: Kit[1], surface: Surface, status: Status, co
   })
   trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting)
   on('prompt.fill', () => ({ isFilled: true }))
-  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer'].map(n => ({ name: `mcp__plugin_trail_coffeehouse__${n}` })).concat([{ name: 'mcp__ccd_session_mgmt__list_sessions' }]) }))
+  ;(on as any)('tool.list', () => ({ value: ['send', 'room', 'react', 'invite', 'close_share', 'hand_over', 'hand_over_answer'].map(n => ({ name: `mcp__plugin_trail_rooms__${n}` })).concat([{ name: 'mcp__ccd_session_mgmt__list_sessions' }]) }))
   on('mcp.call', (_, e) => ({ value: { content: [{ type: 'text', text: JSON.stringify(e).includes('list_sessions') ? JSON.stringify([{ sessionId: 'local_s', state: 'working' }, { sessionId: 'local_t', state: 'needs_input' }]) : 'Sent.' }], isError: false } }))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
@@ -253,8 +253,8 @@ const PANES: Pane[] = [
       // The app keeps the café, the guide and Settings in the header's menu;
       // the terminal draws them in the header, so the open menu is held to it.
       { screen: 'activity, the header menu open', status: ACTIVITY, path: ['more-top'], terminalPath: [] },
-      { screen: 'your coffeehouses', status: ACTIVITY, path: ['to-houses'], over: 'activity' },
-      { screen: 'another coffeehouse', status: ACTIVITY, path: ['to-houses', 'house-pricing'] },
+      { screen: 'your rooms', status: ACTIVITY, path: ['to-houses'], over: 'activity' },
+      { screen: 'another room', status: ACTIVITY, path: ['to-houses', 'house-pricing'] },
       { screen: 'shared sessions', status: SESSIONS, path: ['to-sessions'] },
       { screen: 'a session visited', status: ON_VISIT, path: ['to-sessions', 'visit-open-exports-def456'] },
       { screen: 'a session shared, opened', status: ON_SHARE, path: ['to-sessions', 'share-open-the-crash-abc123'] },
@@ -262,8 +262,8 @@ const PANES: Pane[] = [
       { screen: 'activity, a held reply', status: HELD_ACTIVITY, path: [] },
       { screen: 'activity, editing a held reply', status: HELD_ACTIVITY, path: ['mv-seq_207_Prats-edit'] },
       { screen: 'for you, opened (a held reply)', status: HELD_ACTIVITY, path: ['mv-seq_207_Prats'] },
-      { screen: 'activity, offered the coffeehouse', status: OFFERED, path: [] },
-      { screen: 'settings, offered the coffeehouse', status: OFFERED, path: ['more-top', 'settings'], terminalPath: ['settings'] },
+      { screen: 'activity, offered the room', status: OFFERED, path: [] },
+      { screen: 'settings, offered the room', status: OFFERED, path: ['more-top', 'settings'], terminalPath: ['settings'] },
       { screen: 'activity, your offer waiting', status: OFFERING, path: [] },
       { screen: 'activity, handed over', status: HANDED, path: [] },
       // Without Whose move (an older check-inbox): the room is home.

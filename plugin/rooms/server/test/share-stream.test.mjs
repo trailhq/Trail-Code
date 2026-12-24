@@ -121,7 +121,7 @@ function sharing(transcript) {
 }
 
 test("the shared session's transcript is read, cleaned, sent, and the page brought up to date", async () => {
-  const s = sharing(said("user", "before") + said("user", "run it") + call("a", "Bash", { command: "npm test", description: "Run the tests" }) + result("a", "ok 3 tests") + call("b", "mcp__plugin_trail_coffeehouse__send", { body: "x" }) + said("assistant", "all pass") + turnEnd);
+  const s = sharing(said("user", "before") + said("user", "run it") + call("a", "Bash", { command: "npm test", description: "Run the tests" }) + result("a", "ok 3 tests") + call("b", "mcp__plugin_trail_rooms__send", { body: "x" }) + said("assistant", "all pass") + turnEnd);
   const sent = [];
   let page = null;
   await streamShare({ home: s.home, share: s.share(), store: s.store, send: async (m) => sent.push(m), upload: async (data) => ((page = data), "ok"), now: T });
@@ -131,7 +131,7 @@ test("the shared session's transcript is read, cleaned, sent, and the page broug
   assert.equal(body.end, true);
   assert.deepEqual(body.entries.map((e) => e.text ?? e.input.command), ["run it", "npm test", "all pass"]);
   assert.equal(body.entries[1].result, "ok 3 tests");
-  assert.ok(!sent[0].body.includes("coffeehouse"), "Coffeehouse's own steps never go");
+  assert.ok(!sent[0].body.includes("coffeehouse"), "Trail's own steps never go");
   const opened = await openSnapshot(page, s.pageKey);
   assert.deepEqual(opened.entries.map((e) => e.text ?? e.input.command), ["before", "run it", "npm test", "all pass"]);
   assert.equal(opened.streamed, 3, "the page says how much of the stream it holds, so the shared page doesn't show it twice");

@@ -13,7 +13,7 @@ export function tooOld(version, execPath) {
   const major = Number(String(version).split(".")[0]);
   if (major >= NEED) return null;
   return (
-    "Coffeehouse couldn't start: it needs Node " + NEED + " or later, and found Node " + version + " (" + execPath + ").\n" +
+    "Trail couldn't start: it needs Node " + NEED + " or later, and found Node " + version + " (" + execPath + ").\n" +
     "To fix it:\n" +
     "1. In a terminal, run `node --version`.\n" +
     "2. If it prints a version older than " + NEED + ", install a newer Node from https://nodejs.org.\n" +

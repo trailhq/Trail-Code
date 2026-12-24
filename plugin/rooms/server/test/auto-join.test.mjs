@@ -124,7 +124,7 @@ test("a note updates without a state, and is forgotten with null", () => {
 test("session start: joining by itself says so and asks for nothing; otherwise the room is offered", () => {
   const { home, repo } = world();
   const joining = context(hook("session", home, repo));
-  assert.match(joining, /Coffeehouse is joining it for this session as "Ana" by itself/);
+  assert.match(joining, /Trail is joining it for this session as "Ana" by itself/);
   assert.match(joining, /"Billing crew"/);
   assert.match(joining, /Don't call the join tool/);
   assert.doesNotMatch(joining, /ask whether to join/);
@@ -144,17 +144,17 @@ test("the next prompt after joining by itself tells the person once", () => {
   new Store(home, repo).saveRoom({ ...CREDS, name: "Ana", member: "m", label: "Billing crew" });
   noteAutoJoin(home, repo, { state: "joined", room: CREDS.room, roomName: "Billing crew", name: "Ana", file: ".coffeehouse.json", at: 1, told: false });
   const told = context(hook("prompt", home, repo));
-  assert.match(told, /joined the repo's coffeehouse "Billing crew" by itself, as "Ana"/);
+  assert.match(told, /joined the repo's room "Billing crew" by itself, as "Ana"/);
   assert.match(told, /"autoJoin": false/);
   assert.equal(autoJoinNote(home, repo).told, true);
-  assert.doesNotMatch(context(hook("prompt", home, repo)), /joined the repo's coffeehouse/, "said once");
+  assert.doesNotMatch(context(hook("prompt", home, repo)), /joined the repo's room/, "said once");
 });
 
 test("a join that needed the person is offered on the next prompt, once", () => {
   const { home, repo } = world();
   noteAutoJoin(home, repo, { state: "failed", room: CREDS.room, why: 'the name "Ana" is taken there', at: 1, told: false });
   const offer = context(hook("prompt", home, repo));
-  assert.match(offer, /couldn't join this repo's coffeehouse, "Billing crew", by itself: the name "Ana" is taken there/);
+  assert.match(offer, /couldn't join this repo's room, "Billing crew", by itself: the name "Ana" is taken there/);
   assert.match(offer, /don't join unless they say yes/);
   assert.match(offer, /invite from \.coffeehouse\.json/);
   assert.equal(context(hook("prompt", home, repo)), "", "said once");

@@ -27,8 +27,8 @@ export function quietSignIn(room) {
   // requires sign-in): doing it twice only costs a request and a reconnect.
   if (connection?.renewing) return;
   signInWithSaved(room)
-    .then((m) => m && log(`coffeehouse: ${m}`))
-    .catch((err) => log(`coffeehouse: couldn't sign in with your saved GitHub sign-in: ${err.message}`));
+    .then((m) => m && log(`trail: ${m}`))
+    .catch((err) => log(`trail: couldn't sign in with your saved GitHub sign-in: ${err.message}`));
 }
 
 // Starts the device flow and finishes it in the background: token, relay
@@ -46,7 +46,7 @@ export async function nameSources(relayUrl) {
     gitName = execFileSync("git", ["config", "user.name"], { cwd: store.projectDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 2000 }).trim() || null;
   } catch (err) {
     // No git, no repo or no user.name: offers are built without it.
-    if (err.status !== 1) log(`coffeehouse: couldn't read git user.name for name offers: ${err.message}`);
+    if (err.status !== 1) log(`trail: couldn't read git user.name for name offers: ${err.message}`);
   }
   let login = null;
   if (relayConfigs.has(relayUrl)) {
@@ -54,7 +54,7 @@ export async function nameSources(relayUrl) {
       const gh = await Promise.race([relayConfigs.get(relayUrl), new Promise((r) => setTimeout(() => r(null), 1000))]);
       login = gh ? (githubSignIn(home, relayUrl, gh.clientId)?.login ?? null) : null;
     } catch (err) {
-      log(`coffeehouse: couldn't read the saved sign-in for name offers: ${err.message}`);
+      log(`trail: couldn't read the saved sign-in for name offers: ${err.message}`);
     }
   }
   return { gitName, login };
@@ -131,12 +131,12 @@ export async function startSignIn(room) {
     .then((message) => {
       mine.status = "done";
       mine.message = message;
-      log(`coffeehouse: ${message}`);
+      log(`trail: ${message}`);
     })
     .catch((err) => {
       mine.status = "failed";
       mine.message = `GitHub sign-in failed: ${err.message}`;
-      log(`coffeehouse: ${mine.message}`);
+      log(`trail: ${mine.message}`);
     });
   return signInText(mine);
 }

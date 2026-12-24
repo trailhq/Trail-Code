@@ -11,7 +11,7 @@ import { coffeehouseTool } from './tool-names'
 export const START_TOOL = coffeehouseTool('start')
 export const SECOND_ROOM_REASON = "A second room splits the team: people in this repo's room won't see this one. Start it anyway?"
 export const SUBAGENT_SECOND_ROOM = "A subagent can't start a second room; ask the person in the main session."
-export const START_DENIED = "Your settings deny Coffeehouse's start, or they couldn't be read."
+export const START_DENIED = "Your settings deny Trail's start, or they couldn't be read."
 
 // Whether this start call asks for a room beside the one the repo has.
 export function wantsSecondRoom(input: unknown): boolean {

@@ -34,7 +34,7 @@ export function sessionsModel(s: SharedSessions, act: SessionActions): { shared:
     // Who wrote and waits on the person's choice: let them use the session
     // (their messages run as its turns, and they see everything it does), or
     // keep them to questions. An older plugin can't see it, so only talks.
-    const who = asking.map(a => (a.canDrive ? `${a.name} wants to use it` : `${a.name} can only talk: their Coffeehouse is too old to use it`))
+    const who = asking.map(a => (a.canDrive ? `${a.name} wants to use it` : `${a.name} can only talk: their Trail is too old to use it`))
     const choose = asking.flatMap(a => [
       ...(a.canDrive ? [{ id: `share-allow-${k}-${a.name}`, label: `Let ${a.name} use your session "${x.topic}": what they send runs as its turns, with its own permissions, and they see everything it does until the share closes`, name: `Let ${a.name} use it`, run: () => act.allowVisitor(x.house, a.name, 'drive') }] : []),
       { id: `share-talk-${k}-${a.name}`, label: `Keep ${a.name} to asking questions in "${x.topic}"`, name: `${a.name}: talk only`, run: () => act.allowVisitor(x.house, a.name, 'talk') },

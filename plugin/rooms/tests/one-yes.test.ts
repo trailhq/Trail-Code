@@ -3,7 +3,7 @@ import { trailQuiet } from './trail-own'
 
 import { ANSWERS_WAIT, NOBODY_ANSWERS, answeredPassed, askedToSend, firstSend, forgetSaid, judge, laterTopic, namesIn, namesNearly, notePress, offeredReaction, placeIn, seen, shownIn, takeHere, takePress, typedBy, words, ALSO_EVERYONE, ALSO_NAMED, ALWAYS, DONT, ONCE, THEN_CLAUDE_CODE, alwaysFor, choicesFor, firstLater, namesPeople, noteHere, opensUp, PEOPLE_AND_MODE_REASON, PEOPLE_REASON, ACT_ALONE, ACT_REASON, actsPeople } from '../hooks/one-yes'
 
-const SEND = 'mcp__plugin_trail_coffeehouse__send'
+const SEND = 'mcp__plugin_trail_rooms__send'
 
 test('words are compared without case, punctuation or markdown, and an emoji is a word', () => {
   expect(words('**Hi**, Vidushi!')).toEqual(['hi', 'vidushi'])
@@ -187,7 +187,7 @@ test('what the person types while a turn runs adds to what they said in it', asy
   expect((await check($, HI)).decision).toBe('allow')
 })
 
-test("typing into a turn Coffeehouse started doesn't send its reply unseen", async ($, on) => {
+test("typing into a turn Trail started doesn't send its reply unseen", async ($, on) => {
   settings(on, 'allow')
   await typed($, 'a wake arrived while this session was idle', { kind: 'plugin', name: 'coffeehouse' })
   await typed($, 'ok', { kind: 'composer' }, { turnId: 'wake' })
@@ -245,7 +245,7 @@ test("another tool, and another server's send, are left to the person's settings
 // Reactions from the chat, by the same rule as sends: nobody typing, refused;
 // one Claude proposed (naming the message as #N and the reaction) and the
 // person answered, on to their settings; anything else, Claude Code's prompt.
-const REACT = 'mcp__plugin_trail_coffeehouse__react'
+const REACT = 'mcp__plugin_trail_rooms__react'
 async function reactCheck($: any, input: object, agentId?: string) {
   return $.tool.check({ tool: REACT, input, tool_use_id: 'tu9', ...(agentId ? { agentId } : {}) })
 }
@@ -591,8 +591,8 @@ test("a question from someone they always allow is answered from what the agent 
   expect(judge({ mode: null, answers: false, open: true, asker: 'Sam' }, answer, false, unasked)).toEqual({ held: true })
 })
 
-const MODE = 'mcp__plugin_trail_coffeehouse__mode'
-const LATER = 'mcp__plugin_trail_coffeehouse__send_later'
+const MODE = 'mcp__plugin_trail_rooms__mode'
+const LATER = 'mcp__plugin_trail_rooms__send_later'
 test('only the person turns auto on, or lets a message go later', async ($, on) => {
   settings(on, 'allow')
   const check2 = (tool: string, input: object) => $.tool.check({ tool, input, tool_use_id: 'tu2' } as any)
@@ -697,7 +697,7 @@ test('in auto, only being told not to send stops a message in a turn they typed'
   for (const said of ["don't forget to tell prats", "dont ask me, just tell prats", "tell prats dont share the link", 'tell prats and shubhra dont post it yet', 'draft a note to prats and send it', 'prats should know', 'yes', "dont tell me, tell prats", 'can you let prats know?', 'fix the typo n tell prats']) expect([said, go(said)]).toEqual([said, { go: 'asked' }])
   expect(go("tell prats: don't send the invoice", "don't send the invoice")).toEqual({ go: 'asked' })
 })
-test("naming this coffeehouse is the same as leaving it out", () => {
+test("naming this room is the same as leaving it out", () => {
   const send = { kind: 'tell', to: ['Prats'], body: 'Done.', house: 'mine' }
   const s = { prompts: ['let prats know'], before: null } as any
   expect(judge({ mode: 'auto', own: true }, send, true, s)).toEqual({ go: 'asked' })

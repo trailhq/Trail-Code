@@ -295,8 +295,13 @@ const GLYPHS: Record<string, string[]> = {
   h: ['#....', '#....', '####.', '#...#', '#...#', '#...#', '#...#'],
   u: ['.....', '.....', '#...#', '#...#', '#...#', '#..##', '.##.#'],
   s: ['.....', '.....', '.####', '#....', '.###.', '....#', '####.'],
+  t: ['.#...', '.#...', '####.', '.#...', '.#...', '.#..#', '..##.'],
+  r: ['.....', '.....', '#.##.', '##..#', '#....', '#....', '#....'],
+  a: ['.....', '.....', '.###.', '....#', '.####', '#...#', '.####'],
+  i: ['..#..', '.....', '.##..', '..#..', '..#..', '..#..', '.###.'],
+  l: ['.##..', '..#..', '..#..', '..#..', '..#..', '..#..', '.###.'],
 }
-export function wordmarkSvg(word = 'coffeehouse'): { source: string; width: number; height: number } {
+export function wordmarkSvg(word = 'trail'): { source: string; width: number; height: number } {
   const D = 3 // one dot's step, in CSS pixels: 7 dots make the designs' 20px
   const dots: string[] = []
   let x0 = 0

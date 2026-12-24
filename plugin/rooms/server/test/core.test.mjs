@@ -716,7 +716,7 @@ test("a session in a repo that publishes its room is offered it, and asked befor
   const invite = encodeInvite({ relayUrl: "https://relay.example", room: "abc123", token: "t", key: "k" });
   const repo = repoWithInvite({ invite });
   const out = JSON.parse(sessionHook(home, repo)).hookSpecificOutput.additionalContext;
-  assert.match(out, /This repo has a coffeehouse/);
+  assert.match(out, /This repo has a room/);
   assert.match(out, /don't join unless they say yes/);
   assert.match(out, /What name do you want to join with\?/);
   // No room published: nothing is said (see invite-by-default.test.mjs).
@@ -724,7 +724,7 @@ test("a session in a repo that publishes its room is offered it, and asked befor
   assert.equal(sessionHook(home, bare), "");
   // Already in a room: the usual line, no offer.
   new Store(home, repo).saveRoom({ relayUrl: "https://relay.example", room: "abc123", token: "t", key: "k", name: "Prats", member: "m" });
-  assert.doesNotMatch(sessionHook(home, repo), /This repo has a coffeehouse/);
+  assert.doesNotMatch(sessionHook(home, repo), /This repo has a room/);
 });
 
 test("joining a room again from another folder (a worktree) keeps the same name and member", () => {
@@ -1161,7 +1161,7 @@ test("status names the room for the pane: its own name, else the folder's", () =
   assert.equal(status().roomName, "Billing crew", "cleaned, as any label from an invite or a repo file");
 });
 
-test("a coffeehouse is called by its repo's name without the owner, and never by a temporary folder's id", () => {
+test("a room is called by its repo's name without the owner, and never by a temporary folder's id", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-home-"));
   const status = (dir) => JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "", CLAUDE_PLUGIN_DATA: "" } }).toString());
   const repo = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-proj-")), "checkout-7f3a");
@@ -1173,7 +1173,7 @@ test("a coffeehouse is called by its repo's name without the owner, and never by
   const spare = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-proj-")), "Claude", "scratch-workspaces", "0b5e9c1d");
   fs.mkdirSync(spare, { recursive: true });
   new Store(home, spare).saveRoom({ relayUrl: "https://relay.example", room: "r2", token: "t", key: "k", name: "Rushabh" });
-  assert.equal(status(spare).roomName, null, "the pane then says Coffeehouse");
+  assert.equal(status(spare).roomName, null, "the pane then says Trail");
 });
 
 test("a badge links to the site's /open page for the repo its origin names", () => {
@@ -1236,7 +1236,7 @@ test("a turn is noted at most once a minute, and a turn a wake started isn't one
   // A teammate's message woke the idle session: nobody is at the keyboard,
   // so neither that prompt nor the turn's tool calls and stop count.
   const later = t0 + 3_600_000;
-  store.noteTurn({ session: "s1", prompt: `A new Coffeehouse message from Prats's Claude ${WAKE_MARK}. Read it…` }, later);
+  store.noteTurn({ session: "s1", prompt: `A new Trail message from Prats's Claude ${WAKE_MARK}. Read it…` }, later);
   store.noteTurn({ session: "s1" }, later + 1_000);
   store.noteTurn({ session: "s1" }, later + 2 * TURN_NOTE_MS);
   assert.equal(store.activity().turnAt, t0 + TURN_NOTE_MS);
@@ -1271,7 +1271,7 @@ test("the hooks note a turn on a prompt, a tool call and a stop, and not at sess
     assert.ok(store.activity().turnAt >= before, event);
   }
   fs.rmSync(store.file("activity.json"));
-  runHook("prompt", home, dir, { session_id: "s1", prompt: `2 new Coffeehouse messages from Prats's Claude ${WAKE_MARK}.` });
+  runHook("prompt", home, dir, { session_id: "s1", prompt: `2 new Trail messages from Prats's Claude ${WAKE_MARK}.` });
   runHook("tool", home, dir, { session_id: "s1" });
   runHook("stop", home, dir, { session_id: "s1" });
   assert.equal(store.activity().turnAt, 0, "a turn nobody was there for");
@@ -1338,7 +1338,7 @@ test("the status and the notes say who is active and who is idle", () => {
   store.updateHookState({ lastOnline: ["Anay"], knownNames: ["Anay", "Prats", "Aarsh"] });
   assert.match(
     JSON.parse(runHook("prompt", home, dir, { prompt: "hi" })).hookSpecificOutput.additionalContext,
-    /coffeehouse update: "Prats" came online\. Active: "Prats"\. Idle: "Anay"\./,
+    /trail update: "Prats" came online\. Active: "Prats"\. Idle: "Anay"\./,
   );
 
   // A relay that doesn't tell them apart: the old words.

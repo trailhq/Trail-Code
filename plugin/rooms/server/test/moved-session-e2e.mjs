@@ -142,7 +142,7 @@ status = await statusOnceIn(joiner.call);
 assert.match(status, new RegExp(`^You are Prats in room ${billingRoom} on `), `joined by itself: ${status}`);
 assert.match(status, /The room is called "Billing crew"\./, `the published name is the room's: ${status}`);
 for (const until = Date.now() + 10_000; autoJoinNote(home, shared)?.state !== "joined" && Date.now() < until; ) await sleep(200);
-assert.match(context(hook("prompt", shared, shared)), /joined the repo's coffeehouse "Billing crew" by itself, as "Prats"/, "the person is told");
+assert.match(context(hook("prompt", shared, shared)), /joined the repo's room "Billing crew" by itself, as "Prats"/, "the person is told");
 assert.doesNotMatch(context(hook("prompt", shared, shared)), /by itself/, "once");
 // Leaving keeps this folder out: the next session there isn't joined again.
 assert.ok((await joiner.call("leave")).ok);

@@ -464,7 +464,7 @@ test("a request answered from the key gets its own line", async () => {
   assert.deepEqual(runFor(home, run.key).alsoAnswers, [{ room: "r1", rid: null, seq: 3, announced: true }]);
 });
 
-test("a request in a room inside the coffeehouse is answered there, once the relay keeps rooms", async () => {
+test("a request in a room inside the team room is answered there, once the relay keeps rooms", async () => {
   const { home, store } = setup();
   const rid = "c".repeat(22);
   store.writeJson("rooms.json", { supported: true, list: [{ id: rid, name: "pricing", visibility: "open", joined: true, members: ["Sam"] }] });
@@ -482,7 +482,7 @@ test("a request in a room inside the coffeehouse is answered there, once the rel
   assert.equal(runFor(home, run.key).alsoAnswers[0].announced, true);
 });
 
-test("only a posted run of this coffeehouse is announced, and only once the relay took it", async () => {
+test("only a posted run of this room is announced, and only once the relay took it", async () => {
   const { home, store } = setup();
   request(store, 1, 7);
   const run = takeReview(store);
@@ -496,7 +496,7 @@ test("only a posted run of this coffeehouse is announced, and only once the rela
   const other = setup({ home });
   other.store.saveRoom({ ...other.store.room(), room: "r2" });
   await announceRuns(fakeConn(other.store));
-  assert.equal(runFor(home, run.key).announced, undefined, "another coffeehouse's server doesn't announce it");
+  assert.equal(runFor(home, run.key).announced, undefined, "another room's server doesn't announce it");
   const offline = { ...fakeConn(store), send: async () => null };
   await announceRuns(offline);
   assert.equal(runFor(home, run.key).announced, undefined, "not until the relay gives it a number");
@@ -537,12 +537,12 @@ test("the relay gets the line with its own id, sealed with the posted kind, on c
   for (const w of conn.pending.values()) w.resolve(null);
 });
 
-test("the reviewer's line lists this coffeehouse's reviews of the last day, a posted one until seen", () => {
+test("the reviewer's line lists this room's reviews of the last day, a posted one until seen", () => {
   const { home, store } = setup();
   const run = postedRun(home, store);
   const now = Date.now();
   assert.deepEqual(reviewLines(home, "r1", now), [{ pr: "#7", state: "posted", url: run.posted.url }], "its session is closed");
-  assert.deepEqual(reviewLines(home, "r2", now), [], "another coffeehouse's");
+  assert.deepEqual(reviewLines(home, "r2", now), [], "another room's");
   assert.deepEqual(reviewLines(home, "r1", now + 25 * 60 * 60 * 1000), [], "a day old");
   clearAnswered(store);
   assert.deepEqual(reviewLines(home, "r1", now), [], "seen");
@@ -554,7 +554,7 @@ test("the reviewer's line lists this coffeehouse's reviews of the last day, a po
   assert.deepEqual(reviewLines(home, "r1", now), []);
 });
 
-test("a review going on shows in every coffeehouse of the person's, with its repository and who asked", () => {
+test("a review going on shows in every room of the person's, with its repository and who asked", () => {
   const { home, store } = setup();
   request(store, 1, 7);
   const run = takeReview(store);

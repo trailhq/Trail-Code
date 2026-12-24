@@ -71,7 +71,7 @@ const join = (name) => `<section class="cta"><h2>Directly ask ${esc(name)}’s C
 
 function removedLine({ context = 0, secrets = 0, coffeehouse = 0 } = {}) {
   const n = (k, one) => `${k} ${one}${k === 1 ? "" : "s"}`;
-  return [context && `${n(context, "piece")} of context Claude Code adds`, secrets && `${n(secrets, "thing")} that looked like a key or password`, coffeehouse && `${n(coffeehouse, "Coffeehouse step")} and invite codes`].filter(Boolean).join(", ");
+  return [context && `${n(context, "piece")} of context Claude Code adds`, secrets && `${n(secrets, "thing")} that looked like a key or password`, coffeehouse && `${n(coffeehouse, "Trail step")} and invite codes`].filter(Boolean).join(", ");
 }
 
 const CSS = `
@@ -111,7 +111,7 @@ export function pageHtml(snapshot, { name, topic }) {
 <body>
 <div class="bar">Preview, on this computer only. Nothing is shared yet: this is what anyone with the link would see.</div>
 <div class="app">
-<header><span class="brand">coffeehouse</span><h1>${esc(topic)}</h1><p class="meta">${esc(name)}’s Claude Code session${date ? `, ${esc(date)}` : ""}</p></header>
+<header><span class="brand">room</span><h1>${esc(topic)}</h1><p class="meta">${esc(name)}’s Claude Code session${date ? `, ${esc(date)}` : ""}</p></header>
 <aside class="side"><div class="stick">${join(name)}${asks.length > 1 ? `<nav class="asks"><h2>What ${esc(name)} asked</h2>${asks.map((a) => `<a href="#ask-${a.turn + 1}">${esc(a.label)}</a>`).join("")}</nav>` : ""}</div></aside>
 <main class="log">${turns.map((t, i) => turn(t, i, name)).join("")}${join(name)}${removed ? `<p class="fine">Removed before sharing: ${esc(removed)}.</p>` : ""}</main>
 </div></body></html>`;

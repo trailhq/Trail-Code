@@ -66,7 +66,7 @@ try {
   const b = await bob.session(dirB);
   await b("join", { invite, name: "Bob" });
   assert.match(await a("mode", { mode: "auto" }), /Messages: auto/);
-  assert.doesNotMatch(await a("status"), /Not in this coffeehouse/);
+  assert.doesNotMatch(await a("status"), /Not in this room/);
   console.log("start ok: no repo, so nothing says its invite is saved in one");
 
   const asked = seqOf(await b("send", { kind: "ask", to: ["Alice"], body: "Which relay do we deploy first?" }));

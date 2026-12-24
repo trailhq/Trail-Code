@@ -29,10 +29,10 @@ test("a plugin that names a GitHub repository files feedback as an issue there",
   assert.equal(parsed.searchParams.get("body"), "Ran /trail:join.\nIt said: 100% stuck?");
   // The link is shown in Markdown and in terminals, where a bare ) ' or * ends
   // or mangles it: every such character rides encoded, and decodes to itself.
-  const tricky = feedbackLink(template, { title: "It's stuck (again)!", body: "**Environment** (added by Coffeehouse)\n- doesn't matter" });
+  const tricky = feedbackLink(template, { title: "It's stuck (again)!", body: "**Environment** (added by Trail)\n- doesn't matter" });
   assert.doesNotMatch(tricky.url.split("?")[1], /[()'*!]/);
   assert.equal(new URL(tricky.url).searchParams.get("title"), "It's stuck (again)!");
-  assert.equal(new URL(tricky.url).searchParams.get("body"), "**Environment** (added by Coffeehouse)\n- doesn't matter");
+  assert.equal(new URL(tricky.url).searchParams.get("body"), "**Environment** (added by Trail)\n- doesn't matter");
 });
 
 test("where feedback goes is the plugin's and the person's choice, and GitHub is only one answer", () => {
@@ -101,10 +101,10 @@ test("a report that copies what a teammate wrote in the room is refused, and the
   assert.equal(leakIn("A teammate's note arrived and then the bar froze. ok", { room, messages }), null);
 });
 
-test("the environment says how Coffeehouse is running, and nothing that identifies the room or the person", () => {
+test("the environment says how Trail is running, and nothing that identifies the room or the person", () => {
   const base = { version: "0.1.38", client: { name: "claude-code", version: "2.1.332" }, node: "22.1.0", platform: "darwin", arch: "arm64", defaultRelay: "https://relay.example" };
   assert.deepEqual(environment({ ...base, room: null }), [
-    "Coffeehouse 0.1.38",
+    "Trail 0.1.38",
     "claude-code 2.1.332",
     "Node 22.1.0 on darwin arm64",
     "Room: not in one",
@@ -124,13 +124,13 @@ test("the environment says how Coffeehouse is running, and nothing that identifi
     for (const secret of [room.room, room.token, room.key, room.member, "Karthik", "Shrish", "acme.test"]) assert.ok(!all.includes(secret), `${secret} is not in the environment`);
   }
   // A version we couldn't read is said, not guessed.
-  assert.equal(environment({ ...base, version: null, client: null, room: null })[0], "Coffeehouse (version unknown)");
+  assert.equal(environment({ ...base, version: null, client: null, room: null })[0], "Trail (version unknown)");
 });
 
 test("the report is the person's words followed by the environment", () => {
-  const report = feedbackReport({ title: "  Join hangs ", body: "Ran join.\n\nIt hung.  ", environment: ["Coffeehouse 0.1.38", "Room: not in one"] });
+  const report = feedbackReport({ title: "  Join hangs ", body: "Ran join.\n\nIt hung.  ", environment: ["Trail 0.1.38", "Room: not in one"] });
   assert.equal(report.title, "Join hangs");
-  assert.equal(report.body, "Ran join.\n\nIt hung.\n\n**Environment** (added by Coffeehouse)\n- Coffeehouse 0.1.38\n- Room: not in one");
+  assert.equal(report.body, "Ran join.\n\nIt hung.\n\n**Environment** (added by Trail)\n- Trail 0.1.38\n- Room: not in one");
 });
 
 // The server itself, as a session runs it, in a folder with no room and no
@@ -286,7 +286,7 @@ test("after the draft, one more call files exactly the report that was shown, th
     const [call, ...more] = s.filed();
     assert.deepEqual(more, []);
     assert.deepEqual(call.argv, ["issue", "create", "--repo", repo, "--title", "Join hangs", "--body-file", "-"]);
-    assert.match(call.stdin, /^Ran \/trail:join and it never came back\.\n\n\*\*Environment\*\* \(added by Coffeehouse\)\n- Coffeehouse /);
+    assert.match(call.stdin, /^Ran \/trail:join and it never came back\.\n\n\*\*Environment\*\* \(added by Trail\)\n- Trail /);
     assert.ok(draft.text.includes(call.stdin), "what was filed is what was shown, word for word");
 
     const again = await s.call({ file: true });

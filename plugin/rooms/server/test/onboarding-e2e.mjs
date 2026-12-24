@@ -119,7 +119,7 @@ const r = await session(repo);
 // Started as the pane starts it (share_with_repo left out): open to anyone
 // sent the code, and listed under the repo with only whom to ask.
 const rStarted = await r.call("start", { name: "Rhea", visibility: "public" });
-assert.match(rStarted, /Only people you send the code to can join; teammates who start Coffeehouse in a clone of this repo are told to ask you for it\./);
+assert.match(rStarted, /Only people you send the code to can join; teammates who start Trail in a clone of this repo are told to ask you for it\./);
 const rCode = inviteIn(rStarted);
 const repoRooms = async () => (await (await fetch(`${relay}/repos/${repoKeyOf(rootCommits(repo)[0])}/rooms`)).json()).rooms;
 await until("the room listed to ask", () => (new Store(r.home, repo).room()?.asked ?? []).length > 0);
@@ -134,7 +134,7 @@ const clone = path.join(tmp("clone-"), "repo");
 execFileSync("git", ["clone", "-q", `file://${repo}`, clone], { stdio: "ignore" });
 const e = await session(clone);
 const told = await e.call("start", { name: "Emil", visibility: "public" });
-assert.match(told, /No coffeehouse was started: this repo already has one/);
+assert.match(told, /No room was started: this repo already has one/);
 assert.match(told, new RegExp(`0\\. "${path.basename(clone)}" \\(public, 1 person in it, listed`), "the clone names its own repo");
 assert.match(told, /\(public, 1 person in it, listed/);
 assert.match(told, /0\. "[^"]+" \(public, 1 person in it, listed on the relay by a member of that room\): ask "Rhea" for an invite/);
@@ -148,7 +148,7 @@ assert.equal(typeof sharedEntries[0].sealed, "string");
 assert.equal(sharedEntries[0].label, path.basename(repo), "named once shared");
 console.log("pane start listed to ask, joinable after Share ok");
 const offered = await e.call("start", { name: "Emil", visibility: "public" });
-assert.match(offered, /No coffeehouse was started: this repo already has one/);
+assert.match(offered, /No room was started: this repo already has one/);
 assert.match(offered, /0\. "[^"]+" \(public, 1 person in it, listed on the relay by a member of that room\): join it with the join tool and repo_room: 0\./);
 assert.match(await e.call("join", { repo_room: 0, name: "Emil" }), /Joined as Emil/);
 console.log("directory ok");

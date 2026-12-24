@@ -175,7 +175,7 @@ export function readNews() {
   if (askCtx && hookStateOr() && !Number.isInteger(hookStateOr().toldFor?.[sessionKey()])) noteTold(readUpTo, ["toldFor", "stopToldFor"]);
   senders = [...new Set(unread.map((m) => q(m.from)))].join(", ");
   summary =
-    (unread.length ? `${unread.length} unread Coffeehouse message(s) from ${senders}` : "Coffeehouse") +
+    (unread.length ? `${unread.length} unread Trail message(s) from ${senders}` : "Trail") +
     (forYou.length ? `, addressed to you: ${named(forYou)}.${elsewhereNote(forYou)}` : ", none addressed to you.");
 }
 

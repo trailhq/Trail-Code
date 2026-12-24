@@ -103,7 +103,7 @@ export function leakIn(text, { room = null, messages = [] } = {}) {
 // reproduce a problem, and nothing that says which room or who.
 export function environment({ version, client, node, platform, arch, room, state, messages = 0, lastError, defaultRelay }) {
   const plain = (s) => String(s ?? "").replace(/[^\w .@/+-]/g, "").slice(0, 60);
-  const lines = [`Coffeehouse ${version ?? "(version unknown)"}`];
+  const lines = [`Trail ${version ?? "(version unknown)"}`];
   if (client?.name) lines.push(`${plain(client.name)} ${plain(client.version)}`.trim());
   lines.push(`Node ${node} on ${platform} ${arch}`);
   if (!room) return [...lines, "Room: not in one"];
@@ -134,7 +134,7 @@ function hostOf(url) {
 export function feedbackReport({ title, body, environment: lines }) {
   return {
     title: title.trim(),
-    body: `${body.trim()}\n\n**Environment** (added by Coffeehouse)\n${lines.map((l) => `- ${l}`).join("\n")}`,
+    body: `${body.trim()}\n\n**Environment** (added by Trail)\n${lines.map((l) => `- ${l}`).join("\n")}`,
   };
 }
 

@@ -20,7 +20,7 @@ import { modeLine } from "./mode.mjs";
 const STATUS_LINE_URI = "ui://coffeehouse/statusline";
 function formatReceipt({ name, read, unreadMine }) {
   if (read === null) {
-    return `${name}: no read receipt yet (their Coffeehouse may predate read receipts, or they haven't read anything since).`;
+    return `${name}: no read receipt yet (their Trail may predate read receipts, or they haven't read anything since).`;
   }
   const mine = unreadMine.length ? ` Not yet read: your ${unreadMine.map((n) => `#${n}`).join(", ")}.` : " They've read all of yours.";
   return `${name} has read up to #${read}.${mine}`;
@@ -31,8 +31,8 @@ function shareLines() {
   const close = `Close it with ${hint(FEATURES, "close-share", "ask to close it")}.`;
   return shares(home).map((s) =>
     s.live === true
-      ? `Shared session open: ${JSON.stringify(cleanLabel(s.topic))} (coffeehouse "${path.basename(s.folder)}"), ${s.link}. ${s.expiresAt ? `It closes by itself in ${timeLeft(s.expiresAt - Date.now())}.` : "It stays open until you close it."} ${sessionOpen(home, s.room) ? "The session that shared it is open and answers visitors by itself." : "The session that shared it isn't open here, so visitors' questions wait until it is."} ${close}`
-      : `Shared session open: ${JSON.stringify(cleanLabel(s.topic))} (coffeehouse "${path.basename(s.folder)}"), ${s.link}. A fresh session given only the page answers visitors there while Coffeehouse runs on this computer. ${close}`,
+      ? `Shared session open: ${JSON.stringify(cleanLabel(s.topic))} (room "${path.basename(s.folder)}"), ${s.link}. ${s.expiresAt ? `It closes by itself in ${timeLeft(s.expiresAt - Date.now())}.` : "It stays open until you close it."} ${sessionOpen(home, s.room) ? "The session that shared it is open and answers visitors by itself." : "The session that shared it isn't open here, so visitors' questions wait until it is."} ${close}`
+      : `Shared session open: ${JSON.stringify(cleanLabel(s.topic))} (room "${path.basename(s.folder)}"), ${s.link}. A fresh session given only the page answers visitors there while Trail runs on this computer. ${close}`,
   );
 }
 
@@ -49,7 +49,7 @@ function roomStatusLines() {
   if (!connection?.roomsSupported && !store.rooms().list.length) return [];
   const view = store.current();
   return [
-    `You're in the room "${view.roomName()}"${view.rid ? `, with ${view.followers().filter((n) => n !== store.room().name).join(", ") || "nobody else yet"}` : ", the one everyone in the coffeehouse is in"}: messages go there unless the user names another room.`,
+    `You're in the room "${view.roomName()}"${view.rid ? `, with ${view.followers().filter((n) => n !== store.room().name).join(", ") || "nobody else yet"}` : ", the one everyone in the team room is in"}: messages go there unless the user names another room.`,
     roomsLine(),
   ];
 }
@@ -65,7 +65,7 @@ function unreadableLines() {
 }
 
 export function registerStatus(tool) {
-  server.registerResource("statusline", STATUS_LINE_URI, { title: "Coffeehouse status line", mimeType: "application/json" }, async (uri, extra) => {
+  server.registerResource("statusline", STATUS_LINE_URI, { title: "Trail status line", mimeType: "application/json" }, async (uri, extra) => {
     // Codex says which session's line it wants, and that session's folder.
     const cwd = extra?._meta?.["com.openai/codex-statusline-state"]?.thread?.workspace?.cwd;
     const shown = typeof cwd === "string" && path.isAbsolute(cwd) ? new Store(home, cwd) : store;
@@ -75,8 +75,8 @@ export function registerStatus(tool) {
   tool(
     "status",
     {
-      title: "Coffeehouse",
-      description: "Show this project's coffeehouse: who is active (had a turn in the last ten minutes) and who is idle (connected, but not working in their session), unread count, and the connection state.",
+      title: "Trail",
+      description: "Show this project's room: who is active (had a turn in the last ten minutes) and who is idle (connected, but not working in their session), unread count, and the connection state.",
       inputSchema: {},
       // Offers the room as a status line to an agent that shows one from an
       // MCP server (Codex: /statusline). Others ignore it.

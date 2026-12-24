@@ -207,7 +207,7 @@ export async function streamShare({ home, share, store, send, upload, log = () =
     try {
       keepPublishes(from, snapshot.publishes, now);
     } catch (err) {
-      log(`coffeehouse: couldn't keep what the shared session "${share.topic}" published: ${err.message}`);
+      log(`trail: couldn't keep what the shared session "${share.topic}" published: ${err.message}`);
     }
   } else for (const e of snapshot.entries) delete e.artifact; // shared before artifacts were: its yes didn't cover them
   const out = nextWork({ entries: snapshot.entries, stream, now, turns: countTurns(whole), turnEnds: snapshot.turnEnds, roomSeq: store.state().lastSeq ?? 0 });

@@ -46,20 +46,20 @@ test("a room's messages are kept in a folder of their own, beside main's and nev
   assert.equal(inner.dir, path.join(store.dir, "rooms", RID));
   assert.deepEqual(store.messages().map((m) => m.body), ["in main"]);
   assert.deepEqual(inner.messages().map((m) => m.body), ["in pricing"]);
-  assert.equal(inner.room().name, "Me", "membership is the coffeehouse's");
+  assert.equal(inner.room().name, "Me", "membership is the room's");
   assert.equal(fs.statSync(inner.dir).mode & 0o777, 0o700);
   assert.equal(inner.roomName(), "pricing");
   assert.equal(store.roomName(), "main");
 });
 
-test("a coffeehouse from before rooms needs no migration: it is in main, with no rooms", () => {
+test("a team room from before rooms needs no migration: it is in main, with no rooms", () => {
   const { store } = house();
   store.appendMessage({ seq: 1, id: "m1", from: "Alex", body: "hello" });
   assert.deepEqual(store.rooms(), { supported: false, list: [], archived: [] });
   assert.equal(store.currentRoom(), null);
   assert.equal(store.current(), store);
   assert.deepEqual(store.elsewhere(), []);
-  assert.equal(statusLine(store), "coffeehouse: Me · offline · 1 new for you");
+  assert.equal(statusLine(store), "trail: Me · offline · 1 new for you");
 });
 
 test("a folder is in one room at a time; a room it no longer follows, or that is gone, is main again", () => {
@@ -76,7 +76,7 @@ test("a folder is in one room at a time; a room it no longer follows, or that is
   assert.equal(store.current(), store);
 });
 
-test("a worktree sharing its clone's coffeehouse keeps a current room of its own", () => {
+test("a worktree sharing its clone's room keeps a current room of its own", () => {
   const home = tmpHome();
   const a = new Store(home, "/projects/demo");
   a.saveRoom({ relayUrl: "http://x", room: "r1", token: "t", key: newKey(), name: "Me" });
@@ -99,7 +99,7 @@ test("the other rooms followed are counted, with a question put to me there", ()
   assert.equal(store.unread().length, 1, "main's own count has none of the room's");
   store.setCurrentRoom(RID);
   assert.deepEqual(store.current().elsewhere().map((e) => [e.name, e.unread, e.ask]), [["main", 1, null]]);
-  assert.match(statusLine(store), /^coffeehouse: Me in pricing · offline · 1 question for you · Alex asks: Is 20% right\? · 1 new in main$/);
+  assert.match(statusLine(store), /^trail: Me in pricing · offline · 1 question for you · Alex asks: Is 20% right\? · 1 new in main$/);
 });
 
 test("reading a room marks that room only", () => {
@@ -113,7 +113,7 @@ test("reading a room marks that room only", () => {
   assert.equal(store.unread().length, 1);
 });
 
-test("in a room, online means the people who follow it; presence itself is the coffeehouse's", () => {
+test("in a room, online means the people who follow it; presence itself is the room's", () => {
   const { store } = house();
   store.saveRooms([listed(RID, "pricing", { members: ["Me", "Alex"] })]);
   store.updateState({ connected: true, members: ["Me", "Alex", "Sam"], active: ["Alex", "Sam"] });
@@ -225,7 +225,7 @@ test("after the pane switches room, the next prompt tells the agent the room it'
   const ctx = () => hook(store, ["prompt"], { prompt: "hi" }).hookSpecificOutput?.additionalContext ?? "";
   assert.doesNotMatch(ctx(), /You're in/, "the first prompt only records the room");
   assert.deepEqual(hook(store, ["switch", "pricing"]), { ok: true });
-  assert.match(ctx(), /coffeehouse: You're in "pricing" now \(the room changed since your last turn\)/);
+  assert.match(ctx(), /trail: You're in "pricing" now \(the room changed since your last turn\)/);
   assert.doesNotMatch(ctx(), /You're in "pricing" now/, "said once");
   hook(store, ["switch", "main"]);
   assert.match(ctx(), /You're in "main" now/);
@@ -242,7 +242,7 @@ test("a room archived by someone else: the status says so until the pane moves t
   const st = hook(store, ["status"]);
   assert.equal(st.room, "main");
   assert.equal(st.archivedFrom, "old-idea");
-  assert.match(ctx(), /coffeehouse: The room "old-idea" was archived, so you're in main now/);
+  assert.match(ctx(), /trail: The room "old-idea" was archived, so you're in main now/);
   assert.doesNotMatch(ctx(), /archived/, "said once");
   assert.deepEqual(hook(store, ["switch", "main"]), { ok: true });
   assert.equal(hook(store, ["status"]).archivedFrom, null, "the pane said it and moved the folder");
@@ -254,7 +254,7 @@ test("a room joined with the room tool, then archived: the next prompt still say
   const ctx = () => hook(store, ["prompt"], { prompt: "hi" }).hookSpecificOutput?.additionalContext ?? "";
   ctx(); // told main
   store.setCurrentRoom(RID); // the room tool joins it in the same turn
-  hook(store, ["tool"], { tool_name: "mcp__plugin_trail_coffeehouse__room" });
+  hook(store, ["tool"], { tool_name: "mcp__plugin_trail_rooms__room" });
   store.saveRooms([], [{ id: RID, name: "launch" }]);
   hook(store, ["switch", "main"]); // the pane said so and moved the folder
   assert.match(ctx(), /The room "launch" was archived, so you're in main now/);
@@ -281,9 +281,9 @@ test("a room started from the pane: the next prompt has the agent offer its note
   assert.deepEqual(hook(store, ["note-offer", "main"]), { ok: false });
   assert.deepEqual(hook(store, ["note-offer", "pricing"]), { ok: true });
   const said = ctx();
-  assert.match(said, /The user started the room "pricing" from the Coffeehouse pane\. After answering their prompt, offer the user this note for main/);
+  assert.match(said, /The user started the room "pricing" from the Trail pane\. After answering their prompt, offer the user this note for main/);
   assert.match(said, /end your reply on exactly: Send it\?/);
-  assert.match(said, /I started a room called "pricing" in this coffeehouse\. Join it with \/trail:room pricing/);
+  assert.match(said, /I started a room called "pricing" in this team room\. Join it with \/trail:room pricing/);
   assert.doesNotMatch(ctx(), /note for main/, "offered once");
 });
 
@@ -292,14 +292,14 @@ test("the line stops asking to tell main once a note naming the room went there"
   store.saveRooms([listed(RID, "pricing", { members: ["Me"] })]);
   store.setCurrentRoom(RID);
   assert.equal(hook(store, ["status"]).toldMain, false);
-  store.appendMessage({ seq: 1, id: "m1", from: "Me", kind: "tell", body: 'I started a room called "pricing" in this coffeehouse. Join it with /trail:room pricing', ts: Date.now() });
+  store.appendMessage({ seq: 1, id: "m1", from: "Me", kind: "tell", body: 'I started a room called "pricing" in this team room. Join it with /trail:room pricing', ts: Date.now() });
   assert.equal(hook(store, ["status"]).toldMain, true);
 });
 
 test("a session's start says which room the folder is in, and where messages go", () => {
   const { store } = house();
   const plain = hook(store, ["session"]).hookSpecificOutput.additionalContext;
-  assert.doesNotMatch(plain, /rooms/, "a coffeehouse with only main says nothing of rooms");
+  assert.doesNotMatch(plain, /rooms/, "a team room with only main says nothing of rooms");
   store.saveRooms([listed(RID, "pricing"), listed(OTHER, "design", { joined: false })]);
   store.setCurrentRoom(RID);
   store.appendMessage({ seq: 1, id: "m1", from: "Alex", kind: "tell", body: "main news", ts: Date.now() });
@@ -324,7 +324,7 @@ test("no skill has the name of a command that opens the pane", () => {
   assert.ok(skills.includes("room"));
 });
 
-test("the status lists everyone in the room, me first, and counts who in the coffeehouse isn't in it", () => {
+test("the status lists everyone in the room, me first, and counts who in the room isn't in it", () => {
   const { store } = house();
   store.saveRooms([listed(RID, "pricing", { members: ["Me", "Alex", "Dee"] })]);
   store.updateState({ connected: true, members: ["Me", "Alex", "Sam"], active: ["Sam"] });
@@ -347,7 +347,7 @@ test("the status lists everyone in the room, me first, and counts who in the cof
     { name: "Alex", state: "idle" },
     { name: "Dee", state: "offline" },
   ]);
-  assert.equal(inner.apart, 2, "Sam and Kim are in the coffeehouse, not in this room");
+  assert.equal(inner.apart, 2, "Sam and Kim are in the room, not in this room");
 });
 
 test("the room list is asked for again before a room is said to be missing", async () => {

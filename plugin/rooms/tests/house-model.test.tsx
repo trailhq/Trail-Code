@@ -224,7 +224,7 @@ const SCREENS: Screen_[] = [
   })),
   ...[
     { name: 'rules', over: deciding(DECIDING, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[], rulesOff: ['Prats'] }) },
-    { name: 'rules, in another coffeehouse', over: deciding({ ...DECIDING, lookingAt: 'pricing' } as unknown as Status, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[] }) },
+    { name: 'rules, in another room', over: deciding({ ...DECIDING, lookingAt: 'pricing' } as unknown as Status, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[] }) },
   ].map(x => ({
     ...x,
     model: (d: HouseData) => rulesModel(contextOf(d), ACT),

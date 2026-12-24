@@ -171,7 +171,7 @@ export async function findRepoRooms({ projectDir, home, listRepoRooms, defaultRe
     for (const e of entries) {
       if (typeof e?.room !== "string" || typeof e?.label !== "string") continue;
       // An unnamed listing: shown with this clone's own repo name.
-      const label = e.label === UNNAMED_LABEL ? cleanLabel(localRepoName(projectDir)) || UNNAMED_LABEL : cleanLabel(e.label);
+      const label = e.label === UNNAMED_LABEL ? cleanLabel(localRepoName(projectDir)) || "room" : cleanLabel(e.label);
       if (!label) continue;
       // How many people are in it, where the relay says (a public room's).
       const size = Number.isInteger(e.members) && e.members > 0 ? { members: Math.min(e.members, 9999) } : {};

@@ -12,7 +12,7 @@ const HOUSE = {
   component: 'Pane',
   requestId: 'house-next',
   props: {
-    title: 'Coffeehouse',
+    title: 'Trail',
     isFocused: false,
     bodyColumns: 48,
     placement: 'dock',
@@ -170,7 +170,7 @@ async function roomSession($: Kit[0], on: Kit[1], said: { status: () => object; 
     if (up.includes(e.id)) up.splice(up.indexOf(e.id), 1)
     return { value: undefined }
   })
-  on('ui.panes', () => ({ value: up.map(id => ({ id, title: 'Coffeehouse', isShown: true, isFocused: false, isPlaced: true })) }))
+  on('ui.panes', () => ({ value: up.map(id => ({ id, title: 'Trail', isShown: true, isFocused: false, isPlaced: true })) }))
   on('store.get', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   if (!said.clock) on('clock.every', () => ({ value: undefined }))
@@ -360,7 +360,7 @@ const ROOMS = {
 }
 
 test('outside a room, /house lists your rooms and the ones your repos publish, and Join joins with one press', async ($, on) => {
-  const JOIN = 'mcp__plugin_trail_coffeehouse__join'
+  const JOIN = 'mcp__plugin_trail_rooms__join'
   let status: object = { inRoom: false }
   const calls: object[] = []
   const toasts: string[] = []
@@ -379,18 +379,18 @@ test('outside a room, /house lists your rooms and the ones your repos publish, a
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => t.text)
-  for (const shown of ['Coffeehouse', "Your Claude asks your teammate's Claude directly.", "Join infra, this repo's coffeehouse", 'Invite a teammate', 'HAVE AN INVITE CODE?', 'COFFEEHOUSES YOU CAN JOIN', 'docs', '· From its repo', 'coffeehouse', "· You're in it from another folder: coffeehouse"]) expect(texts).toContain(shown)
+  for (const shown of ['Trail', "Your Claude asks your teammate's Claude directly.", "Join infra, this repo's room", 'Invite a teammate', 'HAVE AN INVITE CODE?', 'ROOMS YOU CAN JOIN', 'docs', '· From its repo', 'coffeehouse', "· You're in it from another folder: coffeehouse"]) expect(texts).toContain(shown)
   // A name and where it comes from, and no folder paths to read past.
   for (const t of texts) expect(/^~?\//.test(String(t))).toBe(false)
-  // Nothing in the pane calls a coffeehouse a room, or states an absence.
-  for (const t of texts) expect(/\bROOMS?\b|no room/.test(String(t))).toBe(false)
+  // Nothing in the pane states an absence.
+  for (const t of texts) expect(/no room/.test(String(t))).toBe(false)
   // This repo publishes its coffeehouse, so step 1 joins it; there's no second one to start.
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeFalsy()
-  expect(texts).not.toContain('Not in a coffeehouse')
+  expect(texts).not.toContain('Not in a room')
 
   // A room in another folder opens there: Claude moves the session.
   await ui.press({ key: 'open-/code/coffeehouse' })
-  expect(filled.at(-1)).toBe('Move this session to /code/coffeehouse and open its coffeehouse.')
+  expect(filled.at(-1)).toBe('Move this session to /code/coffeehouse and open its room.')
   // An invite goes to the join command, with the name last used.
   await ui.input({ key: 'invite', text: 'up1.xyz' })
   expect(filled.at(-1)).toBe('/trail:join up1.xyz Anirudh')
@@ -412,7 +412,7 @@ test('outside a room, /house lists your rooms and the ones your repos publish, a
   expect(await ui.find({ type: 'Text', text: 'Join docs' })).toBeTruthy()
   expect(await ui.find({ type: 'Text', text: 'This session moves to ~/code/docs' })).toBeTruthy()
   await ui.press({ key: 'join-confirm' })
-  expect(filled.at(-1)).toBe('Move this session to /code/docs, then join the coffeehouse it publishes in .claude/coffeehouse.json, as Anirudh.')
+  expect(filled.at(-1)).toBe('Move this session to /code/docs, then join the room it publishes in .claude/coffeehouse.json, as Anirudh.')
   expect(calls).toHaveLength(0)
 
   // This folder's room: joined here, with the name as typed.
@@ -421,7 +421,7 @@ test('outside a room, /house lists your rooms and the ones your repos publish, a
   await ui.input({ key: 'join-name', text: 'Ani', kind: 'change' })
   expect((await ui.find({ type: 'Button', key: 'join-confirm' }))?.props.label).toBe('Join as Ani')
   await ui.press({ key: 'join-confirm' })
-  expect(calls.at(-1)).toMatchObject({ server: 'plugin_trail_coffeehouse', tool: 'join', args: { invite: 'up1.abc', name: 'Ani' } })
+  expect(calls.at(-1)).toMatchObject({ server: 'plugin_trail_rooms', tool: 'join', args: { invite: 'up1.abc', name: 'Ani' } })
   expect(toasts.at(-1)).toBe('Joined infra as Ani')
   // In a coffeehouse now: the room pane takes the setup's place, one tab.
   expect(up).toEqual(['house-next'])
@@ -438,7 +438,7 @@ test('a session with no folder lists the rooms but offers no Start', async ($, o
   const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
   expect(await ui.find({ type: 'Text', text: 'This session has no folder. Open a project folder first.' })).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeFalsy()
-  expect(await ui.find({ type: 'Text', text: 'COFFEEHOUSES YOU CAN JOIN' })).toBeTruthy()
+  expect(await ui.find({ type: 'Text', text: 'ROOMS YOU CAN JOIN' })).toBeTruthy()
   await ui.unmount()
 })
 
@@ -531,7 +531,7 @@ test('the room as text says what the pane does: questions whole, then People, yo
   const long = { ...STATUS, questions: [{ seq: 194, from: 'Rushabh', body: 'Can you review PR 37 today?\nline two\nline three\nline four', ago: '12m ago' }] }
   expect(roomText(roomView(long))).toBe(
     [
-      '☕ **Coffeehouse** · 1 active · 2 idle',
+      '**Trail** · 1 active · 2 idle',
       '**Needs you (1)**',
       '**Rushabh** → you · 12m · #194',
       '> Can you review PR 37 today?\n> line two\n> line three\n> line four',
@@ -549,9 +549,9 @@ test('the room as text says what the pane does: questions whole, then People, yo
   )
   // A blank line inside a message stays inside its quote.
   expect(roomText(roomView({ ...STATUS, questions: [{ seq: 1, from: 'Rushabh', body: 'one\n\ntwo' }] }))).toContain('**Rushabh** → you · #1\n\n> one\n>\n> two')
-  expect(roomText(roomView({ ...STATUS, connected: false })).split('\n')[0]).toBe('☕ **Coffeehouse** · reconnecting…')
-  expect(roomText(roomView({ inRoom: false }))).toBe("☕ **Coffeehouse** · this folder isn't in a room. /trail:join joins one.")
-  expect(roomText({ kind: 'error', why: 'relay down' })).toBe("☕ **Coffeehouse** · can't read the room: relay down")
+  expect(roomText(roomView({ ...STATUS, connected: false })).split('\n')[0]).toBe('**Trail** · reconnecting…')
+  expect(roomText(roomView({ inRoom: false }))).toBe("**Trail** · this folder isn't in a room. /trail:join joins one.")
+  expect(roomText({ kind: 'error', why: 'relay down' })).toBe("**Trail** · can't read the room: relay down")
 })
 
 test("the room as text shows what needs you, then the room, a reply Claude drafted, and an away note in place of last words", () => {
@@ -567,7 +567,7 @@ test("the room as text shows what needs you, then the room, a reply Claude draft
       awayNotes: { Rushabh: 'back tomorrow' },
     }),
   )
-  expect(text.split('\n')[0]).toBe('☕ **Coffeehouse** · 1 active · 2 idle')
+  expect(text.split('\n')[0]).toBe('**Trail** · 1 active · 2 idle')
   expect(text).toContain('_Claude drafted a reply:_\n\n> Yes, this afternoon.')
   // The question is shown once, under Needs you, not again in the room.
   expect(text).toContain('**Room**\n\n**Prats** → you · 2m · #200\n\n> merged')
@@ -588,16 +588,16 @@ test("the room as text shows what needs you, then the room, a reply Claude draft
 
 test('History as text: newest first, a sentence each with you for me, long ones cut and counted', () => {
   const text = historyText(HISTORY.messages as never, 'Shrish')
-  expect(text).toMatch(/^☕ \*\*Coffeehouse\*\* History · newest first\n\n/)
+  expect(text).toMatch(/^\*\*Trail\*\* History · newest first\n\n/)
   expect(text).toContain('**You** answered Prats · 302m · #302\n\n> my answer')
   expect(text).toContain('**Rushabh** told the room · 301m · #301\n\n> short note')
   expect(text).toContain('_3 more lines: ask Claude for #300 whole_')
   expect(text).not.toContain('**LAST** LINE')
   const many = Array.from({ length: HISTORY_TEXT_MAX + 5 }, (_, i) => heardMsg(400 - i, 'Rushabh', 'tell', [], `note ${i}`))
   const cut = historyText(many as never, 'Shrish')
-  expect(cut.split('\n')[0]).toBe(`☕ **Coffeehouse** History · newest first · ${HISTORY_TEXT_MAX} of ${HISTORY_TEXT_MAX + 5}`)
+  expect(cut.split('\n')[0]).toBe(`**Trail** History · newest first · ${HISTORY_TEXT_MAX} of ${HISTORY_TEXT_MAX + 5}`)
   expect(cut).not.toContain(`note ${HISTORY_TEXT_MAX}`)
-  expect(historyText([], 'Shrish')).toBe('☕ **Coffeehouse** History · nothing said yet.')
+  expect(historyText([], 'Shrish')).toBe('**Trail** History · nothing said yet.')
 })
 
 test('/house over Remote Control opens the pane on the computer and answers the phone with the room as text, for the person alone', async ($, on) => {
@@ -607,7 +607,7 @@ test('/house over Remote Control opens the pane on the computer and answers the 
   opened.length = 0
   const room = await run($, '', FROM_PHONE)
   expect(room.isTextDisplayOnly).toBe(true)
-  expect(room.text).toMatch(/^☕ \*\*Coffeehouse\*\* · 1 active · 2 idle/)
+  expect(room.text).toMatch(/^\*\*Trail\*\* · 1 active · 2 idle/)
   expect(room.text).toContain('**Rushabh** → you · 12m · #194\n\n> Can you review PR 37 today?')
   const history = await run($, 'history', FROM_PHONE)
   expect(history.isTextDisplayOnly).toBe(true)
@@ -638,7 +638,7 @@ test("the room's text is drawn on the phone only: the computer, with the pane op
   for (const [surface, text] of [['terminal', `trail: ${card}`], ['terminal', card], ['desktop', `trail: ${card}`]] as const) {
     const tree = await drawn(surface, text)
     expect(engines(tree)).toBe(false)
-    expect(tree).not.toContain('Coffeehouse')
+    expect(tree).not.toContain('Trail')
   }
   expect(engines(await drawn('mobile', card))).toBe(true)
   // A client this code doesn't know keeps the text: it may have no pane.
@@ -655,7 +655,7 @@ test('the phone still gets the room when the pane cannot open on the computer, a
   said.openFails = true
   const room = await run($, '', FROM_PHONE)
   expect(room.isTextDisplayOnly).toBe(true)
-  expect(room.text).toMatch(/^☕ \*\*Coffeehouse\*\* · 1 active/)
+  expect(room.text).toMatch(/^\*\*Trail\*\* · 1 active/)
   expect(room.text).toMatch(/\n\n_The pane couldn't open on your computer: .+_$/)
   // At the computer the pane is the whole answer, so its failure is the command's.
   await expect(run($, '', AT_COMPUTER)).rejects.toThrow()
@@ -690,7 +690,7 @@ test('/house history from the phone says so when the messages were never read, a
   await inRoom($, on, said)
   said.reads.length = 0
   const got = await run($, 'history', FROM_PHONE)
-  expect(got.text).toBe("☕ **Coffeehouse** · couldn't read the room's history: history is unreadable")
+  expect(got.text).toBe("**Trail** · couldn't read the room's history: history is unreadable")
   // One read gives the phone its text; the room pane reads its own as it
   // opens.
   expect(said.reads.filter(a => a.includes('status')).length).toBe(2)
@@ -735,8 +735,8 @@ test('People as text lists the first eight online, active first, and names the r
 const INSTALL = 'claude plugin marketplace add trailhq/coffeehouse && claude plugin install coffeehouse@coffeehouse'
 const JOIN_TEXT = '/trail:join K7QM-4XPA-9RTW-HD3F Your Name'
 // What the start and invite tools answer (inviteReply in server/src/agent.mjs).
-const inviteSaid = (install: string, join: string, caveat = 'Send it by DM: anyone with it can read the coffeehouse.') =>
-  `Here is the invite for a teammate. Show the user only what is below, as it is.\n\n\`\`\`text\n${join}\n\`\`\`\nIf they don't have Coffeehouse:\n\`\`\`text\n${install}\n\`\`\`\n${caveat}`
+const inviteSaid = (install: string, join: string, caveat = 'Send it by DM: anyone with it can read the room.') =>
+  `Here is the invite for a teammate. Show the user only what is below, as it is.\n\n\`\`\`text\n${join}\n\`\`\`\nIf they don't have Trail:\n\`\`\`text\n${install}\n\`\`\`\n${caveat}`
 const ALONE = { ...STATUS, others: [], active: [], people: [STATUS.people[0]], questions: [], waitingOn: [], unreadFrom: {}, memberCount: 1 }
 
 test("the invite tool's answer is read as its two messages, and anything else as none", () => {
@@ -749,9 +749,9 @@ test("the invite tool's answer is read as its two messages, and anything else as
 // invite copies it. A private room's invite link as inviteText writes it, and
 // inviteReply's answer with it (server/src/agent.mjs). This file can't import
 // that one, so standalone.test.mjs checks both are still these exact strings.
-const LINK_INVITE = "Join my coffeehouse so our Claude Code sessions can share notes as we work. Open this link to take your seat.\nhttps://coffeehouse.trailhq.com/join#K7QM-4XPA-9RTW-HD3F\nIt's just for you: it works once, within 12 hours."
+const LINK_INVITE = "Join my room so our Claude Code sessions can share notes as we work. Open this link to take your seat.\nhttps://coffeehouse.trailhq.com/join#K7QM-4XPA-9RTW-HD3F\nIt's just for you: it works once, within 12 hours."
 const linkSaid = (message: string) =>
-  `Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n\`\`\`text\n${message}\n\`\`\`\nSend it by DM: anyone with it can read the coffeehouse.`
+  `Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n\`\`\`text\n${message}\n\`\`\`\nSend it by DM: anyone with it can read the room.`
 
 test('an invite link is read as one message, and Copy invite copies it as the agent shows it', () => {
   const made = inviteMessages(linkSaid(LINK_INVITE))
@@ -791,14 +791,14 @@ test('a pasted invite is read whichever agent it was sent from, named or not', (
 })
 
 // People have these in their chats from before rooms came to Trail.
-test('an invite Coffeehouse sent, in any form it had, is still read', () => {
+test('an invite Trail sent, in any form it had, is still read', () => {
   const invite = 'K7QM-4XPA-9RTW-HD3F'
   const long = 'up1.eyJ1IjoiaHR0cHM6Ly9yZWxheS5leGFtcGxlIn0'
   const was = (house: string) => `Join ${house} so our Claude Code sessions can talk. Paste this into Claude Code or Codex, or run it in a terminal:\nnpx @trailhq/coffeehouse join ${invite}`
   expect(invitePrompt(was('Infra team'))).toEqual({ invite, house: 'Infra team' })
   expect(invitePrompt(was('my coffeehouse'))).toEqual({ invite, house: null })
   const link = `https://coffeehouse.trailhq.com/join#${invite}`
-  const notes = 'Join my coffeehouse so our Claude Code sessions can share notes as we work.'
+  const notes = 'Join my room so our Claude Code sessions can share notes as we work.'
   for (const said of [LINK_INVITE, link, `<${link}>`, `npx @trailhq/coffeehouse join ${invite}`, invite]) expect(invitePrompt(said)).toEqual({ invite, house: null })
   for (const said of [long, `${notes} In Claude Code, run /coffeehouse:join followed by this invite:\n${long}`]) expect(invitePrompt(said)).toEqual({ invite: long, house: null })
   expect(pastedInvite('https://coffeehouse.trailhq.com/join#relay.example.com/K7QM-4XPA-9RTW-HD3F')).toEqual({ invite: 'relay.example.com/K7QM-4XPA-9RTW-HD3F', house: null })
@@ -810,8 +810,8 @@ test('an invite Coffeehouse sent, in any form it had, is still read', () => {
 
 // A repo that already has a coffeehouse, found when Start was pressed: the
 // pane offers it, with how many are in it and whom to ask, instead of Start.
-test('a coffeehouse the relay lists for this repo is offered in place of Start, with its size and whom to ask', async ($, on) => {
-  const JOIN = 'mcp__plugin_trail_coffeehouse__join'
+test('a room the relay lists for this repo is offered in place of Start, with its size and whom to ask', async ($, on) => {
+  const JOIN = 'mcp__plugin_trail_rooms__join'
   const calls: { tool: string; args: object }[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: JOIN }] }))
   on('mcp.call', (_, e) => {
@@ -829,10 +829,10 @@ test('a coffeehouse the relay lists for this repo is offered in place of Start, 
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => String(t.text))
-  expect(texts).toContain('This repo already has a coffeehouse')
+  expect(texts).toContain('This repo already has a room')
   expect(texts).toContain('· 3 people')
   expect(texts).toContain('· ask Anay for an invite')
-  expect(texts).not.toContain('Start a coffeehouse here')
+  expect(texts).not.toContain('Start a room here')
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeFalsy()
   expect(await ui.find({ type: 'Button', key: 'join-listed-1' })).toBeFalsy()
   await ui.press({ key: 'join-listed-0' })
@@ -842,15 +842,15 @@ test('a coffeehouse the relay lists for this repo is offered in place of Start, 
 
 // No coffeehouse here: Start a coffeehouse opens Set up, and Open
 // coffeehouse makes one, private and named for its repo.
-test('with no coffeehouse, Start a coffeehouse opens Set up, and Open coffeehouse makes a private one named for the repo, then shows the invite', async ($, on) => {
-  const START = 'mcp__plugin_trail_coffeehouse__start'
+test('with no room, Start a room opens Set up, and Open room makes a private one named for the repo, then shows the invite', async ($, on) => {
+  const START = 'mcp__plugin_trail_rooms__start'
   let status: object = { inRoom: false }
   const calls: { tool: string; args: object }[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: START }] }))
   on('mcp.call', (_, e) => {
     calls.push(e as unknown as { tool: string; args: object })
     status = ALONE
-    return { value: { content: [{ type: 'text', text: `Coffeehouse started, with its first room, main. ${inviteSaid(INSTALL, JOIN_TEXT)}` }], isError: false } }
+    return { value: { content: [{ type: 'text', text: `Trail started, with its first room, main. ${inviteSaid(INSTALL, JOIN_TEXT)}` }], isError: false } }
   })
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
@@ -871,15 +871,15 @@ test('with no coffeehouse, Start a coffeehouse opens Set up, and Open coffeehous
   expect(calls).toHaveLength(0)
   expect(await texts()).toEqual([
     '‹ Back',
-    'Set up your coffeehouse',
+    'Set up your room',
     'Your name',
     'Teammates see this next to your agent.',
     // No line under it: this name is the folder's, not a GitHub repo's.
-    'Coffeehouse name',
+    'Trail name',
     'Private, so only people you invite can join.',
     // Said before it starts: it is listed for the repo, with this person as
     // whom to ask (#226).
-    'Teammates who start Coffeehouse in this repo are told to ask you for an invite.',
+    'Teammates who start Trail in this repo are told to ask you for an invite.',
     'Keyboard: ctrl+x tab, twice from the prompt',
   ])
   // The name is asked for only because none is known; nothing else is.
@@ -895,7 +895,7 @@ test('with no coffeehouse, Start a coffeehouse opens Set up, and Open coffeehous
   expect(up).toEqual(['house-next'])
   // Started: the pane says it is open, with the invite made as it opened.
   const opened = await texts()
-  expect(opened).toContain('Your coffeehouse is open')
+  expect(opened).toContain('Your room is open')
   expect(opened).toContain('Invite the person you ping most. Your agents start talking when they join.')
   // Nobody to read a message yet: no For you and no message box.
   expect(opened).not.toContain('For you')
@@ -928,10 +928,10 @@ test('with a name already known, Set up has it filled in, and Back goes to the s
 
 
 test("when Start can't reach the server, the toast says so plainly and names no room", async ($, on) => {
-  const START = 'mcp__plugin_trail_coffeehouse__start'
+  const START = 'mcp__plugin_trail_rooms__start'
   const toasts: string[] = []
   ;(on as any)('tool.list', () => ({ value: [{ name: START }] }))
-  on('mcp.call', () => ({ value: { content: [{ type: 'text', text: "Coffeehouse couldn't reach its server, so nothing was started. Check your connection and try again." }], isError: true } }))
+  on('mcp.call', () => ({ value: { content: [{ type: 'text', text: "Trail couldn't reach its server, so nothing was started. Check your connection and try again." }], isError: true } }))
   on('ui.toast', (_, e) => {
     toasts.push(e.text)
     return { value: undefined }
@@ -942,7 +942,7 @@ test("when Start can't reach the server, the toast says so plainly and names no 
   const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
   await ui.press({ key: 'start' })
   await ui.press({ key: 'setup-open' })
-  expect(toasts.at(-1)).toBe("Coffeehouse couldn't reach its server, so nothing was started. Check your connection and press Start again.")
+  expect(toasts.at(-1)).toBe("Trail couldn't reach its server, so nothing was started. Check your connection and press Start again.")
   await ui.unmount()
 })
 
@@ -1067,7 +1067,7 @@ test('a hand-over shows once', async ($, on) => {
       return { ok: true }
     },
   }, 'terminal')
-  const said = 'Ana handed this coffeehouse to Bo.'
+  const said = 'Ana handed this room to Bo.'
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(toasts.filter(t => t === said)).toHaveLength(1)
   expect(logs.filter(t => t === said)).toHaveLength(1)
@@ -1132,11 +1132,11 @@ test('Visit starts the café for this room on a free port, ending with this Clau
 })
 
 test("Visit says why when the café can't start", async ($, on) => {
-  const { toasts, spawned } = cafeKit(on, { line: "Coffeehouse couldn't start: it needs Node 18 or later.\nInstall it, then restart.\n", code: 127 })
+  const { toasts, spawned } = cafeKit(on, { line: "Trail couldn't start: it needs Node 18 or later.\nInstall it, then restart.\n", code: 127 })
   await roomSession($, on, { status: () => STATUS })
   const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   await pressKeyed(ui, 'visit-top')
-  expect(toasts).toContain("The café didn't open: Coffeehouse couldn't start: it needs Node 18 or later.")
+  expect(toasts).toContain("The café didn't open: Trail couldn't start: it needs Node 18 or later.")
   // A press after that tries again.
   await pressKeyed(ui, 'visit-top')
   expect(spawned).toHaveLength(2)

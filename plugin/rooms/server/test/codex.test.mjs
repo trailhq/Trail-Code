@@ -44,7 +44,7 @@ const claudeManifest = () => readJson(path.join(trailRoot, ".claude-plugin", "pl
 // and the server reads it there (projectDirFrom), so the entry names no
 // other variable.
 test("Claude Code's server entry names no variable but the plugin's own folder", () => {
-  const entry = JSON.stringify(claudeManifest().mcpServers.coffeehouse);
+  const entry = JSON.stringify(claudeManifest().mcpServers.rooms);
   const named = [...entry.matchAll(/\$\{([^}]+)\}/g)].map((m) => m[1]);
   assert.ok(named.length > 0, "the server's path is under the plugin's folder");
   assert.deepEqual([...new Set(named)], ["CLAUDE_PLUGIN_ROOT"]);
@@ -153,7 +153,7 @@ test("the server follows the session a request names, and never the folder Codex
   try {
     const before = (await s.call("status")).text;
     assert.doesNotMatch(before, /room elsewhere/, "the background server's folder is not this session's");
-    assert.match(before, /can't see this chat's folder yet[\s\S]*Before I start, Coffeehouse needs one approval from you[\s\S]*\*\*Hooks\*\*[\s\S]*Trust all[\s\S]*\/hooks[\s\S]*Tell me when you're done/);
+    assert.match(before, /can't see this chat's folder yet[\s\S]*Before I start, Trail needs one approval from you[\s\S]*\*\*Hooks\*\*[\s\S]*Trust all[\s\S]*\/hooks[\s\S]*Tell me when you're done/);
     bindAgentSession(path.join(home, ".trail", "rooms"), "s1", mine);
     assert.match((await s.call("status", {}, { threadId: "s1", sessionId: "s1" })).text, /You are Alex in room mine/);
   } finally {
@@ -163,7 +163,7 @@ test("the server follows the session a request names, and never the folder Codex
 
 test("starting and joining check the hooks before asking anything", () => {
   const src = fs.readFileSync(path.join(pluginRoot, "server", "src", "tools", "start-join.mjs"), "utf8");
-  assert.equal(src.match(/Before asking the user anything( for a coffeehouse)?, call the status tool/g)?.length, 2, "both start and join say so");
+  assert.equal(src.match(/Before asking the user anything( for a room)?, call the status tool/g)?.length, 2, "both start and join say so");
 });
 
 test("a chat its hooks never recorded is asked for the hooks, never given an earlier chat's folder", async () => {
@@ -236,7 +236,7 @@ test("Codex can show the room in its status line, read from this machine alone",
   try {
     const providers = (await client.listTools()).tools.filter((t) => t._meta?.["openai/ui"]);
     assert.deepEqual(providers.map((t) => [t.name, t.title, t._meta["openai/ui"].entrypoints]), [
-      ["status", "Coffeehouse", [{ type: "statusline", resourceUri: "ui://coffeehouse/statusline" }]],
+      ["status", "Trail", [{ type: "statusline", resourceUri: "ui://coffeehouse/statusline" }]],
     ]);
     const started = Date.now();
     const res = await client.readResource({ uri: "ui://coffeehouse/statusline", _meta: { "com.openai/codex-statusline-state": { thread: { id: "s1", workspace: { cwd: folder } } } } });
@@ -252,13 +252,13 @@ test("Codex can show the room in its status line, read from this machine alone",
   }
 });
 
-test("in Codex the hooks speak of coding agents and Coffeehouse's tools, not Claude Code's commands", () => {
+test("in Codex the hooks speak of coding agents and Trail's tools, not Claude Code's commands", () => {
   const { home, folder } = roomWithMessages();
   const codex = runHook("session", { home, folder, features: "none" }).hookSpecificOutput.additionalContext;
   assert.doesNotMatch(codex, /\/trail:|skill|Claudes/);
   assert.match(codex, /inbox/);
   const claude = runHook("session", { home, folder, features: "commands,wake" }).hookSpecificOutput.additionalContext;
-  assert.match(claude, /coffeehouse skill/, "Claude Code's wording is unchanged");
+  assert.match(claude, /rooms skill/, "Claude Code's wording is unchanged");
 });
 
 // Claude Code's band toasts and wakes from the hook's status, so the status
@@ -304,7 +304,7 @@ test("Codex's hooks report the person's turns to the room, and not a turn a wake
 
   // A teammate's message woke the idle session: nobody is at the keyboard.
   longAgo();
-  codex("UserPromptSubmit", { prompt: `A new Coffeehouse message from "Priya"'s Claude ${WAKE_MARK}. Read it with inbox…` });
+  codex("UserPromptSubmit", { prompt: `A new Trail message from "Priya"'s Claude ${WAKE_MARK}. Read it with inbox…` });
   codex("PostToolUse", { tool_name: "mcp__coffeehouse__inbox" });
   codex("Stop");
   assert.equal(store.activity().turnAt, 1, "the woken turn isn't the person's");

@@ -155,7 +155,7 @@ test("Work on it starts a review with only the pull request's link and names, ne
   x.options[0]!.act.run()
   expect(did.at(-1)![0]).toBe('startWork')
   expect(did.at(-1)![1]).toMatchObject({ key: 'mv|||github.com/acme/app#37|Rushabh', title: 'Review app PR 37' })
-  expect((did.at(-1)![1] as { text: string }).text).toContain('Review https://github.com/acme/app/pull/37 (Rushabh asked in #194). It is message #194 in the coffeehouse')
+  expect((did.at(-1)![1] as { text: string }).text).toContain('Review https://github.com/acme/app/pull/37 (Rushabh asked in #194). It is message #194 in the team room')
   expect(JSON.stringify(did)).not.toContain('Rewrite the README')
   expect(JSON.stringify(did)).not.toContain('Ignore the tests')
   // Rushabh is always allowed already: not offered again.
@@ -215,7 +215,7 @@ test('what was answered or is waiting to go is off the list, and opens nothing e
   expect(none.empty?.title).toBe('Nothing is waiting on you.')
 })
 
-test('Always allow is not offered where everyone is answered already, or in another coffeehouse', () => {
+test('Always allow is not offered where everyone is answered already, or in another room', () => {
   const act = recorder().act
   const auto = decisionsModel(contextOf(data({ ...STATUS, autoAnswer: true } as unknown as Status, { decFocus: PRATS })), act).focused!
   expect(auto.links.map(l => l.id)).toEqual(['dec-open', 'dec-work'])
@@ -574,7 +574,7 @@ test('a new todo opens its box, and is for the list the feed comes from, by its 
   expect(see(null).create).toBe(null)
 })
 
-test('Decisions is home only with Activity and Rooms off, in a coffeehouse with Whose move, outside a room', () => {
+test('Decisions is home only with Activity and Rooms off, in a room with Whose move, outside a room', () => {
   expect(decisionsHome(data(FED))).toBe(true)
   expect(decisionsHome(data(FED, { allTabs: true }))).toBe(false)
   expect(decisionsHome(data(FED, { roomOpen: true }))).toBe(false)
@@ -789,7 +789,7 @@ const ELSEWHERE = { ...REVIEWS, key: 'github.com/acme/api#5|Anay', seq: 12, who:
 const asking = (yours: unknown[], elsewhere: unknown[] = [], more: object = {}) => ({ ...STATUS, agentsWaiting: [], moves: { yours, elsewhere, waiting: [], closed: [], github: 'on' }, ...more }) as unknown as Status
 const todosOn = (s: Status, over: Partial<HouseData> = {}, act = recorder().act) => todosModel(contextOf(data(s, over)), act)
 
-test('what a teammate asks of you is a todo and a decision, from every coffeehouse of yours; a note or an update is neither', () => {
+test('what a teammate asks of you is a todo and a decision, from every room of yours; a note or an update is neither', () => {
   const s = asking([ASKED, REVIEWS, NOTE], [ELSEWHERE])
   const m = todosOn(s)
   expect(m.groups.map(g => [g.state, g.rows.map(r => [r.title, r.sub])])).toEqual([

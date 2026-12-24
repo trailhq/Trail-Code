@@ -29,7 +29,7 @@ export type Listed = { room: string; topic: string; audience?: Audience; session
 
 // Trail's share tools, and every tool of Coffeehouse's: who sees what is the
 // person's to change. Also what isShareTool says in the engine.
-export const SHARE_TOOLS = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people)$/i
+export const SHARE_TOOLS = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people)$/i
 export const SHARE_TOOL = /(?:^|__)plugin_trail_share__share_session$/
 // The plugin's own tool, for the person's words about a visitor.
 export const CHANGES_TOOL = /(?:^|__)visitor_changes$/

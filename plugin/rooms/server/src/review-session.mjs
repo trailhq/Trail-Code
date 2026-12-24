@@ -12,4 +12,4 @@ export function inReviewSession(env = process.env) {
   return typeof env[REVIEW_SESSION_ENV] === "string" && env[REVIEW_SESSION_ENV] !== "";
 }
 
-export const REVIEW_SESSION_TEXT = "This is a Coffeehouse review session: Coffeehouse does nothing here.";
+export const REVIEW_SESSION_TEXT = "This is a Trail review session: Trail does nothing here.";

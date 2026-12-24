@@ -150,7 +150,7 @@ assert.match(preview, /^Nothing is shared yet\./);
 const pageUrl = /file:\/\/\S+\.html/.exec(preview)?.[0];
 assert.ok(pageUrl, "the preview links the page as it would look");
 const pageFile = fileURLToPath(pageUrl);
-assert.ok(pageFile.startsWith(anayHome), "kept in Coffeehouse's folder, not the repo");
+assert.ok(pageFile.startsWith(anayHome), "kept in Trail's folder, not the repo");
 const pageHtml = fs.readFileSync(pageFile, "utf8");
 assert.match(pageHtml, /Nothing is shared yet/);
 assert.match(pageHtml, /the parser crash on empty input/);
@@ -193,7 +193,7 @@ assert.equal(opened.summary, undefined, "the summary stays on the computer that 
 const [saved] = shares(anayHome);
 assert.equal(saved.room, room);
 assert.equal(saved.session, "s-anay");
-assert.ok(fs.existsSync(saved.folder) && saved.folder.startsWith(path.join(anayHome, "shares")), "its folder is Coffeehouse's, not the repo's");
+assert.ok(fs.existsSync(saved.folder) && saved.folder.startsWith(path.join(anayHome, "shares")), "its folder is Trail's, not the repo's");
 assert.deepEqual(fs.readdirSync(repo), [], "nothing was written to the repo");
 assert.match(await anay.ok("status"), /Shared session open: "the parser crash on empty input"/);
 // The turn that shared ends, as Claude Code writes it: its reply isn't sent,
@@ -239,7 +239,7 @@ const lines = previewed.filter((e) => e.kind !== "tool" && !share.summary.includ
 assert.ok(lines.length > 1);
 for (const line of lines) assert.ok(!theirs.includes(line), `the visitor holds a line of the session: ${line}`);
 assert.ok(!theirs.includes(seat.snapshotKey), "nor the key that opens its page");
-console.log("3 ok: the maintainer asked the live session and got its answer, their own coffeehouse untouched");
+console.log("3 ok: the maintainer asked the live session and got its answer, their own room untouched");
 
 // 3c. The share's row offers Anay a choice for the maintainer.
 const house = path.basename(saved.folder);
@@ -254,7 +254,7 @@ assert.ok(sentFrom.length && sentFrom.every(Boolean), "each message says what se
 const msgFile = path.join(hostStore.dir, "messages.jsonl");
 const setVersion = (v) => fs.writeFileSync(msgFile, fs.readFileSync(msgFile, "utf8").split("\n").map((l) => (l.includes('"from":"Maintainer"') ? l.replace(/"version":"[^"]*"/, `"version":"${v}"`) : l)).join("\n"));
 setVersion("0.1.70");
-assert.equal(allow("Maintainer", "drive"), false, "an older Coffeehouse can only talk");
+assert.equal(allow("Maintainer", "drive"), false, "an older Trail can only talk");
 setVersion(DRIVE_SINCE);
 assert.equal(allow("Maintainer", "drive"), true);
 assert.equal(shares(anayHome)[0].visitors.Maintainer, "drive");
@@ -291,7 +291,7 @@ const work = new Store(theirHome, visit.folder).work().map((w) => JSON.parse(w.b
 const ran2 = work.find((e) => e.kind === "tool");
 assert.deepEqual([ran2.input.command, ran2.result], ["npm test", "pass 12\nfail 0"]);
 assert.equal(work.find((e) => e.kind === "user")?.by, "Maintainer", "their words, under their name");
-assert.ok(!JSON.stringify(work).includes("coffeehouse__"), "no Coffeehouse steps");
+assert.ok(!JSON.stringify(work).includes("coffeehouse__"), "no Trail steps");
 assert.ok(!JSON.stringify(work).includes("after the preview"), "nor what the session did between the preview and the yes");
 assert.ok(!JSON.stringify(work).includes("Here is the link"), "nor the reply with the link");
 
@@ -363,7 +363,7 @@ for (const flag of ["-p", "--strict-mcp-config", "--no-session-persistence", "--
 assert.equal(ran.args[ran.args.indexOf("--tools") + 1], "", "no tools");
 assert.equal(ran.args[ran.args.indexOf("--setting-sources") + 1], "", "no settings, hooks or plugins");
 assert.ok(!ran.cwd.startsWith(repo) && !ran.cwd.startsWith(beforeHome), "an empty folder of its own");
-assert.deepEqual(ran.env, [], "nothing of Coffeehouse's");
+assert.deepEqual(ran.env, [], "nothing of Trail's");
 assert.match(ran.input, /Which of the three fixes would you pick\?/);
 assert.match(ran.input, /It indexes an empty string/, "the page's summary");
 await before.ok("close_share");
@@ -374,7 +374,7 @@ console.log("3b ok: an older share is still answered by a fresh session given on
 // 4. An older relay: asked first, nothing left behind.
 const old = http.createServer((req, res) => {
   res.writeHead(404);
-  res.end("Coffeehouse relay. POST /rooms, then GET /rooms/:room/ws");
+  res.end("Trail relay. POST /rooms, then GET /rooms/:room/ws");
 });
 await new Promise((r) => old.listen(0, "127.0.0.1", r));
 const oldHome = path.join(root, "old-home");
@@ -410,7 +410,7 @@ fs.mkdirSync(lateHome);
 fs.mkdirSync(lateDir, { recursive: true });
 const late = await session(lateHome, lateDir, relay);
 const turnedAway = await late.call("join", { invite, name: "Late" });
-assert.match(turnedAway.text, /this coffeehouse was closed/);
+assert.match(turnedAway.text, /this room was closed/);
 await late.client.close();
 console.log("6 ok: the maintainer was told, and a late joiner is turned away");
 

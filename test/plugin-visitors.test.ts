@@ -112,7 +112,7 @@ test("the plugin tells a visitor's prompt as the engine does", () => {
   for (const text of [line.driveLine(said), line.talkLine(said), "Bea: yes", "yes", line.talkLine({ ...said, text: line.driveLine(said) })]) {
     assert.equal(visitorOf(text), line.driveOf(text)?.by ?? null);
   }
-  for (const t of [SHARE, CLOSE, "share_session", "mcp__plugin_coffeehouse_coffeehouse__send", "Read", "mcp__x__share"]) assert.equal(SHARE_TOOLS.test(t), isShareTool(t), t);
+  for (const t of [SHARE, CLOSE, "share_session", "mcp__plugin_coffeehouse_coffeehouse__send", "mcp__plugin_trail_rooms__send", "Read", "mcp__x__share"]) assert.equal(SHARE_TOOLS.test(t), isShareTool(t), t);
 });
 
 // ---- 3: talk only ----
@@ -517,7 +517,7 @@ test("a visitor can't put words where nobody could tell they are theirs", async 
 // ---- 5: never the share tools, nor Coffeehouse's ----
 
 test("a visitor let in still can't share, close, or use Coffeehouse", async () => {
-  const tools = [SHARE, CLOSE, "mcp__plugin_coffeehouse_coffeehouse__send", "mcp__coffeehouse__inbox"];
+  const tools = [SHARE, CLOSE, "mcp__plugin_trail_rooms__send", "mcp__plugin_trail_rooms__inbox", "mcp__plugin_coffeehouse_coffeehouse__send", "mcp__coffeehouse__inbox"];
   const { cc } = await visited({ rules: Object.fromEntries(tools.map((t) => [t, "allow"])) });
   for (const t of tools) denied(await cc.call(t), /visitors can't share/);
 });

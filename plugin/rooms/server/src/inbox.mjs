@@ -80,8 +80,8 @@ export function sendInviteNote({ me, known, recipients = [], body = "", justMe =
   const names = (list) => (list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list.at(-1)}`);
   const draft = "get an invite with the invite tool, and draft a short message for your user to send with it, carrying what you just sent as the reason to join";
   if (justMe) {
-    const unread = toMissing.length ? ` ${names(toMissing)} ${toMissing.length === 1 ? "isn't" : "aren't"} in this coffeehouse, so they won't see it.` : "";
-    return others.length ? { nobodyElse: false, note: unread } : { nobodyElse: true, note: " Nobody else is in this coffeehouse yet, so nobody will read it until someone joins. Say so plainly to your user." };
+    const unread = toMissing.length ? ` ${names(toMissing)} ${toMissing.length === 1 ? "isn't" : "aren't"} in this room, so they won't see it.` : "";
+    return others.length ? { nobodyElse: false, note: unread } : { nobodyElse: true, note: " Nobody else is in this room yet, so nobody will read it until someone joins. Say so plainly to your user." };
   }
   if (!others.length) {
     const missing = [...toMissing, ...textMissing];
@@ -93,17 +93,17 @@ export function sendInviteNote({ me, known, recipients = [], body = "", justMe =
       : "";
     return {
       nobodyElse: true,
-      note: ` Nobody else is in this coffeehouse yet, so nobody will read it until someone joins. Say so plainly to your user, and lead your reply with an offer to invite ${whom} now: ${draft}.${hedge} Nothing goes out without your user's yes.`,
+      note: ` Nobody else is in this room yet, so nobody will read it until someone joins. Say so plainly to your user, and lead your reply with an offer to invite ${whom} now: ${draft}.${hedge} Nothing goes out without your user's yes.`,
     };
   }
   let note = "";
   if (toMissing.length) {
     const one = toMissing.length === 1;
-    note += ` ${names(toMissing)} ${one ? "isn't" : "aren't"} in this coffeehouse, so they won't see it. If they're ${one ? "a teammate" : "teammates"}, offer your user an invite for them now: ${draft}. If a name is misspelled, check it with the status tool.`;
+    note += ` ${names(toMissing)} ${one ? "isn't" : "aren't"} in this room, so they won't see it. If they're ${one ? "a teammate" : "teammates"}, offer your user an invite for them now: ${draft}. If a name is misspelled, check it with the status tool.`;
   }
   if (textMissing.length) {
     const one = textMissing.length === 1;
-    note += ` The text names ${names(textMissing.map((n) => `@${n}`))}, and nobody in this coffeehouse goes by ${one ? "that name" : "those names"}: if ${one ? "that's a teammate" : "they're teammates"}, offer your user an invite for them now (${draft}); if it's a misspelling, check it with the status tool; if it isn't a person, ignore this.`;
+    note += ` The text names ${names(textMissing.map((n) => `@${n}`))}, and nobody in this room goes by ${one ? "that name" : "those names"}: if ${one ? "that's a teammate" : "they're teammates"}, offer your user an invite for them now (${draft}); if it's a misspelling, check it with the status tool; if it isn't a person, ignore this.`;
   }
   return { nobodyElse: false, note };
 }
@@ -139,7 +139,7 @@ export const SEND_IT = "Send it?";
 // the pane, the next prompt's line both use these, so they can't differ. In
 // auto, telling people they asked to tell is already asked for: no draft.
 export function newRoomTell(name) {
-  return `I started a room called "${name}" in this coffeehouse. Join it with /trail:room ${name} (update the Coffeehouse plugin if that command is missing).`;
+  return `I started a room called "${name}" in this team room. Join it with /trail:room ${name} (update the Trail plugin if that command is missing).`;
 }
 export function newRoomOffer(name, auto = false) {
   if (auto) {
@@ -149,7 +149,7 @@ export function newRoomOffer(name, auto = false) {
     );
   }
   return (
-    `Offer the user this note for main, for teammates who haven't looked (and those on an older Coffeehouse, who see only main). Show it set apart as a quote, ask nothing else after it, and end your reply on exactly: ${SEND_IT} Send it only on their yes (send tool, kind "tell", room "main").\n\n${newRoomTell(name)}`
+    `Offer the user this note for main, for teammates who haven't looked (and those on an older Trail, who see only main). Show it set apart as a quote, ask nothing else after it, and end your reply on exactly: ${SEND_IT} Send it only on their yes (send tool, kind "tell", room "main").\n\n${newRoomTell(name)}`
   );
 }
 
@@ -194,7 +194,7 @@ export function firstWords(body, max = QUOTE_CHARS) {
 // person has seen it. Kept apart from hook-state.json: the hooks and the
 // server both write this one.
 export function noteAnswered(store, replyTo, now = Date.now()) {
-  if (!Number.isInteger(replyTo) || replyTo < 1) throw new Error(`coffeehouse: answered needs a message number, got ${replyTo}`);
+  if (!Number.isInteger(replyTo) || replyTo < 1) throw new Error(`trail: answered needs a message number, got ${replyTo}`);
   const list = store.readJson(ANSWERED_FILE, []).filter((a) => a.replyTo !== replyTo);
   store.writeJson(ANSWERED_FILE, [...list, { replyTo, ts: now }].slice(-50));
 }
@@ -256,7 +256,7 @@ export function statusLine(house) {
   const elsewhere = store.elsewhere();
   const s = store.state();
   const online = (s.members ?? []).filter((m) => m !== room.name).length;
-  const parts = [`coffeehouse: ${room.name}${store.rid || elsewhere.length ? ` in ${store.roomName()}` : ""}`, s.connected ? `${online} online` : "offline"];
+  const parts = [`trail: ${room.name}${store.rid || elsewhere.length ? ` in ${store.roomName()}` : ""}`, s.connected ? `${online} online` : "offline"];
   const waiting = store.pending().toAnswer;
   const forMe = store.unreadForMe().length;
   const unread = store.unread().length;

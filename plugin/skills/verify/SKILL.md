@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Sign in to this project's coffeehouse with GitHub.
+description: Sign in to this project's room with GitHub.
 disable-model-invocation: true
 ---
 

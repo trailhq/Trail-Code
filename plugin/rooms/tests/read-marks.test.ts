@@ -27,7 +27,7 @@ test('the room this session just left is not news', () => {
   expect(elsewhereToasts({ inRoom: true, room: 'pricing', elsewhere: [{ ...main, forMe: 3, newestForMe: 10, newest: 10 }] } as never, seen)).toEqual(['3 new for you in main'])
 })
 
-test('another coffeehouse is a toast once a message, whatever it is called, and counts only the unread', () => {
+test('another room is a toast once a message, whatever it is called, and counts only the unread', () => {
   const seen = polled()
   const there = (house: string, forMe: number, fresh: number, newestAt: number) => ({ inRoom: true, otherHouses: [{ key: 'r#a', house, forMe, fresh, newestAt, ask: null }] }) as never
   const none = { inRoom: true } as never

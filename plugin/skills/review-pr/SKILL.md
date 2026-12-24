@@ -1,12 +1,12 @@
 ---
 name: review-pr
-description: Review a pull request's code for Coffeehouse's review session. Use only when a Coffeehouse review session's prompt names it; for other reviews use the person's own review skill.
+description: Review a pull request's code for Trail's review session. Use only when a Trail review session's prompt names it; for other reviews use the person's own review skill.
 argument-hint: "<pull request link>"
 ---
 
 A light, code-only review of one pull request: one pass, a few minutes, done by you in this session with no helper agents. You read the code and reason about it, the way a careful reviewer does by hand without running the app. Pull request: $ARGUMENTS (or the one the session's prompt names). The folder you are in is a copy of its code at the commit under review.
 
-Your output is the result file the session's prompt names. The person's Coffeehouse posts it on GitHub as a comment, so the review ends at that file.
+Your output is the result file the session's prompt names. The person's Trail posts it on GitHub as a comment, so the review ends at that file.
 
 ## 1. Read
 
@@ -74,4 +74,4 @@ Write the result file named in the session's prompt, one JSON object:
 }
 ```
 
-`comments` is `[]` when there are none. Check the file parses as JSON, then say in one line that the review is written. That is the end: Coffeehouse posts it.
+`comments` is `[]` when there are none. Check the file parses as JSON, then say in one line that the review is written. That is the end: Trail posts it.

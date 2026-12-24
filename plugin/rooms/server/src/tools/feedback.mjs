@@ -13,14 +13,14 @@ export function registerFeedback(tool) {
     "feedback",
     {
       description:
-        "Report a problem with Coffeehouse itself (a bug, something confusing, an idea) to the people who maintain it. Works in any folder, in a room or not. " +
-        "Call only when the user asks to give feedback on Coffeehouse or report a problem with it. Two steps. " +
-        "First, with title and body: it drafts the report, adds how Coffeehouse is running, sends nothing, and returns the report for you to show the user word for word. " +
+        "Report a problem with Trail itself (a bug, something confusing, an idea) to the people who maintain it. Works in any folder, in a room or not. " +
+        "Call only when the user asks to give feedback on Trail or report a problem with it. Two steps. " +
+        "First, with title and body: it drafts the report, adds how Trail is running, sends nothing, and returns the report for you to show the user word for word. " +
         "Then, in a later turn, only after the user has read it and said yes, with file: true and nothing else: it files that same report. " +
         "Say what happened in your own words: never quote what teammates wrote in the room, and leave out invites, names, file contents and customer data.",
       inputSchema: {
         title: z.string().trim().min(1).max(120).optional().describe("One line naming the problem or idea"),
-        body: z.string().trim().min(1).max(4000).optional().describe("What the user did, what they expected and what happened, with the exact error Coffeehouse printed if there was one"),
+        body: z.string().trim().min(1).max(4000).optional().describe("What the user did, what they expected and what happened, with the exact error Trail printed if there was one"),
         file: z.boolean().optional().describe("true to file the report just drafted, after the user has read it and said yes; leave title and body out"),
       },
     },
@@ -28,7 +28,7 @@ export function registerFeedback(tool) {
       if (file) {
         if (!drafted) return fail("Nothing is drafted to file. Call the feedback tool with a title and body first, and show your user the report.");
         const { report, repo, link } = drafted;
-        if (!repo) return text(link ? `This report is filed by link, not from here. Give your user the link to open and submit: ${byLink(link)}` : "This copy of Coffeehouse doesn't say where feedback goes, so there's nowhere to file it: your user sends the report themselves.");
+        if (!repo) return text(link ? `This report is filed by link, not from here. Give your user the link to open and submit: ${byLink(link)}` : "This copy of Trail doesn't say where feedback goes, so there's nowhere to file it: your user sends the report themselves.");
         const result = await fileIssue({ repo, title: report.title, body: report.body });
         if (!result.filed) {
           return text(`Not filed, and nothing was sent: ${result.why}. Tell your user, and give them this link to open and submit themselves: ${byLink(link)}`);
@@ -79,7 +79,7 @@ export function registerFeedback(tool) {
       }
       if (!link) {
         return text(
-          "Nothing has been sent. This copy of Coffeehouse doesn't say where feedback goes, so show your user the report below, word for word, to send to whoever they got Coffeehouse from. " +
+          "Nothing has been sent. This copy of Trail doesn't say where feedback goes, so show your user the report below, word for word, to send to whoever they got Trail from. " +
             "(COFFEEHOUSE_FEEDBACK_URL, a link with {title} and {body} in it, sets where.)\n\n" +
             shown,
         );

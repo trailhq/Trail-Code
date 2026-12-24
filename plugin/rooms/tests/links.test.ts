@@ -8,13 +8,13 @@ declare function setTimeout(callback: (value?: unknown) => void, ms: number): un
 // both turns are held to reading and answering there. What the hook script
 // says is played here; server/test/links.test.mjs tests the script itself.
 
-const T = (name: string) => `mcp__plugin_trail_coffeehouse__${name}`
+const T = (name: string) => `mcp__plugin_trail_rooms__${name}`
 const SEND = T('send')
 const INBOX = T('inbox')
 const HOUSE = 'share-the-crash-abc123'
 const ROOM = 'r-share'
 const FLAG = `--link=s1/${ROOM}`
-const LINE = 'A question from "Maint" about the session you shared ("the crash") arrived while this session was idle. Coffeehouse started this turn for a shared session, to answer it for you; type anything to take over.'
+const LINE = 'A question from "Maint" about the session you shared ("the crash") arrived while this session was idle. Trail started this turn for a shared session, to answer it for you; type anything to take over.'
 const RULES = 'RULES FOR THIS TURN'
 const DRIVE = 'Maint: run the tests\n\n(Maint wrote this in "the crash", the session Anay shared. Anay sees it.)'
 const TALK = 'Maint: which fix?\n\n(Maint asked this in "the crash", the session Anay shared. Anay sees it.)'
@@ -100,7 +100,7 @@ async function linkTurn($: any, calls: object[]) {
 }
 const ANSWER = { kind: 'answer', reply_to: 1, to: ['Maint'], body: 'The guard.', house: HOUSE }
 
-test('an idle session gets one turn for each question, with no coffeehouse in its folder', async ($, on) => {
+test('an idle session gets one turn for each question, with no room in its folder', async ($, on) => {
   const shown = engine(on, { asks: [{ seq: 1, from: 'Maint' }, { seq: 2, from: 'Bea' }], ticks: 0 })
   await start($)
   expect(shown.steps.filter(s => s[0] === 'wake')).toEqual([['wake', '1', '', 's1', FLAG]])
@@ -149,7 +149,7 @@ test('the turn reads and answers in the shared session only', async ($, on) => {
   for (const x of r.slice(3, 7)) expect(x.deny).toContain(`house: "${HOUSE}"`)
   expect(r[7].deny).toContain('room')
   expect(shown.ran.length).toBe(3)
-  expect(shown.logs).toEqual(['Coffeehouse answered #1 without you: The guard.'])
+  expect(shown.logs).toEqual(['Trail answered #1 without you: The guard.'])
   for (const step of ['sendcheck', 'answerable', 'sent', 'answered']) {
     const calls = shown.steps.filter(s => s[0] === step)
     expect(calls.length).toBe(1)
@@ -177,7 +177,7 @@ test('no other tool runs in it, whoever is marked to have tools run', async ($, 
 test('only a plain answer to a question goes out', async ($, on) => {
   engine(on)
   const r = await linkTurn($, [{ ...ANSWER, kind: 'tell' }, { ...ANSWER, reply_to: undefined }, { ...ANSWER, review: { kind: 'posted' } }])
-  for (const x of r) expect(x.deny).toContain('coffeehouse:')
+  for (const x of r) expect(x.deny).toContain('trail:')
 })
 
 test('what the hook script refuses is not sent, a key included', async ($, on) => {
@@ -345,5 +345,5 @@ test('a visitor who wants to use the session is said once, with where to choose'
 // --- A visitor who may only talk, in a share that streams ---
 
 // Claude Code starts a turn a plugin submitted with its own words around it.
-const wrapped = (line: string) => `The coffeehouse plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`
+const wrapped = (line: string) => `The room plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`
 

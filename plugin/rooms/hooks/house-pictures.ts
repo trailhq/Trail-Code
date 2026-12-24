@@ -86,7 +86,7 @@ const SLACK = [['#36C5F0', 0], ['#2EB67D', 90], ['#ECB22E', 180], ['#E01E5A', 27
   .join('')
 // Where a decision came from. Slack's four colours, GitHub's cat and the
 // coffeehouse's cup are their own; mail, a todo and the rest are strokes.
-export const FROM_WORDS = { slack: 'From Slack', mail: 'From email', github: 'From GitHub', todo: 'From a todo', coffeehouse: 'From a coffeehouse', share: 'From a shared session', claude: 'From your Claude', other: 'From your feed' } as const
+export const FROM_WORDS = { slack: 'From Slack', mail: 'From email', github: 'From GitHub', todo: 'From a todo', coffeehouse: 'From a room', share: 'From a shared session', claude: 'From your Claude', other: 'From your feed' } as const
 export function fromSvg(from: keyof typeof FROM_WORDS): string {
   if (from === 'coffeehouse') return LOGO_SVG
   if (from === 'github') return toolSvg('github')

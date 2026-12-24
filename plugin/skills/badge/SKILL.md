@@ -1,6 +1,6 @@
 ---
 name: badge
-description: "Get the \"Coffeehouse | N active · M members\" badge for this room, to put in the repo's README."
+description: "Get the badge that says how many people are active in this room, to put in the repo's README."
 disable-model-invocation: true
 ---
 

@@ -18,7 +18,7 @@ const read = (...parts) => fs.readFileSync(path.join(plugin, ...parts), "utf8");
 // session start.
 function sendRules() {
   const server = read("server", "src", "tools", "messages.mjs");
-  const skill = read("..", "skills", "coffeehouse", "SKILL.md");
+  const skill = read("..", "skills", "rooms", "SKILL.md");
   const between = (text, from, to) => {
     const start = text.indexOf(from);
     assert.ok(start >= 0, from);

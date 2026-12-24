@@ -16,7 +16,7 @@ const recorder = (answer = () => ({ code: 0, stdout: "", stderr: "" })) => {
   return { calls, runner };
 };
 
-test("every call goes to Coffeehouse's own tmux server", () => {
+test("every call goes to Trail's own tmux server", () => {
   const { calls, runner } = recorder();
   tmuxAvailable(runner);
   startSession({ name: "n", cwd: "/w", argv: ["x"], env: {} }, runner);
@@ -26,7 +26,7 @@ test("every call goes to Coffeehouse's own tmux server", () => {
   listSessions(runner);
   assert.equal(calls.length, 6);
   assert.deepEqual(calls[0], ["tmux", "-V"]);
-  for (const c of calls.slice(1)) assert.deepEqual(c.slice(0, 3), ["tmux", "-L", "coffeehouse"]);
+  for (const c of calls.slice(1)) assert.deepEqual(c.slice(0, 3), ["tmux", "-L", "trail"]);
 });
 
 test("startSession is one new-session with cwd, one -e per env entry and the argv after --", () => {
@@ -34,7 +34,7 @@ test("startSession is one new-session with cwd, one -e per env entry and the arg
   const said = startSession({ name: "n", cwd: "/w", argv: ["claude", "-p", "a b"], env: { A: "1", B: "two words" } }, runner);
   assert.equal(said, "started");
   assert.equal(calls.length, 1);
-  assert.deepEqual(calls[0], ["tmux", "-L", "coffeehouse", "new-session", "-d", "-s", "n", "-x", "160", "-y", "50", "-c", "/w", "-e", "A=1", "-e", "B=two words", "--", "claude", "-p", "a b"]);
+  assert.deepEqual(calls[0], ["tmux", "-L", "trail", "new-session", "-d", "-s", "n", "-x", "160", "-y", "50", "-c", "/w", "-e", "A=1", "-e", "B=two words", "--", "claude", "-p", "a b"]);
 });
 
 test("a duplicate session is 'exists', any other failure is an error", () => {
@@ -47,7 +47,7 @@ test("a duplicate session is 'exists', any other failure is an error", () => {
 test("paneText reads the pane by tmux's id for the session, and nothing else", () => {
   const ok = recorder(() => ({ code: 0, stdout: "hello\n", stderr: "" }));
   assert.equal(paneText("$4", ok.runner), "hello\n");
-  assert.deepEqual(ok.calls[0], ["tmux", "-L", "coffeehouse", "capture-pane", "-p", "-t", "$4"]);
+  assert.deepEqual(ok.calls[0], ["tmux", "-L", "trail", "capture-pane", "-p", "-t", "$4"]);
   assert.equal(paneText("$4", recorder(() => ({ code: 1, stdout: "x", stderr: "" })).runner), "");
   // A name, which another home's session could hold, is never read.
   const none = recorder(() => ({ code: 0, stdout: "theirs\n", stderr: "" }));
@@ -179,10 +179,10 @@ test("real tmux: a name is never taken for another that starts with it", { skip:
   }
 });
 
-test("listSessions names the sessions on Coffeehouse's own server, and none when it isn't running", () => {
+test("listSessions names the sessions on Trail's own server, and none when it isn't running", () => {
   const { calls, runner } = recorder(() => ({ code: 0, stdout: "coffeehouse-review-acme-app-1\nwork\n\n", stderr: "" }));
   assert.deepEqual(listSessions(runner), ["coffeehouse-review-acme-app-1", "work"]);
-  assert.deepEqual(calls[0], ["tmux", "-L", "coffeehouse", "ls", "-F", "#S"]);
+  assert.deepEqual(calls[0], ["tmux", "-L", "trail", "ls", "-F", "#S"]);
   const none = recorder(() => ({ code: 1, stdout: "", stderr: "no server running on /tmp/tmux-501/coffeehouse" }));
   assert.deepEqual(listSessions(none.runner), []);
 });
@@ -190,11 +190,11 @@ test("listSessions names the sessions on Coffeehouse's own server, and none when
 test("sessionWith reads the id, then the variable through it; killSessionById takes only an id", () => {
   const { calls, runner } = recorder((cmd, args) => (args.includes("display-message") ? { code: 0, stdout: "$7\n", stderr: "" } : { code: 0, stdout: "V=x\n", stderr: "" }));
   assert.deepEqual(sessionWith("n", "V", runner), { sid: "$7", value: "x" });
-  assert.deepEqual(calls[0], ["tmux", "-L", "coffeehouse", "display-message", "-p", "-t", "=n:", "#{session_id}"]);
-  assert.deepEqual(calls[1], ["tmux", "-L", "coffeehouse", "show-environment", "-t", "$7", "V"]);
+  assert.deepEqual(calls[0], ["tmux", "-L", "trail", "display-message", "-p", "-t", "=n:", "#{session_id}"]);
+  assert.deepEqual(calls[1], ["tmux", "-L", "trail", "show-environment", "-t", "$7", "V"]);
   assert.equal(sessionWith("n", "V", recorder(() => ({ code: 0, stdout: "\n", stderr: "" })).runner), null, "no such session");
   const kill = recorder();
   killSessionById("$7", kill.runner);
   killSessionById("n", kill.runner);
-  assert.deepEqual(kill.calls, [["tmux", "-L", "coffeehouse", "kill-session", "-t", "$7"]]);
+  assert.deepEqual(kill.calls, [["tmux", "-L", "trail", "kill-session", "-t", "$7"]]);
 });

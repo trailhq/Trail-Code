@@ -68,7 +68,7 @@ test("the preview says an allowed visitor drives the session and everything stre
   assert.match(p, /command it ran and the start of what came back/);
   assert.doesNotMatch(p, /never the command it ran/);
   assert.match(p, /everything this session does goes to the share's room and its page, live, the user's own turns included/);
-  assert.match(p, /Coffeehouse's own steps are left out/);
+  assert.match(p, /Trail's own steps are left out/);
   assert.match(p, /visitor the user lets in, one by one in \/house, drives this session/);
   assert.match(p, /with this session's own permission settings/);
   assert.match(p, /asks the user first/);
@@ -136,7 +136,7 @@ test("after a sleep past the expiry, the share and the visit are dropped with th
 test("a share the relay ended is dropped at once, whatever this computer's clock says", () => {
   const { home } = shared();
   visiting(home, "d".repeat(24), null);
-  const refused = { [ROOM]: "this shared session expired", ["d".repeat(24)]: "this coffeehouse was closed" };
+  const refused = { [ROOM]: "this shared session expired", ["d".repeat(24)]: "this room was closed" };
   dropEnded(home, T, (room) => ({ open: false, refused: refused[room] }));
   assert.deepEqual([shares(home), visits(home)], [[], []]);
   assert.equal(takeEnded(home, "s-me")[0].why, "closed");
@@ -222,7 +222,7 @@ test("an answer nobody read loses addresses the page doesn't show; the person's 
   assert.equal(outgoing(team, body, "automatic"), body);
 });
 
-test("history reads a share by its name, from a folder in no coffeehouse", async () => {
+test("history reads a share by its name, from a folder in no room", async () => {
   const { home, store } = shared({ expiresAt: Date.now() + HOUR });
   asks(store, 1);
   const client = new Client({ name: "claude-code", version: "2.1.345" });

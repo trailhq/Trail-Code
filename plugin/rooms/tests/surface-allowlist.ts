@@ -19,7 +19,7 @@ export default {
       { "action": "mv-.+-chat", "reason": "Open the chat working on it: a claude:// link to another chat, which only the desktop app can open." },
       { "action": "dec-chat", "screens": ["decisions, your session open"], "reason": "Open the session of yours that waits on you: a claude:// link to another chat, which only the desktop app can open. The terminal says which folder it is in." },
       { "action": "look-toggle", "reason": "Your character: the picker is pictures of you, and the terminal draws initials, never characters." },
-      { "action": "more-top", "reason": "The header's menu: the app keeps Visit your coffeehouse, How to use and Settings behind it, and the terminal draws all three in the header itself, one press nearer." },
+      { "action": "more-top", "reason": "The header's menu: the app keeps Visit your room, How to use and Settings behind it, and the terminal draws all three in the header itself, one press nearer." },
       { "action": "p-.+-ask", "screens": ["who's here"], "reason": "Who's here asks from the person's page in a terminal (Ask is one press away there); the row button is the app's shortcut" }
     ],
     "gap": []
@@ -37,7 +37,7 @@ export default {
     },
     {
       "file": "house.test.tsx",
-      "test": "with Whose move, the coffeehouse is home: what is happening, your moves, what waits, what closed, then the rooms",
+      "test": "with Whose move, the team room is home: what is happening, your moves, what waits, what closed, then the rooms",
       "reason": "not yet covered on terminal"
     },
     {
@@ -107,27 +107,27 @@ export default {
     },
     {
       "file": "house.test.tsx",
-      "test": "the name in the top row switches coffeehouse, with a dot when something is for you in the others; ▾ stays rooms",
+      "test": "the name in the top row switches team room, with a dot when something is for you in the others; ▾ stays rooms",
       "reason": "not yet covered on terminal"
     },
     {
       "file": "house.test.tsx",
-      "test": "no dot beside the name when nothing is for you in the other coffeehouses",
+      "test": "no dot beside the name when nothing is for you in the other rooms",
       "reason": "not yet covered on terminal"
     },
     {
       "file": "house.test.tsx",
-      "test": "a coffeehouse that can no longer be shown says why, and the pane stays on this folder",
+      "test": "a room that can no longer be shown says why, and the pane stays on this folder",
       "reason": "not yet covered on terminal"
     },
     {
       "file": "house.test.tsx",
-      "test": "with no other coffeehouse, or an older script, the top row is as it was: no switcher and no banner",
+      "test": "with no other room, or an older script, the top row is as it was: no switcher and no banner",
       "reason": "not yet covered on terminal"
     },
     {
       "file": "house.test.tsx",
-      "test": "How to use opens from the top row: a welcome, the ways teams use Coffeehouse, Try it starts the draft in the chat, and it ends on privacy and control",
+      "test": "How to use opens from the top row: a welcome, the ways teams use Trail, Try it starts the draft in the chat, and it ends on privacy and control",
       "reason": "not yet covered on terminal"
     },
     {
@@ -137,12 +137,12 @@ export default {
     },
     {
       "file": "house.test.tsx",
-      "test": "a shared session's coffeehouse can be closed from the pane, and the pane goes back to this folder's",
+      "test": "a shared session's room can be closed from the pane, and the pane goes back to this folder's",
       "reason": "not yet covered on terminal"
     },
     {
       "file": "house.test.tsx",
-      "test": "a coffeehouse that is no shared session offers no Close shared session",
+      "test": "a room that is no shared session offers no Close shared session",
       "reason": "not yet covered on terminal"
     },
     {

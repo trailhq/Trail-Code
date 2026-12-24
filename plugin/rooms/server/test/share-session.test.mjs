@@ -11,9 +11,9 @@ import { dropShare, saveShare, shares } from "../src/store.mjs";
 
 const room = { relayUrl: "https://relay.example", room: "a".repeat(24), member: "secret-1", token: "t", key: "k", name: "Anay" };
 const answer = (status, body = "") => async () => new Response(body || null, { status });
-const OLD = "Coffeehouse relay. POST /rooms, then GET /rooms/:room/ws";
+const OLD = "Trail relay. POST /rooms, then GET /rooms/:room/ws";
 
-test("the snapshot goes to the coffeehouse's own relay, with the member secret and never the key", async () => {
+test("the snapshot goes to the room's own relay, with the member secret and never the key", async () => {
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
@@ -27,11 +27,11 @@ test("the snapshot goes to the coffeehouse's own relay, with the member secret a
 test("the relay's answers to a snapshot are told apart", async () => {
   assert.equal(await uploadSnapshot(room, "s", answer(404, OLD)), "unsupported");
   assert.equal(await uploadSnapshot(room, "s", answer(413, "the snapshot is too big")), "too big");
-  assert.equal(await uploadSnapshot(room, "s", answer(410, "this coffeehouse was closed")), "closed");
+  assert.equal(await uploadSnapshot(room, "s", answer(410, "this room was closed")), "closed");
   await assert.rejects(uploadSnapshot(room, "s", answer(403, "only the creator")), /only the creator/);
 });
 
-test("closing asks the coffeehouse's relay, and an older relay says it can't", async () => {
+test("closing asks the room's relay, and an older relay says it can't", async () => {
   const calls = [];
   const fake = async (url, init) => {
     calls.push({ url: String(url), body: JSON.parse(init.body) });
@@ -53,7 +53,7 @@ test("whether a relay keeps shared sessions is asked before anything is made", a
   assert.match(asked, /\/rooms\/[^/]*[^a-z0-9/][^/]*\/snapshot$/);
 });
 
-test("shares are kept in the Coffeehouse folder, one per coffeehouse", () => {
+test("shares are kept in the Trail folder, one per coffeehouse", () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ch-shares-"));
   assert.deepEqual(shares(home), []);
   const one = { room: "r1", relayUrl: "https://relay.example", folder: "/f/1", session: "s1", name: "Anay", topic: "the crash", link: "https://x/s#k~i", createdAt: 1 };
@@ -158,7 +158,7 @@ test("the page as text keeps the start and the latest work when it is long", asy
   assert.match(t, /steps in the middle left out/);
 });
 
-test("the fresh session gets no tools, no settings and nothing of Coffeehouse's, in an empty folder", async () => {
+test("the fresh session gets no tools, no settings and nothing of Trail's, in an empty folder", async () => {
   const { askFresh } = await import("../src/share-answer.mjs");
   const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "ch-fake-")), "ran.json");
   const fake = path.join(path.dirname(new URL(import.meta.url).pathname), "fixtures", "fake-claude.mjs");

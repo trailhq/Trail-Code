@@ -3,8 +3,8 @@ import { trailOwn } from './trail-own'
 
 import { ACCEPT_REASON, CANCEL_REASON, DECLINE_REASON, HAND_OVER_ANSWER_TOOL, HAND_OVER_DENIED, HAND_OVER_TOOL, OFFER_REASON, SUBAGENT_HAND_OVER, noteHandOverPress, takeHandOverPress } from '../hooks/hand-over'
 
-const OFFER = 'mcp__plugin_trail_coffeehouse__hand_over'
-const ANSWER = 'mcp__plugin_trail_coffeehouse__hand_over_answer'
+const OFFER = 'mcp__plugin_trail_rooms__hand_over'
+const ANSWER = 'mcp__plugin_trail_rooms__hand_over_answer'
 
 // The engine beneath the plugin, with every Coffeehouse tool allowed
 // outright, as a person who allowed them all has it.
@@ -29,7 +29,7 @@ test('a press is taken once, within 30 s, for the same answer', () => {
   expect(takeHandOverPress(undefined)).toBe(false)
 })
 
-test("the hand-over tools match only Coffeehouse's own server", () => {
+test("the hand-over tools match only Trail's own server", () => {
   for (const ours of [OFFER, 'mcp__coffeehouse__hand_over']) expect(HAND_OVER_TOOL.test(ours)).toBe(true)
   for (const ours of [ANSWER, 'mcp__coffeehouse__hand_over_answer']) expect(HAND_OVER_ANSWER_TOOL.test(ours)).toBe(true)
   for (const other of ['mcp__coffeehouse-mail__hand_over', 'mcp__plugin_tools_coffeehouse_helper__hand_over', 'mcp__mail__hand_over', ANSWER]) expect(HAND_OVER_TOOL.test(other)).toBe(false)
@@ -51,7 +51,7 @@ test("the agent's answer always gets Claude Code's prompt, even when every tool 
   engine(on)
   expect(await check($, ANSWER, { accept: true })).toMatchObject({ decision: 'ask', reason: ACCEPT_REASON })
   expect(await check($, ANSWER, { accept: false })).toMatchObject({ decision: 'ask', reason: DECLINE_REASON })
-  expect(ACCEPT_REASON).toBe("A teammate offers you this coffeehouse. You'd control its invite and who's in it, and they would stay as a member. Accept?")
+  expect(ACCEPT_REASON).toBe("A teammate offers you this room. You'd control its invite and who's in it, and they would stay as a member. Accept?")
 })
 
 // Before Claude Code 2.1.335 the pane's press goes as a tool call, and comes
@@ -74,7 +74,7 @@ async function housePane($: Kit[0], on: Kit[1], status: object) {
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return $.ui.mount({ plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'terminal', props: { title: 'Coffeehouse', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  return $.ui.mount({ plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'terminal', props: { title: 'Trail', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
 }
 
 test('a /house press of Accept or Decline goes on, once, for that answer only', async ($, on) => {
@@ -90,7 +90,7 @@ test('a /house press of Accept or Decline goes on, once, for that answer only', 
   await ui.press({ key: 'hand-over-accept' })
   // It went as a tool call, saying what was pressed.
   expect(sent.at(-1)).toMatchObject({ tool: ANSWER, accept: true })
-  expect(String(sent.at(-1)?.consent)).toMatch(/^The user pressed Accept on Ana's offer of this coffeehouse in the Coffeehouse pane/)
+  expect(String(sent.at(-1)?.consent)).toMatch(/^The user pressed Accept on Ana's offer of this room in the Trail pane/)
   expect((await check($, ANSWER, { accept: false })).decision).toBe('ask')
   expect((await check($, OFFER, { to: 'Bo', action: 'offer' })).decision).toBe('ask')
   expect((await check($, ANSWER, { accept: true })).decision).toBe('allow')

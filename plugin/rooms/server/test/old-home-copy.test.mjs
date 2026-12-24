@@ -18,7 +18,7 @@ const HOOK = fileURLToPath(new URL("../../hooks/check-inbox.mjs", import.meta.ur
 const canBeRefused = process.platform !== "win32" && process.getuid() !== 0;
 
 // Coffeehouse's folder, with a room for each project folder named.
-function coffeehouse(...projects) {
+function room(...projects) {
   const user = tmp("user");
   const old = path.join(user, ".coffeehouse");
   const dirs = projects.map((name) => {
@@ -36,8 +36,8 @@ const contents = (dir) =>
     return [path.relative(dir, file), mode, e.isFile() && mode & 0o400 ? fs.readFileSync(file, "utf8") : null];
   });
 
-test("a room left in Coffeehouse stays left, and the GitHub sign-in comes along", () => {
-  const { user, old, home } = coffeehouse("app");
+test("a room left in Trail stays left, and the GitHub sign-in comes along", () => {
+  const { user, old, home } = room("app");
   const left = path.join(user, "left");
   fs.mkdirSync(left);
   noteAutoJoin(old, left, { state: "left", room: "room-left", at: 1 });
@@ -48,11 +48,11 @@ test("a room left in Coffeehouse stays left, and the GitHub sign-in comes along"
   assert.equal(autoJoinNote(home, left)?.state, "left");
   assert.equal(githubSignIn(home, RELAY, "client")?.login, "ann");
   if (process.platform !== "win32") assert.equal(fs.statSync(path.join(home, "github.json")).mode & 0o777, 0o600);
-  assert.deepEqual(contents(old), before, "Coffeehouse's folder is only read");
+  assert.deepEqual(contents(old), before, "Trail's folder is only read");
 });
 
 test("a file that can't be read skips its project alone, and neither the hooks nor the server stop for it", { skip: !canBeRefused }, async () => {
-  const { user, old, dirs, home } = coffeehouse("bad", "good");
+  const { user, old, dirs, home } = room("bad", "good");
   fs.chmodSync(path.join(dirs[0].dir, "room.json"), 0o000);
   fs.writeFileSync(path.join(old, "github.json"), "{}");
   fs.chmodSync(path.join(old, "github.json"), 0o000);
@@ -78,14 +78,14 @@ test("a file that can't be read skips its project alone, and neither the hooks n
   const later = Date.now() + 61 * 60 * 1000;
   assert.deepEqual(bringRooms(home, old, { now: later, skip }), []);
   assert.deepEqual(skipped.sort(), [key(dirs[0]), "github.json"].sort());
-  assert.deepEqual(contents(old), before, "Coffeehouse's folder is only read");
+  assert.deepEqual(contents(old), before, "Trail's folder is only read");
 
   fs.chmodSync(path.join(dirs[0].dir, "room.json"), 0o600);
   assert.deepEqual(bringRooms(home, old, { now: later + 61 * 60 * 1000 }), [key(dirs[0])], "brought once it can be read");
 });
 
 test("the part of a copy that was killed is cleared away, and the project is brought whole", () => {
-  const { old, dirs, home } = coffeehouse("app");
+  const { old, dirs, home } = room("app");
   const part = path.join(home, "bringing-1", "app");
   fs.mkdirSync(part, { recursive: true });
   fs.writeFileSync(path.join(part, "room.json"), "{");

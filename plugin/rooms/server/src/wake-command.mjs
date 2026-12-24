@@ -33,7 +33,7 @@ export function watchForWake() {
           wake(nextWake({ store: here, seen, autoAnswer: answersSomeone(mine, here), agent: AGENT, people: namedOnly(mine, here) }));
         }
       } catch (err) {
-        log(`coffeehouse: wake check failed: ${err.message}`);
+        log(`trail: wake check failed: ${err.message}`);
       }
     }, WAKE_POLL_MS).unref();
   }
@@ -52,7 +52,7 @@ export function wake(next, attempt = 1) {
   // goes to another session, and this one comes back when its hooks next run.
   const woke = store;
   const failed = (why, { reached = false } = {}) => {
-    log(`coffeehouse: couldn't wake the session for #${next.seq}: ${why}`);
+    log(`trail: couldn't wake the session for #${next.seq}: ${why}`);
     woke.updateHookState((h) => ({ ...(!reached && dropSession(h, next.session)), ...(h.pendingWake?.seq === next.seq && { pendingWake: null }) }));
   };
   const argv = wakeCommand(WAKE_COMMAND, { ...next, plugin: PLUGIN_ROOT });
@@ -67,7 +67,7 @@ export function wake(next, attempt = 1) {
     settled = true;
     clearTimeout(timer);
     if (attempt >= WAKE_TRIES) return failed(why);
-    log(`coffeehouse: waking the session for #${next.seq} failed (${why}); trying again`);
+    log(`trail: waking the session for #${next.seq} failed (${why}); trying again`);
     setTimeout(() => wake(next, attempt + 1), WAKE_POLL_MS).unref();
   };
   const timer = setTimeout(() => {
