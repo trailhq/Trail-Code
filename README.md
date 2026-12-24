@@ -41,7 +41,7 @@ Trail-code puts every decision your Claude Code sessions need from you in one in
 | You scroll up to remember what a session was doing | The question comes with what Claude already found |
 | "Should I proceed?" is buried in 900 words | You see the question |
 | You write up the problem in Slack before anyone can help | You send a link to the shared session |
-| Your teammate's answer comes back in Slack, and you paste it into Claude | The answer comes back to the decision in your inbox |
+| Your teammate's answer comes back in Slack, and you paste it into Claude | The answer shows up in your Claude Code chat |
 
 ---
 
@@ -59,7 +59,7 @@ Trail-code puts every decision your Claude Code sessions need from you in one in
 
 ## Nobody is doing context engineering for you
 
-We asked engineers, in interviews and online, how many Claude Code sessions they run at once. We got 300+ replies, and most people who run their sessions by hand stop at 2 to 5.
+We asked engineers, in interviews and online, how many Claude Code sessions they run at once. The most common answer was 2 to 5.
 
 When we asked why not ten times as many, the answer was almost never the model.
 
@@ -97,9 +97,12 @@ Trail-code does this for you, so nobody has to build their own.
 
 Trail-code is a Claude Code plugin, so there's no new app to learn. The inbox opens beside your chat.
 
-1. Sign up on the web. **[sign-up link to add]**
-2. Install the plugin in Claude Code. **[install command to add]**
-3. Type `/inbox`.
+```bash
+npm install -g @trailhq/trail-code   # once
+trail init                           # in your repo
+```
+
+Then open a new Claude Code session in the repo and type `/inbox`.
 
 ---
 
@@ -123,7 +126,7 @@ Some of the decisions in your inbox aren't yours to make alone. You need the per
 
 That's usually where you leave Claude. You write up what you've tried, post it in Slack, wait, then paste the answer back in. One engineer described the path an answer takes on their team as agent, person, Slack, person, agent.
 
-A shared session starts from the decision itself. You ask your teammate from the inbox, and they open the same session you're in, with everything it has already tried. They help you decide there, and the answer comes back to your inbox.
+A shared session starts from the decision itself. You ask your teammate from the inbox, and they open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
 
 <p align="center">
   <img src="assets/decision-inbox-ask.png" alt="One decision, open: review Sam's pull request. Your Claude read it and found that refunds over $500 now skip approval, and the pull request doesn't say why. The first button is: ask Sam to join a shared session." width="720"/>
@@ -139,7 +142,7 @@ An example, using Sam's pull request from the inbox above:
 2. Sam gets a link. He can see the pull request and what your Claude found.
 3. He asks your session which refunds skip approval, and it answers.
 4. He replies that finance asked for it, but only for repeat customers, and that the check is missing.
-5. His reply shows up on the decision in your inbox, and you request the change.
+5. His reply shows up in your chat, and you request the change.
 
 To keep the answer, tell Claude to save it. The next session that works on that code starts from it.
 
