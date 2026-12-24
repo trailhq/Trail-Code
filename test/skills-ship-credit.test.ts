@@ -90,11 +90,11 @@ test("end to end: a ship block, its steps run with the commit written out and it
   const { promptSkills } = await import("../src/claude/prompt-skills.js");
   const { readLedger } = await import("../src/skills/ledger.js");
   const { shipSkill } = await import("./skills-recall-fixtures.js");
-  const { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, typedIn, withNow } = await import("./skills-prompt-fixtures.js");
+  const { box, CWD, deadlineClock, gateFor, grow, payload, ranIn, replyAt, save, typedIn, withNow } = await import("./skills-prompt-fixtures.js");
   const b = box("shipcredit");
   save(b, shipSkill());
   const used: Array<[string, Record<string, string>]> = [];
-  const d = { gate: gateFor(b), track: (e: string, p: Record<string, string>) => used.push([e, p]) };
+  const d = { clock: deadlineClock, gate: gateFor(b), track: (e: string, p: Record<string, string>) => used.push([e, p]) };
   assert.match(promptSkills(payload(b, "now ff to prod please"), CWD, b.env, d).context ?? "", /^\[trail\] Skill ship-beta-then-prod fits/);
   grow(b, [
     typedIn(b, "now ff to prod please", 0),

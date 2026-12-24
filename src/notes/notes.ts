@@ -31,6 +31,7 @@ import { LEARNING_KEYS, learningFileName, liveLearnings, newLearningId, readLear
 import { ensureRepoTrail, LEARNINGS_DIR, learningsDir } from "./repo-trail.js";
 import { TOUCH_CHARS, TOUCH_LIMIT } from "./targets.js";
 import { isJustMe } from "./just-me.js";
+import { visitorHere } from "../share/visitor-here.js";
 
 // Where a learning goes, which to show for a query and how one is credited live in their own files.
 export { findNotes, type NoteHit } from "./find-notes.js";
@@ -211,9 +212,11 @@ export function listNotes(dir: string, opts: { children?: boolean; branches?: bo
     }
   };
   const places = notePlaces(here);
+  // The person's own learnings aren't for a visitor to a session they shared.
+  const visitor = visitorHere();
   for (const place of opts.children === false ? places.slice(0, 1) : places) {
     if (place.git) add(readNotesIn(learningsDir(place.checkout), place.checkout, here, "repo"));
-    add(readNotesIn(join(place.dir, "notes"), place.checkout, here, "personal"));
+    if (!visitor) add(readNotesIn(join(place.dir, "notes"), place.checkout, here, "personal"));
     if (place.git && opts.branches !== false) add(branchNotes(place.checkout, here));
   }
   return out.sort((a, b) => (a.date === b.date ? b.path.localeCompare(a.path) : b.date.localeCompare(a.date)));

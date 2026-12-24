@@ -1,0 +1,64 @@
+{
+  "room": "aaaaaaaaaaaaaaaaaaaaaaaa",
+  "code": "YV6S-6NE2-AB86-TJZV",
+  "lookup": "XrTMl31kNrXpc_YoUjOueibObzLLbqwweiXBwW7SqBE",
+  "seat": {
+    "relayUrl": "https://relay.example",
+    "room": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "token": "ttttttttttttttttttttttttttttttttttttttttttt",
+    "key": "B5eXkK-gWVBVVshoMqrTtU0OIbaqQmrpJ6He5kjye-E"
+  },
+  "about": {
+    "by": "Anay",
+    "house": "the parser crash",
+    "snapshotKey": "gHpqG8SbR90pWZ6MlQLggT2h_LY47mQb4d__vOrgKAE",
+    "expiresAt": 1800000000000
+  },
+  "invite": "SjoZjiJFdUEQFCkBoKXXzaBIBoFkf6V1elsQnoDKdAon4dClToRul8Q25_KPBqisp-piQliW2ZPzMf3YOe1P_vULtNHR_hp6_Kkg1hnfvBPlqBy7m0XYg7m-p6A3X6fkxvGCgreilMuoKM92KTydV753qZnLS4iWO3tAqGpEpwW5PxfIUI-fIdXg-ZKJuGckd2cCKCScnVObEUyscM9Zw_5RaGxxenUtPXB53HD4em_PANXmSLQ9gy86D_pwg110_8hBAubl6OFi_1HX15DNGACb_Z0XK6bJ-P6sruChKrUNolxqMifDAcO1Tl6C4tJIuGn-0fPhmVdo7zb2QPNhwP-O3eO0zbuNcuTncXnfGLhcKcjDaiKgGdiVgpP5DNbI7iM",
+  "pageKey": "gHpqG8SbR90pWZ6MlQLggT2h_LY47mQb4d__vOrgKAE",
+  "snapshot": {
+    "version": 1,
+    "title": "the parser crash",
+    "by": "Anay",
+    "entries": [
+      {
+        "kind": "user",
+        "text": "Why does it crash? é",
+        "at": null,
+        "by": "Anay"
+      }
+    ],
+    "removed": {
+      "context": 1,
+      "secrets": 0,
+      "coffeehouse": 0
+    },
+    "streamed": 0
+  },
+  "page": "Flp7hYDMj8miApIKZdq5KmtgKgCjxeX6GLPx8Ulvr3VnnbfEceiEBL2uFsF9E3lze83_r1u-acTHiSOUN6DR0w0RByLfJ79sSs-OgxRSbl2x86Ozei_PuTx8y_mU6Yr_nffTYsqk_JJyC_GHayypfs9dUEhlPB87wyZXI9zzwNA2ARvwN0CnUW5Z39FwVLuCCnV20S6lJSfpVOw13f7kHopZJcFzphsjbtCyf5SBEFZxOd8f837vrRwIEHp_s0xvDQ",
+  "message": {
+    "v": 1,
+    "from": "Bea",
+    "id": "m-1",
+    "kind": "ask",
+    "body": "which fix?",
+    "reply_to": null
+  },
+  "payload": "hD6VDxyPgA4at--BMiwmE6B8FIBeM5gAUOa93qQkDVKTDftKjNVJJa__lzdAZ-WDY5Liq1K1owfq5eNulOLNt-tumqkVMHnhDFOcyGG8XrNzmtcE-nHNIWCp3Yb0CvEwiX_ChAXrJjn77PCL",
+  "place": {
+    "room": "aaaaaaaaaaaaaaaaaaaaaaaa",
+    "file": "ffffffffffffffffffffff",
+    "n": 1,
+    "of": 2
+  },
+  "piece": "BRyTxDHvx6pcOXSorzJbx3fRhinTajCg7zJGB1u7mrirLb74j0J0",
+  "list": {
+    "v": 1,
+    "n": 3,
+    "items": []
+  },
+  "sealedList": "1TvhheLtl9_5Q7wg9E37ikxqFaJWp2GJb-TR0i2OQg78l87825cJOMakngHxvuLq-gOMEelVAwqMgkXFwAIGj8uuP0WlRY-b",
+  "callKey": "pl1OZyc_NgGDoGRol84LDO4ymRRoHQgQ6Q0xGRmYALw",
+  "drive": "Bea: which fix?\n\n(Bea wrote this in \"the parser crash\", the session Anay shared. Anay sees it.)",
+  "talk": "Bea: which fix?\n\n(Bea asked this in \"the parser crash\", the session Anay shared. Anay sees it.)"
+}

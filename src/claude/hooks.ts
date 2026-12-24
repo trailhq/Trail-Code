@@ -11,7 +11,6 @@ import { noteAuthor, teammatesOn } from '../notes/git-facts.js';
 import { indexFreshness, staleBanner } from '../context/check.js';
 import { dropStoredPrompts, patchStats, readSession, writeSession, resolveContextDir } from './state.js';
 import { emit, emitHook, payloadSessionId } from './hook-io.js';
-import { maybeShareSyncInBackground } from '../cloud/share-sync-state.js';
 import { claudeScriptPath } from './paths.js';
 import { codexPostBashPart, postBashPart, sessionStartPart } from './skills-wiring.js';
 import { handlePrompt } from './prompt-hook.js';
@@ -46,6 +45,7 @@ import { recordSkillUse, skillOfToolUse } from './skill-use.js';
 import { keptContext, keptNotice } from './start-init.js';
 import { teamSignInLine } from '../cloud/team-file.js';
 import { overlapsShown } from './overlap-telemetry.js';
+import { visitorEvent } from '../share/visitor-here.js';
 
 export { lastFileScopeHint, promptAskTimeout } from './prompt-hook.js';
 
@@ -547,8 +547,9 @@ export async function main(event: string): Promise<void> {
   if (event === 'pre-bash') { await preBashMain(event); return; }
   // trail's own headless Claude calls (the first-run read of past sessions) run with this set.
   if (process.env.TRAIL_NO_HOOKS === '1') return;
-  // The one user-level entry `trail share-session` adds: start the background send, nothing else.
-  if (event === 'share-sync') { maybeShareSyncInBackground(); return; }
+  // Retired with session sharing: a `~/.claude/settings.json` entry left from before still calls
+  // the shim with this event until the next hooks rewrite takes it out. It does nothing, quietly.
+  if (event === 'share-sync') return;
   const input = readStdin();
   // Registered in the repo and in ~/.claude, Claude Code runs both: one answers.
   // Who sent the payload decides first: Copilot CLI runs only the repo's copy.
@@ -556,6 +557,9 @@ export async function main(event: string): Promise<void> {
   // Every event this hook sends, and every trail command it starts, is put down to the agent that sent the payload.
   process.env[HOST_ENV] = telemetryHost(input);
   const dir = projectDir(input);
+  // A visitor's turn of a shared session: nothing in it is the person's answer, and nothing is offered,
+  // asked or added in it. Its tokens and edits are counted at the end of the person's next turn.
+  if (visitorEvent(input) && (event === 'prompt' || event === 'stop')) return;
   // A failed Bash call (PostToolUseFailure, D34): the skills mark, and 1b's wall fix as its one answer, before any of
   // the work the other events share.
   if (event === 'post-bash-fail') { emitHook('PostToolUseFailure', await postBashPart(input, dir, true)); return; }
@@ -588,8 +592,6 @@ export async function main(event: string): Promise<void> {
     // terminal never fires it) goes now. Once a day at most, never waited on.
     flushClosedSessions(dir);
     maybeFlushInBackground();
-    // Someone who said yes to `share-session --sync`: send what changed, from a detached child.
-    maybeShareSyncInBackground();
     // Once per repo: older versions kept the prompt in each session file.
     try { dropStoredPrompts(dir); } catch { /* tried again next session */ }
     trailAtStart(dir);

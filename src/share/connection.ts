@@ -1,0 +1,251 @@
+/**
+ * The connection a share is kept live over: one WebSocket to its room, with
+ * the messages sealed for it. It connects again after a cut, asks for what it
+ * missed, and stops for good when the share is over.
+ *
+ * It says no version of trail's, and asks to be left out of the relay's usage
+ * counts (count=0).
+ */
+import { randomUUID } from 'node:crypto';
+import { WebSocket } from 'ws';
+import { isPlainName } from './names.js';
+import { relayConfig } from './relay.js';
+import type { Message, Room, Seat } from './room.js';
+import { decrypt, encrypt } from './seal.js';
+
+const RETRY_MS = 1000;
+const MAX_RETRY_MS = 30_000;
+/** A socket can die without closing (sleep, another network). The relay lets one go that hasn't pinged for a minute. */
+const HEARTBEAT_MS = 20_000;
+const MISSED = 2;
+const SEND_MS = 10_000;
+const KINDS = ['ask', 'tell', 'answer'];
+/** How the share's page names itself in what it sends. */
+const WEB_CLIENT = 'coffeehouse-web';
+
+export type Over = 'expired' | 'closed';
+
+export interface Outgoing {
+  kind: 'tell' | 'answer' | 'work';
+  body: string;
+  replyTo?: number;
+  to?: string[];
+  /** Its own id, for one that may be sent again: the relay keeps one message an id. */
+  id?: string;
+}
+interface Waiting {
+  frame: string;
+  written: boolean;
+  resolve: (seq: number) => void;
+  reject: (why: string) => void;
+}
+
+export interface ConnectionOptions {
+  seat: Seat;
+  room: Room;
+  log?: (line: string) => void;
+  /** What the share's owner asks from a browser: the relay's own frame. */
+  onOwner?: (frame: unknown) => void;
+  /** On every connect: who was removed from the share, by name. */
+  onRemoved?: (names: unknown) => void;
+  heartbeatMs?: number;
+  retryMs?: number;
+}
+
+export class ShareConnection {
+  /** Why it stopped for good; null while the share is on. */
+  over: Over | null = null;
+
+  private ws: WebSocket | null = null;
+  private stopped = false;
+  private why = 'still connecting';
+  private headers: boolean | null = null;
+  private retry: number;
+  private retrying: NodeJS.Timeout | undefined;
+  private heartbeat: NodeJS.Timeout | undefined;
+  private heard = 0;
+  private handling: Promise<void> = Promise.resolve();
+  private readonly waiting = new Map<string, Waiting>();
+  private readonly opts: Required<ConnectionOptions>;
+
+  constructor(opts: ConnectionOptions) {
+    this.opts = { log: () => {}, onOwner: () => {}, onRemoved: () => {}, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
+    this.retry = this.opts.retryMs;
+  }
+
+  get open(): boolean {
+    return this.ws?.readyState === WebSocket.OPEN;
+  }
+
+  connect(): void {
+    if (this.stopped) return;
+    void this.dial().catch((err) => {
+      this.why = `the relay can't be reached: ${(err as Error).message}`;
+      this.again();
+    });
+  }
+
+  close(): void {
+    this.stopped = true;
+    clearTimeout(this.retrying);
+    clearInterval(this.heartbeat);
+    for (const w of [...this.waiting.values()]) w.reject('the connection was closed');
+    this.ws?.close();
+  }
+
+  /** Resolves once connected; rejects when it isn't in time. */
+  async ready(timeoutMs = SEND_MS): Promise<void> {
+    const until = Date.now() + timeoutMs;
+    while (!this.open) {
+      if (this.over || this.stopped || Date.now() > until) throw new Error(this.over ? 'the share is over' : this.why);
+      await new Promise((r) => setTimeout(r, 20));
+    }
+  }
+
+  /** Sends one message; its number once the relay has it. Nothing is kept to go out later, out of its place. */
+  async send({ kind, body, replyTo, to, id = randomUUID() }: Outgoing, timeoutMs = SEND_MS): Promise<number> {
+    if (this.over || this.stopped) throw new Error('the share is over');
+    const { seat } = this.opts;
+    const payload = await encrypt(seat.key, { v: 1, from: seat.name, id, kind, body, reply_to: replyTo ?? null, ...(to?.length && { to }) }, seat.room);
+    return new Promise((resolve, reject) => {
+      const done = () => {
+        clearTimeout(timer);
+        this.waiting.delete(id);
+      };
+      const w: Waiting = {
+        frame: JSON.stringify({ type: 'send', id, payload }),
+        written: false,
+        resolve: (seq) => (done(), resolve(seq)),
+        reject: (why) => (done(), reject(new Error(why))),
+      };
+      const timer = setTimeout(() => w.reject(w.written ? "the relay didn't confirm it; it may still have arrived" : `not connected (${this.why})`), timeoutMs);
+      this.waiting.set(id, w);
+      if (this.open) this.write(w);
+    });
+  }
+
+  /** Tells the relay who may make changes, once a connection and after each change. Its page only shows it. */
+  sayMayChange(names: string[]): void {
+    const said = JSON.stringify({ type: 'may_change', names });
+    if (!this.open || (this.saidOn === this.ws && this.saidChange === said)) return;
+    this.ws!.send(said);
+    [this.saidOn, this.saidChange] = [this.ws, said];
+  }
+  private saidOn: WebSocket | null = null;
+  private saidChange = '';
+
+  /** Tells the owner's browser what became of what it asked. False when it can't be now. */
+  answerOwner(answer: { id: string; ok: boolean; reason?: string }): boolean {
+    if (!this.open) return false;
+    this.ws!.send(JSON.stringify({ type: 'owner_answer', ...answer }));
+    return true;
+  }
+
+  /** Again after a cut is harmless: the relay keeps one message an id. */
+  private write(w: Waiting): void {
+    this.ws!.send(w.frame);
+    w.written = true;
+  }
+
+  private again(): void {
+    if (this.stopped) return;
+    clearTimeout(this.retrying);
+    this.retrying = setTimeout(() => this.connect(), this.retry);
+    this.retry = Math.min(this.retry * 2, MAX_RETRY_MS);
+  }
+
+  private end(over: Over): void {
+    this.over = over;
+    this.close();
+  }
+
+  private async dial(): Promise<void> {
+    const { seat, room, log } = this.opts;
+    this.headers ??= (await relayConfig(seat.relayUrl)).headers;
+    if (this.stopped) return;
+    const url = new URL(`/rooms/${seat.room}/ws?count=0`, seat.relayUrl);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    if (!this.headers) for (const [k, v] of [['token', seat.token], ['name', seat.name], ['member', seat.member]] as const) url.searchParams.set(k, v);
+    const ws = new WebSocket(url, this.headers ? { headers: { 'X-Coffeehouse-Token': seat.token, 'X-Coffeehouse-Name': seat.name, 'X-Coffeehouse-Member-Secret': seat.member } } : {});
+    this.ws = ws;
+
+    ws.on('open', () => {
+      this.retry = this.opts.retryMs;
+      ws.send(JSON.stringify({ type: 'sync', since: room.state().lastSeq }));
+      for (const w of this.waiting.values()) this.write(w);
+      this.watch(ws);
+    });
+    ws.on('message', (data) => {
+      const raw = String(data);
+      this.heard = Date.now();
+      if (raw === 'pong') return;
+      // One at a time: a message is numbered past the one before it.
+      this.handling = this.handling.then(() => this.handle(raw)).catch((err) => log(`trail share: dropped a frame: ${(err as Error).message}`));
+    });
+    ws.on('unexpected-response', (_req, res) => {
+      let text = '';
+      const refused = () => {
+        this.why = `the relay refused the connection (${res.statusCode})`;
+        // Asked again before the next try: it may read the credentials elsewhere now.
+        this.headers = null;
+        if (res.statusCode === 410) this.end(/expired/.test(text) ? 'expired' : 'closed');
+        ws.terminate();
+      };
+      res.setEncoding('utf8').on('data', (d: string) => (text = (text + d).slice(0, 500))).on('end', refused).on('error', refused);
+    });
+    ws.on('error', (err) => {
+      this.why = err.message;
+    });
+    ws.on('close', (code, reason) => {
+      if (this.ws !== ws) return;
+      clearInterval(this.heartbeat);
+      // 4003: the relay ended the room for this member, and says how.
+      if (code === 4003 && !this.over) this.end(/expired/.test(String(reason)) ? 'expired' : 'closed');
+      this.again();
+    });
+  }
+
+  private watch(ws: WebSocket): void {
+    clearInterval(this.heartbeat);
+    this.heard = Date.now();
+    this.heartbeat = setInterval(() => {
+      if (Date.now() - this.heard > this.opts.heartbeatMs * MISSED) {
+        this.why = 'the relay stopped answering';
+        clearInterval(this.heartbeat);
+        ws.terminate();
+      } else if (ws.readyState === WebSocket.OPEN) ws.send('ping');
+    }, this.opts.heartbeatMs);
+    this.heartbeat.unref();
+  }
+
+  private async handle(raw: string): Promise<void> {
+    const { seat, room, log } = this.opts;
+    const frame = JSON.parse(raw);
+    if (frame.type === 'error') {
+      log(`trail share: the relay said: ${frame.error}`);
+      this.waiting.get(frame.id)?.reject(String(frame.error));
+      return;
+    }
+    if (frame.type === 'owner') return this.opts.onOwner(frame);
+    if (frame.type === 'room') return this.opts.onRemoved(frame.removed);
+    if (frame.type !== 'msg' || !Number.isInteger(frame.seq) || frame.room !== undefined) return;
+    const m = await this.opened(frame);
+    if (m) room.append(m);
+    else room.seen(frame.seq);
+    if (frame.from === seat.name && frame.owner !== true) this.waiting.get(frame.id)?.resolve(frame.seq);
+  }
+
+  /** The message, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
+  private async opened(frame: any): Promise<Message | null> {
+    const { seat, log } = this.opts;
+    let b: any;
+    try {
+      b = await decrypt(seat.key, frame.payload, seat.room);
+    } catch {
+      log(`trail share: message ${frame.seq} doesn't open with this share's key`);
+      return null;
+    }
+    if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from) || !KINDS.includes(b.kind)) return null;
+    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(frame.owner === true && { owner: true as const }) };
+  }
+}
