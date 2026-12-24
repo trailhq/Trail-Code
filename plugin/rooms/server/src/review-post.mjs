@@ -42,7 +42,7 @@ const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 // the person is signed in to; { why } when it can't be had. For a review
 // asked for in words (headFor in tools/review.mjs), which names no commit.
 export async function headOfPr(pr, runner = run) {
-  if (!GITHUB_PR.test(pr)) return { why: "it isn't a github.com pull request, and Coffeehouse can read only those with gh" };
+  if (!GITHUB_PR.test(pr)) return { why: "it isn't a github.com pull request, and Trail can read only those with gh" };
   let out;
   try {
     out = await runner("gh", ["pr", "view", pr, "--json", "headRefOid,headRefName,baseRefName"], "");
@@ -55,7 +55,7 @@ export async function headOfPr(pr, runner = run) {
     const { headRefOid, headRefName, baseRefName } = JSON.parse(out.stdout);
     return { commit: headRefOid, branch: headRefName, base: baseRefName };
   } catch {
-    return { why: "the GitHub CLI (gh) gave an answer Coffeehouse couldn't read" };
+    return { why: "the GitHub CLI (gh) gave an answer Trail couldn't read" };
   }
 }
 
@@ -78,7 +78,7 @@ function ghParts(pr) {
   return m ? { repo: `${m[1]}/${m[2]}`, number: m[3] } : null;
 }
 
-const NOT_GITHUB = "this pull request isn't on github.com, and Coffeehouse posts only there so far";
+const NOT_GITHUB = "this pull request isn't on github.com, and Trail posts only there so far";
 
 // Runs gh, and says in words why it couldn't: { out } or { why }.
 async function gh(runner, args, input = "") {
@@ -133,7 +133,7 @@ export async function postedAlready({ pr, commit, key }, runner = run) {
     // --slurp wraps the pages in one array, so each page is an array in it.
     reviews = JSON.parse(list.out.stdout).flat();
   } catch {
-    return { why: "the GitHub CLI (gh) gave an answer Coffeehouse couldn't read" };
+    return { why: "the GitHub CLI (gh) gave an answer Trail couldn't read" };
   }
   const marker = markerFor(key);
   // A review the person started and never submitted (PENDING) is not a post.
@@ -196,7 +196,7 @@ export async function fetchReview({ pr, reviewId }, runner = run) {
     head = JSON.parse(one.out.stdout);
     comments = JSON.parse(list.out.stdout).flat();
   } catch {
-    return { why: "the GitHub CLI (gh) gave an answer Coffeehouse couldn't read" };
+    return { why: "the GitHub CLI (gh) gave an answer Trail couldn't read" };
   }
   const body = String(head?.body ?? "").replace(/\n*<!-- coffeehouse-review [^>]*-->\s*$/, "").trim();
   return {

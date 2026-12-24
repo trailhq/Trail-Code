@@ -102,7 +102,7 @@ test("someone who opted out of the usage counts sends no guide events, and their
   assert.deepEqual(store.hookState().guideEvents, []);
 });
 
-test("a session's connection to another folder's coffeehouse leaves that folder's queue alone", async () => {
+test("a session's connection to another folder's room leaves that folder's queue alone", async () => {
   // A session in folder B keeps an uncounted connection to folder A's
   // coffeehouse, so it can hear it: that is no opt-out, and A's own session
   // sends A's queue.

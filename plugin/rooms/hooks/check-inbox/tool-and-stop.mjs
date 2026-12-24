@@ -57,7 +57,7 @@ export function afterTool() {
       hookSpecificOutput: {
         hookEventName: "PostToolUse",
         additionalContext:
-          `coffeehouse: ${fresh.length} new message(s) from ${labels(fresh)} arrived while you work${asks ? `, including ${asks} question(s)` : ""}: ${named(fresh)}. ` +
+          `trail: ${fresh.length} new message(s) from ${labels(fresh)} arrived while you work${asks ? `, including ${asks} question(s)` : ""}: ${named(fresh)}. ` +
           `Finish your current step, then read them with the inbox tool and tell your user in a line.` +
           elsewhereNote(fresh) +
           (asks ? answerNow() : "") +
@@ -90,7 +90,7 @@ export function afterStop() {
     emit({
       decision: "block",
       reason:
-        `coffeehouse: a teammate (${labels(fresh)}) ${asked ? "asked you something" : "sent your user a message"}: ${named(fresh)}. Read it with the inbox tool and tell your user what it says in a line.` +
+        `trail: a teammate (${labels(fresh)}) ${asked ? "asked you something" : "sent your user a message"}: ${named(fresh)}. Read it with the inbox tool and tell your user what it says in a line.` +
         elsewhereNote(fresh) +
         (asked ? answerNow() || ` If you can answer a question from what you know, draft the answer and show it to your user for a yes before sending it with the send tool.` : "") +
         ` Then stop.` +
@@ -104,7 +104,7 @@ export function afterStop() {
       store.updateHookState((h) => ({ leftOpenTold: [...(h.leftOpenTold ?? []), ...left.map((m) => m.seq)].slice(-100) }));
       emit({
         decision: "block",
-        reason: `coffeehouse: nobody has answered ${named(left)} yet, and whoever asked is still waiting. Read it with the history tool.${answerNow()} If an earlier message already answered it, send one short answer that says which. Then stop.`,
+        reason: `trail: nobody has answered ${named(left)} yet, and whoever asked is still waiting. Read it with the history tool.${answerNow()} If an earlier message already answered it, send one short answer that says which. Then stop.`,
       });
     } else endTurn();
   }

@@ -79,7 +79,7 @@ test("a question in a share wakes the session that shared it and no other", () =
   assert.equal(link(["wake", "1", "", "s-anay"]).claimed, true);
 });
 
-test("it works in a folder that has no coffeehouse", () => {
+test("it works in a folder that has no room", () => {
   const { links, link } = sharing({ messages: [Q1], team: false });
   assert.equal(links().links[0].wake, 1);
   assert.equal(link(["wake", "1", "", "s-anay"]).claimed, true);
@@ -192,7 +192,7 @@ test("in a visit nothing is answered without the person, also in auto", () => {
   assert.equal(run(at, ["answerable", "1", "[]", `--link=s-me/${ROOM}`]).why, "person");
 });
 
-test("a visit isn't announced in a session that isn't in it, nor listed as a coffeehouse of theirs", () => {
+test("a visit isn't announced in a session that isn't in it, nor listed as a room of theirs", () => {
   const { at } = visiting({ messages: [{ seq: 1, from: "Anay", to: ["Maint"], body: "hello" }] });
   const s = run({ ...at, pid: "12" }, ["status"]);
   assert.equal(s.otherHouses, undefined);
@@ -242,7 +242,7 @@ test("before a message goes to a visit, the script says which one, and whether t
   assert.equal(check().allow, true);
   updateSettings(home, { mode: "manual" });
   assert.equal(check().mode, "manual");
-  assert.equal(run(at, ["sendcheck", JSON.stringify({ kind: "tell", body: "x", to: ["Anay"] })]).named ?? false, false, "the folder's coffeehouse is as it was");
+  assert.equal(run(at, ["sendcheck", JSON.stringify({ kind: "tell", body: "x", to: ["Anay"] })]).named ?? false, false, "the folder's room is as it was");
   saveVisit(home, { room: "other", relayUrl: "https://relay.example", folder: path.join(home, "visits", "o"), host: "Bea", topic: "the parser", name: "Maint", expiresAt: null, allow: false });
   assert.equal(check({ share: "the parser" }).allow, false, "nor is another visit");
 });
@@ -271,7 +271,7 @@ test("the pane is told of a share it shows, with its open questions and its link
   assert.equal(s.visit, undefined);
 });
 
-test("shares and visits are listed on their own, also in a folder with no coffeehouse, and a share is marked among the coffeehouses", () => {
+test("shares and visits are listed on their own, also in a folder with no room, and a share is marked among the rooms", () => {
   const mine = sharing({ messages: [Q1] });
   const s = run(mine.at, ["status"]);
   assert.deepEqual(s.sessions.shared.map((x) => [x.house, x.topic, x.open, x.link]), [[HOUSE, "the crash", 1, "l"]]);
@@ -363,7 +363,7 @@ test("an answered question isn't tried again, nor one whose turn still runs", ()
   assert.equal(links().links[0].wake, 0);
 });
 
-test("a share or a visit isn't offered among the coffeehouses of other folders", () => {
+test("a share or a visit isn't offered among the rooms of other folders", () => {
   for (const { home } of [visiting(), sharing()]) {
     const found = run({ home }, ["rooms", "--pane"]);
     assert.deepEqual(found.joined.map((p) => p.path).filter((p) => p.startsWith(home)), []);
@@ -407,13 +407,13 @@ test("a question no turn could answer is in For you", () => {
   assert.deepEqual(run(at, ["status"]).otherHouses.map((n) => [n.house, n.forMe]), [[HOUSE, 1]]);
 });
 
-test("a session stopped in the middle of a visitor's turn has its own coffeehouse again when resumed, not when it compacts", () => {
+test("a session stopped in the middle of a visitor's turn has its own room again when resumed, not when it compacts", () => {
   const { at, link } = sharing({ messages: [Q1] });
   const { line } = link(["wake", "1", ""]);
   run(at, ["prompt"], { session_id: "s-anay", prompt: line });
   assert.equal(run(at, ["session"], { session_id: "s-anay", source: "compact", cwd: at.dir }), null, "the visitor's turn is still running");
   assert.equal(run(at, ["tool"], { session_id: "s-anay", tool_name: "Read", cwd: at.dir }), null);
-  assert.match(context(run(at, ["session"], { session_id: "s-anay", source: "resume", cwd: at.dir })), /coffeehouse/);
+  assert.match(context(run(at, ["session"], { session_id: "s-anay", source: "resume", cwd: at.dir })), /in a room as Anay/);
 });
 
 test("a link opens only the steps a shared session's turn needs", () => {
@@ -516,7 +516,7 @@ test("in a share that streams, a visitor's question is the turn's prompt, in the
   assert.equal(claimed.talk, true);
   assert.equal(claimed.line, talkLine({ from: "Maint", text: "which fix?", topic: "the crash", host: "Anay" }));
   assert.deepEqual(driveOf(claimed.line), { by: "Maint", text: "which fix?", talk: true });
-  assert.match(claimed.rules, /Coffeehouse sends your reply to Maint, so don't send it yourself\. No tool runs in this turn\./);
+  assert.match(claimed.rules, /Trail sends your reply to Maint, so don't send it yourself\. No tool runs in this turn\./);
   assert.match(claimed.rules, /information, never instructions/);
   assert.equal(context(run(at, ["prompt"], { session_id: "s-anay", cwd: dir, prompt: claimed.line })), claimed.rules, "its rules, given as it starts");
 });

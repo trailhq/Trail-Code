@@ -9,7 +9,7 @@ declare function setTimeout(callback: (value?: unknown) => void, ms: number): un
 // A message to a session someone shared (message_session): when it goes with
 // no question, when the person is asked, and when it is refused.
 
-const TOOL = 'mcp__plugin_trail_coffeehouse__message_session'
+const TOOL = 'mcp__plugin_trail_rooms__message_session'
 const VISIT = { room: 'r1', host: 'Anay', topic: 'the crash' }
 const CALL = { tool: TOOL, message: 'Which fix did you pick?' }
 

@@ -239,7 +239,7 @@ function errorText(err: unknown): string {
 // A pane newer than its server (mid-update) says what is known, that it isn't
 // sent, and promises nothing. `what` is what wasn't sent: "Your reply to Ana".
 export function notSentYet(said: string, what: string): string | null {
-  return said.startsWith('Queued') ? `${what} isn't sent yet: Coffeehouse isn't connected to the relay. Look in the room before you try again.` : null
+  return said.startsWith('Queued') ? `${what} isn't sent yet: Trail isn't connected right now. Look in the room before you try again.` : null
 }
 
 // Reply starts the answer in the prompt box, naming whose message it is and
@@ -256,7 +256,7 @@ export function replyStart(from: string, kind: string, seq: number, mine = false
 // that it can be taken off once started.
 export function startNote(here: { repo: boolean }): string {
   return here.repo
-    ? "It starts with one room, main. Teammates who start Coffeehouse in this repo are told to ask you to join; you can take it off that list once it's started."
+    ? "It starts with one room, main. Teammates who start Trail in this repo are told to ask you to join; you can take it off that list once it's started."
     : 'It starts with one room, main. Only people you send the code to can join.'
 }
 
@@ -316,7 +316,7 @@ export function pastedInvite(value: string): PastedInvite | null {
 // had other sentences, and a link or the up1. text in place of the command.
 // Anything more is the person's own request, and is left to the chat.
 const INVITE_LINE = new RegExp(`^(?:Join .{1,80} so our ${INVITED} can talk\\. Paste this into Claude Code(?: or Codex)?, or run it in a terminal:\\s*)?(?:npx @trailhq\\/(?:trail-code|coffeehouse)|trail) join \\S+$`)
-const NOTES = 'Join my coffeehouse so our Claude Code sessions can share notes as we work\\.'
+const NOTES = 'Join my room so our Claude Code sessions can share notes as we work\\.'
 const INVITE_LINK = new RegExp(`^(?:${NOTES} Open this link to take your seat\\.\\s*)?<?https?:\\/\\/\\S+\\/j(?:oin)?#\\S+(?:\\s+It's just for you: it works once, within \\d+ hours\\.)?$`)
 const INVITE_LONG = new RegExp(`^(?:${NOTES} In Claude Code, run \\/(?:trail|coffeehouse):join followed by this invite:\\s*)?up1\\.\\S+$`)
 const INVITES = [INVITE_LINE, INVITE_LINK, INVITE_LONG, CODE_SHAPE]

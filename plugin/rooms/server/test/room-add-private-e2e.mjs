@@ -107,7 +107,7 @@ assert.match((await bob.raw("room", { action: "open", name: "pricing" })).text, 
 
 const stranger = await alice.raw("room", { action: "add", name: "pricing", people: ["Zed"] });
 assert.equal(stranger.isError, true);
-assert.match(stranger.text, /nobody called Zed is in this coffeehouse; send them an invite/);
+assert.match(stranger.text, /nobody called Zed is in this room; send them an invite/);
 
 assert.match(await alice.call("room", { action: "add", name: "pricing", people: ["Bob"] }), /^Added Bob to pricing\./);
 await until("Bob is in pricing", () => bob.status().rooms?.some((r) => r.name === "pricing" && r.joined && r.private && !r.keyless));

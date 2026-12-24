@@ -28,7 +28,7 @@ test("a shared session's files are copied, relative ones from its folder, and an
   assert.equal(fs.readFileSync(path.join(caught, dir, "0"), "utf8"), "<p>hi</p>");
 });
 
-test("the shared session's agent is told once what was held back, in a folder in no coffeehouse too", () => {
+test("the shared session's agent is told once what was held back, in a folder in no room too", () => {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ch-hook-")));
   const [home, work, folder] = [path.join(root, "home"), path.join(root, "work"), path.join(root, "home", "shares", "share-x")];
   for (const d of [work, path.join(folder, "artifacts")]) fs.mkdirSync(d, { recursive: true });
@@ -38,6 +38,6 @@ test("the shared session's agent is told once what was held back, in a folder in
   assert.ok(!run("tool", "other").includes("Plan"));
   const { hookSpecificOutput: said } = JSON.parse(run("tool", "s1"));
   assert.equal(said.hookEventName, "PostToolUse");
-  assert.match(said.additionalContext, /^coffeehouse: "Plan" isn't shown\. Tell your user\./);
+  assert.match(said.additionalContext, /^trail: "Plan" isn't shown\. Tell your user\./);
   assert.ok(!run("prompt", "s1").includes("Plan"));
 });

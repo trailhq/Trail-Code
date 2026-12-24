@@ -387,7 +387,7 @@ export async function checkoutReview(store, review, { now = Date.now(), roots = 
       } catch (err) {
         failed = `cloning ${from} failed: ${lastLine(err)}`;
       }
-    } else if (from && !mine.length) failed = `none of your clones uses ${target.host}, so Coffeehouse didn't clone from it`;
+    } else if (from && !mine.length) failed = `none of your clones uses ${target.host}, so Trail didn't clone from it`;
     if (!repo && readable.length) repo = await makeClone(cached, { from: null }, deadline);
     if (!repo) throw mine.length ? notPushed(failed) : notFound(failed);
   }
@@ -406,7 +406,7 @@ export async function checkoutReview(store, review, { now = Date.now(), roots = 
       if (want && src.from) await tryGitAsync(repo, ["fetch", "--no-tags", "--quiet", src.from, want], deadline);
     }
   }
-  if (!has(repo, review.commit)) throw mine.length ? notPushed(hostRemote ? `or on ${target.host}` : "") : notFound(`the clone Coffeehouse keeps for reviews doesn't have it`);
+  if (!has(repo, review.commit)) throw mine.length ? notPushed(hostRemote ? `or on ${target.host}` : "") : notFound(`the clone Trail keeps for reviews doesn't have it`);
 
   // Where the pull request branched from: the base branch as the host has it
   // now, else as one of the person's clones last saw it, else the commit's

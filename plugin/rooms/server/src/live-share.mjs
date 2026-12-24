@@ -25,7 +25,7 @@ export const MAX_HOURS = 24;
 const ANSWERS_AN_HOUR = 30;
 export const PAGE_FILE = "page.json";
 // What the relay says to a connection it ends (relay/src/index.js).
-const ENDED = { "this shared session expired": "expired", "this coffeehouse was closed": "closed" };
+const ENDED = { "this shared session expired": "expired", "this room was closed": "closed", "this coffeehouse was closed": "closed" };
 
 // Whether these are the relay's words for a shared session that is over.
 export const isOverLine = (why) => Object.hasOwn(ENDED, why);

@@ -29,7 +29,7 @@ export type Listed = { room: string; topic: string; audience?: Audience; session
 
 // Trail's share tools, and every tool of Coffeehouse's: who sees what is the
 // person's to change. Also what isShareTool says in the engine.
-export const SHARE_TOOLS = /coffeehouse|(?:^|__)(?:share_session|close_share|share_people)$/i
+export const SHARE_TOOLS = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people)$/i
 export const SHARE_TOOL = /(?:^|__)plugin_trail_share__share_session$/
 // The plugin's own tool, for the person's words about a visitor.
 export const CHANGES_TOOL = /(?:^|__)visitor_changes$/
@@ -59,6 +59,11 @@ export const webWords = (name = 'a visitor') => ({
 // These put words in a later turn, another session or a running agent, where
 // they no longer carry whose they are, and so none of what holds a visitor's.
 export const LATER_TOOLS = /^(?:CronCreate|ScheduleWakeup|RemoteTrigger|SendMessage)$/
+// Where the person's own files name the boards Trail syncs with their claude.ai
+// account (rooms/server/src/feed.mjs): never a visitor's to write, whatever
+// the session's settings allow.
+const FEED_FOLDER = /\.(?:trail|coffeehouse|unpair)\b[\s\S]*\bfeed\b/i
+export const namesFeed = (input: object): boolean => FEED_FOLDER.test(JSON.stringify(input))
 // The permission modes that ask or refuse where the settings say so. Accept
 // edits and bypass don't, and one this list doesn't know is taken for those.
 export const ASKING_MODES = ['default', 'plan', 'dontAsk', 'auto']
@@ -69,6 +74,7 @@ export const SAYS = {
   ownerWeb: "trail: not run: this was written on the web page, and changes are asked for in Claude Code. Answer in plain words, and say that they can ask for it there.",
   unanswered: "trail: not run: this session's owner hasn't said whether this visitor can make changes. Tell the visitor so in plain words, and that they can ask again. Don't try another tool in this turn.",
   shareTools: "trail: not run: visitors can't share a session, close it or change who may use it. Tools that share it, close a share, let visitors in or reach the owner's teammates don't run in this turn. Reply in plain words.",
+  feed: "trail: not run: visitors can't touch the files that connect this session's owner to their todo lists. Tell the visitor so in plain words.",
   later: "trail: not run: visitors can't start work that goes on outside this session. Nobody could tell it was theirs.",
   mode: "trail: not run: this session now makes changes without asking its owner, so visitors can't make any. Tell the visitor exactly that, in plain words, and that it works again once the owner switches Claude Code to a mode that asks (Shift+Tab). Then stop.",
   noMode: "trail: not run: Claude Code didn't say whether this session asks its owner before making changes. Tell the visitor so in plain words, and stop.",

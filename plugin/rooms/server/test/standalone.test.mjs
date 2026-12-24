@@ -55,7 +55,7 @@ test("a sender's client is kept only as plain short text", () => {
   assert.equal(plainClient(null), null);
 });
 
-test("a full invite goes in the same command as a code, and names Trail, not Coffeehouse", () => {
+test("a full invite goes in the same command as a code, and names Trail, not Trail", () => {
   const plain = inviteText("up1.abcdefghijklmnopqrstuvwxyz");
   assert.equal(plain, "Join my Trail room so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join up1.abcdefghijklmnopqrstuvwxyz");
   for (const text of [plain, inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" })]) {
@@ -105,7 +105,7 @@ test("each message carries the client that sent it, and a teammate's is kept whe
 
 test("the Claude Code plugin tells its server that Claude Code has slash commands and can wake a session", () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(pluginRoot, "..", ".claude-plugin", "plugin.json"), "utf8"));
-  assert.deepEqual(clientFeatures(manifest.mcpServers.coffeehouse.env), { commands: true, wake: true, serverWake: false }, "Claude Code wakes itself");
+  assert.deepEqual(clientFeatures(manifest.mcpServers.rooms.env), { commands: true, wake: true, serverWake: false }, "Claude Code wakes itself");
 });
 
 test("a repo can publish its room at its root, where any agent finds it, and the files under .claude/ still work", () => {
@@ -219,20 +219,20 @@ test("inviteText with a code shows the code and no up1", () => {
 test("inviteReply is short enough to scan: the join command sent whole, one caveat, and the same for a full invite", async () => {
   const { inviteReply, isWholeInvite } = await import("../src/agent.mjs");
   const message = inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F" });
-  const reply = inviteReply("Coffeehouse started.", message);
+  const reply = inviteReply("Trail started.", message);
   const [lead, blank, ...shown] = reply.split("\n");
-  assert.match(lead, /^Coffeehouse started\. Show the user only what is below/);
+  assert.match(lead, /^Trail started\. Show the user only what is below/);
   assert.equal(blank, "");
   // The npx join installs Trail itself, so it goes whole, with no install
   // command beside it.
-  assert.deepEqual(shown, ["```text", ...message.split("\n"), "```", "Send it by DM: anyone with it can read the coffeehouse."]);
+  assert.deepEqual(shown, ["```text", ...message.split("\n"), "```", "Send it by DM: anyone with it can read the room."]);
   assert.match(inviteReply("x", message, "Send it by DM. It's for one person: it works once, within 12 hours.").split("\n").at(-1), /works once/);
   assert.equal(isWholeInvite(inviteText("up1.abc")), true, "a full invite, from a relay without short codes, is the same command");
   // Invites sent before rooms came to Trail are still whole ones.
   for (const old of ["npx @trailhq/coffeehouse join K7QM-4XPA-9RTW-HD3F", "https://coffeehouse.trailhq.com/join#K7QM-4XPA-9RTW-HD3F"]) assert.equal(isWholeInvite(old), true, old);
 });
 
-test("an invite names the coffeehouse where it has a name, and is two lines", () => {
+test("an invite names the room where it has a name, and is two lines", () => {
   const text = inviteText(null, { code: "K7QM-4XPA-9RTW-HD3F", house: "Infra team" });
   assert.equal(text, "Join Infra team so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F");
   // That it works once is said to the sender, under the invite, not in it.
@@ -357,8 +357,8 @@ test("a running worktree session follows its clone into a room, and out of it", 
 test("start that can't reach the relay says so plainly, naming the host only when it isn't the built-in one", async () => {
   const { startFailure } = await import("../src/start-failure.mjs");
   const down = new TypeError("fetch failed");
-  assert.equal(startFailure(down, "https://coffeehouse.trailhq.workers.dev", "https://coffeehouse.trailhq.workers.dev"), "Coffeehouse couldn't reach its server, so nothing was started. Check your connection and try again.");
-  assert.equal(startFailure(down, "http://localhost:8790", "https://coffeehouse.trailhq.workers.dev"), "Coffeehouse couldn't reach its server (localhost:8790), so nothing was started. Check your connection and try again.");
+  assert.equal(startFailure(down, "https://coffeehouse.trailhq.workers.dev", "https://coffeehouse.trailhq.workers.dev"), "Trail couldn't reach its server, so nothing was started. Check your connection and try again.");
+  assert.equal(startFailure(down, "http://localhost:8790", "https://coffeehouse.trailhq.workers.dev"), "Trail couldn't reach its server (localhost:8790), so nothing was started. Check your connection and try again.");
   assert.equal(startFailure(new Error("relay answered 503"), "http://localhost:8790", "https://coffeehouse.trailhq.workers.dev"), "Nothing was started: relay answered 503");
   // A TypeError that isn't a network error is a bug, said as it is.
   assert.equal(startFailure(new TypeError("Cannot read properties of undefined (reading 'room')"), "x", "y"), "Nothing was started: Cannot read properties of undefined (reading 'room')");
@@ -397,7 +397,7 @@ test("an invite is the npx join, sent whole; on a team's own relay its code name
   assert.equal(text, "Join my Trail room so our agents can talk. Paste this into Claude Code, or run it in a terminal:\nnpx @trailhq/trail-code join K7QM-4XPA-9RTW-HD3F");
   assert.equal(
     inviteReply("Here is the invite for a teammate.", text),
-    "Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n```text\n" + text + "\n```\nSend it by DM: anyone with it can read the coffeehouse.",
+    "Here is the invite for a teammate. Show the user only what is below, as it is: the invite in one code block, ready to paste to a teammate, and the one line after. No paragraphs, nothing added.\n\n```text\n" + text + "\n```\nSend it by DM: anyone with it can read the room.",
   );
 });
 
@@ -433,15 +433,15 @@ test("joining from a code that names its house and repo saves neither, so the sa
   }
 });
 
-test("a just-started coffeehouse says you're in, then the invite, and nothing else", async () => {
+test("a just-started room says you're in, then the invite, and nothing else", async () => {
   const { startedReply } = await import("../src/agent.mjs");
-  const youreIn = "**You're in.** You started a private coffeehouse for this folder, with one room, **#main**.";
-  const link = startedReply(youreIn, "Join my coffeehouse.\nhttps://coffeehouse.example/join#K7QM-4XPA-9RTW-HD3F", { isPrivate: true });
+  const youreIn = "**You're in.** You started a private team room for this folder, with one room, **#main**.";
+  const link = startedReply(youreIn, "Join my room.\nhttps://coffeehouse.example/join#K7QM-4XPA-9RTW-HD3F", { isPrivate: true });
   assert.ok(link.indexOf("You're in") < link.indexOf("send them this invite by DM") && link.indexOf("send them this invite by DM") < link.indexOf("join#K7QM"));
-  assert.match(link, /Nothing added: no other rooms or coffeehouses/);
+  assert.match(link, /Nothing added: no other rooms or team rooms/);
   assert.match(link, /It's for one person: it works once, within 12 hours\.$/);
-  assert.doesNotMatch(link, /install it first/, "the link's page shows how to get Coffeehouse");
-  const command = startedReply(youreIn, "Join my coffeehouse.\n/trail:join relay.example.com/K7QM-4XPA-9RTW-HD3F", { isPrivate: false, install: "claude plugin install coffeehouse@coffeehouse" });
+  assert.doesNotMatch(link, /install it first/, "the link's page shows how to get Trail");
+  const command = startedReply(youreIn, "Join my room.\n/trail:join relay.example.com/K7QM-4XPA-9RTW-HD3F", { isPrivate: false, install: "claude plugin install coffeehouse@coffeehouse" });
   assert.match(command, /send them this join command by DM/);
   assert.match(command, /install it first[\s\S]*claude plugin install/);
   assert.match(command, /Anyone with it can join/);
@@ -449,6 +449,6 @@ test("a just-started coffeehouse says you're in, then the invite, and nothing el
 
 test("a private invite that already says it works once isn't followed by the same line", async () => {
   const { startedReply } = await import("../src/agent.mjs");
-  const reply = startedReply("**You're in.**", "Join my coffeehouse.\nhttps://coffeehouse.example/join#K7QM-4XPA-9RTW-HD3F\nIt's just for you: it works once, within 12 hours.", { isPrivate: true });
+  const reply = startedReply("**You're in.**", "Join my room.\nhttps://coffeehouse.example/join#K7QM-4XPA-9RTW-HD3F\nIt's just for you: it works once, within 12 hours.", { isPrivate: true });
   assert.equal(reply.split("works once").length - 1, 1);
 });

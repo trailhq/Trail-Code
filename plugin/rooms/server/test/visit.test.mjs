@@ -105,7 +105,7 @@ async function withServer(p, r, fn, client = CLAUDE, cwd = p.folder, env = {}) {
 const files = (dir) => (fs.existsSync(dir) ? fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => path.join(f.parentPath ?? f.path, f.name)) : []);
 const tree = (dir) => Object.fromEntries(files(dir).map((f) => [f, fs.readFileSync(f, "utf8")]));
 
-test("a share's code joins from a folder with a coffeehouse, which it leaves alone, and keeps the page's link in visits.json alone", async () => {
+test("a share's code joins from a folder with a room, which it leaves alone, and keeps the page's link in visits.json alone", async () => {
   const r = await relay();
   const p = person({ url: r.url });
   const roomFile = path.join(new Store(p.home, p.folder).dir, "room.json");
@@ -198,14 +198,14 @@ test("peek says what a code is, and joins and redeems nothing", async () => {
     }, CLI, empty);
     assert.deepEqual(visits(p.home), []);
     assert.equal(r.seen.http.some((x) => x.startsWith("POST")), false);
-    assert.deepEqual(r.seen.members.filter((m) => m.room !== "c".repeat(24)), [], "only their own coffeehouse was connected to");
+    assert.deepEqual(r.seen.members.filter((m) => m.room !== "c".repeat(24)), [], "only their own room was connected to");
   } finally {
     r.close();
   }
 });
 
-test("a code whose session is over says so, also in a folder with a coffeehouse", async () => {
-  for (const over of ["this shared session expired", "this coffeehouse was closed"]) {
+test("a code whose session is over says so, also in a folder with a room", async () => {
+  for (const over of ["this shared session expired", "this room was closed"]) {
     const r = await relay({ over });
     const p = person({ url: r.url });
     try {
@@ -218,7 +218,7 @@ test("a code whose session is over says so, also in a folder with a coffeehouse"
   }
 });
 
-test("an ordinary code joins the folder as before, and is refused where there is a coffeehouse", async () => {
+test("an ordinary code joins the folder as before, and is refused where there is a room", async () => {
   const r = await relay();
   const p = person({ url: r.url });
   const free = tmp("ch-visit-free-");

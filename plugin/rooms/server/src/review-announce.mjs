@@ -127,7 +127,7 @@ export async function announceRuns(conn, { now = Date.now() } = {}) {
       // its own.
       const stored = store.messages().find((m) => m.seq === seq);
       if (stored && stored.from !== room.name) {
-        conn.log?.(`coffeehouse: #${seq} took the id of the line for your review of ${prShort(run.pr)} but isn't yours; sending the line again`);
+        conn.log?.(`trail: #${seq} took the id of the line for your review of ${prShort(run.pr)} but isn't yours; sending the line again`);
         seq = await conn.send({ ...line, id: randomUUID() });
         if (!Number.isInteger(seq)) continue;
       }
@@ -141,7 +141,7 @@ export async function announceRuns(conn, { now = Date.now() } = {}) {
     } catch (err) {
       // A room whose key this device lacks, or a relay that went away: tried
       // again with the next ping.
-      conn.log?.(`coffeehouse: couldn't tell the room your review of ${prShort(run.pr)} is posted: ${err?.message ?? err}`);
+      conn.log?.(`trail: couldn't tell the room your review of ${prShort(run.pr)} is posted: ${err?.message ?? err}`);
     } finally {
       sending.delete(id);
     }

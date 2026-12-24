@@ -101,7 +101,7 @@ console.log("join ok: welcome brief of", joined.length, "chars");
 // A hears Shrish came online, and that Shrish is new here, once.
 const firstA = hook("prompt", dirA);
 assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" came online/);
-assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" joined the coffeehouse for the first time\. Offer your user to welcome them/);
+assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" joined the room for the first time\. Offer your user to welcome them/);
 assert.equal(hook("prompt", dirA), null, "no change, nothing unread: nothing to say");
 const promptB = hook("prompt", dirB);
 assert.doesNotMatch(promptB.hookSpecificOutput.additionalContext, /unread|first time/, "a newcomer starts caught up");

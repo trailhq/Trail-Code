@@ -647,7 +647,7 @@ export const ALSO_NAMED = `Always allow sends what you ask and answers their que
 // Claude Code's own question comes after this one until the person settles it
 // there: no plugin may answer it for them. Said once an always choice is
 // picked, and only when Claude Code will in fact ask.
-export const THEN_CLAUDE_CODE = `Claude Code may now ask about Coffeehouse's send tool itself: choose "don't ask again" there, once in each project.`
+export const THEN_CLAUDE_CODE = `Claude Code may now ask about Trail's send tool itself: choose "don't ask again" there, once in each project.`
 export function firstSend(input: Record<string, unknown>, asker: string | null = null, names: readonly string[] | null = null): string {
   const to = Array.isArray(input.to) && input.to.length ? input.to.map(String).join(', ') : asker ?? 'everyone in the room'
   return `Message to ${to}${input.house ? ` in ${String(input.house)}` : ''}:\n\n"${String(input.body ?? '')}"\n\n${names?.length ? ALSO_NAMED : ALSO_EVERYONE}\n\nSend it?`
@@ -735,48 +735,48 @@ export function looksSecret(input: unknown): boolean {
   const body = (input as { body?: unknown } | null)?.body
   return typeof body === 'string' && SECRETS.some(re => re.test(body))
 }
-export const MODE_REASON = 'Coffeehouse: send what you ask for, and answer teammates, without asking you each time?'
+export const MODE_REASON = 'Trail: send what you ask for, and answer teammates, without asking you each time?'
 // The questions for naming people: fixed words, as every answer a
 // permission hook gives is. Claude Code's prompt shows the call beside it,
 // with the names.
-export const PEOPLE_REASON = 'Coffeehouse: always allow the people this names? What you ask to send them goes without asking again, and their questions are answered without you.'
-export const PEOPLE_AND_MODE_REASON = 'Coffeehouse: always allow the people this names, and send what you ask for and answer teammates without asking you each time?'
+export const PEOPLE_REASON = 'Trail: always allow the people this names? What you ask to send them goes without asking again, and their questions are answered without you.'
+export const PEOPLE_AND_MODE_REASON = 'Trail: always allow the people this names, and send what you ask for and answer teammates without asking you each time?'
 // Letting people have tools run for them is asked on its own, so the question
 // says all the call does.
 export const ACT_REASON =
-  "Coffeehouse: let the people this names have tools run for them while you're away? In a turn started for their messages alone, Claude Code will run what this session's own permission settings already allow, with nobody asked, and they become always allowed."
-export const ACT_ALONE = 'coffeehouse: not changed. Letting someone have tools run for them is asked on its own: call mode with act_for and nothing else.'
-export const LATER_REASON = "Coffeehouse: let this message go out later, when it's ready, without asking you again?"
-export const PERSON_ONLY = "coffeehouse: not changed. Only your user can ask for this, in a turn they typed. Tell them what you'd change and wait."
-export const OWN_DENY = "coffeehouse: not changed. Your user's own settings refuse this tool."
+  "Trail: let the people this names have tools run for them while you're away? In a turn started for their messages alone, Claude Code will run what this session's own permission settings already allow, with nobody asked, and they become always allowed."
+export const ACT_ALONE = 'trail: not changed. Letting someone have tools run for them is asked on its own: call mode with act_for and nothing else.'
+export const LATER_REASON = "Trail: let this message go out later, when it's ready, without asking you again?"
+export const PERSON_ONLY = "trail: not changed. Only your user can ask for this, in a turn they typed. Tell them what you'd change and wait."
+export const OWN_DENY = "trail: not changed. Your user's own settings refuse this tool."
 
 // Said to Claude or the person by the check. Each is fixed text, so nothing
 // from the room reaches a refusal or a prompt.
 export const NOBODY_TYPED =
-  "coffeehouse: not sent. This turn wasn't started by your user typing (a background task finished, a schedule or a script ran, or a subagent made the call), so nobody is there to see the message. Tell your user what you would send and to whom, and send it from the main conversation once they answer."
+  "trail: not sent. This turn wasn't started by your user typing (a background task finished, a schedule or a script ran, or a subagent made the call), so nobody is there to see the message. Tell your user what you would send and to whom, and send it from the main conversation once they answer."
 export const ASK_SECRET =
-  'Coffeehouse: this message looks like it holds a password, key or token, and everyone in the room can read it. Send it anyway?'
+  'Trail: this message looks like it holds a password, key or token, and everyone in the room can read it. Send it anyway?'
 export const ASK_DECISION =
-  'Coffeehouse: this answers a question that was waiting for your decision. Is this your answer?'
+  'Trail: this answers a question that was waiting for your decision. Is this your answer?'
 export const LATER_NUMBER =
-  "coffeehouse: not kept. Your user named a pull request or an issue by its number, so the message this covers has to be about that one. Call send_later again with that number in about, and no other."
+  "trail: not kept. Your user named a pull request or an issue by its number, so the message this covers has to be about that one. Call send_later again with that number in about, and no other."
 export const OKAY_USED =
-  "coffeehouse: not sent. Your user's yes to send this later was used already, or couldn't be crossed off, and it covers one message. Tell them what you would send and to whom, and send it once they answer."
+  "trail: not sent. Your user's yes to send this later was used already, or couldn't be crossed off, and it covers one message. Tell them what you would send and to whom, and send it once they answer."
 export const LOOKS_SECRET =
-  "coffeehouse: not sent. This message looks like it holds a password, key or token, and that never goes out on its own. Leave it out, or show the message to your user and wait for them."
+  "trail: not sent. This message looks like it holds a password, key or token, and that never goes out on its own. Leave it out, or show the message to your user and wait for them."
 export const PASSED_ON =
-  "coffeehouse: not sent. This question was already passed to your user, and only they can answer it now. When they tell you their answer, send it."
+  "trail: not sent. This question was already passed to your user, and only they can answer it now. When they tell you their answer, send it."
 export const ANSWERS_WAIT =
-  "coffeehouse: not sent. This coffeehouse's invite is saved in a repo, so anyone who can open the repo can ask, and answers here wait for your user even in auto. Show them your draft and end the turn."
+  "trail: not sent. This room's invite is saved in a repo, so anyone who can open the repo can ask, and answers here wait for your user even in auto. Show them your draft and end the turn."
 export const NOBODY_ANSWERS =
-  'coffeehouse: not sent. Nobody is at this session (a scheduled task, or one another program or agent started), so it answers no teammate. Leave the question: your user sees it in their own session.'
+  'trail: not sent. Nobody is at this session (a scheduled task, or one another program or agent started), so it answers no teammate. Leave the question: your user sees it in their own session.'
 export const NOT_ASKED =
-  "coffeehouse: not sent. Your user didn't start this turn and hasn't asked for this message, or what it's about isn't what they said could go when ready (a pull request's number must be in it). Tell them what you would send and to whom, and send it once they answer."
-export const DIDNT_SEND = 'coffeehouse: not sent. Your user chose "Don\'t send". Don\'t send it again unless they ask.'
-export const DISMISSED = 'coffeehouse: not sent. Your user closed the question without choosing. Ask them what they want before you send it again.'
-export const saidInstead = (words: string) => `coffeehouse: not sent. Your user answered the question with: "${words.slice(0, 500)}". Do what they say, then send again if they still want it.`
-export const NOT_SEEN = "Coffeehouse: you haven't seen this message's words yet. Send it?"
-export const SEND_DENIED = "coffeehouse: not sent. Your user's own settings refuse Coffeehouse's send tool."
+  "trail: not sent. Your user didn't start this turn and hasn't asked for this message, or what it's about isn't what they said could go when ready (a pull request's number must be in it). Tell them what you would send and to whom, and send it once they answer."
+export const DIDNT_SEND = 'trail: not sent. Your user chose "Don\'t send". Don\'t send it again unless they ask.'
+export const DISMISSED = 'trail: not sent. Your user closed the question without choosing. Ask them what they want before you send it again.'
+export const saidInstead = (words: string) => `trail: not sent. Your user answered the question with: "${words.slice(0, 500)}". Do what they say, then send again if they still want it.`
+export const NOT_SEEN = "Trail: you haven't seen this message's words yet. Send it?"
+export const SEND_DENIED = "trail: not sent. Your user's own settings refuse Trail's send tool."
 
 // A reaction from the chat, held to the same rule as a send: nobody typing,
 // refused; one Claude offered, it goes on to their settings; anything else
@@ -830,6 +830,6 @@ export function takePress(input: unknown, now = Date.now()): boolean {
 }
 
 export const NOBODY_TYPED_REACT =
-  "coffeehouse: no reaction sent. This turn wasn't started by your user typing, so nobody is there to say yes. Tell your user which message (whose, and #N) and which reaction you'd send, and react from the main conversation once they answer."
-export const REACT_NOT_PROPOSED = 'Coffeehouse: react to this message? You haven\'t been asked about this reaction yet.'
-export const REACT_DENIED = "coffeehouse: no reaction sent. Your user's own settings refuse Coffeehouse's react tool."
+  "trail: no reaction sent. This turn wasn't started by your user typing, so nobody is there to say yes. Tell your user which message (whose, and #N) and which reaction you'd send, and react from the main conversation once they answer."
+export const REACT_NOT_PROPOSED = 'Trail: react to this message? You haven\'t been asked about this reaction yet.'
+export const REACT_DENIED = "trail: no reaction sent. Your user's own settings refuse Trail's react tool."

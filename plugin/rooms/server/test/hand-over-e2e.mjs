@@ -74,12 +74,12 @@ try {
   // Only the creator can offer.
   const notYours = await bob.call("hand_over", { to: "Carol", action: "offer" });
   assert.equal(notYours.ok, false);
-  assert.match(notYours.text, /Only the coffeehouse's creator/);
+  assert.match(notYours.text, /Only the room's creator/);
 
   // Offer to Bob.
   const offered = await alice.call("hand_over", { to: "Bob", action: "offer" });
   assert.ok(offered.ok, offered.text);
-  assert.match(offered.text, /Coffeehouse \S+ or later/, "the offer answer says which version shows it");
+  assert.match(offered.text, /Trail \S+ or later/, "the offer answer says which version shows it");
   const noName = await alice.call("hand_over", { action: "offer" });
   assert.ok(!noName.ok && /Say who to hand it to/.test(noName.text), noName.text);
   console.log("alice offered:", offered.text.split("\n")[0]);

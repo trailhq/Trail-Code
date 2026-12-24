@@ -1,6 +1,6 @@
 ---
 name: require-sign-in
-description: Let only GitHub-signed-in members into this project's coffeehouse (owner only).
+description: Let only GitHub-signed-in members into this project's room (owner only).
 disable-model-invocation: true
 ---
 

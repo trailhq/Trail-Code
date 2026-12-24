@@ -99,13 +99,13 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => p
 process.stdin.on("end", () => process.exit(0));
 
 await server.connect(new StdioServerTransport());
-log(`coffeehouse: project ${store.projectDir}, state in ${store.dir}`);
+log(`trail: project ${store.projectDir}, state in ${store.dir}`);
 // The first run makes this folder's install, so it is dated when Coffeehouse
 // was installed, not when the first room was joined.
 try {
   readInstall(home);
 } catch (err) {
-  log(`coffeehouse: couldn't make this install's id: ${err.message}`);
+  log(`trail: couldn't make this install's id: ${err.message}`);
 }
 // Once everything above is set up: a folder with no room joins its repo's.
 if (!store.room()) autoJoin();
@@ -138,7 +138,7 @@ if (process.send) {
     try {
       process.send(swapAnswer(), () => {});
     } catch (err) {
-      log(`coffeehouse: couldn't check for a newer version: ${err.message}`);
+      log(`trail: couldn't check for a newer version: ${err.message}`);
     }
   });
   const until = Date.now() + 8000;

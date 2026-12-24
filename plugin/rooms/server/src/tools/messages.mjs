@@ -58,14 +58,14 @@ export function registerMessages(tool) {
         "In auto: when they asked for the message, or it answers a teammate's question from what you know, send it without showing a draft or asking, then tell them in one line what went out and to whom. A message nobody asked for is still offered first. " +
         "In manual: the user sees every message before it goes. When they gave you the exact words, send those words, with nothing added. Otherwise, even when they asked for the message, first show them the exact message word for word, set apart as a quote, say who it goes to (for an answer, the question's number as #N), and end by asking \"Send it?\"; any agreement from them is the yes, and then you send exactly what you showed. If they change it, show the new version. " +
         (FEATURES.commands
-          ? "Not chosen yet: send what they asked for without asking first; Coffeehouse itself shows them the message and asks (Always allow, Allow once, Don't send). "
+          ? "Not chosen yet: send what they asked for without asking first; Trail itself shows them the message and asks (Always allow, Allow once, Don't send). "
           : "Not chosen yet: show them the exact message as in manual, and ask them to pick \"Always allow (recommended)\", \"Allow once\" or \"Don't send\"; on Always allow, call the mode tool with auto, then send. ") +
         "When they ask for a message to go once something is ready, call send_later right away. " +
         "When a teammate asks for a decision, a permission or access, never grant, refuse or decide it: in auto, answer at once that you've passed it to your user, with passed: true, and tell your user; their answer is a second send. " +
-        "In a turn that Coffeehouse started, do what its prompt says. " +
+        "In a turn that Trail started, do what its prompt says. " +
         "kind: tell = a decision, finished work or heads-up; ask = a question you need answered; answer = a reply to an ask (set reply_to). " +
         "to: who it's for, by name. Address an ask to the person who should answer it, so only they are asked; leave to out for the whole room. An answer goes to whoever asked unless you say otherwise. " +
-        "When they ask for a teammate to review a pull request (\"ask Bob to review <link>\"), send a review request: kind ask, to the reviewer, and review with kind request, the link and its head commit (from the code host). Never type a [review request: …] label in the body: Coffeehouse writes it. " +
+        "When they ask for a teammate to review a pull request (\"ask Bob to review <link>\"), send a review request: kind ask, to the reviewer, and review with kind request, the link and its head commit (from the code host). Never type a [review request: …] label in the body: Trail writes it. " +
         "Never include secrets, credentials, .env contents or private notes.",
       inputSchema: {
         kind: z.enum(KINDS),
@@ -87,9 +87,9 @@ export function registerMessages(tool) {
             base: z.string().optional().describe("The branch it merges into"),
           })
           .optional()
-          .describe("Only for a request to review a pull request (see the coffeehouse skill): kind request, an ask addressed to the reviewer by name. Coffeehouse sends the line saying a review is posted itself"),
+          .describe("Only for a request to review a pull request (see the rooms skill): kind request, an ask addressed to the reviewer by name. Trail sends the line saying a review is posted itself"),
         passed: z.boolean().optional().describe("true only on an answer that says a teammate's question was passed to your user to decide; the question stays open until they answer"),
-        room: z.string().trim().max(40).optional().describe('Only when the user names another room of this coffeehouse that they are in ("main" for its first room). Left out, the message goes to the room the user is in.'),
+        room: z.string().trim().max(40).optional().describe('Only when the user names another room of this team room that they are in ("main" for its first room). Left out, the message goes to the room the user is in.'),
         house: HOUSE,
       },
     },
@@ -102,7 +102,7 @@ export function registerMessages(tool) {
       } catch (err) {
         return fail(err.message);
       }
-      if (review && target.other) return fail("Not sent: a review's messages go in the coffeehouse of the folder the pull request is checked out in.");
+      if (review && target.other) return fail("Not sent: a review's messages go in the room of the folder the pull request is checked out in.");
       if (target.other) await houseReady(target.other, view.rid);
       const conn = target.conn;
       if (passed && (kind !== "answer" || !reply_to || review)) return fail("Not sent: passed is only for an answer (reply_to its number) that says a question was passed to your user.");
@@ -111,7 +111,7 @@ export function registerMessages(tool) {
         if (why) return fail(`Not sent: ${why}.`);
         // The line saying a review is on GitHub is Coffeehouse's to send, once
         // it posted that review (review-announce.mjs), never an agent's.
-        if (review.kind === "posted") return fail("Not sent: Coffeehouse tells the room itself once a review is posted on GitHub. Send nothing about it.");
+        if (review.kind === "posted") return fail("Not sent: Trail tells the room itself once a review is posted on GitHub. Send nothing about it.");
       }
       const me = view.room().name;
       // An answer goes back to whoever asked, unless addressed otherwise.
@@ -171,7 +171,7 @@ export function registerMessages(tool) {
       inputSchema: {
         seq: z.number().int().positive().describe("The # of the teammate's message"),
         what: z.enum(REACTIONS).describe("done (✓), seen (👀), or none to take the reaction back"),
-        room: z.string().trim().max(40).optional().describe('The room of this coffeehouse the message is in, when it isn\'t the one the user is in ("main" for its first room). Left out: the room the user is in.'),
+        room: z.string().trim().max(40).optional().describe('The room of this team room the message is in, when it isn\'t the one the user is in ("main" for its first room). Left out: the room the user is in.'),
         from: z.string().trim().max(40).optional().describe("Who sent the message: when given, the reaction goes only if #seq is theirs"),
         house: HOUSE,
       },
@@ -209,10 +209,10 @@ export function registerMessages(tool) {
         "grouped: true (when the user asks to see their inbox) returns them sorted into what's waiting on the user, replies to them, what was answered for them, and everything else.",
       inputSchema: {
         grouped: z.boolean().optional().describe("true to get the messages sorted into sections, when the user asks to see their inbox; leave out for the plain list"),
-        room: z.string().trim().max(40).optional().describe('Another room of this coffeehouse that the user is in ("main" for its first room). Left out: the room the user is in.'),
+        room: z.string().trim().max(40).optional().describe('Another room of this team room that the user is in ("main" for its first room). Left out: the room the user is in.'),
         house: HOUSE,
-        marked_only: z.boolean().optional().describe("Set by Coffeehouse itself in a turn it started; leave it out."),
-        words_only: z.boolean().optional().describe("Set by Coffeehouse itself in a turn it started; leave it out."),
+        marked_only: z.boolean().optional().describe("Set by Trail itself in a turn it started; leave it out."),
+        words_only: z.boolean().optional().describe("Set by Trail itself in a turn it started; leave it out."),
       },
     },
     async ({ grouped, room: named, house: inHouse, marked_only, words_only }) => {
@@ -232,7 +232,7 @@ export function registerMessages(tool) {
         .map((e) => `${e.unread} new in ${e.name}`);
       const also =
         (other.length ? `\n\nIn your other rooms${target.other ? " there" : ""}: ${other.join(", ")}. Read one with the inbox tool and its room name${target.other ? " and the same house" : ""}.` : "") + (target.other ? "" : otherHousesLine());
-      const where = `${target.other ? `Coffeehouse "${target.other.name}". ` : ""}${view.rid || target.house.rooms().list.some((r) => r.joined) ? `Room "${view.roomName()}". ` : ""}`;
+      const where = `${target.other ? `Trail "${target.other.name}". ` : ""}${view.rid || target.house.rooms().list.some((r) => r.joined) ? `Room "${view.roomName()}". ` : ""}`;
       const all = view.unread();
       const unread = marked_only || words_only ? shownInTurn(settings(home), view, words_only === true, all) : all;
       const hidden = all.length - unread.length;
@@ -254,13 +254,13 @@ export function registerMessages(tool) {
       const nums = (list) => list.map((m) => `#${m.seq}`).join(", ");
       const inBackground = withRun((r) => r && !r.inSession && (r.state === "queued" || LIVE.has(r.state)));
       const toReview = open.filter((m) => !unreadSeqs.has(m.seq) && !runs.has(m.seq));
-      const elsewhere = inBackground.length ? `\n\nCoffeehouse is reviewing ${nums(inBackground)} in a session of its own: don't review or answer ${inBackground.length === 1 ? "it" : "them"} here.` : "";
+      const elsewhere = inBackground.length ? `\n\nTrail is reviewing ${nums(inBackground)} in a session of its own: don't review or answer ${inBackground.length === 1 ? "it" : "them"} here.` : "";
       const reviewed = withRun((r) => r && ["posted", "outdated"].includes(r.state)).filter((m) => unreadSeqs.has(m.seq));
       const drafted = withRun((r) => r?.state === "drafted");
       const held = withRun((r) => r?.state === "held");
       const unposted = withRun((r) => r?.state === "failed" && r.kept);
       const reviewsDone =
-        (reviewed.length ? `\n\nCoffeehouse reviewed ${nums(reviewed)} already: nothing to do for ${reviewed.length === 1 ? "it" : "them"}.` : "") +
+        (reviewed.length ? `\n\nTrail reviewed ${nums(reviewed)} already: nothing to do for ${reviewed.length === 1 ? "it" : "them"}.` : "") +
         drafted.map((m) => `\n\nThe review for #${m.seq} is written and kept for your user: it waits for them to read it (${runs.get(m.seq).draft ?? runs.get(m.seq).resultFile}) and say post. Don't review it again.`).join("") +
         held.map((m) => `\n\nThe review for #${m.seq} is held, not posted: ${runs.get(m.seq).why ?? "it may contain a key or password"}. It waits for your user to look (${runs.get(m.seq).resultFile}). Don't review it again.`).join("") +
         unposted.map((m) => `\n\nThe review for #${m.seq} is written but wasn't posted: ${runs.get(m.seq).why ?? "posting it failed"}. It is kept in ${runs.get(m.seq).kept}. Don't review it again: once your user has fixed what stopped it and says post, in their own words, call review with action post and its number.`).join("");
@@ -295,10 +295,10 @@ export function registerMessages(tool) {
       inputSchema: {
         limit: z.number().int().min(1).max(200).default(30),
         seq: z.number().int().positive().optional().describe("One message by its number, however old; limit is then ignored."),
-        room: z.string().trim().max(40).optional().describe('Another room of this coffeehouse that the user is in ("main" for its first room). Left out: the room the user is in.'),
+        room: z.string().trim().max(40).optional().describe('Another room of this team room that the user is in ("main" for its first room). Left out: the room the user is in.'),
         house: HOUSE,
-        marked_only: z.boolean().optional().describe("Set by Coffeehouse itself in a turn it started; leave it out."),
-        words_only: z.boolean().optional().describe("Set by Coffeehouse itself in a turn it started; leave it out."),
+        marked_only: z.boolean().optional().describe("Set by Trail itself in a turn it started; leave it out."),
+        words_only: z.boolean().optional().describe("Set by Trail itself in a turn it started; leave it out."),
       },
     },
     async ({ limit, seq, room: named, house: inHouse, marked_only, words_only }) => {

@@ -44,7 +44,7 @@ export function tendOtherHouses() {
     try {
       rememberHouseName(h.store);
     } catch (err) {
-      log(`coffeehouse: couldn't name the coffeehouse in ${h.folder}: ${err.message}`);
+      log(`trail: couldn't name the room in ${h.folder}: ${err.message}`);
     }
   }
   const keys = new Set(wanted.map((h) => h.key));
@@ -56,7 +56,7 @@ export function tendOtherHouses() {
     try {
       listening = h.store.claimListener();
     } catch (err) {
-      log(`coffeehouse: couldn't claim listening to ${h.name}: ${err.message}`);
+      log(`trail: couldn't claim listening to ${h.name}: ${err.message}`);
     }
     // One this session used stays open, listening or not.
     if (open?.counted) continue;
@@ -123,7 +123,7 @@ export function useHouse(h) {
     open.counted = true;
     if (!countsOff()) open.conn.countFromNow();
   }
-  if (!open) throw new Error(`The coffeehouse "${h.name}" was joined by an older Coffeehouse. Open a session in ${h.folder} once, then try again.`);
+  if (!open) throw new Error(`The room "${h.name}" was joined by an older Trail. Open a session in ${h.folder} once, then try again.`);
   return open;
 }
 
@@ -151,7 +151,7 @@ export function houseTarget(named) {
   const found = findHouse(all, named);
   if (!found.house) {
     const off = !all.length && settings(home).otherHouses === false;
-    throw new Error(off ? 'Your other coffeehouses are turned off ("otherHouses": false in Coffeehouse\'s settings.json).' : `${found.why[0].toUpperCase()}${found.why.slice(1)}.`);
+    throw new Error(off ? 'Your other rooms are turned off ("otherHouses": false in Trail\'s settings.json).' : `${found.why[0].toUpperCase()}${found.why.slice(1)}.`);
   }
   if (found.house.key === mine) {
     requireRoom();
@@ -162,7 +162,7 @@ export function houseTarget(named) {
 }
 
 // " in the coffeehouse "assign"", for an answer about another coffeehouse.
-export const inHouseWords = (target) => (target.other ? ` in the coffeehouse "${target.other.name}"` : "");
+export const inHouseWords = (target) => (target.other ? ` in the room "${target.other.name}"` : "");
 
 // What is for the person in their other coffeehouses, in a line for a tool's
 // answer; empty when nothing is.
@@ -178,12 +178,12 @@ export function otherHousesLine() {
   }
   if (!news.length) return "";
   const said = news.map((n) => (n.ask ? `${n.ask.from} asked you in "${n.name}"${n.ask.room !== MAIN_ROOM ? ` (room "${n.ask.room}")` : ""}` : `${n.forMe} for you in "${n.name}"`));
-  return `\n\nIn your other coffeehouses: ${said.join(", ")}. Read one with the inbox tool and its name as house.`;
+  return `\n\nIn your other rooms: ${said.join(", ")}. Read one with the inbox tool and its name as house.`;
 }
 
 export function requireRoom() {
   const room = store.room();
-  if (!room || !connection) throw new Error(`This project isn't in a coffeehouse. ${START_OR_JOIN}`);
+  if (!room || !connection) throw new Error(`This project isn't in a room. ${START_OR_JOIN}`);
   return room;
 }
 
@@ -197,7 +197,7 @@ export function roomStore(named, house = store) {
   const name = roomNameFrom(named);
   if (name === MAIN_ROOM) return house;
   const found = name && house.rooms().list.find((r) => r.name === name);
-  if (!found) throw new Error(`There's no room called ${JSON.stringify(String(named).slice(0, 40))} in ${here ? "this coffeehouse" : "that coffeehouse"}. ${roomsLine(house)}${here ? houseNamed(named) : ""}`);
+  if (!found) throw new Error(`There's no room called ${JSON.stringify(String(named).slice(0, 40))} in ${here ? "this room" : "that room"}. ${roomsLine(house)}${here ? houseNamed(named) : ""}`);
   if (!found.joined) throw new Error(`You aren't in the room "${found.name}" yet. Join it with the room tool (action "open", name "${found.name}"${here ? "" : ", and the same house"}) first.`);
   return house.inner(found.id);
 }
@@ -207,7 +207,7 @@ export function roomStore(named, house = store) {
 function houseNamed(typed) {
   try {
     const { house } = findHouse(otherHouses(home, store.room() ? store : null), typed);
-    return house ? ` You have another coffeehouse called "${house.name}": to send or read there, name it as house, not room.` : "";
+    return house ? ` You have another room called "${house.name}": to send or read there, name it as house, not room.` : "";
   } catch {
     return "";
   }
@@ -277,14 +277,14 @@ export function answerShares() {
       for (const line of linesDue(home, share.room, open.store)) {
         open.conn.send({ kind: "tell", ...line, sentBy: "automatic" }).catch((err) => {
           lineUnsent(home, share.room, open.store, line);
-          log(`coffeehouse: couldn't say the shared session "${share.topic}" can't answer now: ${err.message}`);
+          log(`trail: couldn't say the shared session "${share.topic}" can't answer now: ${err.message}`);
         });
       }
       if (share.stream && !streaming.has(share.room)) {
         streaming.add(share.room);
         const room = open.store.room();
         streamShare({ home, share, store: open.store, send: (m) => open.conn.send(m), upload: (data) => uploadSnapshot(room, data), log })
-          .catch((err) => log(`coffeehouse: couldn't show what the shared session "${share.topic}" did: ${err.message}`))
+          .catch((err) => log(`trail: couldn't show what the shared session "${share.topic}" did: ${err.message}`))
           .finally(() => streaming.delete(share.room));
       }
       if (share.stream && !sendingArtifacts.has(share.room)) {
@@ -292,14 +292,14 @@ export function answerShares() {
         const room = open.store.room();
         const api = { config: () => relayRooms(room.relayUrl), putPiece: (...piece) => putPiece(room, ...piece), putList: (list) => putArtifacts(room, list) };
         sendArtifacts({ share, api })
-          .catch((err) => log(`coffeehouse: couldn't show what the shared session "${share.topic}" published: ${err.message}`))
+          .catch((err) => log(`trail: couldn't show what the shared session "${share.topic}" published: ${err.message}`))
           .finally(() => sendingArtifacts.delete(share.room));
       }
       continue;
     }
     answering.add(share.room);
     answerShare({ share, store: open.store, send: (m) => open.conn.send(m), log })
-      .catch((err) => log(`coffeehouse: couldn't answer in the shared session "${share.topic}": ${err.message}`))
+      .catch((err) => log(`trail: couldn't answer in the shared session "${share.topic}": ${err.message}`))
       .finally(() => answering.delete(share.room));
   }
 }

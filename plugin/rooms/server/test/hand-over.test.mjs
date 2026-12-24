@@ -145,20 +145,20 @@ test("a newer hand-over shows again after an older one was said", () => {
 test("the agent hears of an offer and of a hand-over once each, quoted", () => {
   const { store, prompt } = hookRoom({ handOverToYou: { from: "Ana", at: 5 } });
   const first = prompt();
-  assert.match(first, /"Ana" offers your user this coffeehouse/);
+  assert.match(first, /"Ana" offers your user this room/);
   // Accept and Decline are drawn in /house, the pane the person opens.
-  assert.match(first, /Accept or Decline in the Coffeehouse pane \(\/house\)/);
+  assert.match(first, /Accept or Decline in the Trail pane \(\/house\)/);
   assert.doesNotMatch(prompt(), /offers your user/, "once per offer");
   store.updateState({ handOverToYou: null, handedOver: { from: "Ana", to: "Bo", at: 9 } });
-  assert.match(prompt(), /"Ana" handed this coffeehouse to "Bo"\./);
-  assert.doesNotMatch(prompt(), /handed this coffeehouse/, "once per hand-over");
+  assert.match(prompt(), /"Ana" handed this room to "Bo"\./);
+  assert.doesNotMatch(prompt(), /handed this room/, "once per hand-over");
   // A new offer, later, is said again.
   store.updateState({ handOverToYou: { from: "Bo", at: 12 } });
-  assert.match(prompt(), /"Bo" offers your user this coffeehouse/);
+  assert.match(prompt(), /"Bo" offers your user this room/);
 });
 
-test("a turn Coffeehouse woke doesn't use up the line", () => {
+test("a turn Trail woke doesn't use up the line", () => {
   const { prompt } = hookRoom({ handedOver: { from: "Ana", to: "Bo", at: 9 } });
-  assert.doesNotMatch(prompt(`A new Coffeehouse message from Ana ${WAKE_MARK}. ${WAKE_SHORT} to read it.`), /handed this coffeehouse/);
-  assert.match(prompt(), /"Ana" handed this coffeehouse to "Bo"/, "said to the person's own next turn");
+  assert.doesNotMatch(prompt(`A new Trail message from Ana ${WAKE_MARK}. ${WAKE_SHORT} to read it.`), /handed this room/);
+  assert.match(prompt(), /"Ana" handed this room to "Bo"/, "said to the person's own next turn");
 });

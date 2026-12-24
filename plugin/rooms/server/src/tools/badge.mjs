@@ -14,7 +14,7 @@ export function registerBadge(tool) {
     {
       description:
         "How this project's room is being used: questions between teammates' coding agents, how fast they were answered, and who works with whom. " +
-        "Worked out from the history already on this machine; nothing is collected or sent. Use when the user asks how the room is going or whether Coffeehouse is helping.",
+        "Worked out from the history already on this machine; nothing is collected or sent. Use when the user asks how the room is going or whether Trail is helping.",
       inputSchema: {
         days: z.number().int().min(0).max(365).optional().describe("How many days back to look (default 7); 0 for all the history on this machine"),
       },
@@ -32,7 +32,7 @@ export function registerBadge(tool) {
         "Give the Markdown for this room's README badge, which shows how many people are active in the room and, for a public room, how many have joined it (\"coffeehouse | 3 active · 9 members\"; active: those who worked in their session in the last ten minutes; a private room's badge shows only \"3 active\"). Use when the user asks for the badge. " +
         "It shows counts only, never names or messages, and its URL can't be turned back into the invite.",
       inputSchema: {
-        link: z.string().url().optional().describe("Where the badge should link; omit for the default, the Coffeehouse site's page that opens this repo in Claude Code. Not a section of the same README: the badge is at its top, so a click would seem to do nothing"),
+        link: z.string().url().optional().describe("Where the badge should link; omit for the default, the Trail site's page that opens this repo in Claude Code. Not a section of the same README: the badge is at its top, so a click would seem to do nothing"),
       },
     },
     async ({ link }) => {
@@ -52,7 +52,7 @@ export function registerBadge(tool) {
       // Centred HTML rather than Markdown, so it sits as a row under a title,
       // as in coffeehouse's own README. GitHub renders both.
       const attr = (v) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-      const image = `<img src="${attr(url)}" alt="How many people are in our coffeehouse room right now">`;
+      const image = `<img src="${attr(url)}" alt="How many people are in our room right now">`;
       const counts =
         roomVisibility() === "private"
           ? "It shows how many people are active right now (a turn in their session in the last ten minutes), never names or messages, and it can't be turned back into the invite. This room is private, so the badge doesn't show how many members it has. Anyone who sees the README sees the count."
@@ -67,7 +67,7 @@ export function registerBadge(tool) {
           "",
           `${counts} If the README already has a centred row of badges, put the <a> in that row instead.`,
           link && link.includes("/open?repo=")
-            ? `It links to ${link}, whose button opens this repo in Claude Code, where Coffeehouse offers the room if the repo publishes it (${REPO_ROOM_FILES[0]}). Without that file, visitors are told to ask the team for an invite.`
+            ? `It links to ${link}, whose button opens this repo in Claude Code, where Trail offers the room if the repo publishes it (${REPO_ROOM_FILES[0]}). Without that file, visitors are told to ask the team for an invite.`
             : null,
         ]
           .filter((line) => line !== null)

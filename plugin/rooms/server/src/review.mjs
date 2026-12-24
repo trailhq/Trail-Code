@@ -256,7 +256,7 @@ function notAskFor(m, me) {
 // mentions a review.
 export function reviewAskFor(store, seq) {
   const room = store.room();
-  if (!room) throw new Error("this project isn't in a coffeehouse");
+  if (!room) throw new Error("this project isn't in a room");
   const m = store.messages().find((x) => x.seq === seq);
   if (!m) throw new Error(`#${seq} isn't a review message`);
   const why = notAskFor(m, room.name);
@@ -288,7 +288,7 @@ export function notPostedFor(m, messages, me) {
 // The posted line `seq` and the review's number on GitHub, or throws why.
 export function postedReviewFor(store, seq) {
   const room = store.room();
-  if (!room) throw new Error("this project isn't in a coffeehouse");
+  if (!room) throw new Error("this project isn't in a room");
   const messages = store.messages();
   const m = messages.find((x) => x.seq === seq);
   const why = notPostedFor(m ?? { seq }, messages, room.name);

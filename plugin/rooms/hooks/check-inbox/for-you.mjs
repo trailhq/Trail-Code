@@ -90,7 +90,7 @@ export function wasCleared(roomName, seq) {
 // Answers { ok: true } once it is kept, or { why } when it couldn't be, so
 // the pane can say so: a row that stays with nothing said looks broken.
 function onCleared() {
-  if (!room) return emit({ why: "this folder isn't in a coffeehouse" });
+  if (!room) return emit({ why: "this folder isn't in a room" });
   try {
     const [, where, seqText] = args;
     const seq = Number(seqText);
@@ -193,7 +193,7 @@ function otherHousesForYou() {
         // One coffeehouse's files are never worth failing the others'.
       }
       const home = (looking && h.store.dir === folderHouse.dir) || (!looking && focused && h.key === ownKey);
-      return { name: cleanLabel(h.name) || "another coffeehouse", here: inThisFolder(h), home: Boolean(home), kind: h.kind, key: h.key, store: h.store, yours };
+      return { name: cleanLabel(h.name) || "another room", here: inThisFolder(h), home: Boolean(home), kind: h.kind, key: h.key, store: h.store, yours };
     });
   } catch {
     // Another coffeehouse's files are never worth failing this one's status.
@@ -263,8 +263,8 @@ export function otherHousesLine() {
     })
     .filter((n) => n.forMe > 0);
   if (!news.length) return "";
-  const said = news.map((n) => (n.ask ? `${JSON.stringify(n.ask.from)} asked your user in the coffeehouse "${n.house}"${n.ask.room !== MAIN_ROOM ? ` (room "${n.ask.room}")` : ""}` : `${n.forMe} message(s) for your user in the coffeehouse "${n.house}"`));
-  return `In your user's other coffeehouses: ${said.join("; ")}. Read them with the inbox tool and the coffeehouse's name as house if they could bear on this request; otherwise ${AGENT === "codex" ? "don't mention them unless your user asks: Codex shows nothing else of Coffeehouse's, so the line would read as noise" : "mention them in a line"}.`;
+  const said = news.map((n) => (n.ask ? `${JSON.stringify(n.ask.from)} asked your user in the room "${n.house}"${n.ask.room !== MAIN_ROOM ? ` (room "${n.ask.room}")` : ""}` : `${n.forMe} message(s) for your user in the room "${n.house}"`));
+  return `In your user's other rooms: ${said.join("; ")}. Read them with the inbox tool and the room's name as house if they could bear on this request; otherwise ${AGENT === "codex" ? "don't mention them unless your user asks: Codex shows nothing else of Trail's, so the line would read as noise" : "mention them in a line"}.`;
 }
 
 // Every room of this coffeehouse the person is in, each with its own store:

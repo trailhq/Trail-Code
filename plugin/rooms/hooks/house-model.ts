@@ -190,7 +190,6 @@ export type Actions = {
   setAllTabs: (on: boolean) => void
   tabsSeen: () => void
   // Their yes or no to one board being read and saved to with their account.
-  allowBoard: (board: string, yes: boolean) => void
   // Rules: always allow a teammate (from a decision of theirs), and turn a
   // rule on or off (null: answering everyone, the mode).
   alwaysAllow: (name: string) => void
@@ -766,7 +765,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions without Activity and Rooms (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.allTabs && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your coffeehouses' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.allTabs && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.

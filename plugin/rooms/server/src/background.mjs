@@ -37,7 +37,7 @@ export function backgroundPrompt(asks, messages, me) {
     return JSON.stringify({ ...shown(m, ASK_CHARS), ...(before.length && { said_before: before }) });
   });
   return (
-    `This is Coffeehouse, in the background. Your user doesn't see this or your reply, it isn't part of the conversation, and no tool can run: reply once, with JSON only. ` +
+    `This is Trail, in the background. Your user doesn't see this or your reply, it isn't part of the conversation, and no tool can run: reply once, with JSON only. ` +
     `Teammates put ${asks.length === 1 ? "a question" : "questions"} to your user. For each, decide from what you already know in this conversation:\n` +
     `- "answer": you know the answer. Write it as it will be sent: short, complete, and only what you know. Say what you are unsure of.\n` +
     `- "pass": it asks for a decision, a permission or access, asks for something to be done, or you don't know. Write one line that says you've passed it to your user, and never grant, refuse, promise or guess anything.\n` +

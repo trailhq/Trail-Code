@@ -487,7 +487,7 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} flexGrow={1} flexShrink={1} minWidth={0}>
             {ring(`${r.k}-state`, r.state, r.open)}
             {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
-            {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg('coffeehouse')} alt="From a teammate in a coffeehouse" width={16} height={16} /> : null}</Box> : null}
+            {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg('coffeehouse')} alt="From a teammate in a room" width={16} height={16} /> : null}</Box> : null}
             <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(r.open ? { weight: 'semibold' as const } : {})} wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
           </Box>
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
@@ -513,12 +513,6 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
   }
   return (
     <Box key="todos" flexDirection="column" gap="md" paddingTop="xs" {...edge}>
-      {m.board ? (
-        <Box key="todos-board" flexDirection="column" flexShrink={0} gap="xs" paddingX={TODO_X}>
-          <Text size="footnote" wrap="wrap">{m.board.ask}</Text>
-          {toolWords('todos-board-tools', m.board.acts)}
-        </Box>
-      ) : null}
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -548,7 +542,6 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}
         </Box>
       ) : null}
-      {m.boards.length ? toolWords('todos-boards', m.boards) : null}
     </Box>
   )
 }

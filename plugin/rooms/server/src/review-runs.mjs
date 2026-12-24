@@ -192,8 +192,8 @@ function dropEnvFiles(home, now) {
 // of theirs on that repository's code with nobody there. Any other request
 // wakes one of their sessions.
 export function whyNotTmux(store, pr, { roots = reviewSearchRoots({ settings: settings(store.home) }) } = {}) {
-  if (!canPostOn(pr)) return "it isn't on github.com, the only place Coffeehouse can post a review";
-  if (!worksOn(store, pr, { roots })) return `you have no clone of ${prRepo(pr)?.key.replace(/^[^/]+\//, "") ?? "its repository"} where Coffeehouse looks for one`;
+  if (!canPostOn(pr)) return "it isn't on github.com, the only place Trail can post a review";
+  if (!worksOn(store, pr, { roots })) return `you have no clone of ${prRepo(pr)?.key.replace(/^[^/]+\//, "") ?? "its repository"} where Trail looks for one`;
   return null;
 }
 

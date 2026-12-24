@@ -28,7 +28,7 @@ async function repoRoomsHere() {
   try {
     setRepoRooms(await findRepoRooms({ projectDir: store.projectDir, home, listRepoRooms, defaultRelay }));
   } catch (err) {
-    log(`coffeehouse: couldn't look for this repo's rooms: ${err.message}`);
+    log(`trail: couldn't look for this repo's rooms: ${err.message}`);
     setRepoRooms([]);
   }
   try {
@@ -55,7 +55,7 @@ function repoRoomsAnswer(found) {
     return `${i}. ${label} (${r.visibility}${size}${by}): ask ${ask} for an invite; they make one with /trail:invite.`;
   });
   return [
-    "No coffeehouse was started: this repo already has one, and a second splits the team.",
+    "No room was started: this repo already has one, and a second splits the team.",
     ...lines,
     "",
     "Show the user these, and offer, in this order: join it (or ask for an invite, where it says to), or start a separate room anyway. Ask once and don't choose for them.",
@@ -166,7 +166,7 @@ async function giveNameBack(left, kept) {
   if (answer?.freed === true) return ` Your name "${name}" is free again: anyone can take it, and you can rejoin with it while nobody has.`;
   if (answer?.freed === false) return ` Your name "${name}" stays with your GitHub account, which is still in the room on another device.`;
   const why = answer === "unsupported" ? "its relay is older than leaving" : answer === "unreachable" ? "its relay couldn't be reached" : `the relay said: ${answer?.error}`;
-  log(`coffeehouse: couldn't give the name back on leaving: ${why}`);
+  log(`trail: couldn't give the name back on leaving: ${why}`);
   return kept
     ? ` The room wasn't told you left (${why}), so "${name}" stays held for you: to come back, join with the same invite as "${name}".`
     : ` The room wasn't told you left (${why}), so "${name}" may stay taken.`;
@@ -188,22 +188,22 @@ export function registerStartJoin(tool) {
     "start",
     {
       description:
-        "Create a new coffeehouse for this project and return an invite for the user to send a teammate by direct message. " +
+        "Create a new room for this project and return an invite for the user to send a teammate by direct message. " +
         "Use only when the user asks to start pairing." +
-        " Before asking the user anything, call the status tool: if it asks for Coffeehouse's hooks, show that first and ask your questions only once they say it's done; if it says this folder is already in a coffeehouse, say so and ask whether to keep it before anything else.",
+        " Before asking the user anything, call the status tool: if it asks for Trail's hooks, show that first and ask your questions only once they say it's done; if it says this folder is already in a room, say so and ask whether to keep it before anything else.",
       inputSchema: {
-        name: z.string().trim().regex(/^[A-Za-z0-9 .'_-]{1,32}$/, "use 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -").optional().describe("The user's name, as teammates should see it. Leave it out to use the name they go by on this computer (the one they last started or joined as); the answer says which, or asks for one when there is none. When you ask for it, ask exactly \"What name do you want to join with?\", together with any other question you have (one set of questions, this one first); a person's name, never the agent's (Coffeehouse adds the agent's name after it)"),
+        name: z.string().trim().regex(/^[A-Za-z0-9 .'_-]{1,32}$/, "use 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -").optional().describe("The user's name, as teammates should see it. Leave it out to use the name they go by on this computer (the one they last started or joined as); the answer says which, or asks for one when there is none. When you ask for it, ask exactly \"What name do you want to join with?\", together with any other question you have (one set of questions, this one first); a person's name, never the agent's (Trail adds the agent's name after it)"),
         visibility: z
           .enum(["public", "private"])
           .optional()
           .describe(
-            "Ask the user every time, in the same set of questions as their name, right after it, exactly as \"Should this coffeehouse be private or public?\", listing Private first: Private (recommended): a new invite for each person, which works once, within 12 hours. Public: one invite that keeps working, so anyone you share it with can join. Ask it in just those two lines. Never choose for them. Left out (by older callers and scripts), the room is public.",
+            "Ask the user every time, in the same set of questions as their name, right after it, exactly as \"Should this room be private or public?\", listing Private first: Private (recommended): a new invite for each person, which works once, within 12 hours. Public: one invite that keeps working, so anyone you share it with can join. Ask it in just those two lines. Never choose for them. Left out (by older callers and scripts), the room is public.",
           ),
         share_with_repo: z
           .boolean()
           .optional()
           .describe(
-            "True only when the user chose to let people who work in this repo join the coffeehouse from their clones: it is listed under the repo on the relay with its invite (a private one: with who to ask for an invite). False only when the user asked that it not be listed at all. Left out, it is listed with only its name and who to ask for an invite, so a teammate who starts Coffeehouse in a clone is told to ask rather than starting a second one.",
+            "True only when the user chose to let people who work in this repo join the room from their clones: it is listed under the repo on the relay with its invite (a private one: with who to ask for an invite). False only when the user asked that it not be listed at all. Left out, it is listed with only its name and who to ask for an invite, so a teammate who starts Trail in a clone is told to ask rather than starting a second one.",
           ),
         relay_url: z.string().url().optional().describe("Relay to use; defaults to the configured relay"),
         separate: z
@@ -217,7 +217,7 @@ export function registerStartJoin(tool) {
           .min(1)
           .max(40)
           .optional()
-          .describe("The coffeehouse's name, only as the user typed it. Left out, it is named after this folder. Never make one up."),
+          .describe("The room's name, only as the user typed it. Left out, it is named after this folder. Never make one up."),
       },
     },
     async ({ name: given, visibility = "public", share_with_repo, relay_url, separate, purpose, house_name }) => {
@@ -270,10 +270,10 @@ export function registerStartJoin(tool) {
         ? ""
         : listing === "join" && visibility === "public"
           ? " People who work in this repo are offered it from their clones."
-          : " Teammates who start Coffeehouse in a clone of this repo are told to ask you for an invite.";
+          : " Teammates who start Trail in a clone of this repo are told to ask you for an invite.";
       // A new room has nobody else in it, so its first name can't be taken.
       keepName(home, name);
-      const youreIn = `**You're in.** You started a ${visibility === "private" ? "private " : ""}coffeehouse for this folder, with one room, **#main**. Your teammates' coding agents join it to share notes and ask each other questions while you all work.${found}`;
+      const youreIn = `**You're in.** You started a ${visibility === "private" ? "private " : ""}team room for this folder, with one room, **#main**. Your teammates' coding agents join it to share notes and ask each other questions while you all work.${found}`;
       return text(asUsual(given, name, "Started") + where + (await invitation({ youreIn })));
     },
   );
@@ -306,7 +306,7 @@ export function registerStartJoin(tool) {
   tool(
     "invite",
     {
-      description: "Show an invite code for this project's coffeehouse, for the user to send a teammate by direct message. Use only when the user asks to invite someone.",
+      description: "Show an invite code for this project's room, for the user to send a teammate by direct message. Use only when the user asks to invite someone.",
       inputSchema: {},
     },
     async () => {
@@ -319,14 +319,14 @@ export function registerStartJoin(tool) {
     "join",
     {
       description:
-        "Join a teammate's coffeehouse from an invite the user pasted, or a session a teammate shared, from its code or link. Use only when the user asks to join. " +
-        "A shared session joins from any folder and leaves this project's coffeehouse as it is; it needs no name when the user has used one on this computer before." +
-        " Before asking the user anything for a coffeehouse, call the status tool: if it asks for Coffeehouse's hooks, show that first and ask your questions only once they say it's done; if it says this folder is already in a coffeehouse, say so and ask whether to keep it before anything else.",
+        "Join a teammate's room from an invite the user pasted, or a session a teammate shared, from its code or link. Use only when the user asks to join. " +
+        "A shared session joins from any folder and leaves this project's room as it is; it needs no name when the user has used one on this computer before." +
+        " Before asking the user anything for a room, call the status tool: if it asks for Trail's hooks, show that first and ask your questions only once they say it's done; if it says this folder is already in a room, say so and ask whether to keep it before anything else.",
       inputSchema: {
         invite: z.string().optional().describe("The invite exactly as the user pasted it: a link to a /join page (pass it whole, with everything after the #), a code like K7QM-4XPA-9RTW-HD3F, a relay and a code like relay.example.com/K7QM-4XPA-9RTW-HD3F, or older up1. text"),
         repo_room: z.number().int().min(0).optional().describe("Instead of an invite: the number of a room this repo has, as the start tool listed it"),
-        name: z.string().trim().regex(/^[A-Za-z0-9 .'_-]{1,32}$/, "use 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -").optional().describe("The user's name, as teammates should see it. Leave it out to use the name they go by on this computer (the one they last started or joined as); the answer says which, or asks for one when there is none. When you ask for it, ask exactly \"What name do you want to join with?\", together with any other question you have (one set of questions, this one first); a person's name, never the agent's (Coffeehouse adds the agent's name after it)"),
-        peek: z.boolean().optional().describe("Set by Coffeehouse's installer; leave it out"),
+        name: z.string().trim().regex(/^[A-Za-z0-9 .'_-]{1,32}$/, "use 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -").optional().describe("The user's name, as teammates should see it. Leave it out to use the name they go by on this computer (the one they last started or joined as); the answer says which, or asks for one when there is none. When you ask for it, ask exactly \"What name do you want to join with?\", together with any other question you have (one set of questions, this one first); a person's name, never the agent's (Trail adds the agent's name after it)"),
+        peek: z.boolean().optional().describe("Set by Trail's installer; leave it out"),
       },
     },
     async ({ invite, repo_room, name: given, peek }) => {
@@ -462,7 +462,7 @@ export function registerStartJoin(tool) {
   tool(
     "leave",
     {
-      description: "Leave this project's coffeehouse and delete its local copy of the messages. Use only when the user asks.",
+      description: "Leave this project's room and delete its local copy of the messages. Use only when the user asks.",
       inputSchema: {},
     },
     async () => {
@@ -493,7 +493,7 @@ export function registerStartJoin(tool) {
         rememberLeft(home, left);
       } catch (err) {
         kept = false;
-        log(`coffeehouse: couldn't keep the membership for a rejoin: ${err.message}`);
+        log(`trail: couldn't keep the membership for a rejoin: ${err.message}`);
       }
       await dropAskListings(left);
       const nameNote = await giveNameBack(left, kept);
@@ -504,7 +504,7 @@ export function registerStartJoin(tool) {
       try {
         noteAutoJoin(home, store.projectDir, { state: "left", room: left.room, at: Date.now() });
       } catch (err) {
-        log(`coffeehouse: couldn't record leaving: ${err.message}`);
+        log(`trail: couldn't record leaving: ${err.message}`);
       }
       return text(`Left the room and deleted the local messages. Teammates keep their own copies.${nameNote}`);
     },

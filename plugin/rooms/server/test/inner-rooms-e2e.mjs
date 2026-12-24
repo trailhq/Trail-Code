@@ -93,7 +93,7 @@ await bob.call("join", { invite, name: "Bob" });
 if (carol) await carol.call("join", { invite, name: "Carol" });
 await until("everyone online", async () => /Bob/.test(await alice.call("status")) && (!carol || /Carol/.test(await alice.call("status"))));
 assert.match(await alice.call("room"), /one room, "main"|Rooms you're in: main/);
-step(`a coffeehouse of ${carol ? "three, one on a plugin from before rooms" : "two (no old bundle found: the old-client part is skipped)"}`);
+step(`a team room of ${carol ? "three, one on a plugin from before rooms" : "two (no old bundle found: the old-client part is skipped)"}`);
 
 // 2. Alice starts a room. Nothing is sent by that.
 const missing = await alice.call("room", { action: "open", name: "pricing" });

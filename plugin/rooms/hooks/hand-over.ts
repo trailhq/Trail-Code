@@ -18,18 +18,18 @@ import { coffeehouseTool } from './tool-names'
 export const HAND_OVER_TOOL = coffeehouseTool('hand_over')
 export const HAND_OVER_ANSWER_TOOL = coffeehouseTool('hand_over_answer')
 
-export const SUBAGENT_HAND_OVER = "A subagent can't hand over a coffeehouse or accept one; ask the person in the main session."
-export const HAND_OVER_DENIED = "Your settings deny Coffeehouse's hand-over tools, or they couldn't be read."
+export const SUBAGENT_HAND_OVER = "A subagent can't hand over a room or accept one; ask the person in the main session."
+export const HAND_OVER_DENIED = "Your settings deny Trail's hand-over tools, or they couldn't be read."
 
 // What Claude Code's prompt says for each call. Fixed text, as the plugin
 // directory wants every answer of a permission hook (and so nothing from the
 // room or the agent reaches it): the prompt itself shows the call's input,
 // so the person sees whom an offer names there, and the pane shows who
 // offered.
-export const OFFER_REASON = "Hand this coffeehouse to the member this call names? Once they accept, they control its invite and who's in it, and you stay as a member."
-export const CANCEL_REASON = 'Take back your offer of this coffeehouse?'
-export const ACCEPT_REASON = "A teammate offers you this coffeehouse. You'd control its invite and who's in it, and they would stay as a member. Accept?"
-export const DECLINE_REASON = 'Decline the offer of this coffeehouse?'
+export const OFFER_REASON = "Hand this room to the member this call names? Once they accept, they control its invite and who's in it, and you stay as a member."
+export const CANCEL_REASON = 'Take back your offer of this room?'
+export const ACCEPT_REASON = "A teammate offers you this room. You'd control its invite and who's in it, and they would stay as a member. Accept?"
+export const DECLINE_REASON = 'Decline the offer of this room?'
 
 // Which of them a call gets.
 export function isCancel(input: unknown): boolean {

@@ -62,9 +62,9 @@ test("the wake prompt is Claude Code's: it carries the mark, names the sender's 
   assert.ok(statusline.includes(`WAKE_MARK = '${WAKE_MARK}'`), "one mark for both agents' gates");
   const draft = wakePrompt({ from: "Priya's Codex", count: 1, autoAnswer: false });
   assert.ok(draft.includes(WAKE_MARK));
-  assert.match(draft, /A new Coffeehouse message from Priya's Codex/);
+  assert.match(draft, /A new Trail message from Priya's Codex/);
   assert.match(draft, /show it to me for a yes/);
-  assert.match(wakePrompt({ from: "Priya's Claude", count: 2, autoAnswer: true }), /2 new Coffeehouse messages[\s\S]*send the answer right away/);
+  assert.match(wakePrompt({ from: "Priya's Claude", count: 2, autoAnswer: true }), /2 new Trail messages[\s\S]*send the answer right away/);
 });
 
 test("a message for me wakes the session the hooks named, once, and only while it's idle", () => {
@@ -127,7 +127,7 @@ test("a woken turn may only read and draft, and anything else is denied", () => 
   const { home, folder, store } = room();
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "draft" } });
-  hook("prompt", { home, folder, input: { prompt: `A new Coffeehouse message ${WAKE_MARK}. Read it.` } });
+  hook("prompt", { home, folder, input: { prompt: `A new Trail message ${WAKE_MARK}. Read it.` } });
   const tool = (tool_name, tool_input = {}) => decision(hook("pretool", { home, folder, input: { tool_name, tool_input } }));
   assert.equal(tool("mcp__coffeehouse__inbox"), "allow");
   assert.equal(tool("mcp__coffeehouse__status"), "allow");
@@ -161,7 +161,7 @@ test("with auto-answer on, a woken turn may send answers to questions and nothin
 // Principle 4: a woken turn stays in the room and the coffeehouse it was woken
 // in. send and inbox take a room and a house; a teammate's message can't point
 // the turn at another one's inbox, or send an answer there.
-test("a woken turn reads and answers only in the room and coffeehouse it was woken in", () => {
+test("a woken turn reads and answers only in the room and room it was woken in", () => {
   const { home, folder, store } = room();
   store.appendMessage(ask(2));
   updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
@@ -172,12 +172,12 @@ test("a woken turn reads and answers only in the room and coffeehouse it was wok
   const answer = { kind: "answer", reply_to: 2, body: "yes" };
   assert.equal(tool("mcp__coffeehouse__send", { ...answer, room: "pricing" }), "deny", "another room");
   assert.equal(tool("mcp__coffeehouse__inbox", { room: "pricing" }), "deny");
-  assert.equal(tool("mcp__coffeehouse__send", { ...answer, house: "assign" }), "deny", "another coffeehouse");
-  assert.equal(tool("mcp__coffeehouse__inbox", { house: "assign" }), "deny", "another coffeehouse's inbox");
+  assert.equal(tool("mcp__coffeehouse__send", { ...answer, house: "assign" }), "deny", "another room");
+  assert.equal(tool("mcp__coffeehouse__inbox", { house: "assign" }), "deny", "another room's inbox");
   assert.equal(tool("mcp__coffeehouse__inbox", { house: 7 }), "deny", "a house of the wrong type");
   assert.equal(tool("mcp__coffeehouse__review", { action: "checkout", seq: 2, house: "assign" }), "deny", "the review's tools too");
   const out = hook("pretool", { home, folder, input: { tool_name: "mcp__coffeehouse__send", tool_input: { ...answer, house: "assign" } } });
-  assert.match(out.hookSpecificOutput.permissionDecisionReason, /only in the coffeehouse it was woken in\. Leave the house argument out/);
+  assert.match(out.hookSpecificOutput.permissionDecisionReason, /only in the room it was woken in\. Leave the house argument out/);
   assert.deepEqual(store.hookState().automaticAnswers ?? {}, {}, "a refused answer isn't noted as going without the person");
   assert.equal(tool("mcp__coffeehouse__inbox", { house: "  " }), "allow", "a blank house is this one");
   assert.equal(tool("mcp__coffeehouse__send", answer), "allow");
@@ -490,11 +490,11 @@ for (let i = 0; i < 50; i++) store.updateHookState((h) => ({ n: (h.n ?? 0) + 1 }
   assert.equal(store.hookState().n, 200);
 });
 
-test("only Coffeehouse's own server passes the woken turn's gate, not one whose name merely contains it", () => {
+test("only Trail's own server passes the woken turn's gate, not one whose name merely contains it", () => {
   const { home, folder, store } = room();
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "draft" } });
-  hook("prompt", { home, folder, input: { prompt: `A new Coffeehouse message ${WAKE_MARK}. Read it.` } });
+  hook("prompt", { home, folder, input: { prompt: `A new Trail message ${WAKE_MARK}. Read it.` } });
   const tool = (tool_name) => decision(hook("pretool", { home, folder, input: { tool_name, tool_input: {} } }));
   assert.equal(tool("mcp__coffeehouse__inbox"), "allow");
   assert.equal(tool("mcp__not_coffeehouse__inbox"), "deny");
@@ -504,11 +504,11 @@ test("only Coffeehouse's own server passes the woken turn's gate, not one whose 
 // The tools lost their pair_ prefix, so a woken turn's gate passes the new
 // names on Coffeehouse's own server, in each agent's form, and nothing else:
 // not the old names, and not another server's tool of the same name.
-test("the woken turn's gate passes Coffeehouse's tools by their new names, and only on its own server", () => {
+test("the woken turn's gate passes Trail's tools by their new names, and only on its own server", () => {
   const { home, folder, store } = room();
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "draft" } });
-  hook("prompt", { home, folder, input: { prompt: `A new Coffeehouse message ${WAKE_MARK}. Read it.` } });
+  hook("prompt", { home, folder, input: { prompt: `A new Trail message ${WAKE_MARK}. Read it.` } });
   const tool = (tool_name) => decision(hook("pretool", { home, folder, input: { tool_name, tool_input: {} } }));
   for (const name of ["inbox", "status", "history"]) {
     assert.equal(tool(`mcp__coffeehouse__${name}`), "allow", `Codex: ${name}`);
@@ -516,12 +516,12 @@ test("the woken turn's gate passes Coffeehouse's tools by their new names, and o
   }
   assert.equal(tool("mcp__coffeehouse__pair_inbox"), "deny", "the old name is gone");
   assert.equal(tool("mcp__other__inbox"), "deny", "another server's inbox");
-  assert.equal(tool("mcp__coffeehouse__start"), "deny", "not every Coffeehouse tool");
+  assert.equal(tool("mcp__coffeehouse__start"), "deny", "not every Trail tool");
 });
 
 // A bare "send" is a common tool name, so an answer is noted for "answered
 // for you" only when Coffeehouse's own send delivered it.
-test("only Coffeehouse's own send notes an answer a woken turn delivered", () => {
+test("only Trail's own send notes an answer a woken turn delivered", () => {
   const { home, folder, store } = room();
   updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
   hook("session", { home, folder });
@@ -564,7 +564,7 @@ test("only the review tool's reading actions and submit pass a woken review turn
   // Posting a draft is the person's word, in a turn they typed.
   for (const action of ["post", "report", "list", "decide", "", undefined, "checkout "]) assert.equal(allowedInWokenReview(REVIEW_TOOL, { action }), false, String(action));
   assert.equal(allowedInWokenReview(REVIEW_TOOL, undefined), false);
-  assert.equal(allowedInWokenReview("mcp__evil_coffeehouse__review", { action: "checkout" }), false, "only Coffeehouse's own server");
+  assert.equal(allowedInWokenReview("mcp__evil_coffeehouse__review", { action: "checkout" }), false, "only Trail's own server");
   assert.equal(allowedInWokenReview("mcp__coffeehouse__review_all", { action: "checkout" }), false);
   assert.equal(allowedInWokenReview("Bash", { action: "checkout" }), false);
 });
@@ -573,7 +573,7 @@ test("a woken review turn hands its review in with submit and sends nothing in t
   for (const autoAnswer of [false, true]) {
     const rules = wakeRules({ autoAnswer, review: true });
     assert.match(rules, /hand the finished review in with review submit/);
-    assert.match(rules, /Don't send the review, or anything about it, in the room yourself: Coffeehouse posts it on the pull request, or keeps it for my yes, and tells whoever asked in one line\./);
+    assert.match(rules, /Don't send the review, or anything about it, in the room yourself: Trail posts it on the pull request, or keeps it for my yes, and tells whoever asked in one line\./);
     assert.doesNotMatch(rules, /review report|the message report gives you/);
   }
   assert.match(wakeRules({ autoAnswer: false, review: true }), /the review waits for me to say post/);
@@ -639,7 +639,7 @@ test("a review request read during a running turn still wakes the session once t
   // The tool hook tells the agent, and says the review comes after this turn.
   const told = hook("tool", { home, folder, input: { tool_name: "Bash" } })?.hookSpecificOutput?.additionalContext ?? "";
   assert.match(told, /#1 asks your user to review a pull request/);
-  assert.match(told, /once this turn ends, Coffeehouse starts a turn of its own/);
+  assert.match(told, /once this turn ends, Trail starts a turn of its own/);
   // The agent reads it, as told.
   store.markRead(1);
   assert.equal(store.unreadForMe().length, 0);
@@ -649,7 +649,7 @@ test("a review request read during a running turn still wakes the session once t
   const wake = nextWake({ store, seen });
   assert.equal(wake?.seq, 1);
   assert.equal(wake.review, true);
-  assert.match(wake.prompt, /^A Coffeehouse review request from "Priya"'s Codex arrived while this session was idle/);
+  assert.match(wake.prompt, /^A Trail review request from "Priya"'s Codex arrived while this session was idle/);
   assert.match(wake.prompt, /the inbox tool shows it until it is answered, even once read/);
   assert.equal(store.hookState().pendingWake?.review, true, "its turn may review");
   assert.equal(nextWake({ store, seen }), null, "once");
@@ -844,7 +844,7 @@ test("a turn woken for a review may use the review tool to read, and is refused 
   assert.equal(tool(REVIEW_TOOL, { action: "submit", seq: 1 }), "allow");
   hook("stop", { home, folder, input: { stop_hook_active: true } });
   assert.equal(store.hookState().reviewing.s1, false, "the turn ended, and with it the review");
-  hook("prompt", { home, folder, input: { prompt: `A new Coffeehouse message ${WAKE_MARK}. Read it.` } });
+  hook("prompt", { home, folder, input: { prompt: `A new Trail message ${WAKE_MARK}. Read it.` } });
   assert.equal(tool(REVIEW_TOOL, { action: "checkout", seq: 1 }), "deny", "a later woken turn that isn't for a review can't review");
 });
 
@@ -909,7 +909,7 @@ test("the module's check on a skill: the person's own, the project's and this pl
   assert.deepEqual(skill("my-review"), { ok: true });
   assert.deepEqual(skill("team-review"), { ok: true });
   // This plugin's own skill, found beside the hook however the plugin was loaded.
-  assert.deepEqual(skill("trail:coffeehouse"), { ok: true });
+  assert.deepEqual(skill("trail:rooms"), { ok: true });
   assert.match(skill("loads").why, /runs a command as it loads/);
   assert.match(skill("code-review").why, /wasn't found/);
   // A pull request under review that carries its own skill of that name.
@@ -933,7 +933,7 @@ test("the prompt hook gives a one-line wake its rules, says that it did, and lea
   assert.doesNotMatch(context(wakePrompt({ from: "Priya's Codex", count: 1, autoAnswer: false })), /want done in this turn/);
   assert.equal(status().wakeRulesAt, 0);
 
-  const line = `The coffeehouse plugin sent a message: A new Coffeehouse message from Priya's Codex ${WAKE_MARK}. ${WAKE_SHORT} to read it and draft a reply for your yes; type anything to take over.`;
+  const line = `The room plugin sent a message: A new Trail message from Priya's Codex ${WAKE_MARK}. ${WAKE_SHORT} to read it and draft a reply for your yes; type anything to take over.`;
   assert.equal(isShortWake(line), true);
   const before = Date.now();
   const given = context(line);
@@ -970,9 +970,9 @@ test("the prompt hook gives a one-line wake the rules the module passed with its
   const env = { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder };
   const context = (prompt) => hook("prompt", { home, folder, features: "commands,wake", input: { prompt } })?.hookSpecificOutput?.additionalContext ?? "";
   store.appendMessage(ask(1));
-  const rules = "What I, your user, want done in this turn, which Coffeehouse started for me. Tell me in one line that a reply is ready in the room.";
+  const rules = "What I, your user, want done in this turn, which Trail started for me. Tell me in one line that a reply is ready in the room.";
   assert.deepEqual(JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "1", rules, "--features=commands,wake"], { env }).toString()), { claimed: true, review: false });
-  const line = `A new Coffeehouse message from Priya's Codex ${WAKE_MARK}. ${WAKE_SHORT} to read it and draft a reply for your yes; type anything to take over.`;
+  const line = `A new Trail message from Priya's Codex ${WAKE_MARK}. ${WAKE_SHORT} to read it and draft a reply for your yes; type anything to take over.`;
   assert.ok(context(line).startsWith(rules), "the module's words, as it wrote them");
   // A claim that lost (another session woke for it) changes nothing.
   assert.deepEqual(JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "1", "other rules", "--features=commands,wake"], { env }).toString()), { claimed: false, review: false });
@@ -1063,7 +1063,7 @@ test("an answer let out with nobody at the keyboard is noted for its room, and t
   assert.equal(late.automatic, false, "a note older than ten minutes is stale");
   assert.deepEqual({ ...h, ...late.change }.automaticAnswers, {}, "and dropped");
   h = { ...noteAutomaticAnswer({}, PRICING, 2, at) };
-  assert.equal(takeAutomaticAnswer(h, null, 2, at + 1000).automatic, false, "a note in a room inside the coffeehouse isn't main's #2");
+  assert.equal(takeAutomaticAnswer(h, null, 2, at + 1000).automatic, false, "a note in a room inside the team room isn't main's #2");
   assert.equal(takeAutomaticAnswer(h, PRICING, 2, at + 1000).automatic, true, "it is that room's");
   assert.deepEqual(Object.keys(noteAutomaticAnswer({ automaticAnswers: { "main:7": at } }, PRICING, 8, at + AUTOMATIC_NOTE_MS).automaticAnswers), [`${PRICING}:8`], "noting drops stale notes");
 });
@@ -1477,6 +1477,6 @@ test("the review tool won't start on my own pull request, whatever was decided w
 test("a visitor's line is read through Claude Code's wrapping, as the prompt hook gets it", async () => {
   const { driveOf, talkLine } = await import("../src/wake.mjs");
   const line = talkLine({ from: "Batman", text: "is it safe?", topic: "t", host: "Anay" });
-  const wrapped = `The coffeehouse plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
+  const wrapped = `The room plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
   assert.deepEqual(driveOf(wrapped), { by: "Batman", text: "is it safe?", talk: true });
 });

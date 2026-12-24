@@ -31,7 +31,7 @@ export function connect(room) {
           target.updateState({ tokenCurrent: true });
           connect(target.room());
         })
-        .catch((err) => log(`coffeehouse: couldn't look up the repo's newer room code: ${err.message}`));
+        .catch((err) => log(`trail: couldn't look up the repo's newer room code: ${err.message}`));
     }
   }
   if (!room.member) {
@@ -61,12 +61,12 @@ export function connect(room) {
   // Once in, list the room under this folder's repo, if this member should.
   void connected(15_000)
     .then((ok) => (ok ? registerRoom() : null))
-    .catch((err) => log(`coffeehouse: after connecting: ${err.message}`));
+    .catch((err) => log(`trail: after connecting: ${err.message}`));
   // A public room's creator keeps a code, so the room can go in the repo by
   // its code (see publishRoom) even when start couldn't make one.
   void connected(15_000)
     .then((ok) => (ok && !store.room()?.code && store.state().creator && roomVisibility() === "public" ? standingCode() : null))
-    .catch((err) => log(`coffeehouse: couldn't make the room's code: ${err.message}`));
+    .catch((err) => log(`trail: couldn't make the room's code: ${err.message}`));
 }
 
 // Waits until this session's connection is in, up to `ms`: the relay counts
@@ -91,7 +91,7 @@ export function roomVisibility() {
 function followProject() {
   const next = new Store(home, currentProjectDir());
   if (next.dir === store.dir) return;
-  log(`coffeehouse: session moved from ${store.projectDir} to ${next.projectDir}`);
+  log(`trail: session moved from ${store.projectDir} to ${next.projectDir}`);
   markOffline();
   connection?.close();
   setConnection(null);
@@ -99,7 +99,7 @@ function followProject() {
   // to the folder it moved to.
   if (!next.room() && store.room() && isSpareFolder(store.projectDir)) {
     store.moveRoomTo(next);
-    log(`coffeehouse: moved the room joined in ${store.projectDir} to ${next.projectDir}`);
+    log(`trail: moved the room joined in ${store.projectDir} to ${next.projectDir}`);
   }
   setStore(next);
   const room = store.room();
@@ -120,7 +120,7 @@ function followRoom() {
     return;
   }
   if (now?.room === connection.room.room) return;
-  log(`coffeehouse: this folder left room ${connection.room.room}${now ? ` for room ${now.room}` : ""}`);
+  log(`trail: this folder left room ${connection.room.room}${now ? ` for room ${now.room}` : ""}`);
   connection.close();
   setConnection(null);
   forgetRoomInMemory();
@@ -134,17 +134,17 @@ export function safeFollow() {
     followRoom();
     registerIfShared();
   } catch (err) {
-    log(`coffeehouse: couldn't follow the session's folder: ${err.message}`);
+    log(`trail: couldn't follow the session's folder: ${err.message}`);
   }
   try {
     tendOtherHouses();
   } catch (err) {
-    log(`coffeehouse: couldn't look after your other coffeehouses: ${err.message}`);
+    log(`trail: couldn't look after your other rooms: ${err.message}`);
   }
   try {
     dropOver();
   } catch (err) {
-    log(`coffeehouse: couldn't clear a shared session that is over: ${err.message}`);
+    log(`trail: couldn't clear a shared session that is over: ${err.message}`);
   }
   answerShares();
 }
@@ -157,6 +157,6 @@ export function markOffline() {
     // same member (a plugin reload) may already be connected.
     if (store.room() && connection?.ownsState()) store.updateState({ connected: false, members: [] });
   } catch (err) {
-    log(`coffeehouse: couldn't record going offline: ${err.message}`);
+    log(`trail: couldn't record going offline: ${err.message}`);
   }
 }

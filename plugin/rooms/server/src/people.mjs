@@ -156,13 +156,13 @@ export function addPerson(home, store, name, now = Date.now()) {
   const me = store.room()?.name;
   if (!isPlainName(name) || name === me) throw new Error(`${JSON.stringify(String(name))} isn't a teammate's name`);
   const known = store.messages().some((m) => m.from === name) || (store.house().state().members ?? []).includes(name);
-  if (!known) throw new Error(`nobody called ${JSON.stringify(name)} has been in this coffeehouse; check the name with the status tool`);
+  if (!known) throw new Error(`nobody called ${JSON.stringify(name)} has been in this room; check the name with the status tool`);
   const login = loginOf(store, name);
   // By name only, it is for this coffeehouse: the name is somebody else's
   // in another.
   const here = houseKey(store.house().room());
   const house = login ? null : here;
-  if (!login && !house) throw new Error("this coffeehouse can't be told apart from another, so nobody can be named by name only here");
+  if (!login && !house) throw new Error("this room can't be told apart from another, so nobody can be named by name only here");
   const before = answerFor(settings(home));
   const same = (p) => (login ? p.login === login : !p.login && p.name === name && p.house === house);
   const was = before.find(same);
@@ -193,12 +193,12 @@ export function removePerson(home, name, house = null) {
 export function describePeople(s, house = null) {
   const people = answerFor(s).filter((p) => p.login || (Boolean(house) && p.house === house));
   if (!people.length) return "";
-  const one = (p) => (p.login ? `${p.name} (signed in as ${p.login})` : `${p.name} (by name only, in this coffeehouse alone: anyone who takes that name here counts as them, and it doesn't count if this coffeehouse's invite is saved in a repo)`);
+  const one = (p) => (p.login ? `${p.name} (signed in as ${p.login})` : `${p.name} (by name only, in this room alone: anyone who takes that name here counts as them, and it doesn't count if this room's invite is saved in a repo)`);
   const acting = people.filter((p) => p.acts).map((p) => p.name);
   return (
     `Always allowed, whatever the mode: ${people.map(one).join("; ")}. What you ask to send them goes without asking again, and their questions are answered from what your agent knows; say "stop answering <name>" to take one off.` +
     (acting.length
-      ? ` May have tools run for them while you're away: ${acting.join(", ")}. In a turn started for their messages alone, Claude Code runs what this session's own permission settings already allow, and nothing else; each such turn is a line in ${ACTED_LOG} in your Coffeehouse folder. Say "stop running tools for <name>" to end it.`
+      ? ` May have tools run for them while you're away: ${acting.join(", ")}. In a turn started for their messages alone, Claude Code runs what this session's own permission settings already allow, and nothing else; each such turn is a line in ${ACTED_LOG} in your Trail folder. Say "stop running tools for <name>" to end it.`
       : "")
   );
 }
@@ -237,7 +237,7 @@ export function actsForNames(s, store) {
 // folder is wherever they keep Trail's (TRAIL_HOME). A folder that can't be
 // told apart from it counts as the usual one.
 export const ACTS_AGENT_ONLY =
-  "Not changed: tools run for a teammate only in a coffeehouse agent's session, which has a Coffeehouse folder of its own (/trail:agent makes one). Ask for it there.";
+  "Not changed: tools run for a teammate only in a room agent's session, which has a Trail folder of its own (/trail:agent makes one). Ask for it there.";
 export function actsInSession(home, userHome = os.homedir(), env = process.env) {
   if (typeof home !== "string" || !home || typeof userHome !== "string" || !userHome) return false;
   const at = path.resolve(home);

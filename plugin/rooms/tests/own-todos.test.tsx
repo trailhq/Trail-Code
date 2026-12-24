@@ -17,7 +17,7 @@ import { change, type OwnList } from '../server/src/own-list.mjs'
 type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>
 type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown>; unmount: () => Promise<unknown> }
 
-const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Coffeehouse', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
+const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 const ROOM = { inRoom: true, name: 'Maya', connected: true, room: 'general', rooms: [{ name: 'general', joined: true, here: true }], elsewhere: [], members: [{ name: 'Maya', me: true, state: 'active' }], people: [], needsYou: [], needsYouCount: 0, fresh: [], freshSeqs: [], freshCount: 0, moves: { yours: [], waiting: [], closed: [], github: 'on' } }
 const FILE = '/home/maya/.trail/rooms/todos.json'
 
@@ -69,7 +69,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', disk
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
-  on('ui.panes', () => ({ value: [{ id: 'house-next', title: 'Coffeehouse', isShown: true, isFocused: false, isPlaced: true }] }))
+  on('ui.panes', () => ({ value: [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('store.get', (_, e) => ({ value: kept[(e as unknown as { key: string }).key] }))
@@ -232,7 +232,7 @@ test('a new todo goes on the list the person has from elsewhere, even an empty o
   // With the board alone, the tab is as it was.
   const alone = see({ sources: [BOARD], todos: [TODO], decisions: [] })
   expect([alone.sources, alone.refresh, alone.create?.label]).toEqual(['From Todo board, 5m ago', null, 'New todo in Todo board'])
-  expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything your feed lists is done or hidden here.')
+  expect(see({ sources: [{ ...BOARD, todos: 0 }], todos: [], decisions: [] }).empty?.line).toBe('Everything on your lists is done or hidden here.')
 })
 
 test('a damaged file is said under the list', () => {

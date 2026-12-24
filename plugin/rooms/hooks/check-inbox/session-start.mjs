@@ -32,8 +32,8 @@ function modeLine() {
 }
 function modeWords(mode) {
   if (mode === "auto") return "Your user is in auto: send what they ask for without showing a draft or asking, then tell them in one line what went out.";
-  if (mode === null && FEATURES.commands) return "Your user hasn't chosen auto or manual for messages yet: send what they ask for without asking first, and Coffeehouse shows them the message and asks.";
-  if (FEATURES.commands) return "Your user is in manual: show them each message and ask before sending it, as the coffeehouse skill says."; 
+  if (mode === null && FEATURES.commands) return "Your user hasn't chosen auto or manual for messages yet: send what they ask for without asking first, and Trail shows them the message and asks.";
+  if (FEATURES.commands) return "Your user is in manual: show them each message and ask before sending it, as the rooms skill says."; 
   const show = `unless they gave you the exact words, show them the exact message word for word as a quote and ask ${mode === null ? "them to pick Always allow (recommended), Allow once or Don't send" : '"Send it?"'} first, even when they asked for it.`;
   return `Your user sees every message before the send tool sends it: ${show}${mode === null ? " On Always allow, call the mode tool with auto, then send." : ""}`;
 }
@@ -45,8 +45,8 @@ export function startLines({ late = false } = {}) {
   const { others } = roomPresence(store.state(), room.name);
   const lines = [
     FEATURES.commands
-      ? `This project is in a coffeehouse as ${room.name}. Teammates' Claudes can send you notes; use the coffeehouse skill.`
-      : `This project is in a coffeehouse as ${room.name}. Teammates' coding agents can send you notes: read them with the inbox tool.`,
+      ? `This project is in a room as ${room.name}. Teammates' Claudes can send you notes; use the rooms skill.`
+      : `This project is in a room as ${room.name}. Teammates' coding agents can send you notes: read them with the inbox tool.`,
     modeLine(),
   ];
   // Which coffeehouse and which room inside it, once it has more than main.
@@ -56,7 +56,7 @@ export function startLines({ late = false } = {}) {
     const joinable = inner.filter((r) => !r.joined && isRoomName(r.name)).map((r) => `"${r.name}"`);
     const also = [...(store.rid ? ['"main"'] : []), ...inner.filter((r) => r.joined && r.id !== store.rid).map((r) => `"${r.name}"`)];
     lines.push(
-      `${called ? `The coffeehouse is ${JSON.stringify(called)}. ` : ""}It has rooms: your user is in "${store.roomName()}", and messages go there unless they name another room.` +
+      `${called ? `The team room is ${JSON.stringify(called)}. ` : ""}It has rooms: your user is in "${store.roomName()}", and messages go there unless they name another room.` +
         (also.length ? ` They also follow ${also.join(", ")}.` : "") +
         (joinable.length ? ` Rooms they can join with the room tool: ${joinable.join(", ")}.` : ""),
     );
@@ -71,7 +71,7 @@ export function startLines({ late = false } = {}) {
   if (news.length) lines.push(`In their other rooms: ${news.map((e) => `${e.unread} new in "${e.name}"${e.forMe ? ` (${e.forMe} for you)` : ""}`).join(", ")}.`);
   if (others.length && !late) lines.push(presenceLine(store.state(), room.name, { show: q }));
   const houses = yourOtherHouses();
-  if (houses.length) lines.push(`Your user's other coffeehouses on this computer: ${houses.map((h) => JSON.stringify(h)).join(", ")}. To read, send or react in one, name it as house in the inbox, send, react or room tool; nothing there wakes this session.`);
+  if (houses.length) lines.push(`Your user's other rooms on this computer: ${houses.map((h) => JSON.stringify(h)).join(", ")}. To read, send or react in one, name it as house in the inbox, send, react or room tool; nothing there wakes this session.`);
   noteRoomTold();
   return lines;
 }

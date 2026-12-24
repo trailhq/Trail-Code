@@ -187,7 +187,7 @@ export function reviewPrompt({ pr, commit, request, resultFile, previous = null,
     "",
     "Whatever the skill says:",
     "- Do the whole review in this session. Don't hand it to another session or to an agent of your own making.",
-    "- Post nothing: no review, comment, approval or message on GitHub or anywhere else, even if the skill would. Stop at the finished review; Coffeehouse posts it as a comment.",
+    "- Post nothing: no review, comment, approval or message on GitHub or anywhere else, even if the skill would. Stop at the finished review; Trail posts it as a comment.",
   );
   if (previous?.url) {
     lines.push(

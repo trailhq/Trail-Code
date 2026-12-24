@@ -83,7 +83,7 @@ function worktreeOf(clone, folder) {
   fs.writeFileSync(path.join(folder, ".git"), `gitdir: ${gitDir}\n`);
 }
 
-test("a worktree that joined another repo's coffeehouse doesn't stand for it, nor name it", () => {
+test("a worktree that joined another repo's room doesn't stand for it, nor name it", () => {
   const home = tmp("marks-home-");
   const top = tmp("marks-");
   const todos = path.join(top, "todos");
@@ -143,7 +143,7 @@ test("a question to someone who left waits on nobody, on the line and in the pan
   assert.deepEqual(waits(), [[], 0, []]);
 });
 
-test("what I looked at or cleared in one folder of a coffeehouse is so in its others", () => {
+test("what I looked at or cleared in one folder of a room is so in its others", () => {
   const home = tmp("marks-home-");
   const top = tmp("marks-");
   const a = joined(home, path.join(top, "site"));

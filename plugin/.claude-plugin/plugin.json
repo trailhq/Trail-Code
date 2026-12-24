@@ -17,7 +17,7 @@
         "${CLAUDE_PLUGIN_ROOT}/server/share.mjs"
       ]
     },
-    "coffeehouse": {
+    "rooms": {
       "command": "sh",
       "args": [
         "${CLAUDE_PLUGIN_ROOT}/rooms/scripts/node.sh",

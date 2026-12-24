@@ -96,7 +96,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // A session someone shared, on screen: a conversation with it, and nothing
   // of a team's (house-sessions.tsx).
   const visit = view.visit ?? null
-  const homeName = houses.find(o => o.home)?.name ?? "this folder's coffeehouse"
+  const homeName = houses.find(o => o.home)?.name ?? "this folder's room"
   // Moved here from a folder in no coffeehouse: the list has that folder,
   // to go back to being in none, and the name is a switcher for it.
   const backToNone = Boolean(view.moved) && !houses.some(o => o.home)
@@ -104,7 +104,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const houseRow = (tabs: RenderNode | null = null) => {
     const brand = (
       <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0}>
-        {Pic ? <Box key="logo" flexShrink={0}><Pic source={LOGO_SVG} alt="Coffeehouse" width={LOGO} height={LOGO} /></Box> : null}
+        {Pic ? <Box key="logo" flexShrink={0}><Pic source={LOGO_SVG} alt="Trail" width={LOGO} height={LOGO} /></Box> : null}
         <Box flexShrink={1} minWidth={0}>
           <Text size="footnote" dimColor wrap="truncate-end">{view.title ?? ''}</Text>
         </Box>
@@ -129,7 +129,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {view.share
           ? sharedHead()
           : houses.length || backToNone
-          ? press('to-houses', open ? 'Close your coffeehouses' : `Your coffeehouses${forYouAway ? `, ${forYouAway} for you in the others` : ''}`, () => (open ? act.back() : act.go({ kind: 'houses' })), switcher)
+          ? press('to-houses', open ? 'Close your team rooms' : `Your team rooms${forYouAway ? `, ${forYouAway} for you in the others` : ''}`, () => (open ? act.back() : act.go({ kind: 'houses' })), switcher)
           : brand}
       </Box>
       {/* The name gives way first: the tabs keep their words. */}
@@ -140,8 +140,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
             app keeps Visit in the menu at the row's end. */}
         {d.cafe && !looking && !tucked ? (
           graphic ? (
-            <Button key="visit-top" label="Visit your coffeehouse in your browser" variant="secondary" onPress={act.openCafe}>
-              <Text size="footnote">Visit your coffeehouse</Text>
+            <Button key="visit-top" label="Visit your room in your browser" variant="secondary" onPress={act.openCafe}>
+              <Text size="footnote">Visit your room</Text>
             </Button>
           ) : (
             <Button key="visit-top" label="Visit ↗" plain dimColor onPress={act.openCafe} />
@@ -196,14 +196,14 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   type Tucked = { key: string; label: string; name: string; run: () => void; on: boolean }
   const tuckedRows = (): Tucked[] =>
     [
-      d.cafe && !looking ? { key: 'visit-top', label: 'Visit your coffeehouse in your browser', name: 'Visit your coffeehouse ↗', run: act.openCafe, on: false } : null,
-      moves && !looking ? { key: 'howto', label: 'How to use Coffeehouse', name: 'How to use Coffeehouse', run: () => (screen.kind === 'howto' ? act.back() : act.openGuide()), on: screen.kind === 'howto' } : null,
+      d.cafe && !looking ? { key: 'visit-top', label: 'Visit your room in your browser', name: 'Visit your room ↗', run: act.openCafe, on: false } : null,
+      moves && !looking ? { key: 'howto', label: 'How to use Trail', name: 'How to use Trail', run: () => (screen.kind === 'howto' ? act.back() : act.openGuide()), on: screen.kind === 'howto' } : null,
       moves ? { key: 'settings', label: 'Settings', name: 'Settings', run: () => (screen.kind === 'settings' ? act.back() : act.go({ kind: 'settings' })), on: screen.kind === 'settings' } : null,
     ].filter((r): r is Tucked => r !== null)
   // One alone stays in the row as it was: a menu of one is a press wasted.
   const tucked = graphic && tuckedRows().length > 1
   const morePress = () =>
-    press('more-top', d.moreOpen ? 'Close the menu' : 'More: visit your coffeehouse, how to use it, settings', act.toggleMore, (
+    press('more-top', d.moreOpen ? 'Close the menu' : 'More: visit your room, how to use it, settings', act.toggleMore, (
       <Box>
         <Text weight="semibold" {...(d.moreOpen || screen.kind === 'howto' || screen.kind === 'settings' ? {} : { dimColor: true })}>⋯</Text>
       </Box>
@@ -275,7 +275,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       <Text key={key} weight="semibold" wrap="wrap">{said}</Text>
     )
   const openTitle = () => {
-    const name = (view.title ?? '').trim() || 'Your coffeehouse'
+    const name = (view.title ?? '').trim() || 'Your room'
     const said = joined ? `You're in ${name}` : `${name} is open`
     const drawn = joined ? `You're in\n${name}` : `${name}\nis open`
     return bigTitle('alone-title', said, drawn)
@@ -556,7 +556,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         <Text weight="semibold" wrap="wrap">Only people you send the code to can join.</Text>
         <Text dimColor size="footnote" wrap="wrap">
           {r.asked
-            ? `Teammates who start Coffeehouse in ${r.label} are told to ask you for it. Share with the repo to let them join from their clones without asking: .coffeehouse.json with the code is added for you to commit.`
+            ? `Teammates who start Trail in ${r.label} are told to ask you for it. Share with the repo to let them join from their clones without asking: .coffeehouse.json with the code is added for you to commit.`
             : `Share with the repo to let everyone who works in ${r.label} find it: it's listed for the repo's clones, and .coffeehouse.json with the code is added for you to commit.`}
         </Text>
         <Box flexDirection="row" gap={1} alignItems="center" flexWrap="wrap">
@@ -572,7 +572,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const unlistLine = () =>
     d.repo?.asked && !d.repo.shareable ? (
       <Box key="unlist" flexDirection="row" gap={1} alignItems="center" flexWrap="wrap" minWidth={0}>
-        <Text dimColor size="footnote" wrap="wrap">{`Teammates who start Coffeehouse in ${d.repo.label} are told to ask you.`}</Text>
+        <Text dimColor size="footnote" wrap="wrap">{`Teammates who start Trail in ${d.repo.label} are told to ask you.`}</Text>
         <Button key="unlist-repo" label="Take it off the list" plain dimColor onPress={act.unlistFromRepo} />
       </Box>
     ) : null
@@ -635,7 +635,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // The guide is this folder's coffeehouse's: while another is on screen, its
   // ? is not offered, so no Try it drafts for the wrong one.
   const howToPress = () =>
-    press('howto', 'How to use Coffeehouse', () => (screen.kind === 'howto' ? act.back() : act.openGuide()), (
+    press('howto', 'How to use Trail', () => (screen.kind === 'howto' ? act.back() : act.openGuide()), (
       <Box>
         {Pic ? <Pic key="howto-icon" source={helpSvg(screen.kind === 'howto')} alt="" width={ICON} height={ICON} /> : <Text {...(screen.kind === 'howto' ? { color: 'claude' } : { dimColor: true })}>?</Text>}
       </Box>
@@ -1195,7 +1195,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // Where "Elsewhere" goes: before the first one not here, when some are.
   const firstAway = houses.some(o => o.here) ? houses.findIndex(o => !o.here) : -1
   const housesScreen = () => {
-    const shownName = looking ?? view.title ?? 'This coffeehouse'
+    const shownName = looking ?? view.title ?? 'This room'
     return (
       <Box key="houses" flexDirection="column" gap="xs" flexGrow={1} minHeight={0} {...(graphic ? { overflowY: 'scroll' as const } : {})}>
         {press('house-here', `${shownName}, the one on screen`, act.back, (
@@ -1207,12 +1207,12 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           </Box>
         ), true)}
         {backToNone
-          ? press('house-this-folder', 'This folder, in no coffeehouse', () => act.house(null), (
+          ? press('house-this-folder', 'This folder, in no room', () => act.house(null), (
               <Box flexDirection="row" alignItems="center" gap={1} minWidth={0} {...(graphic ? { paddingX: 'sm' as const, paddingY: 'xs' as const } : {})}>
                 <Box flexGrow={1} flexShrink={1} minWidth={0}>
                   <Text wrap="truncate-end">This folder</Text>
                 </Box>
-                {small('house-this-folder-n', 'no coffeehouse')}
+                {small('house-this-folder-n', 'no room')}
               </Box>
             ))
           : null}
@@ -1233,7 +1233,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           ))]
         })}
         <Box key="houses-how" paddingTop="xs" {...edge}>
-          <Text size="footnote" dimColor wrap="wrap">{`Claude talks in the coffeehouse you pick.${view.ownHouse ? ` Pick ${view.ownHouse} to go back to this folder's.` : backToNone ? ' Pick This folder to go back to no coffeehouse.' : ''}`}</Text>
+          <Text size="footnote" dimColor wrap="wrap">{`Claude talks in the room you pick.${view.ownHouse ? ` Pick ${view.ownHouse} to go back to this folder's.` : backToNone ? ' Pick This folder to go back to no room.' : ''}`}</Text>
         </Box>
       </Box>
     )
@@ -1243,7 +1243,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // was on screen: a line each, the count in orange, ✓ on the one shown.
   // Picking one, the name again or Esc closes it.
   const housesMenu = () => {
-    const shownName = looking ?? view.title ?? 'This coffeehouse'
+    const shownName = looking ?? view.title ?? 'This room'
     // Full-width rows that sit flush, so one's hover never spills onto the
     // next: a plain button each, with no pill of its own.
     const row = (key: string, label: string, name: string, onPress: () => void, right: RenderNode | null) => (
@@ -1261,7 +1261,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     return (
       <Box key="houses-menu" position="absolute" top={2.4} left={0.5} width={34} flexDirection="column" backgroundColor="inverseText" borderStyle="round" borderColor={RULE} padding="xs">
         {row('house-here', `${shownName}, the one on screen`, shownName, act.back, <Text size="footnote" dimColor>✓</Text>)}
-        {backToNone ? row('house-this-folder', 'This folder, in no coffeehouse', 'This folder', () => act.house(null), <Text size="footnote" dimColor>none</Text>) : null}
+        {backToNone ? row('house-this-folder', 'This folder, in no room', 'This folder', () => act.house(null), <Text size="footnote" dimColor>none</Text>) : null}
         {houses.flatMap((other, i) => [
           ...(i === firstAway ? [<Box key="houses-away" paddingX="sm" paddingTop="xs"><Text size="footnote" dimColor>Elsewhere</Text></Box>] : []),
           row(`house-${keyOf(other.name)}`, `Open ${other.name}${other.home ? ", this folder's" : ''}${other.forMe ? `, ${other.forMe} for you` : ''}`, other.name, () => act.house(other.home ? null : other.name), other.forMe ? <Text size="footnote" color="claude" weight="semibold">{String(other.forMe)}</Text> : null),
@@ -1278,7 +1278,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           <Text dimColor>#</Text>
           <Text weight="semibold" wrap="truncate-end">{name}</Text>
         </Box>
-        {small('peek-who', r ? `${r.people} ${r.people === 1 ? 'person' : 'people'} in it${r.by ? `, made by ${r.by}` : ''}` : 'A room in this coffeehouse')}
+        {small('peek-who', r ? `${r.people} ${r.people === 1 ? 'person' : 'people'} in it${r.by ? `, made by ${r.by}` : ''}` : 'A room in this room')}
         <Text key="peek-note" dimColor wrap="wrap">You'll see what's said here once you join.</Text>
       </Box>
     )
@@ -1333,7 +1333,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     sheet('add', `Add people to #${room}`, [
       byName ? (
         <Box key="by-name" flexDirection="column" gap="xs">
-          {small('by-name-h', 'Already in this coffeehouse')}
+          {small('by-name-h', 'Already in this room')}
           <Box key="add-name-row" flexDirection="row" alignItems="center" gap="sm">
             <Box flexGrow={1} flexShrink={1} minWidth={0}>
               <Input key="add-name" placeholder="Name" value={d.addName} autoFocus rows={1} submitLabel="Add" onInput={value => act.typeAdd(value)} onSubmit={value => act.addPeople(room, value)} />
@@ -1411,13 +1411,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       {/* Room between the welcome's lines, so it doesn't read as one blob. */}
       <Box key="howto-top" flexDirection="column" gap={graphic ? 'md' : 1} {...edge}>
         {backRow()}
-        <Text key="howto-hello" weight="semibold">Hello there! Welcome to Coffeehouse!</Text>
-        <Text key="howto-lead" wrap="wrap">Coffeehouse helps you get more done by facilitating collaboration between your teammates and their agents.</Text>
+        <Text key="howto-hello" weight="semibold">Hello there! Welcome to Trail!</Text>
+        <Text key="howto-lead" wrap="wrap">Trail helps you get more done by facilitating collaboration between your teammates and their agents.</Text>
       </Box>
       {/* For anyone unsure where to start: a hello, before the ways teams use it. */}
       {howToCard(HOW_TO_HELLO, HOW_TO_HELLO.title)}
       <Box key="howto-ways-at" {...edge}>
-        <Text key="howto-ways" wrap="wrap">{'Here are some of the ways teams use Coffeehouse \u2615\uFE0F'}</Text>
+        <Text key="howto-ways" wrap="wrap">{'Here are some of the ways teams use Trail'}</Text>
       </Box>
       {/* The terminal draws no card behind each use: a blank line between them. */}
       <Box key="howto-uses" flexDirection="column" gap={graphic ? 'sm' : 1}>
@@ -1592,7 +1592,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       <Box key="hand-over" flexDirection="column" gap="xs" flexShrink={0} {...edge}>
         <Box flexDirection="column" gap="sm" {...card}>
           {offer
-            ? line('hand-over-offer', <Text key="hand-over-offer-t" weight="semibold" wrap={wraps}>{`${offer.from} offers you this coffeehouse`}</Text>, [
+            ? line('hand-over-offer', <Text key="hand-over-offer-t" weight="semibold" wrap={wraps}>{`${offer.from} offers you this room`}</Text>, [
                 btn('hand-over-accept', 'Accept', true, () => act.answerHandOver(offer.from, true)),
                 btn('hand-over-decline', 'Decline', false, () => act.answerHandOver(offer.from, false)),
               ])

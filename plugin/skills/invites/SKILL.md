@@ -1,6 +1,6 @@
 ---
 name: invites
-description: "List a private coffeehouse's invites: who made each, and who used it."
+description: "List a private room's invites: who made each, and who used it."
 disable-model-invocation: true
 ---
 

@@ -21,10 +21,10 @@ test("uploadCode sends the room's credentials and the code's lookup and sealed c
 });
 
 test("uploadCode says unsupported when the relay has no /codes", async () => {
-  assert.equal(await uploadCode(ROOM, { lookup: "L".repeat(43), sealed: "s".repeat(40) }, answer(404, "Coffeehouse relay. POST /rooms")), "unsupported");
+  assert.equal(await uploadCode(ROOM, { lookup: "L".repeat(43), sealed: "s".repeat(40) }, answer(404, "Trail relay. POST /rooms")), "unsupported");
 });
 
-test("uploadCode knows an older relay by its own answer, from before Coffeehouse was renamed too", async () => {
+test("uploadCode knows an older relay by its own answer, from before Trail was renamed too", async () => {
   assert.equal(await uploadCode(ROOM, { lookup: "L".repeat(43), sealed: "s".repeat(40) }, answer(404, "unpair relay. POST /rooms, then GET /rooms/:room/ws")), "unsupported");
 });
 

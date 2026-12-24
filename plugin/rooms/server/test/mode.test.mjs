@@ -59,7 +59,7 @@ test("a mode writes the older switch too, and an older plugin turning that off t
   assert.throws(() => setMode(home, "always"));
 });
 
-test("where a repo publishes the coffeehouse, answers wait even in auto, until the person says otherwise", () => {
+test("where a repo publishes the room, answers wait even in auto, until the person says otherwise", () => {
   const { home, store } = room({ published: true });
   setMode(home, "auto");
   assert.equal(answersHere(settings(home), store), false);
@@ -75,7 +75,7 @@ test("where a repo publishes the coffeehouse, answers wait even in auto, until t
 
 // What /start saves (tools/start-join.mjs, the start tool): the choice to list it for
 // the repo's clones, and the listing once the relay took it.
-test("a coffeehouse made with /start isn't published, in a folder with no repo or in one", () => {
+test("a room made with /start isn't published, in a folder with no repo or in one", () => {
   for (const repo of [false, true]) {
     const { home, store, folder } = room({ repo, saved: { creator: true, repoShare: true, ...(repo && { registered: ["abc:public"] }) } });
     setMode(home, "auto");
@@ -378,7 +378,7 @@ test("sharing a room just started: a draft first, except in auto, where asking t
   assert.doesNotMatch(auto, /Send it\?/);
 });
 
-test("a decision waiting in another room of the coffeehouse is the person's there too", () => {
+test("a decision waiting in another room of the room is the person's there too", () => {
   const r = room();
   setMode(r.home, "auto");
   const rid = "a".repeat(32);
@@ -395,7 +395,7 @@ test("a decision waiting in another room of the coffeehouse is the person's ther
   assert.equal(check({ room: "nowhere" }).passedOn, false, "no such room: the send tool refuses it");
 });
 
-test("naming the coffeehouse they are in is the same as leaving it out", () => {
+test("naming the room they are in is the same as leaving it out", () => {
   const r = room();
   setMode(r.home, "auto");
   const check = (house) => hook(r, "sendcheck", [JSON.stringify({ kind: "tell", to: ["Priya"], body: "Done.", room: "main", house })]);

@@ -137,23 +137,23 @@ assert.equal(status.latestForMe, null, "nothing in site's own room to wake for")
 const assignKey = houseKey(assignStore.room());
 const askedAt = assignStore.messages().find((m) => m.seq === askSeq).ts;
 assert.deepEqual(status.otherHouses, [{ house: assignName, key: assignKey, forMe: 1, fresh: 1, newestAt: askedAt, ask: { from: "Rushabh", room: "main", quote: "Is the export job done?" } }]);
-assert.ok(!(status.elsewhere ?? []).some((e) => e.name === assignName), "kept apart from this coffeehouse's own rooms");
+assert.ok(!(status.elsewhere ?? []).some((e) => e.name === assignName), "kept apart from this team room's own rooms");
 const prompt = hook(mine, "prompt", dirSite);
-assert.match(prompt.hookSpecificOutput.additionalContext, /"Rushabh" asked your user in the coffeehouse "assign"/);
+assert.match(prompt.hookSpecificOutput.additionalContext, /"Rushabh" asked your user in the room "assign"/);
 assert.doesNotMatch(prompt.hookSpecificOutput.additionalContext, /export job/, "the agent gets no teammate's words from the hook");
 console.log("3 ok: status and prompt say it, and no wake");
 
 // 4. Read and answered from the site session, on assign's relay.
 const rooms = await site.ok("room", { action: "list" });
-assert.match(rooms, /Your other coffeehouses on this computer: "assign" \(1 for you\)/);
+assert.match(rooms, /Your other team rooms on this computer: "assign" \(1 for you\)/);
 const read = await site.ok("inbox", { house: "Assign" });
-assert.match(read, /Coffeehouse "assign"\. /);
+assert.match(read, /Trail "assign"\. /);
 assert.match(read, /Is the export job done\?/);
 // Read there, it is no longer quoted, and For you keeps counting it until
 // it is answered.
 assert.deepEqual(hook(mine, "status", dirSite).otherHouses, [{ house: assignName, key: assignKey, forMe: 1, fresh: 0, newestAt: 0, ask: null }], "read there: counted, not quoted");
 const answered = await site.ok("send", { kind: "answer", reply_to: askSeq, body: "Yes, it shipped this morning.", house: "assign" });
-assert.match(answered, /^Sent as #\d+ in the coffeehouse "assign" to Rushabh\./);
+assert.match(answered, /^Sent as #\d+ in the room "assign" to Rushabh\./);
 await until("Rushabh to get the answer", async () => /shipped this morning/.test((await rushabh.ok("inbox")) ?? ""));
 assert.equal(hook(mine, "status", dirSite).otherHouses, undefined, "answered: nothing left for Anirudh");
 const pr = "https://github.com/acme/app/pull/162";
@@ -171,13 +171,13 @@ assert.equal(new URL(new Store(mine, dirAssign).room().relayUrl).origin, new URL
 assert.equal(new URL(new Store(mine, dirSite).room().relayUrl).origin, new URL(relaySite).origin);
 const probe = await fetch(new URL(`/rooms/${assignStore.room().room}/leave`, relaySite), { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
 assert.match(await probe.text(), /no such room|unknown room|not found/i, "site's relay has no room by assign's id");
-console.log("5 ok: each coffeehouse on its own relay");
+console.log("5 ok: each room on its own relay");
 
 // 6. A coffeehouse that isn't yours.
 const refused = await site.call("send", { kind: "tell", body: "hello", house: "pricing" });
 assert.equal(refused.isError, true);
-assert.match(refused.text, /You aren't in a coffeehouse called "pricing" on this computer; yours are "assign", "site"/);
-console.log("6 ok: an unknown coffeehouse is refused, naming yours");
+assert.match(refused.text, /You aren't in a room called "pricing" on this computer; yours are "assign", "site"/);
+console.log("6 ok: an unknown room is refused, naming yours");
 
 // 7. A second session, in a folder of no coffeehouse, wants to listen to
 // assign too. The site session holds the claim and keeps it, refreshed,
@@ -229,13 +229,13 @@ assert.deepEqual(paneHook(["focus", "--house=assign"]), { focused: "assign" });
 const movedStatus = paneHook(["status", "--pane"]);
 assert.equal(movedStatus.roomName, "assign");
 assert.equal(movedStatus.moved, true);
-assert.equal(movedStatus.ownHouse, undefined, "the notes folder is in no coffeehouse");
+assert.equal(movedStatus.ownHouse, undefined, "the notes folder is in no room");
 assert.match(await notes.ok("send", { kind: "tell", body: "Moved here from the pane" }), /^Sent as #\d+/);
 await until("Rushabh to read the message sent from the moved session", async () => /Moved here from the pane/.test((await rushabh.ok("inbox")) ?? ""));
 assert.deepEqual(paneHook(["focus", "--house="]), { focused: null });
 const back = await notes.call("send", { kind: "tell", body: "Should not go anywhere" });
 assert.equal(back.isError, true);
-assert.match(back.text, /isn't in a coffeehouse/);
+assert.match(back.text, /isn't in a room/);
 console.log("8 ok: the switcher moved the session to assign and back, and its server followed");
 
 await site.client.close().catch(() => {});

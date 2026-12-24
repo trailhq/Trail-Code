@@ -1,6 +1,6 @@
 ---
 name: make-private
-description: Make this project's coffeehouse private, so each invite works once (creator only).
+description: Make this project's room private, so each invite works once (creator only).
 disable-model-invocation: true
 ---
 

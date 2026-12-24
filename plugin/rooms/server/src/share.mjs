@@ -124,7 +124,7 @@ export function sharedWhat(snapshot) {
   const said = snapshot.entries.filter((e) => e.kind !== "tool").length;
   const steps = snapshot.entries.length - said;
   const { context, secrets, coffeehouse = 0 } = snapshot.removed;
-  const left = [context && `${plural(context, "piece")} of hidden context`, secrets && `${plural(secrets, "thing")} that looked like a secret`, coffeehouse && `${plural(coffeehouse, "Coffeehouse step")} and invite codes`].filter(Boolean);
+  const left = [context && `${plural(context, "piece")} of hidden context`, secrets && `${plural(secrets, "thing")} that looked like a secret`, coffeehouse && `${plural(coffeehouse, "Trail step")} and invite codes`].filter(Boolean);
   const files = [...new Set((snapshot.outside ?? []).map((o) => o.path))];
   const made = shownArtifacts(snapshot);
   return [
@@ -144,7 +144,7 @@ export function previewText({ snapshot, name, topic, summary, hours, ends, page 
     "Nothing is shared yet. If the user says yes, this goes out:",
     `- A page anyone with the link can open, showing this session as it is now: ${plural(said, "message")} and ${plural(steps, "step")} (what each did, and for a command, the command it ran and the start of what came back).`,
   ];
-  const left = [context && `${plural(context, "piece")} of hidden context (memory, CLAUDE.md, reminders, hook output, skill text)`, secrets && `${plural(secrets, "thing")} that looked like a secret, shown as [removed] (most keys and passwords are caught, not every shape)`, coffeehouse && `${plural(coffeehouse, "Coffeehouse step")} and invite codes (the Coffeehouse tool calls themselves; anything Claude wrote about them, such as a teammate's message it repeated, stays on the page)`].filter(Boolean);
+  const left = [context && `${plural(context, "piece")} of hidden context (memory, CLAUDE.md, reminders, hook output, skill text)`, secrets && `${plural(secrets, "thing")} that looked like a secret, shown as [removed] (most keys and passwords are caught, not every shape)`, coffeehouse && `${plural(coffeehouse, "Trail step")} and invite codes (the Trail tool calls themselves; anything Claude wrote about them, such as a teammate's message it repeated, stays on the page)`].filter(Boolean);
   const made = shownArtifacts(snapshot);
   if (made.length) lines.push(`- The artifacts it published: ${made.join(", ")}.`);
   if (left.length) lines.push(`- Left out: ${left.join("; ")}.`);
@@ -153,8 +153,8 @@ export function previewText({ snapshot, name, topic, summary, hours, ends, page 
     lines.push(`- Files used from outside this repo: ${files.join(", ")}. The page says the steps on them were taken, not what the files hold, but anything Claude wrote about them stays. To leave those steps out, call again with drop_outside: true.`);
   }
   lines.push(
-    `- A public coffeehouse of its own, which anyone with the link can join to message this session. This session itself answers them, without asking the user each time, from everything it knows and not only the page. A yes to this is the yes to those answers. They go only there, and while it writes one it can't use any tool but Coffeehouse's.`,
-    `- While it is open, everything this session does goes to the share's room and its page, live, the user's own turns included: what is said, each step, and commands with the start of their output. Coffeehouse's own steps are left out, and the same cleaning as the page is done.`,
+    `- A public room of its own, which anyone with the link can join to message this session. This session itself answers them, without asking the user each time, from everything it knows and not only the page. A yes to this is the yes to those answers. They go only there, and while it writes one it can't use any tool but Trail's.`,
+    `- While it is open, everything this session does goes to the share's room and its page, live, the user's own turns included: what is said, each step, and commands with the start of their output. Trail's own steps are left out, and the same cleaning as the page is done.`,
     `- The artifacts it publishes show on the page as they are, email addresses and paths in them included, until the share closes. One whose text looks like it holds a key or an invite isn't shown, and the user is told; pictures and videos can't be checked.`,
     `- A visitor the user lets in, one by one in /house, drives this session: what they write runs as a turn here, word for word, with this session's own permission settings. Anything those settings ask about asks the user first, and access, money, merging or publishing, and sharing more wait for the user. Nobody drives it until the user lets them in. Closing the share stops it.`,
     `- It is told to keep to ${topic}, and to leave out private notes, memory, teammates' messages and other repos. That is an instruction to it, not a wall: if it knows something visitors must not learn, don't share this session.`,

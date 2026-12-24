@@ -27,7 +27,7 @@ export function modeOf(s) {
 }
 
 export function setMode(home, mode, now = Date.now()) {
-  if (!MODES.includes(mode)) throw new Error(`coffeehouse: mode is auto or manual, got ${mode}`);
+  if (!MODES.includes(mode)) throw new Error(`trail: mode is auto or manual, got ${mode}`);
   const before = settings(home);
   // Someone whose questions were already answered everywhere chose that for
   // every coffeehouse; choosing auto doesn't take any of it away.

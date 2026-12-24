@@ -8,7 +8,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const SOCKET = ["-L", "coffeehouse"];
+const SOCKET = ["-L", "trail"];
 
 // Whether a screen shows Claude Code's question about trusting the folder it
 // was started in, or one added to it (--add-dir): one of its ways of asking

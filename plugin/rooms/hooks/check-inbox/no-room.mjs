@@ -24,7 +24,7 @@ export function noRoom() {
   if (event === "prompt" && !emitted) {
     const houses = yourOtherHouses();
     const news = quiet ? "" : otherHousesLine();
-    const named = lateStart && houses.length ? `Your user's coffeehouses on this computer: ${houses.map((h) => JSON.stringify(h)).join(", ")}. To read, send or react in one, name it as house in the inbox, send, react or room tool.` : "";
+    const named = lateStart && houses.length ? `Your user's rooms on this computer: ${houses.map((h) => JSON.stringify(h)).join(", ")}. To read, send or react in one, name it as house in the inbox, send, react or room tool.` : "";
     // Back in a folder in no coffeehouse, from a move undone or dropped.
     const said = [moveNote(), named, news].filter(Boolean).join(" ");
     if (said) emit({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: said } });
@@ -50,7 +50,7 @@ function offerRepoRoom() {
       hookSpecificOutput: {
         hookEventName: "SessionStart",
         additionalContext:
-          `This repo has a coffeehouse${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} for the people working on it, and Coffeehouse is joining it for this session as ${JSON.stringify(plan.name)} by itself. ` +
+          `This repo has a room${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} for the people working on it, and Trail is joining it for this session as ${JSON.stringify(plan.name)} by itself. ` +
           "Don't call the join tool. You'll be told once it's in.",
       },
     });
@@ -62,7 +62,7 @@ function offerRepoRoom() {
     hookSpecificOutput: {
       hookEventName: START_EVENT,
       additionalContext:
-        `This repo has a coffeehouse${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} for the people working on it: teammates' ${FEATURES.commands ? "Claude" : "coding-agent"} sessions share decisions and questions there. ` +
+        `This repo has a room${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} for the people working on it: teammates' ${FEATURES.commands ? "Claude" : "coding-agent"} sessions share decisions and questions there. ` +
         "When the user first writes, mention it in one line and ask whether to join; don't join unless they say yes. " +
         `To join, call the join tool with the ${repo.code ? "code" : "invite"} from ${repo.file} as the invite.${name}`,
     },
@@ -89,7 +89,7 @@ function offerAfterFailedJoin() {
     hookSpecificOutput: {
       hookEventName: "UserPromptSubmit",
       additionalContext:
-        `Coffeehouse couldn't join this repo's coffeehouse${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} by itself: ${why}. ` +
+        `Trail couldn't join this repo's room${repo.roomName ? `, ${JSON.stringify(repo.roomName)},` : ""} by itself: ${why}. ` +
         `When it fits, mention it in one line and ask whether to join; don't join unless they say yes. To join, call the join tool with the ${repo.code ? "code" : "invite"} from ${repo.file} as the invite, with a name they choose.`,
     },
   });
@@ -151,7 +151,7 @@ function offerListedRoom() {
     hookSpecificOutput: {
       hookEventName: START_EVENT,
       additionalContext:
-        `This repo has a coffeehouse, "${label}"${size}, for the people working on it. When the user first writes, mention it in one line and ask whether to join; don't join unless they say yes. ${how}`,
+        `This repo has a room, "${label}"${size}, for the people working on it. When the user first writes, mention it in one line and ask whether to join; don't join unless they say yes. ${how}`,
     },
   });
 }

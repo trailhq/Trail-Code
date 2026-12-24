@@ -107,7 +107,7 @@ test("a session closed while it waited goes: its process is gone, or it has wait
   assert.deepEqual(waitingSessions(home, WAITING_MS + 20, (pid) => pid !== 99999).map((w) => w.session), ["here"]);
 });
 
-test("Claude Code's notification notes the session in or out of a coffeehouse, status lists it for the pane, and the tool it asked for takes it off when it runs", () => {
+test("Claude Code's notification notes the session in or out of a room, status lists it for the pane, and the tool it asked for takes it off when it runs", () => {
   const home = tmp("coffeehouse-waiting-home-");
   const top = tmp("coffeehouse-waiting-");
   const here = joined(home, path.join(top, "todos"));

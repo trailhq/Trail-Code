@@ -170,7 +170,7 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
     return frame([
       sessions,
       <Box key="outside" flexDirection="column" gap="sm">
-        <Text weight="semibold">Not in a coffeehouse here</Text>
+        <Text weight="semibold">Not in a room here</Text>
         <Box flexDirection="row">
           <Button key="start" label="Start or join one" variant="primary" {...(d.first === 'start' ? { autoFocus: true as const } : {})} onPress={() => act.fill('/trail:start')} />
         </Box>
@@ -196,7 +196,7 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
       </Box>,
       <Box key="join-name-at" flexDirection="column" gap="sm">
         {field({ key: 'join-name', label: 'Your name', placeholder: 'Asha', value: d.drawnName, submitLabel: 'join', onInput: act.typeName, onSubmit: value => act.confirmJoin(entry, value) })}
-        {footnote('join-name-how', found.name ? 'From your last coffeehouse. Teammates see this.' : 'Teammates see this.')}
+        {footnote('join-name-how', found.name ? 'From your last room. Teammates see this.' : 'Teammates see this.')}
       </Box>,
       <Box key="what-happens" flexDirection="column" gap="sm">
         {heading('what-happens-h', 'WHAT HAPPENS')}
@@ -266,11 +266,11 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
   return frame([
     sessions,
     <Box key="intro" flexDirection="column">
-      <Text weight="semibold">Coffeehouse</Text>
+      <Text weight="semibold">Trail</Text>
       <Text wrap="wrap">Your Claude asks your teammate's Claude directly.</Text>
     </Box>,
     <Box key="step-1" flexDirection="column" gap="sm">
-      {step('step-1-h', '1', mine ? `Join ${mine.roomName ?? mine.label}, this repo's coffeehouse` : listed.length ? 'This repo already has a coffeehouse' : 'Start a coffeehouse here')}
+      {step('step-1-h', '1', mine ? `Join ${mine.roomName ?? mine.label}, this repo's room` : listed.length ? 'This repo already has a room' : 'Start a room here')}
       {listed.length > 0 ? (
         <Box key="listed" flexDirection="column" gap="sm">
           {!found.name && listed.some(r => r.joinable)
@@ -296,12 +296,12 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
         <Box key="start-at" flexDirection="column" gap="sm">
           {!found.name ? nameField('start', value => act.start(value)) : null}
           <Box flexDirection="row" gap={1} alignItems="center">
-            <Button key="start" label={typedName.trim() ? `Start as ${typedName.trim()}` : 'Start a coffeehouse'} variant="primary" onPress={() => act.start(typedName)} />
+            <Button key="start" label={typedName.trim() ? `Start as ${typedName.trim()}` : 'Start a room'} variant="primary" onPress={() => act.start(typedName)} />
           </Box>
           {footnote('start-how', startNote(found.here))}
         </Box>
       ) : (
-        footnote('no-start', found.here.noFolder ? 'This session has no folder. Open a project folder first.' : 'This repo already has a coffeehouse: join it below.')
+        footnote('no-start', found.here.noFolder ? 'This session has no folder. Open a project folder first.' : 'This repo already has a room: join it below.')
       )}
     </Box>,
     <Box key="step-2" flexDirection="column">
@@ -315,7 +315,7 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
     </Box>,
     houses.length > 0 ? (
       <Box key="your-houses" flexDirection="column" gap="sm">
-        {heading('your-houses-h', 'YOUR COFFEEHOUSES')}
+        {heading('your-houses-h', 'YOUR ROOMS')}
         <Box flexDirection="column" gap="xs">
           {houses.map(o => (
             <Box key={`house-${houseKey(o.name)}-at`} flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} {...ground}>
@@ -328,12 +328,12 @@ export function drawSetup(el: El, d: SetupData, act: SetupActions): RenderElemen
             </Box>
           ))}
         </Box>
-        {footnote('houses-how', 'Claude talks in the coffeehouse you open.')}
+        {footnote('houses-how', 'Claude talks in the room you open.')}
       </Box>
     ) : null,
     elsewhere.length > 0 || joinedElsewhere.length > 0 ? (
       <Box key="can-join" flexDirection="column" gap="sm">
-        {heading('can-join-h', 'COFFEEHOUSES YOU CAN JOIN')}
+        {heading('can-join-h', 'ROOMS YOU CAN JOIN')}
         <Box flexDirection="column" gap="xs">
           {elsewhere.map(r => placeRow(`published-${r.path}`, r, '· From its repo', <Button key={`join-${r.path}`} label="Join" onPress={() => act.startJoin(r)} />))}
           {joinedElsewhere.map(p =>
@@ -483,7 +483,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
               {d.startError ? <Text key="seat-name-error" color="error" size="footnote" wrap="wrap">{d.startError}</Text> : note('seat-name-note', 'Teammates see this next to your agent.')}
             </Box>
             <Box key="seat-enter-at" flexDirection="column" gap="sm">
-              {wide('seat-enter', 'Enter the coffeehouse', enter)}
+              {wide('seat-enter', 'Enter the room', enter)}
               {d.seat.house ? note('seat-which', d.seat.house, app) : null}
             </Box>
           </Box>,
@@ -507,28 +507,28 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
                 <Text dimColor size="footnote">‹ Back</Text>
               </Button>
             </Box>
-            {title('setup-title', 'Set up your coffeehouse', 24)}
+            {title('setup-title', 'Set up your room', 24)}
             <Box key="setup-name-at" flexDirection="column" gap="xs">
               {field({ key: 'start-name', label: 'Your name', placeholder: 'Your name', value: d.drawnName, autoFocus: true, onInput: act.typeName, onSubmit: () => open() })}
               {d.startError ? <Text key="setup-name-error" color="error" size="footnote" wrap="wrap">{d.startError}</Text> : note('setup-name-note', 'Teammates see this next to your agent.')}
             </Box>
             <Box key="setup-house-at" flexDirection="column" gap="xs">
-              {field({ key: 'house-name', label: 'Coffeehouse name', placeholder: found.here.label, value: d.drawnHouse ?? found.here.label, onInput: v => act.typeHouse?.(v), onSubmit: () => open() })}
+              {field({ key: 'house-name', label: 'Trail name', placeholder: found.here.label, value: d.drawnHouse ?? found.here.label, onInput: v => act.typeHouse?.(v), onSubmit: () => open() })}
               {houseTooLong
-                ? note('setup-house-long', `A coffeehouse name can be ${HOUSE_NAME_MAX} characters at most. This one is ${house.length}.`)
+                ? note('setup-house-long', `A room name can be ${HOUSE_NAME_MAX} characters at most. This one is ${house.length}.`)
                 : found.here.github && !houseEdited
                   ? note('setup-house-note', 'Fetched from GitHub.')
                   : null}
             </Box>
             {d.asPublic ? (
               <Box key="setup-relay" {...(app ? { backgroundColor: 'rgba(128,128,128,0.10)', paddingX: 1, paddingY: 'sm' as const } : {})}>
-                <Text dimColor size="footnote" wrap="wrap">This one will be public. Your team's relay can't run private coffeehouses yet.</Text>
+                <Text dimColor size="footnote" wrap="wrap">This one will be public. Your team's server can't run private rooms yet.</Text>
               </Box>
             ) : null}
             <Box key="setup-open-at" flexDirection="column" gap="sm">
-              {wide('setup-open', 'Open coffeehouse', open)}
+              {wide('setup-open', 'Open room', open)}
               {d.asPublic ? null : note('setup-private', 'Private, so only people you invite can join.', app)}
-              {found.here.repo ? note('setup-repo', 'Teammates who start Coffeehouse in this repo are told to ask you for an invite.', app) : null}
+              {found.here.repo ? note('setup-repo', 'Teammates who start Trail in this repo are told to ask you for an invite.', app) : null}
             </Box>
           </Box>,
           keysHint,
@@ -580,7 +580,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
     ...once(found.open.filter(r => !r.here)).map(r => row(`published-${r.path}`, r, 'from its repo', quiet(`join-${r.path}`, 'Join', () => act.startJoin(r)))),
     ...(houses.length ? [] : once(found.joined)).map(p => row(`joined-${p.path}`, p, `from ${p.path.split('/').filter(Boolean).at(-1) ?? p.label}`, quiet(`open-${p.path}`, 'Open', () => act.openElsewhere(p)))),
   ]
-  const movesNote = houses.length ? <Text key="start-others-how" dimColor size="footnote" wrap="wrap">Claude talks in the coffeehouse you open.</Text> : null
+  const movesNote = houses.length ? <Text key="start-others-how" dimColor size="footnote" wrap="wrap">Claude talks in the room you open.</Text> : null
   // See more, pressed: the whole list as a layer of its own, and nothing
   // else, with Close at its top (Esc closes it too). The start screen keeps
   // its three rows, so it is never taller for a long list. Three or fewer
@@ -590,7 +590,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
       <Box flexDirection="column" gap="md">
         {keep([
           <Box key="start-others-head" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-            <Text weight="semibold" wrap="truncate-end">Your other coffeehouses</Text>
+            <Text weight="semibold" wrap="truncate-end">Your other rooms</Text>
             <Button key="start-others-close" label="Close" plain onPress={() => act.toggleOthers?.()} hover={{ color: 'text' }}>
               <Text dimColor>{app ? '✕' : 'Close'}</Text>
             </Button>
@@ -605,7 +605,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
   const others =
     rows.length > 0 ? (
       <Box key="start-others" flexDirection="column" gap="xs" {...(app ? { marginLeft: -BLEED, width: cols, backgroundColor: 'rgba(128,128,128,0.07)', paddingLeft: BLEED + 1, paddingRight: BLEED + 2, paddingY: 'md' as const } : {})}>
-        <Text dimColor size="footnote">Your other coffeehouses</Text>
+        <Text dimColor size="footnote">Your other rooms</Text>
         {rows.slice(0, 3)}
         {rows.length > 3 ? link('start-others-more', `See ${rows.length - 3} more`, () => act.toggleOthers?.(), false) : null}
         {movesNote}
@@ -621,7 +621,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
         cafe('start-pic'),
         <Box key="start-top" flexDirection="column" gap={app ? 'lg' : 'md'} {...(app ? { marginTop: 'lg' as const } : {})}>
           <Box key="start-words" flexDirection="column" gap="sm">
-            {Pic ? <Box key="start-mark" flexDirection="row">{pic('start-mark-pic', wordmarkSvg().source, 'coffeehouse', { width: wordmarkSvg().width, height: wordmarkSvg().height })}</Box> : null}
+            {Pic ? <Box key="start-mark" flexDirection="row">{pic('start-mark-pic', wordmarkSvg().source, 'trail', { width: wordmarkSvg().width, height: wordmarkSvg().height })}</Box> : null}
             {title('start-title', 'Let your agents talk')}
             <Text dimColor wrap="wrap">So nobody waits on you, and you only make the calls.</Text>
           </Box>
@@ -631,11 +631,11 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
                 {field({ key: 'invite', label: 'Paste the invite, or just the code', placeholder: 'K7QM-4XPA-9RTW-HD3F', autoFocus: true, onSubmit: v => (act.seatInvite ?? act.joinInvite)(v) })}
                 <Text dimColor size="footnote" wrap="wrap">Pasting it into Claude Code or Codex works too.</Text>
               </Box>
-              {link('start-own', 'Start your own coffeehouse instead', () => act.closeCode?.())}
+              {link('start-own', 'Start your own room instead', () => act.closeCode?.())}
             </Box>
           ) : (
             <Box key="start-act" flexDirection="column" gap="sm">
-              {wide('start', 'Start a coffeehouse', () => act.openSetup?.(), CUP_SVG)}
+              {wide('start', 'Start a room', () => act.openSetup?.(), CUP_SVG)}
               {note('start-promise', 'Nothing goes out without your yes.', app)}
               {link('start-have', 'Have an invite code?', () => act.openCode?.())}
             </Box>
