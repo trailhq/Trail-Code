@@ -249,9 +249,12 @@ function todosFromDocs(docs, me, before) {
       const subtasks = (Array.isArray(t.subtasks) ? t.subtasks : []).map((s) => ({ title: line(s?.title, 160), done: s?.done === true, ...(s?.link && { link: s.link }), ...(chatOf(s?.session) && { session: s.session }) }));
       const sessions = (Array.isArray(t.agents) ? t.agents : []).filter((a) => chatOf(a?.sessionId)).map((a) => ({ id: a.sessionId, title: line(a.title, 120) ?? "", ...(AGENT_STATUS.has(a.status) && { status: a.status }) }));
       const steps = (l) => JSON.stringify((l ?? []).map((s) => [s.title, s.done]));
+      // As the list has them: what may be picked, and shown, is checked as it
+      // is read (choicesOf), beside its own file.
+      const choices = (Array.isArray(t.choices) ? t.choices : []).filter((x) => line(x?.title, 40)).map((x) => ({ title: line(x.title, 40), ...(typeof x.picture === "string" && { picture: x.picture }) }));
       const old = was.get(numberOf(t.num));
       const same = old?.next && old.status === status && steps(old.subtasks) === steps(subtasks);
-      return [{ id: numberOf(t.num), num: numberOf(t.num), title: t.title, status, owners, mine, ...(t.note && { note: line(t.note, 200) }), ...(t.due && { due: t.due }), ...(Number.isInteger(t.priority) && { priority: t.priority }), ...(t.link && { link: t.link }), ...(subtasks.length && { subtasks }), ...(sessions.length && { sessions }), ...(same && { next: old.next }) }];
+      return [{ id: numberOf(t.num), num: numberOf(t.num), title: t.title, status, owners, mine, ...(t.note && { note: line(t.note, 200) }), ...(t.due && { due: t.due }), ...(Number.isInteger(t.priority) && { priority: t.priority }), ...(t.link && { link: t.link }), ...(subtasks.length && { subtasks }), ...(sessions.length && { sessions }), ...(choices.length && { choices }), ...(same && { next: old.next }) }];
     })
     .sort((a, b) => Number(a.num) - Number(b.num));
 }
@@ -425,7 +428,7 @@ function ownSource(home, sources, now = Date.now()) {
   // Where one came from is said only of this list's, which Trail writes itself.
   const brought = new Map(got.list.todos.filter((t) => t.brought === true).map((t) => [String(t.num), { brought: true, ...(line(t.from, 30) && { from: line(t.from, 30) }) }]));
   const todos = todosFromDocs(got.list.todos.map((t) => ({ data: { ...t, owners: [OWN] } })), OWN)
-    .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }))
+    .map((t) => todoOf(OWN, OWN_NAME, { ...t, owners: [] }, path.dirname(got.file)))
     .filter(Boolean)
     .map((t) => ({ ...t, ...brought.get(t.num) }));
   const done = doneOf(OWN, OWN_NAME, got.list.todos.filter((t) => t.done === true).reverse()).map((t) => ({ ...t, ...brought.get(t.num) }));

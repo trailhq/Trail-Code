@@ -110,6 +110,27 @@ test("a todo can ask the person to pick: two to four choices, each with a pictur
   assert.deepEqual(four.choices, [{ title: "Up" }, { title: "Whole" }, { title: "Linked" }, { title: "Big" }]);
 });
 
+test("a todo asks to pick on the person's own list and on a synced board too, with the pictures beside each one's file", () => {
+  const home = tmp("feed-choices-lists-");
+  const choices = [{ title: "Team photo", picture: "team.png" }, { title: "Illustration", picture: "../out.png" }, { title: "Neither", picture: { a: 1 } }];
+  const shown = (file) => [{ title: "Team photo", picture: { file, at: Math.floor(fs.statSync(file).mtimeMs) } }, { title: "Illustration" }, { title: "Neither" }];
+  const picks = () => Object.fromEntries(readFeed(home).todos.map((t) => [t.source, t.choices]));
+
+  assert.ok(changeOwnTodos(home, { op: "add", data: { title: "Pick the hero image", status: "todo", done: false, subtasks: [], agents: [], choices } }).num);
+  fs.writeFileSync(path.join(home, "team.png"), "png");
+  assert.deepEqual(picks()["Your todos"], shown(path.join(home, "team.png")));
+
+  write(home, "board.json", { source: "Board", db: { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" }, updatedAt: "2026-12-22T10:00:00Z", todos: [] });
+  fs.writeFileSync(path.join(home, FEED_DIR, "team.png"), "png");
+  const doc = (more) => ({ id: "x", version: 1, data: { num: 1, title: "Pick the hero image", owners: ["sam"], done: false, ...more } });
+  const T = Date.parse("2026-12-22T12:00:00Z");
+  assert.equal(writeFeedTodos(home, "board", [doc({ choices })], T), true);
+  assert.deepEqual(picks().Board, shown(path.join(home, FEED_DIR, "team.png")));
+  // Which one was picked comes back with it once it is done.
+  assert.equal(writeFeedTodos(home, "board", [], T + 1, undefined, [doc({ choices, done: true, picked: "Illustration" })]), true);
+  assert.deepEqual(readFeed(home).done.map((t) => t.picked), ["Illustration"]);
+});
+
 test("a list's own database refills its todos, and nothing else in its file, only where the file names it", () => {
   const home = tmp("feed-db-");
   const db = { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" };

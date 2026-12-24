@@ -80,10 +80,11 @@
   next step: Start the review, Post the review, Work on it, or Nudge, which
   has your Claude draft a message to whoever it waits on.
 - **A todo can ask you to pick one.** A list gives it two to four `choices`,
-  each with a small PNG beside the list's file if it has one. The desktop app
-  shows the pictures, and everywhere else shows the names. A press picks: the
-  todo is done, Done says which, and where a teammate is on it your Claude drafts the message
-  that says which, for you to send.
+  each with a small PNG beside the list's file if it has one: Your todos, a
+  synced board or a file of your own. The desktop app shows the pictures, and
+  everywhere else shows the names. A press picks: the todo is done, Done says
+  which, and where a teammate is on it your Claude drafts the message that
+  says so, for you to send.
 - **A todo with every subtask ticked asks to be finished.** Work on it gives
   way to Mark as done, or to Tell Riya it's done where a teammate is on it,
   which has your Claude draft the message for you to send. Add subtask is
