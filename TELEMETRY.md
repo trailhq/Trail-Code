@@ -14,7 +14,7 @@ lockstep, and because the repo is open source you can verify that yourself.
 
 This page covers anonymous usage stats only. A Trail workspace you choose to
 connect is separate, and sends more: see
-[What stays on your machine](README.md#what-stays-on-your-machine).
+[What stays on your machine](docs/code-map.md#what-stays-on-your-machine).
 
 Nothing is ever sent from a command you run. Events are appended to a local file
 and a detached background process posts them at most once a day, so no `trail
