@@ -27,6 +27,11 @@ touches:
 - Someone who wants to work on what was shared does it in their own session, on their own account.
 - So the shared page is only for reading, and gives one message to paste into Claude. A link that opens Claude Code was dropped: it does nothing where Claude Code never ran, and a page can't tell.
 - The person asked for links anyone can open first. Team and private shares need a signed pass, which joining from Claude Code doesn't have yet.
+- A message to the person who shared shows in their chat as it comes, as teammates' messages do. They asked for that: behind the pane they had to go and look. Unlike a teammate's message it wakes nothing: a turn would run on the sharer's account for a visitor.
+- Only messages sent to them, or with their @name, are shown whole. Others are only said to be there.
+- With the person's next words Claude is told who wrote, by name and number, and never what. That way "tell Bea yes" goes to the visitor and not to a room, and a stranger's words don't stop Claude's other tools.
+- How far was shown is kept for each share. A reload or a resume would otherwise print every waiting message again.
+- What the two tabs are to mean: decisions are past decisions teammates took, and todos is one shared list of what is pending and who is working on what. The pane doesn't work that way yet.
 
 ## Watch out
 - The hold on a visitor's turn stays, though Trail starts none: one may be running while Trail is upgraded, and it is still a stranger's words.
@@ -36,3 +41,10 @@ touches:
 - The rooms have their own, older copy of sharing, with turns for visitors in it. Nothing registers its share tool, so it can't be reached. Don't wire it up as it is.
 
 In the code: src/share/replies.ts `waitingMessages`, `queueReply`, `sendReplies`; plugin/hooks/register.ts `messagesCall`, `poll`; src/share/web-owner.ts `ownerAsked`; plugin/rooms/hooks/statusline.ts `pollLinks`.
+- Something typed while a turn runs is told to the plugin at once, then that turn's end cleared the mark that the person typed it. The turn it starts has to be matched to it by its words.
+- Saving a file of the plugin reloads it in the middle of a turn, and it forgets the person typed. A refusal seen while editing the plugin is that, not a bug.
+
+In the code: plugin/hooks/visitor.ts `chatRows`, `wroteNote`; plugin/hooks/register.ts `show`, `queued`; src/share/names.ts `isFor`; src/share/connection.ts `opened`.
+
+## Tried and ruled out
+- One printed line for the whole message: Claude Code draws each line break as a broken character. A row for each line works, with a limit so a stranger can't fill the screen.
