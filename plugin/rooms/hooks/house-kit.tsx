@@ -484,7 +484,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {decOptions(x)}
       {decOwn(x)}
       {x.goesTo ? small('dec-goes', x.goesTo) : null}
-      {x.stub ? <Text key="dec-stub" wrap="wrap">{x.stub}</Text> : null}
+      {x.stub || (x.where && !can.linksOpen) ? <Text key="dec-stub" wrap="wrap">{x.stub ?? x.where}</Text> : null}
     </Box>
   )
   // `opened`: what is drawn under the row that is open.

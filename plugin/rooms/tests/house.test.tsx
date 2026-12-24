@@ -6,6 +6,7 @@ import type { Screen } from '../hooks/house-scene'
 import { arrivalOf, joinedOf } from '../hooks/house-model'
 import { openedRow, opensAtFoot } from '../hooks/pane-rows'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
+import { toolSvg } from '../hooks/house-pictures'
 import { roomView } from '../hooks/room-scene'
 import type { Status } from '../hooks/room-scene'
 import type { Heard } from '../types'
@@ -255,7 +256,7 @@ type Call = { tool: string; args: Record<string, unknown> }
 // `opts.steps`: what check-inbox answers other steps (rooms, publish, unlist), when it should.
 // `opts.clock`: the test's mock.clock answers the clock, so a wait (Undo's
 // few seconds) holds until the test moves it on.
-type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[]) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
+type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[], stdin?: string) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
 async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'desktop', isInteractive = true, status: Status = STATUS, kept: Record<string, unknown> = {}, history: Heard[] = HISTORY, pricing: Record<string, unknown> = {}, opts: HouseOpts = {}) {
   // These tests were written for the pane with Activity and Rooms beside
   // Decisions: they have it unless a test keeps a choice of its own.
@@ -273,11 +274,11 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   // Where the switcher moved this session (check-inbox focus): '' is back.
   const focuses: string[] = []
   let movedTo: string | null = null
-  trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting, opts.env, opts.id)
+  const inbox = trailInbox(on, (status as { agentsWaiting?: [] }).agentsWaiting, opts.env, opts.id)
   on('process.run', (_, e) => {
     const own = trailOwn(e)
     if (own) return own
-    const stepped = opts.steps?.(e.argv)
+    const stepped = opts.steps?.(e.argv, e.init?.stdin)
     if (stepped) return ran(JSON.stringify(stepped))
     if (e.argv.includes('guide')) {
       guides.push(e.argv.slice(e.argv.indexOf('guide') + 1))
@@ -389,7 +390,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   const auto = [...opened]
   const timersAtStart = timers.length
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
+  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, inbox, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
 }
 
 const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text?: unknown }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? ''))
@@ -3282,7 +3283,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`Todos lists the feed's todos by where the work stands, and one opens with what can be done from here (${surface})`, async ($, on) => {
     const links: string[] = []
     const ran = submitted(on)
-    const { filled, calls, toasts, kept } = await house($, on, surface, true, FED, { ...FIRST_TIME }, HISTORY, {}, { steps: linkSteps(links) })
+    const { filled, calls } = await house($, on, surface, true, FED, { ...FIRST_TIME, houseDecHidden: ['td|board:70'] }, HISTORY, {}, { steps: linkSteps(links) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
     let t = await texts(ui)
@@ -3310,14 +3311,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'td-board_61-work')
     expect(ran.at(-1)).toContain('Work on my todo #61 “Ship the decisions pane”, from Todo board: https://example.com/todo/61\n\nRead it where it lives first')
     expect(ran.at(-1)).toContain('Ask me before you merge')
-    // Someone else's can only be hidden here.
+    // One hidden when todos had Hide shows, and none has it.
     await pressKeyed(ui, 'td-board_70-q')
-    await pressKeyed(ui, 'td-board_70-hide')
-    expect(toasts).toContain('Hidden here. It stays on your list where it came from.')
-    expect(kept.houseDecHidden).toContain('td|board:70')
     t = await texts(ui)
-    expect(t).not.toContain('Legal signs the order form')
+    expect([t.includes('Legal signs the order form'), t.some(x => /\bhide\b/i.test(x))]).toEqual([true, false])
     expect(calls).toEqual([])
+    await ui.unmount()
+  })
+
+  test(`an opened todo's main press has a picture and its words; Move to, Mark done and Delete are pictures that name themselves in the app, and words in a terminal (${surface})`, async ($, on) => {
+    await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    await pressKeyed(ui, 'td-board_61-q')
+    const acts = (await ui.findAll({ type: 'Button' })).map(b => ({ key: String(b.key).replace(/~\d+$/, ''), label: (b as { props?: { label?: string } }).props?.label })).filter(b => /^td-board_61-(work|open|move|done|delete)$/.test(b.key))
+    const app = surface === 'desktop'
+    expect(acts.map(a => a.key.slice('td-board_61-'.length))).toEqual(app ? ['work', 'open', 'move', 'done', 'delete'] : ['work', 'move', 'open', 'done', 'delete'])
+    expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Move “Ship the decisions pane”', 'Mark “Ship the decisions pane” done', 'Delete “Ship the decisions pane”'] : ['Move to', 'Mark done', 'Delete'])
+    const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
+    for (const icon of ['work', 'move', 'done', 'delete'] as const) expect(pics.filter(p => p === toolSvg(icon)).length).toBe(app ? 1 : 0)
+    // Their names are over each under the pointer.
+    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
     await ui.unmount()
   })
 
@@ -3628,6 +3642,31 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(writesOf(calls)).toHaveLength(0)
   })
 
+  test(`a board's done todos are read with it, and one goes back to do there with a press (${surface})`, async ($, on) => {
+    const doneDoc = (num: number, updatedAt: string) => ({ id: `d${num}`, updatedAt, data: { num, title: `Done ${num}`, done: true, status: 'done', doneAt: '2026-12-22', owners: ['shrish'] } })
+    const docs = [doneDoc(50, '2026-12-22T09:00:00Z'), doneDoc(51, '2026-12-22T11:00:00Z')]
+    const server = (c: Call) => {
+      const a = JSON.stringify(c)
+      return boardOf(a.includes('"field":"num"') ? docs : a.includes('"field":"done","op":"==","value":true') ? docs : [NOTES])(c)
+    }
+    const kept: string[] = []
+    const done = [{ key: 'board:50', source: 'Todo board', num: '50', title: 'Done 50', at: Date.now() - 86_400_000 }]
+    const status = { ...BOARD, feed: { ...(BOARD as unknown as { feed: object }).feed, done } } as unknown as Status
+    const { calls } = await house($, on, surface, true, status, { ...FIRST_TIME }, HISTORY, {}, { board: true, server, steps: (argv, stdin) => (argv.some(a => a.endsWith('feed-todos.mjs')) ? (kept.push(stdin!), { written: true }) : undefined) })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    // Of one day's, the last one written is first.
+    expect((JSON.parse(kept.at(-1)!) as { done: { data: { num: number } }[] }).done.map(d => d.data.num)).toEqual([51, 50])
+    await pressKeyed(ui, 'todos-done')
+    expect((await texts(ui)).join(' ')).toContain('yesterday')
+    await pressKeyed(ui, 'tdn-board_50-back')
+    expect(writesOf(calls)).toHaveLength(1)
+    expect(writesOf(calls)[0]).toContain('"op":"update","path":"todos/d50","ifVersion":7,"data":{"done":false,"doneAt":null,"status":"todo"}')
+    // To do again before the board is read back.
+    expect((await keysOf(ui)).filter(k => k.startsWith('td-board_50-q') || k.startsWith('tdn-'))).toEqual(['td-board_50-q'])
+    await ui.unmount()
+  })
+
   test(`Refresh reads the board at once, and says when it can't (${surface})`, async ($, on) => {
     const reply = { fail: false }
     const ran = submitted(on)
@@ -3650,7 +3689,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ran = submitted(on)
     const { calls, filled } = await house($, on, surface, true, BOARD, { ...FIRST_TIME }, HISTORY, {}, { board: true, clock: true, server: boardOf([NOTES]) })
     const ui = await $.ui.mount({ ...PANE, surface })
-    const reads = () => calls.filter(c => JSON.stringify(c).includes('db_query')).length
+    const reads = () => calls.filter(c => JSON.stringify(c).includes('"field":"done","op":"==","value":false')).length
     const first = reads()
     expect(first).toBeGreaterThan(0)
     await clock.advance(30_000)
@@ -4067,5 +4106,72 @@ for (const surface of ['desktop', 'terminal'] as const)
     expect(await texts(ui)).not.toContain('+ Invite')
     await pressKeyed(ui, 'tab-rooms')
     expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('start'))).toBe(true)
+    await ui.unmount()
+  })
+
+// A session that finished on a question holds nothing up: it is a todo, with
+// no list set up and Activity and Rooms on too.
+for (const surface of ['desktop', 'terminal'] as const)
+  for (const allTabs of [true, false])
+    test(`a session that finished on a question is under Follow up in Todos, and Hide takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+      const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
+      const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
+      const ui = await $.ui.mount({ ...PANE, surface })
+      await pressKeyed(ui, 'tab-decisions')
+      expect(await texts(ui)).toContain('Nothing is waiting on you.')
+      expect(await texts(ui)).not.toContain('Should the old entries go?')
+      await pressKeyed(ui, 'tab-todos')
+      expect((await texts(ui)).join(' ')).toMatch(/follow up/i)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
+      expect((await texts(ui)).some(x => x.includes('Your Claude finished on this question'))).toBe(true)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-hide'))!)
+      expect(await texts(ui)).not.toContain('Should the old entries go?')
+      expect(toasts).toContain('Hidden until that session asks again.')
+      expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
+      await ui.unmount()
+    })
+
+// Its choices answer it: a press hands that session the choice's number, and
+// the row goes.
+const NOTE = { session: 'sess-7', kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', title: 'Release notes', options: ['Post it', 'Not now'] }
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a press on a choice answers another session’s question there, and the app opens that session (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [NOTE] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    await pressKeyed(ui, (await key('-q'))!)
+    const said = (await texts(ui)).join('\n')
+    expect(said).toContain('Post it')
+    // A terminal opens no other chat: it says which session it is.
+    expect([Boolean(await key('-chat')), said.includes('That session is “Release notes”, in ')]).toEqual(surface === 'desktop' ? [true, false] : [false, true])
+    await pressKeyed(ui, (await key('-o2'))!)
+    expect([inbox.get('sess-7.json').answer, inbox.get('sess-7.json').asked.length]).toEqual([{ id: 'a1', n: 1 }, 1])
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    expect([ran, toasts]).toEqual([[], ['Sent to that session: Not now']])
+    await ui.unmount()
+  })
+  test(`this chat’s own question says it is this chat’s, and is answered from its row (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined }] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    expect((await texts(ui)).join(' ')).toContain('This chat')
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-q'))!)
+    expect(await texts(ui)).toContain('This is from the chat beside the pane: Claude finished on this question.')
+    const box = (await ui.findAll({ type: 'Input' })).find(i => String(i.key).endsWith('-answer'))!
+    await ui.input({ key: String(box.key), text: 'yes, post it' })
+    expect(ran).toEqual(['yes, post it'])
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    await ui.unmount()
+  })
+}
+
+for (const [kind, says] of [['asked', false], ['question', true]] as const)
+  test(`the line above the prompt ${says ? 'says' : 'doesn’t say'} another session waits when it ${says ? 'is stopped at a question' : 'finished on one'}`, async ($, on) => {
+    await house($, on, 'terminal', true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind, message: 'Should the old entries go?' }] } as unknown as Status)
+    const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } } as never)
+    expect((await texts(ui)).includes('Waiting on you elsewhere:')).toBe(says)
     await ui.unmount()
   })
