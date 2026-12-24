@@ -13,8 +13,7 @@ import { savePage } from "../src/share/page.js";
 import { saveShare, shareOf, shares } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { endTurn, linkSession, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf } from "../src/share/turns.js";
-import { needsOf } from "../src/share/needs.js";
-import { queueReply, sendReplies, takeArrivals, waitingMessages } from "../src/share/replies.js";
+import { firstHeard, openMessages, queueReply, sendReplies, waitingMessages, waitsOf } from "../src/share/replies.js";
 import { CLOSED_LINE, linesDue, lineUnsent, timeLeft } from "../src/share/visitors.js";
 import { driveLine } from "../src/share/visitor-turn.js";
 
@@ -45,7 +44,7 @@ test("each message waits until the person's reply to it, first come first", asyn
   const q = says("which fix?");
   says("and the test?");
   says("me too", "Cy");
-  assert.deepEqual(needsOf(now()), [{ seq: 2, from: "Bea", text: "and the test?", at: T, more: 1 }, { seq: 3, from: "Cy", text: "me too", at: T }], "one a visitor, with the last they wrote");
+  assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [1, 2, 3]);
   assert.equal(queueReply(now(), q, "  The guard clause.  "), null);
   assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [2, 3], "on its way, it waits no more");
   assert.match(queueReply(now(), q, "again")!, /has a reply already/);
@@ -68,20 +67,18 @@ test("one reply answers all its reader wrote up to it, and nothing they write af
   room.append({ seq: 5, from: "Anay", ts: T, id: "a", kind: "answer", body: "Monday.", replyTo: 3, web: false });
   assert.deepEqual(seqs(), [2, 4], "and once it has gone");
   says("one more thing", "Bea", { seq: 6 });
-  assert.deepEqual(needsOf(now()).map((n) => [n.from, n.more]), [["Cy", undefined], ["Bea", 1]]);
+  assert.deepEqual(seqs(), [2, 4, 6]);
 });
 
-test("someone saying they have the context waits for nothing, however they put it, and is told of once", () => {
-  const { home, says, now } = shared();
+test("someone saying they have the context waits for nothing, however they put it, and is shown like any other", () => {
+  const { says, now } = shared();
   for (const [from, body] of [["Bea", "I got the context"], ["Cy", "Cy got the context."], ["Di", "i've got the context!"]] as const) says(body, from);
-  assert.deepEqual([waitingMessages(now()), needsOf(now())], [[], []]);
-  assert.deepEqual(takeArrivals(home, "another"), []);
-  assert.deepEqual(takeArrivals(home, S), ["Bea", "Cy", "Di"].map((n) => `${n} has the context of your shared session "the crash", and can carry on from it.`));
-  assert.deepEqual(takeArrivals(home, S), [], "also after a restart");
+  assert.deepEqual([waitingMessages(now()), waitsOf(now())], [[], []]);
+  assert.deepEqual([...firstHeard(now()).keys()], ["Bea", "Cy", "Di"]);
+  assert.deepEqual(openMessages(now()).map((m) => m.seq), [1, 2, 3], "for the chat");
   says("I got the context, but which branch is it on?");
   says("I haven't got the context", "Cy");
   assert.deepEqual(waitingMessages(now()).map((m) => m.seq), [4, 5], "with more in it, it is a message like any other");
-  assert.deepEqual(takeArrivals(home, S), []);
 });
 
 test("a reply that couldn't be sent goes again under the same id, and one after it isn't lost", async () => {

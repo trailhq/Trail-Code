@@ -7,6 +7,7 @@ import { rooms } from '../rooms/hooks/register'
 import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   callInput,
+  chatRows,
   type Listed,
   type Look,
   type Message,
@@ -19,6 +20,7 @@ import {
   SAYS,
   SHARE_TOOL,
   toasts,
+  wroteNote,
   type Turn,
   unwrap,
   visitorOf,
@@ -46,6 +48,10 @@ type State = {
   words: string
   // A visitor's words came into this turn, and the person hasn't typed since.
   heard: boolean
+  /** What came while a turn ran, and may start a turn of its own once that one ends; `person`: they typed it. */
+  queued: { text: string; person: boolean }[]
+  /** A prompt came to an idle session: the next turn is its own, not a queued one's. */
+  started: boolean
   previewed: boolean
   attended: boolean
   /** Subagents by who had the turn they started in. */
@@ -54,6 +60,8 @@ type State = {
   elsewhere: string | null
   polling: boolean
   said: Set<string>
+  shares: Look['shares']
+  told: Set<string>
   messagesTool: boolean
   peopleTool: boolean
 }
@@ -66,12 +74,16 @@ const fresh = (): State => ({
   typed: false,
   words: '',
   heard: false,
+  queued: [],
+  started: false,
   previewed: false,
   attended: false,
   agents: new Map(),
   elsewhere: null,
   polling: false,
   said: new Set(),
+  shares: [],
+  told: new Set(),
   messagesTool: false,
   peopleTool: false,
 })
@@ -116,19 +128,18 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   const text = String(reply ?? '').trim()
   const known = await engine<Message[]>($, 'messages', [{ session: id, typed: s.words }])
   const waiting = known.filter(m => !m.notice)
-  // Someone who only has the context waits for nothing, but can be written to.
-  const all = text ? known : waiting
-  if (!all.length) return { result: 'No visitor of this session waits for a reply.' }
+  // Someone who only has the context waits for nothing, but can be read and written to by name.
+  if (!known.length) return { result: 'No visitor of this session waits for a reply. One who only said they have the context can be written to when the user names them.' }
   const want = String(visitor ?? '').trim().toLowerCase()
   const meant = (list: Message[]) => list.filter(m => (!want || m.from.toLowerCase() === want) && (number === undefined || m.seq === Number(number)))
-  const hits = meant(waiting).length ? meant(waiting) : meant(all)
+  const hits = meant(waiting).length ? meant(waiting) : meant(known)
   // Whoever has the link can write, and the settings may let tools run unasked:
   // with a stranger's words in it, the turn runs nothing else (`heard`).
   const shown = (list: Message[]) => {
     s.heard = true
     return messagesText(list)
   }
-  if (!hits.length) return { result: `${text ? 'Nothing was sent. ' : ''}No message waiting is by that visitor and number. Waiting: ${[...new Set(all.map(m => m.from))].join(', ')}.` }
+  if (!hits.length) return { result: `${text ? 'Nothing was sent. ' : ''}No message waiting is by that visitor and number. Waiting: ${[...new Set(known.map(m => m.from))].join(', ')}.` }
   if (!text) return { result: shown(hits) }
   // One reply answers all a visitor wrote, so it goes to their newest.
   const newest = [...new Map(hits.map(m => [`${m.room} ${m.from}`, m])).values()]
@@ -313,6 +324,21 @@ async function published($: EngineInterface, e: ToolCallInput, next: Next): Prom
 
 // ---- Hearing from visitors ----
 
+// Messages for the person, in their chat. How far was shown is kept, so a
+// plugin reload or a resumed session doesn't show them all again: the chat has
+// them already.
+async function show($: EngineInterface, now: Look): Promise<void> {
+  const kept = (room: string): string => `shown:${room}`
+  for (const { room, waiting } of now.shares) {
+    const last = Math.max(0, ...waiting.filter(m => m.text !== undefined).map(m => m.seq))
+    if (!last || s.said.has(`wrote ${room} ${last}`)) continue
+    const before = Number(await $.store.get(kept(room))) || 0
+    for (const m of waiting) if (m.seq <= before && m.text !== undefined) s.said.add(`wrote ${room} ${m.seq}`)
+    if (last > before) await $.store.set(kept(room), last)
+  }
+  for (const row of chatRows(now, s.said)) $.ui.log(row)
+}
+
 async function poll($: EngineInterface): Promise<void> {
   const id = await session($)
   const known = await links($)
@@ -336,6 +362,8 @@ async function poll($: EngineInterface): Promise<void> {
       throw err
     })
   }
+  s.shares = now.shares
+  await show($, now)
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
 }
 
@@ -357,6 +385,21 @@ async function attend($: EngineInterface): Promise<void> {
   })
 }
 
+// Whether the turn that starts with `text` is one the person typed while the
+// turn before ran. Only when nothing else that came then says the same. What
+// was queued before it has had its turn; when it matches nothing, all of it
+// goes: a mark kept too long would pass for the person's own word later.
+function typedEarlier(text: string): boolean {
+  const { queued, started } = s
+  Object.assign(s, { queued: [], started: false })
+  if (started) return false
+  const together = queued.length > 1 && queued.map(q => q.text).join('\n') === text
+  const same = together ? queued : queued.filter(q => q.text === text)
+  if (!same.length || !same.every(q => q.person)) return false
+  if (!together) s.queued = queued.slice(queued.indexOf(same[0]!) + 1)
+  return true
+}
+
 // What the inbox (inbox.ts) and the pane ask of this module.
 const shell: Shell = {
   visitor: () => s.visitor?.from ?? null,
@@ -368,6 +411,8 @@ export const register: Register = on => {
 
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
+    if (e.turnId === undefined) s.started = true
+    else s.queued.push({ text: e.text, person })
     const from = visitorOf(e.text)
     // Coffeehouse's own shared sessions use the same line, and it holds their
     // turns itself. Nobody typed those either.
@@ -390,13 +435,17 @@ export const register: Register = on => {
     if (person) s.heard = false
     if (person) personTyped(e.text)
     if (was) await started($, e.text).catch(() => null)
-    return next(e)
+    const note = person ? wroteNote(s.shares, s.told) : null
+    return next(note ? { ...e, context: [...(e.context ?? []), note] } : e)
   })
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined) {
       s.previewed = false
       turnBegan()
+      // Typed while the turn before ran, it was told of then, and that turn's
+      // end cleared it: it is the person's all the same.
+      if (typedEarlier(e.text)) Object.assign(s, { known: true, typed: true, words: e.text, heard: false, visitor: null })
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
         // Queued while another prompt went first, whose end cleared this: it

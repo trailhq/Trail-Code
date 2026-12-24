@@ -643,11 +643,12 @@ export function choicesFor(names: readonly string[] | null): string[] {
   return names?.length ? [alwaysFor(names), ONCE, DONT] : [...CHOICES]
 }
 // Everyone knows what a permission box does: three short lines say what an
-// always choice adds, what it never does, and how to change it.
-const WORDS_ONLY = "Answers are words only: no commands or file changes while you're away."
+// always choice adds, what an answer is made from, and how to change it.
+// Both sides: a teammate's Claude answers the same way.
+const FROM_THE_CHAT = 'Claude answers from the chat so far. It opens no files and runs no commands.'
 const CHANGE_IT = 'Change with /trail:mode.'
-export const ALSO_EVERYONE = `Always allow sends what you ask and answers teammates' questions without you.\n${WORDS_ONLY}\n${CHANGE_IT}`
-export const ALSO_NAMED = `Always allow sends what you ask and answers their questions without you.\n${WORDS_ONLY}\n${CHANGE_IT}`
+export const ALSO_EVERYONE = `Always allow sends what you ask and answers teammates' questions without you.\n${FROM_THE_CHAT}\n${CHANGE_IT}`
+export const ALSO_NAMED = `Always allow sends what you ask and answers their questions without you.\n${FROM_THE_CHAT}\n${CHANGE_IT}`
 // Claude Code's own question comes after this one until the person settles it
 // there: no plugin may answer it for them. Said once an always choice is
 // picked, and only when Claude Code will in fact ask.

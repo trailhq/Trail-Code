@@ -4,8 +4,8 @@
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
   Claude Code, with a question or without (`--yes`, `--agents auto`,
-  `--pair`, `--connect`), it now adds Trail's plugin too: a pane beside the
-  chat with your todos and decisions, rooms with teammates, and sharing a
+  `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
+  your todos and decisions and your rooms with teammates, and share a
   session as a link. It is for all your projects, and init ends with how to
   see it. `claude plugin uninstall trail@trail-code` takes it out, and init
   doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
@@ -27,18 +27,18 @@
   session they go on, one opened after joining included, their "I got
   the context" reaches you. Someone in several shared sessions reads and
   writes to the one they joined there, or else last, and Claude names
-  the others. A message they send you waits under Decisions: tell Claude
+  the others. A message they send you shows in your chat: tell Claude
   what to answer ("tell Bea it ships Friday"), and it goes out once you
   approve its exact words; type a change there instead, and Claude words
   it again and asks again. One reply answers all that person wrote.
-  Someone who only says they have the context is told of once, and waits
-  for nothing. Visitors can't make changes in your session any more.
-  What you tell Claude about them stays with you: a turn that reads or
-  answers their messages, or in which you name one of them, is left off
-  the page with any talk right after it, and the page says a part isn't
-  shown. To tell which those are, a turn goes to the page once it ends
-  while a message waits for your answer; otherwise the page shows each
-  step as it happens.
+  Someone who only says they have the context waits for nothing.
+  Visitors can't make changes in your session any more. What you tell
+  Claude about them stays with you: a turn that reads or answers their
+  messages, or in which you name one of them, is left off the page, with
+  any talk right after it or right after a message of theirs shows, and
+  the page says a part isn't shown. To tell which those are, a turn goes
+  to the page once it ends while a message waits for your answer;
+  otherwise the page shows each step as it happens.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

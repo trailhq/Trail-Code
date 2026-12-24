@@ -124,6 +124,19 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   expect(m.answered.name).toBe('Answered today · 1')
 })
 
+test('a question whose reply is only being drafted stays in Decisions until the reply goes; one your Claude is working on doesn’t', () => {
+  const asked = (what?: string) => {
+    const acted = what ? [{ kind: 'started', what, state: 'prompt', by: 'You', ago: 'just now' }] : undefined
+    const s = { ...STATUS, agentsWaiting: [], moves: { yours: [{ ...QUESTION, draft: undefined, acted }], waiting: [], closed: [], github: 'on' } } as unknown as Status
+    return listed(decisionsModel(contextOf(data(s)), recorder().act))
+  }
+  expect(asked()).toEqual(['Which relay do we deploy first?'])
+  // Draft a reply was pressed, or "answer #150" was typed: nothing is sent yet.
+  expect(asked('draft')).toEqual(['Which relay do we deploy first?'])
+  expect(asked('answer')).toEqual(['Which relay do we deploy first?'])
+  expect(asked('on')).toEqual([])
+})
+
 test("a question with your Claude's draft: Send it is recommended, with why, and the words are shown whole", () => {
   const { did, act } = recorder()
   const m = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act)
@@ -215,6 +228,17 @@ test('what was answered or is waiting to go is off the list, and opens nothing e
   expect(none.empty?.title).toBe('Nothing is waiting on you.')
 })
 
+test('an empty Decisions says how your agents and teammates are only where there are some, and otherwise what shows up there', () => {
+  const nothing = { ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] }
+  const line = (status: object, over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(status as Status, over)), recorder().act).empty?.line
+  const first = 'What your agents and teammates need from you shows up here.'
+  const alone = { ...nothing, members: [{ name: 'Shrish', me: true, state: 'active' }] }
+  expect(line(alone)).toBe(first)
+  expect(line(alone, { sessions: { local_1: 'working' } })).toBe(first)
+  expect(line(nothing)).toBe(first)
+  expect(line(nothing, { sessions: { local_1: 'working' } })).toBe('Your agents are all working, and no teammate is blocked.')
+})
+
 test('Always allow is not offered where everyone is answered already, or in another room', () => {
   const act = recorder().act
   const auto = decisionsModel(contextOf(data({ ...STATUS, autoAnswer: true } as unknown as Status, { decFocus: PRATS })), act).focused!
@@ -231,6 +255,10 @@ test('Rules: answering everyone and each teammate, with a switch each, and what 
     ['Always allow Rushabh', true],
     ['Always allow Prats', false],
   ])
+  // Off still sends what goes to someone always allowed without a draft.
+  expect(m.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it, except what you ask to send Rushabh.')
+  const nobody = rulesModel(contextOf(data({ ...STATUS, rules: { people: [], nameable: [], published: false } } as unknown as Status)), act)
+  expect(nobody.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it.')
   expect(m.rows[1]!.scope).toBe('Rushabh’s questions are answered from what your Claude knows, signed in as rnagda.')
   expect(m.note).toContain('decides something, grants a permission or gives access')
   m.rows[0]!.toggle!.run()
@@ -254,6 +282,12 @@ test("Answered today lists your answers from here and what went without asking, 
     ['You', 'To Prats: Staging first'],
     ['Auto', 'To Rushabh: Please review PR 193.'],
   ])
+})
+
+test('the line of keys names u only while there is an answer to undo', () => {
+  const keys = (over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(STATUS, over)), recorder().act).keys
+  expect(keys()).toBe('Keys: j / k open the next or the one before')
+  expect(keys({ decPending: { key: 'x', text: 'Sending' } })).toBe('Keys: j / k open the next or the one before · u undo')
 })
 
 test('the keys: 1 to 4 answer, j and k open the next and the one before, u undoes; never in the box for your own words, with a modifier, or off Decisions', () => {
@@ -574,9 +608,9 @@ test('a new todo opens its box, and is for the list the feed comes from, by its 
   expect(see(null).create).toBe(null)
 })
 
-test('Decisions is home only with Activity and Rooms off, in a room with Whose move, outside a room', () => {
+test('Decisions is home only with Activity off, in a room with Whose move, outside a room', () => {
   expect(decisionsHome(data(FED))).toBe(true)
-  expect(decisionsHome(data(FED, { allTabs: true }))).toBe(false)
+  expect(decisionsHome(data(FED, { activityTab: true }))).toBe(false)
   expect(decisionsHome(data(FED, { roomOpen: true }))).toBe(false)
   expect(decisionsHome(data({ ...FED, moves: undefined } as unknown as Status))).toBe(false)
 })
@@ -1091,15 +1125,12 @@ test('a nudge after your review was posted puts it back in front of you, and doe
   expect(collect(contextOf(data(s)), recorder().act)).toHaveLength(1)
 })
 
-test('someone in a session you shared stands with teammates, and a closed session gives the command back to it', () => {
+test('a closed session gives the command back to it', () => {
   const { did, act } = recorder()
   const base = { where: 'web', at: Date.now() - 60_000, blocked: false, here: false, session: 'sess-9' }
-  const visitor = { ...base, key: 'room-changes-3', ask: 'Rename the export button', share: { from: 'Priya', topic: 'the export', says: 'Priya wants to make changes. Say in that session whether they may.' }, open: true }
   const closed = { ...base, key: 'sess-9-a1', kind: 'asked' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false, dismiss: { session: 'sess-9', id: 'a1' } }
-  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed, visitor], decFocus })), act)
-  expect(listed(at(null)).slice(-2)).toEqual(['Rename the export button', 'Which copy goes first?'])
-  const theirs = at(hiddenItem(visitor)).focused!
-  expect([theirs.from, theirs.who, theirs.context[0]]).toEqual(['share', 'Priya', visitor.share.says])
+  const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed], decFocus })), act)
+  expect(listed(at(null)).slice(-1)).toEqual(['Which copy goes first?'])
   const mine = at(hiddenItem(closed)).focused!
   expect(mine.stub).toContain('That session is closed')
   mine.links.find(l => l.id === 'dec-copy')!.run()

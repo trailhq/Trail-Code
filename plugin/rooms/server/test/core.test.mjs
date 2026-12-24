@@ -938,8 +938,8 @@ test("the status lists what's new to me, replies first, until I mark it read in 
 
   const first = statusHook(home, dir);
   assert.deepEqual(first.replies, [
-    { who: "Sam", quote: "yes, taking track 4. 1. the relay first…" },
-    { who: "Maya", quote: "answered overnight" },
+    { seq: 2, who: "Sam", quote: "yes, taking track 4. 1. the relay first…" },
+    { seq: 5, who: "Maya", quote: "answered overnight" },
   ]);
   // Replies to me first, newest first, then the rest; each whole, as markdown.
   assert.deepEqual(first.fresh.map(({ seq, from, replyToMe, body }) => ({ seq, from, replyToMe, body })), [

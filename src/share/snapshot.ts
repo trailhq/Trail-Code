@@ -150,7 +150,7 @@ export interface Shared {
   topic?: string | null;
   /** The name the person's words are under. */
   host?: string | null;
-  /** Who has written in the share, and when each was first heard from (needs.ts). */
+  /** Who has written in the share, and when each was first heard from (replies.ts). */
   visitors?: ReadonlyMap<string, number>;
   /** When a message of theirs waited for an answer: from, until. */
   waits?: readonly (readonly [number, number])[];

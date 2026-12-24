@@ -152,6 +152,31 @@ test("a Coffeehouse given to this run alone, by --plugin-dir or by the desktop a
   assert.equal(beside(`claude --plugin-dir ${given}`), false);
 });
 
+test("a Coffeehouse turned off, or on, for one run with --settings is read as Claude Code reads it", () => {
+  const user = tmp();
+  const config = path.join(user, ".claude");
+  const put = (file, value) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify(value)));
+  const beside = (args) => besideCoffeehouse({ env: {}, projectDir: user, configDir: config, managedDir: path.join(user, "managed"), args, app: path.join(user, "app") });
+  const set = (on) => ({ enabledPlugins: { "coffeehouse@coffeehouse": on } });
+  const off = JSON.stringify({ outputStyle: "a {b} c", ...set(false) });
+  put(path.join(config, "settings.json"), set(true));
+  put(path.join(user, ".claude", "settings.local.json"), set(true));
+  assert.equal(beside("claude"), true);
+  for (const args of [`--settings ${off}`, `--settings=${off} --model haiku`, `--settings ${off} say {hello}`]) assert.equal(beside(`claude ${args}`), false, args);
+  assert.equal(beside(`claude --settings {"model":"haiku"}`), true, "it says nothing of Coffeehouse");
+  assert.equal(beside("claude --settings {broken"), true);
+  assert.equal(beside("claude --settings no-such-file.json"), true);
+  put(path.join(user, "my settings", "off.json"), set(false));
+  assert.equal(beside(`claude --settings ${path.join(user, "my settings", "off.json")} -c`), false);
+  assert.equal(beside("claude --settings my settings/off.json"), false, "from the project's folder");
+  put(path.join(config, "settings.json"), set(false));
+  put(path.join(user, ".claude", "settings.local.json"), set(false));
+  assert.equal(beside(`claude --settings ${JSON.stringify(set(true))}`), true);
+  // What an organization manages is above what a run is given.
+  put(path.join(user, "managed", "managed-settings.json"), set(false));
+  assert.equal(beside(`claude --settings ${JSON.stringify(set(true))}`), false);
+});
+
 test("todos kept in Coffeehouse's feed folder show, and a change to them is written in Trail's own", () => {
   const { user, old, home } = coffeehouseUser();
   const db = { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" };

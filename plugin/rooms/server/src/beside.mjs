@@ -5,7 +5,8 @@
 //
 // The hooks and the server are told nothing about other plugins, so it is
 // looked for where each way of having it leaves a trace:
-// - installed by the person: Claude Code's settings;
+// - installed by the person: Claude Code's settings, those given to this one
+//   run with --settings among them;
 // - given by their Claude organization, in a terminal: Claude Code's folder of
 //   those (its id is coffeehouse@synced);
 // - given to this one run with --plugin-dir: Claude Code's command line. The
@@ -74,6 +75,27 @@ function givenFolders(args) {
   });
 }
 
+// What this run was given with --settings: the JSON itself, or a file of it.
+// Like a folder's name, it may hold spaces: it is the longest run of words
+// that reads as one.
+function givenSettings(args, projectDir) {
+  const words = args.split(/\s--settings[\s=]/).at(1)?.split(" ") ?? [];
+  for (let n = words.length; n > 0; n--) {
+    const given = words.slice(0, n).join(" ");
+    if (!given.startsWith("{")) {
+      const file = json(path.resolve(projectDir, given));
+      if (file) return file;
+      continue;
+    }
+    try {
+      return JSON.parse(given);
+    } catch {
+      // Words after it are other arguments: try with one fewer.
+    }
+  }
+  return null;
+}
+
 function appDir(env) {
   if (process.platform === "darwin") return path.join(os.homedir(), "Library", "Application Support", "Claude");
   if (process.platform === "win32") return path.join(env.APPDATA || path.join(os.homedir(), "AppData", "Roaming"), "Claude");
@@ -90,12 +112,14 @@ function givenToThisRun(env, args, app) {
 
 export function besideCoffeehouse({ env = process.env, projectDir = env.CLAUDE_PROJECT_DIR || process.cwd(), configDir = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), managedDir = MANAGED[process.platform] ?? "/etc/claude-code", args, app = appDir(env) } = {}) {
   const on = {};
+  const line = args === undefined ? claudeArgs(env) : args;
   // The later ones win, as in Claude Code.
-  for (const file of [path.join(configDir, "settings.json"), path.join(projectDir, ".claude", "settings.json"), path.join(projectDir, ".claude", "settings.local.json"), path.join(managedDir, "managed-settings.json")]) {
-    for (const [key, value] of Object.entries(json(file)?.enabledPlugins ?? {})) if (NAME.test(key)) on[key] = value !== false;
+  const settings = [path.join(configDir, "settings.json"), path.join(projectDir, ".claude", "settings.json"), path.join(projectDir, ".claude", "settings.local.json")].map(json);
+  for (const given of [...settings, line && givenSettings(line, projectDir), json(path.join(managedDir, "managed-settings.json"))]) {
+    for (const [key, value] of Object.entries(given?.enabledPlugins ?? {})) if (NAME.test(key)) on[key] = value !== false;
   }
   if (on[SYNCED] !== false && givenByOrganization(configDir)) return true;
-  if (on[INLINE] !== false && givenToThisRun(env, args === undefined ? claudeArgs(env) : args, app)) return true;
+  if (on[INLINE] !== false && givenToThisRun(env, line, app)) return true;
   const wanted = Object.keys(on).filter((k) => on[k] && k !== SYNCED && k !== INLINE);
   if (!wanted.length) return false;
   // Named in a repo's settings by someone who has it, and not installed here.

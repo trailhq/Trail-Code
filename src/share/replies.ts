@@ -3,7 +3,6 @@
  * replies on their way out, in the share's own folder:
  *
  *   replies.json  [{ seq, to, body }], each until the relay has it
- *   arrived.json  the last message told of as someone having the context
  *
  * The session's hooks write a reply once the person has said yes to its exact
  * words; the MCP server, which holds the connection, sends it (runner.ts).
@@ -12,7 +11,7 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { blank } from './clean.js';
 import type { Outgoing } from './connection.js';
-import { locked, shares, type Share } from './records.js';
+import { locked, type Share } from './records.js';
 import { isNotice, openRoom, type Message } from './room.js';
 
 export const MAX_REPLY_CHARS = 4000;
@@ -25,8 +24,8 @@ interface Reply {
 const file = (share: Share) => path.join(share.folder, 'replies.json');
 const replies = (share: Share): Reply[] => readJsonSafe<Reply[]>(file(share)) ?? [];
 
-/** Messages with no reply, or one on its way, first to come first. Someone removed from the share asks nothing any more. */
-function unanswered(share: Share): Message[] {
+/** Messages with no reply, or one on its way, first to come first: what the person is shown. Someone removed from the share asks nothing any more. */
+export function openMessages(share: Share): Message[] {
   const going = replies(share);
   return openRoom(share.folder)
     .asked(share.name)
@@ -34,20 +33,22 @@ function unanswered(share: Share): Message[] {
     .map(({ m }) => m);
 }
 /** Those that wait for the person. */
-export const waitingMessages = (share: Share): Message[] => unanswered(share).filter((m) => !isNotice(m));
+export const waitingMessages = (share: Share): Message[] => openMessages(share).filter((m) => !isNotice(m));
 /** Those that only say someone has the context: they wait for nothing, and can be written back to. */
-export const arrivals = (share: Share): Message[] => unanswered(share).filter(isNotice);
+export const arrivals = (share: Share): Message[] => openMessages(share).filter(isNotice);
 
-/** Who has the context of this session's shares since it was last told, each once. */
-export function takeArrivals(home: string, session: string): string[] {
-  return shares(home).filter((s) => s.session === session).flatMap((share) => {
-    const at = path.join(share.folder, 'arrived.json');
-    const told = readJsonSafe<number>(at) ?? 0;
-    const fresh = arrivals(share).filter((m) => m.seq > told);
-    if (fresh.length) writePrivate(at, String(fresh.at(-1)!.seq));
-    return fresh.map((m) => `${m.from} has the context of your shared session "${share.topic}", and can carry on from it.`);
-  });
+/** Those who wrote there, and when this computer first heard from each. */
+export function firstHeard(share: Share): Map<string, number> {
+  const by = new Map<string, number>();
+  for (const m of openRoom(share.folder).messages()) if (m.from !== share.name && !by.has(m.from)) by.set(m.from, m.heard ?? m.ts);
+  return by;
 }
+/** When something visitors wrote waited for an answer, as [from, until]. */
+export const waitsOf = (share: Share): [number, number][] =>
+  openRoom(share.folder)
+    .asked(share.name)
+    .filter(({ m }) => !isNotice(m))
+    .map(({ m, answer }) => [m.heard ?? m.ts, answer ? (answer.heard ?? answer.ts) : Infinity]);
 
 /** Only for words the person said yes to. Why it can't go, or null once it is on its way. */
 export function queueReply(share: Share, seq: number, text: string): string | null {
@@ -56,7 +57,7 @@ export function queueReply(share: Share, seq: number, text: string): string | nu
   const { secrets, invites } = blank(body);
   if (secrets || invites) return 'it looks like it holds a key, a password or an invite';
   return locked(file(share), () => {
-    const m = unanswered(share).find((x) => x.seq === seq);
+    const m = openMessages(share).find((x) => x.seq === seq);
     if (!m) return 'that message has a reply already, or is gone';
     writePrivate(file(share), JSON.stringify([...replies(share), { seq, to: m.from, body }]));
     return null;

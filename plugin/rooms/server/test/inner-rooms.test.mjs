@@ -9,7 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { encrypt, newKey } from "../src/crypto.mjs";
-import { statusLine } from "../src/inbox.mjs";
+import { headlineItems, statusLine } from "../src/inbox.mjs";
 import { RelayConnection, roomContext, roomMetaContext } from "../src/relay-client.mjs";
 import { MAIN_ROOM, Store, isRoomName, roomNameFrom } from "../src/store.mjs";
 
@@ -50,6 +50,80 @@ test("a room's messages are kept in a folder of their own, beside main's and nev
   assert.equal(fs.statSync(inner.dir).mode & 0o777, 0o700);
   assert.equal(inner.roomName(), "pricing");
   assert.equal(store.roomName(), "main");
+});
+
+test("I'm not waiting on someone who left the team room, and am again if they come back", async () => {
+  const { store, room } = house();
+  store.saveRooms([listed(RID, "pricing")]);
+  const inner = store.inner(RID);
+  const ask = (seq, to) => ({ seq, id: `a${seq}`, from: "Me", kind: "ask", to, body: "How many?", ts: Date.now() });
+  store.appendMessage(ask(1, ["Maya"]));
+  store.appendMessage(ask(2, ["Maya", "Alex"]));
+  inner.appendMessage(ask(1, ["Maya"]));
+  const conn = new RelayConnection({ store, room });
+  const asked = [];
+  const members = new Set(["Me", "Maya", "Alex"]);
+  // The relay: whether a name is a member's, online or not.
+  conn.ws = {
+    readyState: 1,
+    send: (raw) => {
+      const frame = JSON.parse(raw);
+      if (frame.type !== "keys") return;
+      asked.push(frame.name);
+      setImmediate(() => conn.handle(JSON.stringify({ type: "keys", name: frame.name, keys: [], member: members.has(frame.name) })));
+    },
+  };
+  const presence = async (...online) => {
+    await conn.handle(JSON.stringify({ type: "presence", members: online }));
+    for (let i = 0; i < 100 && conn.checkingLeft; i++) await new Promise((r) => setTimeout(r, 5));
+  };
+  const waitingOn = (s) => headlineItems(s).waitingOn.map((w) => w.who);
+
+  // Offline is still waited on.
+  await presence("Me", "Alex");
+  assert.deepEqual(asked.splice(0), ["Maya"]);
+  assert.deepEqual(waitingOn(store), [["Maya"], ["Maya", "Alex"]]);
+  // Left: only Alex is, in main and in the rooms inside.
+  members.delete("Maya");
+  await presence("Me", "Alex");
+  assert.deepEqual(waitingOn(store), [["Alex"]]);
+  assert.deepEqual(waitingOn(inner), []);
+  // The relay can't be asked: what it last said stays.
+  conn.ws.readyState = 3;
+  await presence("Me", "Alex");
+  assert.deepEqual(waitingOn(store), [["Alex"]]);
+  conn.ws.readyState = 1;
+  members.add("Maya");
+  await presence("Me", "Alex", "Maya");
+  assert.deepEqual(waitingOn(store), [["Maya"], ["Maya", "Alex"]]);
+});
+
+test("a question answered in another room of the team room is no longer waited on", () => {
+  const { store } = house();
+  store.saveRooms([listed(RID, "pricing"), listed(OTHER, "design", { joined: false })]);
+  store.updateState({ members: ["Me", "Alex", "Sam"] });
+  const inner = store.inner(RID);
+  const t = Date.now() - 60_000;
+  const waits = (s) => headlineItems(s).waitingOn.map((w) => w.who);
+  // Each room numbers its own messages, so what came after goes by time.
+  inner.appendMessage({ seq: 1, id: "p1", from: "Sam", kind: "tell", to: ["Me"], body: "from before the question", ts: t });
+  store.appendMessage({ seq: 13, id: "m13", from: "Me", kind: "ask", to: ["Sam"], body: "Which page size?", ts: t + 1 });
+  store.appendMessage({ seq: 14, id: "m14", from: "Me", kind: "ask", to: ["Alex"], body: "Which region?", ts: t + 1 });
+  assert.deepEqual(waits(store), [["Sam"], ["Alex"]]);
+  inner.appendMessage({ seq: 2, id: "p2", from: "Me", kind: "ask", to: ["Sam"], body: "Which page size?", ts: t + 2 });
+  // Not answers: passed to his user, a question back, a note to the room.
+  inner.appendMessage({ seq: 3, id: "p3", from: "Sam", kind: "answer", to: ["Me"], reply_to: 2, passed: true, body: "Passed on.", ts: t + 3 });
+  inner.appendMessage({ seq: 4, id: "p4", from: "Sam", kind: "ask", to: ["Me"], body: "Are you in today?", ts: t + 4 });
+  inner.appendMessage({ seq: 5, id: "p5", from: "Sam", kind: "tell", body: "Prices are up.", ts: t + 5 });
+  assert.deepEqual(waits(store), [["Sam"], ["Alex"]]);
+  inner.appendMessage({ seq: 6, id: "p6", from: "Sam", kind: "answer", reply_to: 2, body: "Forty.", ts: t + 6 });
+  assert.deepEqual(waits(store), [["Alex"]]);
+  assert.deepEqual(waits(inner), []);
+  // And the other way: asked in a room, answered in main.
+  inner.appendMessage({ seq: 7, id: "p7", from: "Me", kind: "ask", to: ["Alex"], body: "Which region?", ts: t + 7 });
+  assert.deepEqual(waits(inner), [["Alex"]]);
+  store.appendMessage({ seq: 15, id: "m15", from: "Alex", kind: "answer", reply_to: 14, body: "Both.", ts: t + 8 });
+  assert.deepEqual([waits(inner), waits(store)], [[], []]);
 });
 
 test("a team room from before rooms needs no migration: it is in main, with no rooms", () => {

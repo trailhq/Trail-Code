@@ -23,7 +23,7 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
 import type { Outgoing } from './connection.js';
-import { firstHeard, waitsOf } from './needs.js';
+import { firstHeard, waitsOf } from './replies.js';
 import { readPage } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';

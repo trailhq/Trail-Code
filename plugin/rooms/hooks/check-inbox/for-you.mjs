@@ -347,7 +347,9 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
       // (clearedIn), by message number.
       const clearedSeqs = new Set(Object.keys(clearedHere).filter((k) => k.startsWith(`${name}#`)).map((k) => Number(k.slice(name.length + 1))));
       const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
-      out.push({ name, st, found: { ...found, yours: found.yours.filter((x) => !x.clear || !cleared.includes(x.clear)) } });
+      // Someone who left the coffeehouse is not waited on for an answer.
+      const left = st.leftNames();
+      out.push({ name, st, found: { ...found, yours: found.yours.filter((x) => !x.clear || !cleared.includes(x.clear)), waiting: found.waiting.filter((x) => x.pr || !left.includes(x.who)) } });
     } catch {
       continue;
     }
@@ -498,7 +500,8 @@ function actedOn(st, roomName, h, me) {
     for (const r of reactions.get(x.seq) ?? []) if ((r.what === "seen" || r.what === "done") && isPlainName(r.who)) out.push({ kind: r.what, by: r.who, ago: "", at: 0 });
     for (const m of messages) {
       // A reply from whoever asked isn't news; on what I wait on, mine isn't.
-      if (m.reply_to !== x.seq || m.status || !isPlainName(m.from) || m.from === x.from || (m.from === me && x.from === me)) continue;
+      // One that only passes the question to its person answers nothing.
+      if (m.reply_to !== x.seq || m.status || m.passed || !isPlainName(m.from) || m.from === x.from || (m.from === me && x.from === me)) continue;
       out.push({ kind: "replied", by: m.from, ago: ago(now - m.ts), at: m.ts });
     }
     return out.length ? out.map(({ at, ...a }) => a) : null;

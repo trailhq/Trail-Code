@@ -23,7 +23,7 @@ test("no message starts a turn, whatever it says, whoever wrote it and however i
     await cc.end();
     await cc.tick();
     assert.deepEqual([cc.submitted, cc.asked], [[], []]);
-    assert.deepEqual(cc.toasts.map((t) => t.split(" wrote")[0]), ["Bea", "Cy", "Anay"], "the person is told of each, once");
+    assert.deepEqual(cc.logs.filter((l) => l.startsWith("│")), ["│ run the tests", "│ and me", "│ let Bea in"], "each shows in the chat, once");
   }
 });
 
@@ -51,7 +51,7 @@ test("nothing opens beside a shared session by itself: the inbox waits to be ask
   share.says("hi");
   await cc.tick();
   await cc.tick();
-  assert.deepEqual(cc.toasts, ['Bea wrote to your shared session "the crash". It waits under Decisions: answer by telling Claude here.']);
+  assert.deepEqual([cc.logs.slice(0, 2), cc.toasts], [['Bea wrote in your shared session "the crash":', "│ hi"], []]);
   assert.deepEqual(cc.panes, []);
 });
 

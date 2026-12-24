@@ -9,6 +9,7 @@ import { clearAnswered, noteAnswered } from "../../server/src/inbox.mjs";
 import { publishRoom, roomsHere, unlistRoom } from "../../server/src/rooms.mjs";
 import { shareCallKey } from "../../server/src/share.mjs";
 import { MAIN_ROOM, isRoomName, roomNameFrom, homeDir, updateSettings, noteShareCall } from "../../server/src/store.mjs";
+import { noteShown } from "./marks.mjs";
 import { listedHere } from "./no-room.mjs";
 import { args, emit, event, house, MINE, room, store } from "./setup.mjs";
 
@@ -109,6 +110,17 @@ function onLooked() {
   markLooked(Number(args[1]));
 }
 
+// `shown <seq,seq,...> [room]`: these messages were put before the person,
+// opened in the pane or read out by Claude, in the room named or this one.
+function onShown() {
+  const seqs = String(args[1] ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  const there = args[2] && roomNameFrom(args[2]) !== store.roomName() ? roomNameFrom(args[2]) : null;
+  const inner = there && there !== MAIN_ROOM ? house.rooms().list.find((r) => r.name === there && r.joined) : null;
+  const ok = Boolean(room) && seqs.length > 0 && (!there || there === MAIN_ROOM || Boolean(inner));
+  if (ok) noteShown(!there ? store : inner ? house.inner(inner.id) : house, seqs);
+  emit({ ok });
+}
+
 function onLater() {
   setAside(Number(args[1]));
 }
@@ -139,7 +151,7 @@ function onClearSent() {
 }
 
 // The events this module answers, for check-inbox.mjs to look up.
-export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, later: onLater, "undo-later": onLater, suggest: onSuggest, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
+export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
 
 // A room seen to its last message, as the pane's own mark (lookedSeq).
 function seenAll(s) {
