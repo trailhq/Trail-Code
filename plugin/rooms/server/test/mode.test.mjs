@@ -414,7 +414,7 @@ test("Clear takes a review of my pull request off For you and its counts, sends 
     fs.mkdirSync(path.join(r.home, "github"), { recursive: true });
     const pr = { state: "OPEN", title: "Fix the badge", author: "alex-gh", decision: null, closedAt: null, reviews, requested: [], at: Date.now() };
     // Just read, so no status starts a read of its own over it (prsDue).
-    fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ login: "alex-gh", hosts: ["github.com"], loginAt: Date.now(), prs: { "github.com/acme/app#41": pr } }));
+    fs.writeFileSync(path.join(r.home, "github", "prs.json"), JSON.stringify({ login: "alex-gh", hosts: ["github.com"], loginAt: Date.now(), asksAt: Date.now(), prs: { "github.com/acme/app#41": pr } }));
   };
   github(review("APPROVED", 1));
   const shown = hook(r, "status");

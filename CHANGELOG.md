@@ -20,6 +20,13 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
+- **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
+  signed in, Todos lists the open pull requests whose review a person asked
+  of you by name in the last 14 days, with who asked, the repo and when. Your
+  Claude can start the review from there, and posts nothing before you say
+  so. The line above the prompt says when a new one comes in. It goes by
+  itself once you have reviewed, or the request is withdrawn, merged or
+  closed. Requests to a team, or from a bot, are left out.
 - **Todos work with nothing set up.** Someone whose tools list no todos has a
   list of their own on the Todos tab: New todo, groups, subtasks, delete with
   undo, and Work on it. It is kept on their computer, in Trail's `rooms`
@@ -28,7 +35,7 @@
 - **Your first todos are there when you open Trail.** The first `trail init`
   has your own Claude Code look through the last two weeks of the Slack and
   email it is connected to, and adds up to five things still open for you.
-  With neither, it looks at your task tools, open pull requests and
+  With neither, it looks at your task tools, your own open pull requests and
   unfinished Claude Code sessions. It can only read there, runs once per
   person beside the rest of init, and is stopped after three minutes. Not in
   CI, with `--plain`, or for anyone who has a list already.

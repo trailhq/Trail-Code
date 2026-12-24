@@ -241,17 +241,20 @@ async function clearRoom($: EngineInterface, x: Move): Promise<void> {
 // Decisions at once, and is kept as read on this machine (check-inbox's
 // `cleared`). Nothing is sent.
 async function readHandled($: EngineInterface, key: string, x: HandledAsk): Promise<void> {
+  const at = x.house ?? (await read($, viewing))?.house
+  await offLists($, key, x.title, ['cleared', x.room, String(x.seq), ...(at ? [`--house=${at}`] : [])])
+}
+async function offLists($: EngineInterface, key: string, title: string, kept: string[]): Promise<void> {
   const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => k !== key), key])
   await update($, decFocusAt, () => null)
   void focusFirst($, near)
   const failed = async (why: string) => {
     await update($, decHidden, h => h.filter(k => k !== key))
-    $.ui.toast(`Couldn’t take “${x.title}” off your lists: ${why}`, { timeoutMs: 8000 })
+    $.ui.toast(`Couldn’t take “${title}” off your lists: ${why}`, { timeoutMs: 8000 })
   }
   try {
-    const at = x.house ?? (await read($, viewing))?.house
-    const said = (await checkInbox($, ['cleared', x.room, String(x.seq), ...(at ? [`--house=${at}`] : [])])) as { ok?: boolean; why?: string } | null
+    const said = (await checkInbox($, kept)) as { ok?: boolean; why?: string } | null
     if (!said?.ok) return void (await failed(typeof said?.why === 'string' && said.why ? oneLine(said.why) : 'it could not be saved'))
     await poll($)
   } catch (err) {
@@ -432,8 +435,8 @@ async function keepRing($: EngineInterface): Promise<void> {
 // Outside a room the pane has Todos and Decisions too, once there is anything
 // for them; with nothing it is the ways into a room alone.
 type Outside = Extract<RoomView, { kind: 'outside' }>
-const waitsOutside = (v: Outside): boolean => Boolean(v.feed?.sources.length || waiting().length)
-const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}) })
+const waitsOutside = (v: Outside): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || waiting().length)
+const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}), ...(v.reviewsAsked ? { reviewsAsked: v.reviewsAsked } : {}) })
 
 // Where the ring goes on a screen with no control of its own to go back to.
 async function firstStop($: EngineInterface, s: Screen): Promise<string | null> {
@@ -3011,6 +3014,7 @@ export const houseHooks: Hooks = on => {
         stopWaiting: x => void stopWaiting($, x),
         clearRoom: x => void clearRoom($, x),
         readHandled: (key, x) => void readHandled($, key, x),
+        askDone: (key, x) => void offLists($, key, x.line, ['ask-done', x.key]),
         clearMove: (x, after) => void clearMove($, x, after),
         clearSent: (seq, older, after) => void clearSent($, seq, older, after),
         // In another coffeehouse, the words for Claude say which.

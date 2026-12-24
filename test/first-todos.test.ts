@@ -57,7 +57,18 @@ process.stdin.on("data", (b) => (input += b)).on("end", async () => {
 `);
   script("gh", `
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ gh: args }) + "\\n");
-if (${!gh} || args[0] !== "search") process.exit(1);
+if (${!gh}) process.exit(1);
+if (args[0] === "auth") { console.log("github.com\\n  ✓ Logged in to github.com account sam-gh"); process.exit(0); }
+if (args[1] === "user") { console.log("sam-gh"); process.exit(0); }
+if (args[1] === "graphql") {
+  // Maya asked for Sam's review of 41 an hour ago.
+  const sam = { __typename: "User", login: "sam-gh" };
+  const event = { createdAt: new Date(Date.now() - 3600000).toISOString(), actor: { __typename: "User", login: "maya" }, requestedReviewer: sam };
+  const asked = { number: 41, title: "Add the pricing table", state: "OPEN", repository: { name: "app", isArchived: false, owner: { login: "acme" } }, reviewRequests: { nodes: [{ requestedReviewer: sam }] }, timelineItems: { nodes: [event] } };
+  console.log(JSON.stringify({ data: { viewer: { login: "sam-gh" }, search: { nodes: args.join(" ").includes("user-review-requested") ? [asked] : [] } } }));
+  process.exit(0);
+}
+if (args[0] !== "search") process.exit(1);
 const pr = (title, n) => [{ title, url: "https://github.com/acme/app/pull/" + n, repository: { nameWithOwner: "acme/app" }, updatedAt: "2026-12-21T10:00:00Z" }];
 console.log(JSON.stringify(args.includes("--author=@me") ? pr("Fix the login page", 12) : pr("Add the pricing table", 41)));
 `);
@@ -247,12 +258,12 @@ test("a session counts as unfinished when it stopped part way or on a question, 
 });
 
 test("with neither Slack nor email it looks in the task tools, open pull requests and unfinished sessions, which init reads itself", { skip }, async () => {
-  const c = computer({ listed: [LINEAR], gh: true, todos: [{ title: "Review the pricing table", from: "GitHub", link: "https://github.com/acme/app/pull/41" }] });
+  const c = computer({ listed: [LINEAR], gh: true, todos: [{ title: "Merge the login page", from: "GitHub", link: "https://github.com/acme/app/pull/12" }] });
   past(c.home, "a", "/work/shop", [me("Add the export button"), uses]);
   c.mark();
   await findFirstTodos(c.env);
   const run = c.asked().find((a) => a.args?.[0] === "-p")!;
-  for (const words of [/Look in my Linear for what is assigned to me/, /- My review is asked for: "Add the pricing table" in acme\/app, last changed 2026-12-21: https:\/\/github\.com\/acme\/app\/pull\/41/, /- My own, still open: "Fix the login page"/, /- In shop, .*I asked "Add the export button", and it stopped part way/, /"Linear" or "GitHub" or "Claude Code"/]) assert.match(run.input, words);
+  for (const words of [/Look in my Linear for what is assigned to me/, /My own open pull requests on GitHub:\n- "Fix the login page" in acme\/app, last changed 2026-12-21: https:\/\/github\.com\/acme\/app\/pull\/12/, /- In shop, .*I asked "Add the export button", and it stopped part way/, /"Linear" or "GitHub" or "Claude Code"/]) assert.match(run.input, words);
   assert.doesNotMatch(run.input, /Slack|direct messages/);
   assert.deepEqual([c.look()!.where, c.look()!.added], ["Linear, GitHub and your Claude Code sessions", 1]);
   // With Slack there, neither is read.
@@ -260,6 +271,21 @@ test("with neither Slack nor email it looks in the task tools, open pull request
   slack.mark();
   await findFirstTodos(slack.env);
   assert.equal(slack.asked().some((a) => a.gh), false);
+});
+
+test("a review asked of a new person with neither Slack nor email is one row: the live one, and no todo", { skip }, async () => {
+  const c = computer({ listed: [], gh: true, todos: [{ title: "Merge the login page", from: "GitHub", link: "https://github.com/acme/app/pull/12" }] });
+  c.mark();
+  await findFirstTodos(c.env);
+  // It isn't looked up, so the run that picks todos can't pick it.
+  assert.deepEqual(c.asked().flatMap((a) => a.gh ?? []).filter((a) => a.startsWith("--author") || a.startsWith("--review")), ["--author=@me"]);
+  assert.doesNotMatch(c.asked().find((a) => a.args?.[0] === "-p")!.input, /pricing table|pull\/41|review/i);
+  // What the pane gets then.
+  const hook = (...args: string[]) => spawnSync(process.execPath, [join(root, "plugin", "rooms", "hooks", "check-inbox.mjs"), ...args], { cwd: c.home, env: { ...c.env, COFFEEHOUSE_PROJECT_DIR: c.home }, input: "{}", encoding: "utf8" }).stdout;
+  hook("prs");
+  const status = JSON.parse(hook("status", "--pane")) as { feed: { todos: { title: string }[] }; reviewsAsked: { title: string; who: string; onTodo?: boolean }[] };
+  assert.deepEqual(status.feed.todos.map((t) => t.title), ["Merge the login page"]);
+  assert.deepEqual(status.reviewsAsked.map((x) => [x.title, x.who, x.onTodo]), [["Add the pricing table", "maya", undefined]]);
 });
 
 test("with nothing connected and nothing open, no run is started", { skip }, async () => {

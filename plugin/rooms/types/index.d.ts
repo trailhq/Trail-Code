@@ -112,6 +112,11 @@ export type Move = {
   take?: ReviewTake
   merge?: boolean
   house?: string
+  // Asked for on GitHub, in no message (hooks/github-asks.ts). `fresh`: since
+  // this computer first looked there. `onTodo`: a todo is about it already.
+  askedOn?: 'github'
+  fresh?: boolean
+  onTodo?: boolean
 }
 export type Acted = { kind: 'started' | 'seen' | 'done' | 'replied'; by: string; what?: string; state?: 'prompt' | 'working' | 'input' | 'finished'; chat?: string; ago: string }
 // A teammate's ask the person's Claude dealt with in a turn they didn't start:
@@ -176,9 +181,9 @@ export type SharedSessions = { shared: SharedHere[]; visiting: VisitHere[] }
 export type RoomView =
   // Outside a coffeehouse: the person's coffeehouses, this folder's repos'
   // first, to move this session to one. Absent when there is none.
-  // `feed`, `agentsWaiting`, `sessionQuestions`: as in a room, for Todos and
+  // `feed`, `agentsWaiting`, `sessionQuestions`, `reviewsAsked`: as in a room, for Todos and
   // Decisions, which need none.
-  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[] }
+  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; reviewsAsked?: Move[] }
   | { kind: 'error'; why: string }
   | {
       kind: 'room'
@@ -308,6 +313,8 @@ export type RoomView =
       // what answers for them here. Absent from an older script.
       agentsWaiting?: AgentWaiting[]
       sessionQuestions?: SessionQuestion[]
+      // Reviews asked of the person on GitHub, that no message is about.
+      reviewsAsked?: Move[]
       feed?: Feed
       rules?: Rules | null
     }

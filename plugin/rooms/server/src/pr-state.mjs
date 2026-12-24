@@ -3,17 +3,21 @@
 // talks only to hosts the person signed in to. Without `gh`, signed out,
 // or on any failure, nothing is read and the moves come from the room alone.
 //
-// One GraphQL call per host per refresh, for at most MAX pull requests. The
+// Two GraphQL calls per host per refresh: for at most MAX pull requests, and
+// for the reviews asked of the person there (github-asks.mjs). The
 // answers are kept in a file so the status, which runs often, reads only
 // the file; a refresh runs in the background (check-inbox prs).
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { asksFrom, asksQuery } from "./github-asks.mjs";
 
 export const STALE_MS = 5 * 60 * 1000;
 export const MAX = 30;
 const LOGIN_MS = 24 * 60 * 60 * 1000;
+// Signed in to nothing yet: looked at again sooner.
+const NO_LOGIN_MS = 60 * 60 * 1000;
 
 // Runs gh with args; resolves its output (with `both`, what it wrote to
 // stderr too, where `gh auth status` writes), rejects on failure.
@@ -85,18 +89,24 @@ export async function readPrs(refs, { run = runGh } = {}) {
   const out = {};
   for (const [host, list] of byHost) {
     const query = prQuery(list);
-    if (!query) continue;
-    let text;
-    try {
-      text = await run(["api", "graphql", "--hostname", host, "-f", `query=${query}`]);
-    } catch (err) {
-      text = err?.stdout;
-    }
-    try {
-      Object.assign(out, prStates(list, JSON.parse(text)?.data));
-    } catch {}
+    if (query) Object.assign(out, prStates(list, await askHost(host, query, run)));
   }
   return out;
+}
+
+// What a host answered a query with, or null.
+async function askHost(host, query, run) {
+  let text;
+  try {
+    text = await run(["api", "graphql", "--hostname", host, "-f", `query=${query}`]);
+  } catch (err) {
+    text = err?.stdout;
+  }
+  try {
+    return JSON.parse(text)?.data ?? null;
+  } catch {
+    return null;
+  }
 }
 
 export async function myLogin(run = runGh) {
@@ -107,7 +117,8 @@ export async function myLogin(run = runGh) {
   }
 }
 
-// The kept answers: { at, hosts, login, loginAt, prs: { key: { ...state, at } } }.
+// The kept answers: { hosts, login, loginAt, prs: { key: { ...state, at } },
+// asks: { host: [...] }, asksAt, asksSince: { host: when they were first read } }.
 export const cacheFile = (home) => path.join(home, "github", "prs.json");
 export function readCache(home) {
   try {
@@ -129,23 +140,49 @@ export function stale(cache, refs, now = Date.now()) {
   return refs.some((r) => !cache.prs?.[r.key] || now - (cache.prs[r.key].at ?? 0) > STALE_MS);
 }
 
-// One refresh: the person's hosts and login (a day), then the pull
-// requests, kept with the time read.
+// Whether the sign-in is due another look.
+export const loginDue = (cache, now = Date.now()) => now - (cache.loginAt ?? 0) > (cache.hosts?.length ? LOGIN_MS : NO_LOGIN_MS);
+
+// One refresh: the person's hosts and login (a day), the reviews asked of them
+// on each host, then the pull requests, kept with the time read. `refs`: those
+// pull requests, or what gives them once the hosts are known.
 export async function refresh(home, refs, { run = runGh, now = Date.now() } = {}) {
   const cache = readCache(home);
-  if (!cache.loginAt || now - cache.loginAt > LOGIN_MS) {
+  const signIn = async () => {
     cache.hosts = await signedInHosts(run);
     cache.login = cache.hosts.length ? await myLogin(run) : null;
     cache.loginAt = now;
-  }
-  if (!cache.hosts?.length) {
+  };
+  if (loginDue(cache, now)) await signIn();
+  // A host that didn't answer may be one they signed out of; one that is only
+  // out of reach keeps what it last said.
+  if (!(await readAsks(cache, run, now))) await signIn();
+  cache.asks = Object.fromEntries(Object.entries(cache.asks).filter(([host]) => cache.hosts.includes(host)));
+  if (!cache.hosts.length) {
     writeCache(home, cache);
     return cache;
   }
-  const want = refs.filter((r) => cache.hosts.includes(r.host));
+  const want = (typeof refs === "function" ? refs(cache) : refs).filter((r) => cache.hosts.includes(r.host));
   const read = await readPrs(want, { run });
   cache.prs = cache.prs ?? {};
   for (const [k, v] of Object.entries(read)) cache.prs[k] = { ...v, at: now };
   writeCache(home, cache);
   return cache;
+}
+
+// Whether every host said which reviews are asked of the person there.
+async function readAsks(cache, run, now) {
+  cache.asks ??= {};
+  cache.asksAt = now;
+  let all = true;
+  for (const host of cache.hosts) {
+    const asks = asksFrom(host, await askHost(host, asksQuery(now), run));
+    if (!asks) {
+      all = false;
+      continue;
+    }
+    cache.asks[host] = asks;
+    cache.asksSince = { [host]: now, ...cache.asksSince };
+  }
+  return all;
 }

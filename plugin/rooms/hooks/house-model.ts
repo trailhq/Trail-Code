@@ -90,6 +90,8 @@ export type Actions = {
   // Done on what your Claude dealt with for you: off both lists on this
   // computer. Nothing is sent.
   readHandled: (key: string, x: HandledAsk) => void
+  // Done on a review asked of the person on GitHub: the same, for that one.
+  askDone: (key: string, x: Move) => void
   // Copies an earlier invite again, from Sent, still open.
   copySent: (n: number, press: UiPressArgument) => void
   // A question to try on someone who just sat down: it goes in the box at

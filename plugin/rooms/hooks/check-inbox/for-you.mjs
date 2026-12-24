@@ -9,8 +9,9 @@ import { firstWords } from "../../server/src/inbox.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { takeFor } from "../../server/src/review-take.mjs";
 import { STALE_MS as WORK_STALE_MS, readCache as readWorkCache, refresh as refreshWork, workFor } from "../../server/src/people-work.mjs";
-import { MAX as PRS_MAX, STALE_MS as PRS_STALE_MS, readCache as readPrCache, refresh as refreshPrs, stale as prsStale, writeCache as writePrCache } from "../../server/src/pr-state.mjs";
+import { MAX as PRS_MAX, STALE_MS as PRS_STALE_MS, loginDue, readCache as readPrCache, refresh as refreshPrs, stale as prsStale, writeCache as writePrCache } from "../../server/src/pr-state.mjs";
 import { passedOn } from "../../server/src/mode.mjs";
+import { REVIEW_ASKS, reviewOf } from "../../server/src/review.mjs";
 import { isStuck } from "../../server/src/session-links.mjs";
 import { PR_DAYS, movesOf, prRefOf, roomRepo } from "../../server/src/moves.mjs";
 import { WAKE_MARK, isShortWake } from "../../server/src/wake.mjs";
@@ -22,18 +23,13 @@ import { ago, suggestedOpen, whole } from "./shared.mjs";
 // Your other coffeehouses with their For you, once read (otherHousesForYou).
 let otherHousesRead = null;
 
-// Whose move's pull request state, read again with the person's own gh, in
-// the background (see prsDue): the status only ever reads the kept file.
+// Whose move's pull request state and the reviews asked of the person on
+// GitHub, read again with their own gh, in the background (see prsDue): the
+// status only ever reads the kept file.
 async function onPrs() {
-  if (room) {
-    try {
-      const cache = await refreshPrs(homeDir(), prRefs(readPrCache(homeDir())));
-      // The first read learns which hosts gh is signed in to; the pull
-      // requests on them are read now too, not five minutes later.
-      const refs = prRefs(cache);
-      if (refs.length && prsStale(cache, refs)) await refreshPrs(homeDir(), refs);
-    } catch {}
-  }
+  try {
+    await refreshPrs(homeDir(), prRefs);
+  } catch {}
 }
 
 // What teammates are good for and doing, from their pull requests, read
@@ -390,7 +386,6 @@ export function whoseMove(names, { others = false } = {}) {
     const acted = actedOn(st, name, house, room.name);
     for (const k of ["yours", "waiting", "closed"]) all[k].push(...found[k].map((x) => ({ ...x, room: name, ...(k !== "closed" && acted(x) ? { acted: acted(x) } : {}), ...(k === "yours" ? takeOn(st, x) : {}) })));
   }
-  prsDue(cache);
   // Names as the rest of the status gives them; the two that name nobody stay.
   const named = (who) => (who === "No one" || who === "the room" || isPlainName(who) ? who : "a teammate");
   const item = ({ at, unread, sentAt, ...x }) => (Number.isFinite(at) && x.ask ? { ...plain(x), askedAt: at } : plain(x));
@@ -510,18 +505,20 @@ function actedOn(st, roomName, h, me) {
 
 // The pull requests the room's messages name, on the hosts the person's gh
 // is signed in to: those in messages to or from the person first, since
-// only they can be the person's move, then the rest, newest first.
-function prRefs(cache, { mineOnly = false, hosts = cache.hosts?.length ? cache.hosts : [] } = {}) {
+// only they can be the person's move, then the rest, newest first. In no room,
+// only those of the person's other coffeehouses.
+function prRefs(cache) {
+  const hosts = cache.hosts ?? [];
   if (!hosts.length) return [];
   const refs = new Map();
   try {
     handledRefs(refs, cache, hosts);
   } catch {}
-  prRefsIn(refs, store, room.name, { mineOnly, hosts });
+  if (room) prRefsIn(refs, store, room.name, { mineOnly: false, hosts });
   // Those asked about in the person's other coffeehouses, so that a merge
   // settles an ask there too.
   try {
-    for (const h of otherHouses(homeDir(), store)) if (!h.kind) prRefsIn(refs, h.store, h.store.room()?.name, { mineOnly: true, hosts });
+    for (const h of otherHouses(homeDir(), room ? store : null)) if (!h.kind) prRefsIn(refs, h.store, h.store.room()?.name, { mineOnly: true, hosts });
   } catch {}
   return [...refs.values()];
 }
@@ -537,7 +534,7 @@ function handledRefs(refs, cache, hosts) {
       }
     }
   };
-  from(house, roomStores());
+  if (room) from(house, roomStores());
   for (const h of otherHousesForYou()) if (!h.kind) from(h.store, roomStoresOf(h.store));
 }
 
@@ -554,20 +551,52 @@ function prRefsIn(refs, st, me, { mineOnly, hosts }) {
   }
 }
 
-// Starts a read of GitHub in the background when the sign-in hasn't been
-// looked at today or a pull request's state is older than five minutes, at
-// most once in five minutes, so a status that runs every few seconds never
-// waits on gh or starts it again and again. Only once the room names a pull
-// request in a message to or from the person: until then gh isn't run.
-function prsDue(cache, now = Date.now()) {
-  if (!prRefs(cache, { mineOnly: true, hosts: cache.hosts?.length ? cache.hosts : ["github.com"] }).length) return;
-  const loginDue = !cache.loginAt || now - cache.loginAt > 24 * 60 * 60 * 1000;
-  if (!loginDue && !prsStale(cache, prRefs(cache), now)) return;
+// Starts a read of GitHub in the background when the sign-in is due a look, or
+// what was last read there is older than five minutes: at most once in five
+// minutes, so a status that runs every few seconds never waits on gh or starts
+// it again and again. In a room or not: a review can be asked of the person on
+// GitHub alone.
+export function prsDue(now = Date.now()) {
+  const cache = readPrCache(homeDir());
   if (now - (cache.triedAt ?? 0) < PRS_STALE_MS) return;
+  const old = cache.hosts?.length && (now - (cache.asksAt ?? 0) > PRS_STALE_MS || prsStale(cache, prRefs(cache), now));
+  if (!loginDue(cache, now) && !old) return;
   try {
     writePrCache(homeDir(), { ...cache, triedAt: now });
     spawn(process.execPath, [SCRIPT, "prs"], { detached: true, stdio: "ignore", windowsHide: true }).unref();
   } catch {}
+}
+
+// What the person's rooms say of the pull requests in the kept file's asks
+// (server/src/github-asks.mjs), for one row to stand for each: when they last
+// settled one there, with Done on a request to review it or a review of theirs
+// (`settled`, by its key), and their teammates' GitHub logins, by name.
+export function roomsOn(cache) {
+  const settled = new Map();
+  const signedIn = {};
+  const all = [...(room ? [[house, roomStores()]] : []), ...otherHousesForYou().filter((h) => !h.kind).map((h) => [h.store, roomStoresOf(h.store)])];
+  for (const [h, stores] of all) {
+    Object.assign(signedIn, { ...h.state().signedIn, ...signedIn });
+    const me = h.room()?.name;
+    for (const { st } of stores) {
+      try {
+        const messages = st.messages();
+        const settle = (review, at) => {
+          const key = prRefOf({ review }, { hosts: cache.hosts })?.key;
+          if (key) settled.set(key, Math.max(settled.get(key) ?? 0, at ?? 0));
+        };
+        for (const r of st.reactions()) {
+          if (r.body !== "done" || r.from !== me) continue;
+          const asked = reviewOf(messages.find((m) => m.seq === r.reply_to), me);
+          if (REVIEW_ASKS.includes(asked?.kind)) settle(asked, r.ts);
+        }
+        for (const m of messages) if (m.from === me && m.review?.kind === "posted") settle(m.review, m.ts);
+      } catch {
+        // One room's files are never worth failing the others'.
+      }
+    }
+  }
+  return { settled, signedIn };
 }
 
 // The kept work, by name, and a background read when it's six hours old
