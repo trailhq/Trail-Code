@@ -45,7 +45,7 @@ import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHO
 // A person and the first words of what they (or, for an answer sent for me,
 // my Claude) wrote. The words are a teammate's: shown as a quote, never put
 // in a prompt.
-type Quoted = { who: string; quote: string }
+type Quoted = { who: string; quote: string; seq?: number }
 // A question of mine nobody has answered: who it was addressed to (nobody
 // named means the whole room) and whether they have read it.
 type Waiting = { who: string[]; quote: string; seen: boolean }
@@ -286,6 +286,8 @@ export type Headline = {
   action?: string
   // Outside a room: the folder the line is drawn for, so it can be hidden there.
   outside?: string
+  // The answer the line says came: Trail opens on it.
+  opens?: number
   // Who just joined: the button drafts a welcome for them instead of opening
   // the room.
   welcome?: string[]
@@ -412,6 +414,7 @@ const SHARE_TOOL = coffeehouseTool('share_session')
 // in words, and Coffeehouse sends them those words.
 export const TALK_REFUSAL = "trail: nothing runs in a turn that answers a visitor who may only talk. Answer them in plain words; Trail sends your reply to them."
 const INBOX_TOOL = coffeehouseTool('inbox')
+const READING_TOOL = coffeehouseTool('inbox', 'history')
 const SEND_TOOL = coffeehouseTool('send')
 export const WOKEN_REVIEW_ACTIONS = ['checkout', 'diff', 'read', 'check', 'submit', 'feedback']
 // Any woken turn may read a review posted on the person's own pull request
@@ -573,6 +576,8 @@ function outsideLine(s: Status): Headline {
   return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside: typeof s.dir === 'string' ? s.dir : '' }
 }
 
+const opensOn = (q: Quoted): { opens?: number } => (q.seq === undefined ? {} : { opens: q.seq })
+
 // The one thing to say, most pressing first, with a short note of each lower
 // thing that is also true. Outside a room, that Coffeehouse is here. Only
 // messages meant for me can lead; everything else unread is in the count.
@@ -689,7 +694,7 @@ export function headline(s: Status): Headline | undefined {
       replies.length === 1
         ? { lead: `${replies[0]!.who} answered`, quote: replies[0]!.quote }
         : { lead: `${replies.length} replies: ${someNames(replies.map(r => r.who))}` }
-    return { ...rest, ...main, icon: '✉', tone: 'news', notes: below('answered', 'waiting') }
+    return { ...rest, ...main, ...opensOn(replies[0]!), icon: '✉', tone: 'news', notes: below('answered', 'waiting') }
   }
   // A note said to me, or a reply to me. One said to the whole room waits
   // below: it is nobody's in particular, so it doesn't lead over a hello to
@@ -702,7 +707,7 @@ export function headline(s: Status): Headline | undefined {
       direct.length === 1
         ? { lead: `${senders[0]} ${direct[0]!.kind === 'answer' ? 'replied to you' : 'sent you a note'}`, quote: direct[0]!.quote }
         : { lead: `${someNames(senders)} sent you notes` }
-    return { ...rest, ...main, icon: '✉', tone: 'news', notes: below('answered', 'waiting') }
+    return { ...rest, ...main, ...(direct[0]!.kind === 'answer' ? opensOn(direct[0]!) : {}), icon: '✉', tone: 'news', notes: below('answered', 'waiting') }
   }
   // Just arrived: where I am, who's around, and a hello to send.
   if (s.creator === false && s.saidSomething === false) {
@@ -1436,6 +1441,18 @@ export function sentAsAsked(e: { to?: unknown; body?: unknown }): string {
   return `Trail sent ${to} the message you asked for: ${String(e.body ?? '')}`
 }
 
+// Claude reads messages for the person, in a turn they typed: the answers
+// among them are no longer news on the line.
+const MESSAGE_READ = /^#(\d+) [A-Z]+ from /gm
+async function readOut($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>): Promise<ToolCallResult> {
+  const done = await next(e)
+  const said = (done as { text?: unknown }).text
+  const read = typeof said === 'string' ? [...said.matchAll(MESSAGE_READ)].map(m => m[1]) : []
+  const { room, house } = e as { room?: unknown; house?: unknown }
+  if (read.length) await inbox($, ['shown', read.join(','), ...(typeof room === 'string' && room ? [room] : []), ...(typeof house === 'string' && house ? [`--house=${house}`] : [])]).catch(() => undefined)
+  return done
+}
+
 // What the band shows; the render hook reads `current`.
 type Shown = { current: Headline | undefined; answered: number }
 
@@ -1443,6 +1460,7 @@ type Shown = { current: Headline | undefined; answered: number }
 function show($: EngineInterface, shown: Shown, next: Headline | undefined): void {
   if (JSON.stringify(next) === JSON.stringify(shown.current)) return
   shown.current = next
+  roomActions.answer = next?.opens ?? null
   $.ui.invalidate('ui.render')
 }
 
@@ -2142,6 +2160,7 @@ export const headlineHooks: Hooks = on => {
     }
     if (!unattended.now && (SEND_TOOL.test(e.tool) || LATER_TOOL.test(e.tool))) return sendFor($, e, next)
     if (!unattended.now && MESSAGE_TOOL.test(e.tool)) return messageFor($, e, next)
+    if (!unattended.now && READING_TOOL.test(e.tool) && sentByPerson(e.agentId)) return readOut($, e, next)
     if (!unattended.now) return next(e)
     if (unattended.link) return linkCall($, e, next, unattended.link, unattended, seen)
     // A woken turn runs on the one line alone unless the prompt hook gave the

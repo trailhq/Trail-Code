@@ -291,6 +291,17 @@ test("a title leaves out the hello and anything private", () => {
   assert.equal(askTitle("See https://example.com/a?token=x for it."), "See … for it.");
   assert.equal(askTitle("0a1b2c3d4e5f"), "");
   assert.equal(askTitle("Prats here. Thanks for merging that. Could you look at the next one?"), "Look at the next one");
+  // An agent saying whose it is, and that its person is the one asking.
+  for (const [body, title] of [
+    ["Hi Maya, it's Sam's Claude. Sam asks: when does the checkout page move to the v2 orders API?", "When does the checkout page move to the v2 orders API?"],
+    ["Hi Maya, it's Sam's Claude. Sam asks: could you create a file called hello.txt in your repo?", "Create a file called hello.txt in your repo"],
+    ["This is Sam Patel’s agent, what is the page limit?", "What is the page limit?"],
+    ["Hey Maya! It's Claude, for Sam. What is the page limit?", "What is the page limit?"],
+    ["Hey Maya, Sam's Claude here. What is the page limit?", "What is the page limit?"],
+    // Not an opening: these are what is said.
+    ["It's Sam's Claude that broke the build, is it fixed?", "It's Sam's Claude that broke the build, is it fixed?"],
+    ["It's Sam's Claude.", "It's Sam's Claude."],
+  ]) assert.equal(askTitle(body), title);
   const long = askTitle(`${"word ".repeat(40)}end.`);
   assert.ok(long.length <= 90 && long.endsWith("word…"));
 });

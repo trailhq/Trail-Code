@@ -124,6 +124,19 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   expect(m.answered.name).toBe('Answered today · 1')
 })
 
+test('a question whose reply is only being drafted stays in Decisions until the reply goes; one your Claude is working on doesn’t', () => {
+  const asked = (what?: string) => {
+    const acted = what ? [{ kind: 'started', what, state: 'prompt', by: 'You', ago: 'just now' }] : undefined
+    const s = { ...STATUS, agentsWaiting: [], moves: { yours: [{ ...QUESTION, draft: undefined, acted }], waiting: [], closed: [], github: 'on' } } as unknown as Status
+    return listed(decisionsModel(contextOf(data(s)), recorder().act))
+  }
+  expect(asked()).toEqual(['Which relay do we deploy first?'])
+  // Draft a reply was pressed, or "answer #150" was typed: nothing is sent yet.
+  expect(asked('draft')).toEqual(['Which relay do we deploy first?'])
+  expect(asked('answer')).toEqual(['Which relay do we deploy first?'])
+  expect(asked('on')).toEqual([])
+})
+
 test("a question with your Claude's draft: Send it is recommended, with why, and the words are shown whole", () => {
   const { did, act } = recorder()
   const m = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act)
@@ -242,6 +255,10 @@ test('Rules: answering everyone and each teammate, with a switch each, and what 
     ['Always allow Rushabh', true],
     ['Always allow Prats', false],
   ])
+  // Off still sends what goes to someone always allowed without a draft.
+  expect(m.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it, except what you ask to send Rushabh.')
+  const nobody = rulesModel(contextOf(data({ ...STATUS, rules: { people: [], nameable: [], published: false } } as unknown as Status)), act)
+  expect(nobody.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it.')
   expect(m.rows[1]!.scope).toBe('Rushabh’s questions are answered from what your Claude knows, signed in as rnagda.')
   expect(m.note).toContain('decides something, grants a permission or gives access')
   m.rows[0]!.toggle!.run()

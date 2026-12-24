@@ -42,7 +42,7 @@ import { inviteCode, inviteToPaste } from './room'
 import { COPY_SVG, cafeAlt, cafeSeatsAlt, cafeSvg, serifHeading } from './cafe-scene'
 import type { CafeSeat } from './cafe-scene'
 import type { HowToUse, Screen, Seat } from './house-scene'
-import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, facesOf, rootOf, seatLabel, seatOf } from './house-scene'
+import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, facesOf, rootOf, seatLabel, seatOf, threadOf } from './house-scene'
 import type { Actions, El, HouseData, Msg, Target } from './house-model'
 import { INVITE_HOURS, action, arrivalOf, contextOf, homeModel, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms, terminalRow, terminalTodos } from './house-terminal'
@@ -1630,10 +1630,12 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // room, a message or a page, Back is the one way out, so a stray press
   // can't lose your place.
   const onTab = (fs.kind === 'room' && !d.roomOpen) || fs.kind === 'rooms' || fs.kind === 'decisions' || fs.kind === 'todos'
-  // A reply from inside a thread goes to the thread, to its first message's sender.
+  // A reply from inside a thread goes to the thread, to its first message's
+  // sender; in one you started, to whoever wrote in it last.
   // When the history kept here starts after that message, the For you item
   // that opened it says which it is.
-  const opened = fs.kind === 'message' ? find(rootOf(fs.seq, heard)) : null
+  const root = fs.kind === 'message' ? find(rootOf(fs.seq, heard)) : null
+  const opened = (root && root.from === me ? threadOf(root.seq, heard).replies.filter(r => r.from !== me).at(-1) : null) ?? root
   const first = fs.kind === 'message' && opened && !heard.some(h => h.seq === rootOf(fs.seq, heard) && h.replyTo === undefined)
     ? (moves ? [...moves.yours, ...moves.waiting].find(x => x.seq === fs.seq && (!x.room || x.room === room))?.thread : undefined)
     : undefined

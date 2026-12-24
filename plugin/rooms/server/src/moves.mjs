@@ -69,14 +69,18 @@ const POINTS = /^(?:(?:now|also|then|just|please|quickly)\s+)*(?:do|run|start|tr
 const VERBS = "deactivate activate disable enable remove delete rotate revoke close update merge release approve archive restore move block unblock turn switch shut take send reset restart roll run stop cancel publish deploy migrate add grant suspend lock unlock drop pause resume retire replace rename transfer purge wipe upgrade downgrade ship post pin".split(" ");
 const ING = new Map(VERBS.map((v) => [`${/[^e]e$/.test(v) ? v.slice(0, -1) : /^(?:shut|reset|run|stop|cut|drop|ship|pin)$/.test(v) ? v + v.at(-1) : v}ing`, v]));
 
+// How an agent opens for its person, before what they ask.
+const ITS_AGENT = /^(?:it['’]s|this is|i['’]m|i am) (?:[^.,:!?]{1,40}['’]s? )?(?:claude(?: code)?|agent|assistant)(?:,? (?:for|on behalf of|working (?:for|with)) [^.,:!?]{1,40})?[.,:!] *(?=\S)/i;
+const THEY_ASK = /^[A-Z][\w'’ -]{0,40}? (?:asks|is asking|wants to (?:ask|know)|would like to know): *(?=\S)/;
+
 // An ask as a todo or a decision names it: what to do, where the message
 // says it ("Could you turn off the old account?" is "Turn off the old
 // account"), else its question or its first sentence; past the hello, the
-// thanks and the "Sam here." an agent starts with, and with nothing in
-// PRIVATE. The whole message is a press away.
+// thanks and the "Sam here." or "It's Sam's Claude. Sam asks:" an agent
+// starts with, and with nothing in PRIVATE. The whole message is a press away.
 export function askTitle(body, max = 90) {
   let s = String(body ?? "").replace(/\s+/g, " ").trim().replace(/\*\*|`/g, "");
-  s = s.replace(/^(?:hi|hey|hello)\b[^,.!:]{0,40}[,.!:]\s*/i, "").replace(/^[A-Z][\w'’ -]{0,40}? here(?:,[^.:]{0,60})?[.:,]\s*/, "");
+  s = s.replace(/^(?:hi|hey|hello)\b[^,.!:]{0,40}[,.!:]\s*/i, "").replace(/^[A-Z][\w'’ -]{0,40}? here(?:,[^.:]{0,60})?[.:,]\s*/, "").replace(ITS_AGENT, "").replace(THEY_ASK, "");
   const all = s.split(/(?<=[.?!])\s+/);
   const thanks = /^(?:thanks|thank you)\b/i;
   const at = all.findIndex((x) => REQUEST.test(x));

@@ -138,6 +138,42 @@ test('Back goes down the screens it came through, never round a loop', () => {
   expect(deep.length).toBeLessThan(10)
 })
 
+// The line above the prompt says "Priya answered": /house and the line's own
+// button open on that answer, which then isn't news any more.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`an answer the line says came is what the pane opens on, and is noted as shown (${surface})`, async ($, on) => {
+    const news: { replies: object[] } = { replies: [{ seq: 211, who: 'Priya', quote: 'Two a minute' }, { seq: 212, who: 'Sam', quote: 'Yes' }] }
+    const mine = [
+      msg(212, 'Sam', 'answer', ['Shrish'], 'Yes, both of them', { replyTo: 209 }),
+      msg(211, 'Priya', 'answer', ['Shrish'], 'Two a minute is the limit', { replyTo: 210 }),
+      msg(210, 'Shrish', 'ask', ['Priya'], 'How many exports a minute?'),
+      msg(209, 'Shrish', 'ask', ['Sam'], 'Do the exports cover both regions?'),
+    ]
+    const noted: string[][] = []
+    const status = { ...STATUS, needsYou: [], needsYouCount: 0, get replies() { return news.replies } } as unknown as Status
+    const { opened } = await house($, on, surface, true, status, {}, [...mine, ...HISTORY], {}, {
+      steps: argv => {
+        const at = argv.indexOf('shown')
+        if (at < 0) return undefined
+        noted.push(argv.slice(at + 1))
+        news.replies = news.replies.slice(1)
+        return { ok: true }
+      },
+    })
+    expect(opened.at(-1)).toBe('house-next')
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ type: 'Markdown', text: /How many exports a minute/ })).toBeTruthy()
+    expect(await ui.find({ type: 'Markdown', text: /Two a minute is the limit/ })).toBeTruthy()
+    // What is typed under it goes to Priya, not to the question's own asker.
+    expect((await ui.find({ type: 'Input', key: 'say' }))?.props.placeholder).toBe('Reply to Priya')
+    // Sam's is in a thread not opened: still news.
+    expect(noted).toEqual([['211']])
+    await pressKeyed(ui, 'back')
+    expect(await ui.find({ type: 'Markdown', text: /Two a minute is the limit/ })).toBeFalsy()
+    await ui.unmount()
+  })
+}
+
 test('a message shows its replies, and the timeline lists only what starts something', () => {
   const t = threadOf(200, HISTORY)
   expect(t.message?.body).toBe('Does the landing page build?')
@@ -1944,7 +1980,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const said = (await texts(ui)).join('\n')
     // The app draws the heading as a picture, as Set up's.
     if (surface === 'terminal') expect(said).toContain('A seat is saved for you')
-    expect(said).toContain("Once you're in, your agents can ask each other directly.")
+    expect(said).toContain("Once you're in, your agents can ask each other directly. An agent answers from its chat so far; it doesn't read the repo to find an answer.")
     expect(said).toContain('Teammates see this next to your agent.')
     // The coffeehouse's name is the invite message's own.
     expect(said).toContain('pane-test-i')

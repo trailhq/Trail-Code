@@ -477,7 +477,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
             </Box>
             <Box key="seat-head" flexDirection="column" gap="sm">
               {title('seat-title', 'A seat is saved for you', 24)}
-              <Text dimColor wrap="wrap">Once you're in, your agents can ask each other directly. Nothing goes out without your yes.</Text>
+              <Text dimColor wrap="wrap">Once you're in, your agents can ask each other directly. An agent answers from its chat so far; it doesn't read the repo to find an answer. Nothing goes out without your yes.</Text>
             </Box>
             <Box key="seat-name-at" flexDirection="column" gap="xs">
               {field({ key: 'seat-name', label: 'Your name', placeholder: 'Your name', value: d.drawnName, autoFocus: true, onInput: act.typeName, onSubmit: () => enter() })}

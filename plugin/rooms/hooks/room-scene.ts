@@ -68,6 +68,10 @@ export type Status = {
   freshUpTo?: number | null
   // Every new message's number (absent from older versions of the script).
   freshSeqs?: number[]
+  // The answers to me the line above the prompt still says came; the notes
+  // to me that are none have no number (absent from older scripts).
+  replies?: { seq?: number }[]
+  notesForMe?: { seq?: number }[]
   // Each away teammate's note, by name.
   awayNotes?: Record<string, string>
   // Who spoke this week and is offline now, with their last words (absent
@@ -515,6 +519,7 @@ export function roomView(s: Status): RoomView {
     freshCount: s.freshCount ?? (s.fresh ?? []).length,
     freshUpTo: s.freshUpTo ?? ((s.fresh ?? []).length ? Math.max(...(s.fresh ?? []).map(m => m.seq)) : null),
     freshSeqs: s.freshSeqs ?? (s.fresh ?? []).map(m => m.seq),
+    answers: [...(s.replies ?? []), ...(s.notesForMe ?? [])].map(a => a?.seq).filter((n): n is number => typeof n === 'number'),
     // From a script before Needs you, its questions stand in.
     needsYou: s.needsYou ?? asks.map(a => ({ ...a, kind: 'ask', to: s.name ? [s.name] : [], ago: a.ago ?? '', mine: null, reactions: [] })),
     // What teammates are good for and doing, by name. Empty from an older
