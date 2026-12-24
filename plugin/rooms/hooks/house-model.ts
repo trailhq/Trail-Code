@@ -193,9 +193,8 @@ export type Actions = {
   openTodo: (key: string) => void
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
-  // Settings: Activity and Rooms beside Todos and Decisions, or not.
-  setAllTabs: (on: boolean) => void
-  tabsSeen: () => void
+  // Settings: Rooms or Activity beside Todos and Decisions, or not.
+  setTab: (tab: 'rooms' | 'activity', on: boolean) => void
   // Their yes or no to one board being read and saved to with their account.
   allowBoard: (board: string, yes: boolean) => void
   // Rules: always allow a teammate (from a decision of theirs), and turn a
@@ -288,16 +287,15 @@ export type HouseData = {
   rulesOff?: string[]
   rulesNew?: string[]
   mySession?: string | null
-  // Activity and Rooms beside Todos and Decisions (Settings; off unless
-  // turned on), and the todo opened in Todos.
-  allTabs?: boolean
+  // Beside Todos and Decisions (Settings): Rooms, on unless turned off, and
+  // Activity, off unless turned on; and the todo opened in Todos.
+  roomsTab?: boolean
+  activityTab?: boolean
   todoOpen?: string | null
   // Sessions started from Work on it, by the item's key.
   workStarted?: WorkStarted[]
   errands?: Errand[]
   newTodo?: boolean
-  // The note on where Activity and Rooms went was put away.
-  tabsSaid?: boolean
   // What the person said of each board (boardKey), and whether one can be
   // reached from here at all.
   boardsOk?: Record<string, boolean>
@@ -772,8 +770,8 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 // ------------------------------------------------------------ inside a message
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
-// Home is Decisions without Activity and Rooms (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.allTabs && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
+// Home is Decisions with no Activity (Settings).
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.

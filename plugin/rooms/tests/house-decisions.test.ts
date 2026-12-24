@@ -585,9 +585,9 @@ test('a new todo opens its box, and is for the list the feed comes from, by its 
   expect(see(null).create).toBe(null)
 })
 
-test('Decisions is home only with Activity and Rooms off, in a room with Whose move, outside a room', () => {
+test('Decisions is home only with Activity off, in a room with Whose move, outside a room', () => {
   expect(decisionsHome(data(FED))).toBe(true)
-  expect(decisionsHome(data(FED, { allTabs: true }))).toBe(false)
+  expect(decisionsHome(data(FED, { activityTab: true }))).toBe(false)
   expect(decisionsHome(data(FED, { roomOpen: true }))).toBe(false)
   expect(decisionsHome(data({ ...FED, moves: undefined } as unknown as Status))).toBe(false)
 })

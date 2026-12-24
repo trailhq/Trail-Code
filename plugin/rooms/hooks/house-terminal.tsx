@@ -307,12 +307,6 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
   ) : null
   return (
     <Box key="decisions" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" paddingRight={can.short ? 0 : 3} {...edge}>
-      {m.moved ? (
-        <Box key="dec-moved" flexDirection="column" flexShrink={0} gap="xs">
-          <Text size="footnote" dimColor wrap="wrap">{m.moved.line}</Text>
-          {toolWords('dec-moved-tools', m.moved.acts)}
-        </Box>
-      ) : null}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" flexShrink={0}>
           <Text weight="semibold">{m.empty.title}</Text>

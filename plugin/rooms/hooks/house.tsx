@@ -177,18 +177,16 @@ const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] a
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
-// The note that Activity and Rooms are off now was put away: said once, to
-// anyone who never chose (someone new sees it too: nothing kept tells them
-// apart from someone who updated). Until it is known, it counts as said.
-const tabsSaid = atom({ plugin: 'trail', key: 'houseTabsSaid' } as const, true)
-const TABS_SAID_KEY = 'houseTabsSaid'
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
-// Activity and Rooms beside Todos and Decisions: off unless the person
-// turns them on in Settings, kept in the plugin's store. Off, the pane is
-// Todos (when a feed has any) and Decisions, with who's here on Decisions.
-const allTabs = atom({ plugin: 'trail', key: 'houseAllTabs' } as const, false)
-const ALL_TABS_KEY = 'houseAllTabs'
+// Beside Todos and Decisions: Rooms unless the person turns it off in
+// Settings, and Activity only once they turn it on, each kept in the plugin's
+// store. With no Activity, Decisions is home, with who's here on it. One
+// switch had both before (BOTH_TABS_KEY): what it was left on still counts.
+const roomsTab = atom({ plugin: 'trail', key: 'houseRoomsTab' } as const, true)
+const activityTab = atom({ plugin: 'trail', key: 'houseActivityTab' } as const, false)
+const TAB_KEYS = { rooms: 'houseRoomsTab', activity: 'houseActivityTab' } as const
+const BOTH_TABS_KEY = 'houseAllTabs'
 // The todo opened in Todos, by its key: its actions show under it.
 const todoOpen = atom({ plugin: 'trail', key: 'houseTodoOpen' } as const, null as string | null)
 const sameMove = (a: Move, b: Move) => a.key === b.key && (a.room ?? '') === (b.room ?? '')
@@ -443,7 +441,7 @@ async function firstStop($: EngineInterface, s: Screen): Promise<string | null> 
   if (seen?.kind === 'outside') return firstField(await read($, setup), await read($, joining))
   if (s.kind === 'room') {
     const v = await read($, view)
-    if (v?.kind === 'room' && v.moves) return (await read($, roomOpen)) ? 'to-house' : (await read($, allTabs)) ? 'tab-activity' : 'tab-decisions'
+    if (v?.kind === 'room' && v.moves) return (await read($, roomOpen)) ? 'to-house' : (await read($, activityTab)) ? 'tab-activity' : 'tab-decisions'
     return 'to-people'
   }
   if (s.kind === 'newroom') return 'room-name'
@@ -1771,17 +1769,12 @@ async function openLink($: EngineInterface, url: string): Promise<void> {
   if (!(await openInBrowser($, url).catch(() => false))) $.ui.toast(`Open it in your browser: ${url}`, { timeoutMs: 20000 })
 }
 
-// Settings: Activity and Rooms beside Todos and Decisions, kept for next
-// time. Turned off, the pane goes home, which is Decisions then.
-async function tabsSeen($: EngineInterface): Promise<void> {
-  await update($, tabsSaid, () => true)
-  await $.store.set(TABS_SAID_KEY, true).catch(() => undefined)
-}
-async function setAllTabs($: EngineInterface, turnOn: boolean): Promise<void> {
-  await tabsSeen($)
-  await update($, allTabs, () => turnOn)
-  await $.store.set(ALL_TABS_KEY, turnOn).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
-  $.ui.toast(turnOn ? 'Activity and Rooms are back beside Decisions.' : 'The pane is Todos and Decisions now.', { timeoutMs: 4000 })
+// Settings: Rooms or Activity beside Todos and Decisions, or not, kept for
+// next time.
+async function setTab($: EngineInterface, tab: 'rooms' | 'activity', turnOn: boolean): Promise<void> {
+  if (tab === 'rooms') await update($, roomsTab, () => turnOn)
+  else await update($, activityTab, () => turnOn)
+  await $.store.set(TAB_KEYS[tab], turnOn).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
 // Rules: the person's standing yes as it is kept (settings.json's mode and
@@ -1828,11 +1821,9 @@ async function setRule($: EngineInterface, name: string | null, turnOn: boolean)
 // what was answered today. An answer left waiting by a reload never went:
 // it shows again.
 async function loadDecisions($: EngineInterface): Promise<void> {
-  const all = await $.store.get(ALL_TABS_KEY).catch(() => undefined)
-  await update($, allTabs, () => all === true)
-  // Someone who chose either way knows already.
-  const told = all !== undefined || (await $.store.get(TABS_SAID_KEY).catch(() => true)) === true
-  await update($, tabsSaid, () => told)
+  const [both, rooms, activity] = await Promise.all([BOTH_TABS_KEY, TAB_KEYS.rooms, TAB_KEYS.activity].map(k => $.store.get(k).catch(() => undefined)))
+  await update($, roomsTab, () => (typeof rooms === 'boolean' ? rooms : both !== false))
+  await update($, activityTab, () => (typeof activity === 'boolean' ? activity : both === true))
   const boards = await $.store.get(BOARDS_KEY).catch(() => undefined)
   if (boards && typeof boards === 'object') await update($, boardsOk, () => Object.fromEntries(Object.entries(boards).filter((x): x is [string, boolean] => typeof x[1] === 'boolean')))
   const hidden = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
@@ -1890,8 +1881,8 @@ async function showTab($: EngineInterface, to: 'decisions' | 'todos' | 'activity
   await closeReply($)
   await forgetDone($)
   await update($, roomOpen, () => to === 'room')
-  // With Activity and Rooms off, Decisions is home itself.
-  const home = !(await read($, allTabs)) && to === 'decisions'
+  // With no Activity, Decisions is home itself.
+  const home = !(await read($, activityTab)) && to === 'decisions'
   await update($, nav, () => (to === 'rooms' ? [HOME, { kind: 'rooms' }] : to === 'todos' ? [HOME, { kind: 'todos' }] : to === 'decisions' && !home ? [HOME, { kind: 'decisions' }] : [HOME]))
   // A room opens at its newest message, as a chat does; a tab at its top.
   scrollSoon($, to === 'room' ? 'end' : 'start')
@@ -2929,12 +2920,13 @@ export const houseHooks: Hooks = on => {
         rulesOff: await read($, rulesOff),
         rulesNew: await read($, rulesNew),
         mySession: await sessionIdOf($),
-        allTabs: !start && (await read($, allTabs)),
+        // In no room, the ways into one are under Rooms, always.
+        roomsTab: start ? true : await read($, roomsTab),
+        activityTab: !start && (await read($, activityTab)),
         todoOpen: await read($, todoOpen),
         workStarted: await read($, workStarted),
         errands: await read($, errands),
         newTodo: await read($, newTodo),
-        tabsSaid: start ? undefined : await read($, tabsSaid),
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
@@ -3121,12 +3113,7 @@ export const houseHooks: Hooks = on => {
           void update($, todoOpen, o => (o === key ? null : key))
         },
         openLink: url => void openLink($, url),
-        setAllTabs: turnOn => void setAllTabs($, turnOn),
-        tabsSeen: () =>
-          void (async () => {
-            await tabsSeen($)
-            void focusFirst($, ['tab-decisions'])
-          })(),
+        setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         allowBoard: (board, yes) => void allowBoard($, board, yes),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),

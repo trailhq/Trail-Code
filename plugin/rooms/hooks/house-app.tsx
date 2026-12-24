@@ -353,12 +353,6 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
   ) : null
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
-      {m.moved ? (
-        <Box key="dec-moved" flexDirection="column" flexShrink={0} gap="xs" {...edge}>
-          <Text size="footnote" dimColor wrap="wrap">{m.moved.line}</Text>
-          {toolWords('dec-moved-tools', m.moved.acts)}
-        </Box>
-      ) : null}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" gap="xs" paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>

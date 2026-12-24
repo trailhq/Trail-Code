@@ -3039,7 +3039,7 @@ const MANY = {
   agentsWaiting: [],
   feed: { ...FEED, todos: FEED.todos.filter(x => x.num === '62'), decisions: Array.from({ length: 8 }, (_, i) => ({ key: `x:${i + 1}`, source: 'Digest', title: `Thing ${i + 1}`, ...(i < 6 ? { todo: '62' } : {}), at: 1, ago: `${20 - i}h ago`, minutes: (20 - i) * 60 })) },
 } as unknown as Status
-// A person who never chose: Activity and Rooms are off.
+// A person who never chose: Rooms is there, and Activity is off.
 const FIRST_TIME = { houseAllTabs: undefined }
 const linkSteps = (links: string[]) => (argv: readonly string[]) => {
   const url = argv.find(a => a.startsWith('https://'))
@@ -3098,12 +3098,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`Decisions has who's here on it, and the pane's only tabs are Todos and Decisions (${surface})`, async ($, on) => {
+  test(`Decisions has who's here on it, and the pane's tabs are Todos, Decisions and Rooms (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     const tabs = (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
-    expect(tabs).toEqual(['tab-todos', 'tab-decisions'])
+    expect(tabs).toEqual(['tab-todos', 'tab-decisions', 'tab-rooms'])
     const keys = (await ui.findAll({ type: 'Button' })).map(b => String(b.key))
     // Who's here: faces in the app, names in the terminal.
     expect(keys.some(k => (surface === 'desktop' ? /^pc-Prats/ : /^pl-Prats/).test(k))).toBe(true)
@@ -3817,39 +3817,49 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`where Activity and Rooms went is said once: put away, it doesn't come back (${surface})`, async ($, on) => {
-    const { kept } = await house($, on, surface, true, FED, { ...FIRST_TIME })
+  test(`under Rooms the room's messages can be read, and one written, with nothing turned on (${surface})`, async ($, on) => {
+    const { calls } = await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
-    await pressKeyed(ui, 'tab-decisions')
-    const said = async () => (await texts(ui)).some(x => x.includes('Activity and Rooms are off') && x.includes('line above the prompt'))
-    expect(await said()).toBe(true)
-    await pressKeyed(ui, 'tabs-seen')
-    expect(await said()).toBe(false)
-    expect(kept.houseTabsSaid).toBe(true)
-    await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-    expect(await said()).toBe(false)
+    await pressKeyed(ui, 'tab-rooms')
+    await pressKeyed(ui, 'room-general')
+    expect((await texts(ui)).join('\n')).toContain('Pane screens are in')
+    await ui.input({ key: 'say', text: 'Reading it now' })
+    expect(calls.at(-1)).toMatchObject({ tool: 'send', args: { kind: 'tell', body: 'Reading it now' } })
     await ui.unmount()
   })
 
-  test(`Settings turns Activity and Rooms back on, kept for next time, and off again (${surface})`, async ($, on) => {
+  test(`Settings turns Rooms off and Activity on, each on its own, kept for next time (${surface})`, async ($, on) => {
     const { kept } = await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
+    const tabs = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'settings')
-    expect(await texts(ui)).toContain('Activity and Rooms tabs')
-    await pressKeyed(ui, 'tabs-all')
-    expect(kept.houseAllTabs).toBe(true)
+    await pressKeyed(ui, 'tabs-rooms')
+    expect(kept).toMatchObject({ houseRoomsTab: false })
+    expect(kept.houseActivityTab).toBeUndefined()
     await pressKeyed(ui, 'back')
-    let tabs = (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
-    expect(tabs).toEqual(['tab-todos', 'tab-decisions', 'tab-activity', 'tab-rooms'])
-    // Activity is home again.
-    expect(await texts(ui)).toContain('For you')
+    expect(await tabs()).toEqual(['tab-todos', 'tab-decisions'])
     await pressKeyed(ui, 'settings')
-    await pressKeyed(ui, 'tabs-all')
-    expect(kept.houseAllTabs).toBe(false)
+    await pressKeyed(ui, 'tabs-rooms')
+    await pressKeyed(ui, 'tabs-activity')
+    expect(kept).toMatchObject({ houseRoomsTab: true, houseActivityTab: true })
     await pressKeyed(ui, 'back')
-    tabs = (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
-    expect(tabs).toEqual(['tab-todos', 'tab-decisions'])
+    expect(await tabs()).toEqual(['tab-todos', 'tab-decisions', 'tab-activity', 'tab-rooms'])
+    // Activity is home.
+    expect(await texts(ui)).toContain('For you')
+    await ui.unmount()
+  })
+
+  // Settings had one switch for both.
+  test(`someone who had turned Activity and Rooms off or on keeps that (${surface})`, async ($, on) => {
+    const kept: Record<string, unknown> = { houseAllTabs: false }
+    await house($, on, surface, true, FED, kept)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const tabs = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
+    expect(await tabs()).toEqual(['tab-todos', 'tab-decisions'])
+    kept.houseAllTabs = true
+    await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+    expect(await tabs()).toEqual(['tab-todos', 'tab-decisions', 'tab-activity', 'tab-rooms'])
     await ui.unmount()
   })
 }

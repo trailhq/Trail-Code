@@ -100,7 +100,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // Moved here from a folder in no coffeehouse: the list has that folder,
   // to go back to being in none, and the name is a switcher for it.
   const backToNone = Boolean(view.moved) && !houses.some(o => o.home)
-  // `tabs`: Activity and Rooms on this line too, in a short terminal pane.
+  // `tabs`: the tabs on this line too, in a short terminal pane.
   const houseRow = (tabs: RenderNode | null = null) => {
     const brand = (
       <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0}>
@@ -294,9 +294,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // The person just joined: who is in with them (none when nobody is).
   const joined = joinedOf(d.joinedAt, view.invitedBy, people, moves, Date.now(), heard)
   const TRY_ASKING = ['What are you working on?', 'Has anyone tried this before?']
-  // Home without Activity and Rooms is Decisions under who's here: no café
+  // Home without Activity is Decisions under who's here: no café
   // there, so the list sits higher.
-  const plain = moves && !d.roomOpen && !d.allTabs && screen.kind === 'room'
+  const plain = moves && !d.roomOpen && !d.activityTab && screen.kind === 'room'
   // Three or more in: the fuller café, a table each. You first, then the
   // names as given (whoever invited you leads them), six tables in all and
   // the rest counted on a tag. Each dot says whether they are here now.
@@ -642,12 +642,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       </Box>
     ))
   // The tabs under the coffeehouse's name: Todos (the person's own list,
-  // from their feed) and Decisions (what waits on their answer, with who's
-  // here), and, where Settings turns them on, Activity (what needs you) and
-  // Rooms (every room with a glimpse of it). Without them Decisions is home.
+  // from their feed), Decisions (what waits on their answer, with who's
+  // here) and Rooms (every room with a glimpse of it), unless Settings turns
+  // that off; and Activity (what needs you) where Settings turns it on.
+  // Without Activity, Decisions is home.
   // `inline`: drawn in the name's row (a short terminal pane).
   const topTabs = (inline = false) => {
-    const all = Boolean(d.allTabs)
+    const all = Boolean(d.activityTab)
     const onRooms = screen.kind === 'rooms' || (screen.kind === 'room' && d.roomOpen)
     const onActivity = screen.kind === 'room' && !d.roomOpen
     const onDecisions = screen.kind === 'decisions' || (!all && onActivity)
@@ -675,7 +676,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {showTodos ? tab('tab-todos', 'Todos', todoCount, onTodos, () => act.tab('todos')) : null}
           {tab('tab-decisions', 'Decisions', toDecide, onDecisions, () => act.tab('decisions'))}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
-          {all || d.start ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
+          {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
       </Box>
     )
@@ -962,7 +963,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       </Box>
     )
   }
-  const happening = () => joined?.length ? joinedBlock(joined) : arriving ? arrivalBlock(arriving) : !graphic && !alone ? peopleLine() : Pic && !alone ? (d.allTabs ? peopleGrid() : peopleStrip()) : (
+  const happening = () => joined?.length ? joinedBlock(joined) : arriving ? arrivalBlock(arriving) : !graphic && !alone ? peopleLine() : Pic && !alone ? (d.activityTab ? peopleGrid() : peopleStrip()) : (
     <Box key="happening" flexDirection="column" gap="xs">
       {alone ? null : sectionHead('happening-h', "Here's what's up", 0, false)}
       {alone ? (
@@ -986,10 +987,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     return graphic ? appDecisions(el, kit, can, m) : terminalDecisions(el, kit, can, m)
   }
   const roomScreen = () => {
-    // Without Activity and Rooms (Settings), home is who's here, then
+    // Without Activity (Settings), home is who's here, then
     // Decisions under them. Alone there, the way to invite someone shows only
     // while nothing waits on you: + Invite at the top is always there.
-    if (moves && !d.roomOpen && !d.allTabs)
+    if (moves && !d.roomOpen && !d.activityTab)
       return (
         <Box key="dec-home" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexGrow={1} minHeight={0}>
           {alone && decisionsModel(c, act).count > 0 ? null : happening()}
@@ -1464,6 +1465,16 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         </Box>
       )
     }
+    // A tab beside Todos and Decisions, and whether it shows.
+    const tabPick = (id: 'rooms' | 'activity', name: string, what: string, on: boolean) => (
+      <Box key={`tabs-${id}-at`} flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Text weight="semibold" wrap="truncate-end">{name}</Text>
+          <Text size="footnote" dimColor wrap="wrap">{what}</Text>
+        </Box>
+        <Box flexShrink={0}>{kit.ruleSwitch(action(`tabs-${id}`, `${on ? 'Turn off' : 'Turn on'}: ${name}`, on ? 'On' : 'Off', undefined, () => act.setTab(id, !on)), on)}</Box>
+      </Box>
+    )
     return (
       <Box key="settings" flexDirection="column" gap="md" flexGrow={1} minHeight={0} {...(graphic ? { overflowY: 'scroll' as const } : {})}>
         <Box key="settings-top" flexDirection="column" gap="sm" {...edge}>
@@ -1479,15 +1490,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {graphic ? null : small('faces-terminal', 'The terminal always shows initials.')}
         </Box>
         {d.faces === 'characters' && Pic && people.me ? characterPicker(people.me) : null}
-        {moves ? (
-          <Box key="tabs-pick" flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
-            <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-              <Text weight="semibold" wrap="truncate-end">Activity and Rooms tabs</Text>
-              <Text size="footnote" dimColor wrap="wrap">{d.allTabs ? 'On: Activity is home, with Rooms beside it.' : 'Off: the pane is Todos and Decisions, with who’s here on Decisions.'}</Text>
-            </Box>
-            <Box flexShrink={0}>{kit.ruleSwitch(action('tabs-all', d.allTabs ? 'Turn off: Activity and Rooms tabs' : 'Turn on: Activity and Rooms tabs', d.allTabs ? 'On' : 'Off', undefined, () => act.setAllTabs(!d.allTabs)), Boolean(d.allTabs))}</Box>
-          </Box>
-        ) : null}
+        {moves ? tabPick('rooms', 'Rooms tab', 'Your rooms: their messages, and a box to write one.', Boolean(d.roomsTab)) : null}
+        {moves ? tabPick('activity', 'Activity tab', 'What teammates sent you, and what you’re waiting on.', Boolean(d.activityTab)) : null}
       </Box>
     )
   }
