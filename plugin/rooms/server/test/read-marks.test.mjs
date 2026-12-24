@@ -129,6 +129,20 @@ test("an answer stops being news once shown to me, read out or marked done, in e
   assert.deepEqual(hook(a, ["shown", "3", "nowhere"]), { ok: false });
 });
 
+test("a question to someone who left waits on nobody, on the line and in the pane", () => {
+  const home = tmp("marks-home-");
+  const s = joined(home, path.join(tmp("marks-"), "site"));
+  s.updateState({ members: ["Me"], presenceKnown: true });
+  say(s, 1, { from: "Me", kind: "ask", body: "Which page size?", to: ["Sam"] });
+  const waits = () => {
+    const { waitingOn, awaiting, moves } = hook(s, ["status", "--pane"]);
+    return [waitingOn.map((w) => w.who), awaiting, moves.waiting.map((x) => x.who)];
+  };
+  assert.deepEqual(waits(), [[["Sam"]], 1, ["Sam"]]);
+  s.updateState({ left: ["Sam"] });
+  assert.deepEqual(waits(), [[], 0, []]);
+});
+
 test("what I looked at or cleared in one folder of a coffeehouse is so in its others", () => {
   const home = tmp("marks-home-");
   const top = tmp("marks-");

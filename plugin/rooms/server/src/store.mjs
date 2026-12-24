@@ -1865,13 +1865,21 @@ export class Store {
     return m.kind === "ask" && Boolean(ctx) && this.forMe(m, { ...ctx, followAll: false });
   }
 
+  // Of the people my open questions name, those who have left the
+  // coffeehouse, as the relay last said (noteLeft in relay-client.mjs).
+  leftNames() {
+    const { left } = this.state();
+    return Array.isArray(left) ? left : [];
+  }
+
   // Questions still open, from the last working day: `toAnswer`, asks meant
   // for me (see forMe) that nobody has answered; `awaiting`, my asks no
   // teammate has answered. Any member's answer counts, so an ask answered from
   // another of my sessions, or under a name I used before, is not pending. An
   // ask the conversation has moved past is not pending either (see movedPast),
-  // nor is one of mine whose addressee has written back (see wroteBack).
-  pending(now = Date.now()) {
+  // nor is one of mine whose addressee has written back (see wroteBack), or
+  // whose addressees have all left the coffeehouse (`left`, by name).
+  pending(now = Date.now(), left = this.leftNames()) {
     const room = this.room();
     if (!room) return { toAnswer: [], awaiting: [] };
     const messages = this.messages();
@@ -1911,10 +1919,11 @@ export class Store {
     const wroteBack = (ask) =>
       Boolean(ask.to?.length) &&
       messages.some((m) => m.seq > ask.seq && m.from !== ask.from && !m.passed && ask.to.includes(m.from) && (!m.to?.length || m.to.includes(ask.from)));
+    const allLeft = (ask) => Boolean(ask.to?.length) && ask.to.every((n) => left.includes(n));
     const ctx = this.forMeContext();
     return {
       toAnswer: recent.filter((m) => this.askedOfMe(m, ctx) && open(m)).map((m) => m.seq),
-      awaiting: recent.filter((m) => m.from === room.name && open(m) && !wroteBack(m)).map((m) => m.seq),
+      awaiting: recent.filter((m) => m.from === room.name && open(m) && !wroteBack(m) && !allLeft(m)).map((m) => m.seq),
     };
   }
 

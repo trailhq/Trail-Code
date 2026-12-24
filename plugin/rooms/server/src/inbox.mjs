@@ -284,12 +284,13 @@ export function headlineItems(store, now = Date.now()) {
   const { reads } = store.state();
   const awaiting = new Set(store.pending(now).awaiting);
   const mine = awaiting.size ? store.messages().filter((m) => awaiting.has(m.seq)) : [];
+  const left = store.leftNames();
   return {
     waitingOnMe: sections.waitingOnYou.map((m) => ({ who: plain(m.from), quote: firstWords(m.body) })),
     replies: sections.replies.map((m) => ({ who: plain(m.from), quote: firstWords(m.body) })),
     answeredForYou: sections.answeredForYou.map(({ ask, answer }) => ({ who: plain(ask.from), quote: firstWords(answer.body) })),
     waitingOn: mine.map((m) => {
-      const who = (m.to ?? []).filter((n) => n !== me && isPlainName(n));
+      const who = (m.to ?? []).filter((n) => n !== me && isPlainName(n) && !left.includes(n));
       const readers = who.length ? who : Object.keys(reads).filter((n) => n !== me);
       return { who, quote: firstWords(m.body), seen: readers.some((n) => (reads[n] ?? 0) >= m.seq) };
     }),
