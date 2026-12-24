@@ -65,10 +65,10 @@ const CRASH_WINDOW_MS = 60 * 1000;
 const STOP_MS = 5000;
 
 const STOPPED_MID_CALL = "Trail's server stopped while answering this. It has started again: try once more.";
-const NO_ANSWER = "Trail's server didn't answer this in time, so it was given up on. Try once more; if it keeps happening, reconnect trail in /mcp.";
+const NO_ANSWER = "Trail's server didn't answer this in time, so it was given up on. Try once more; if it keeps happening, reconnect plugin:trail:rooms in /mcp.";
 const WENT_BACK = (bad, good) => `Trail's server ${bad} kept stopping, so this session went back to ${good}. Try once more.`;
 const GAVE_UP = (version, times) =>
-  `Trail's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. reconnect trail in /mcp, or start a new session, to start it again.`;
+  `Trail's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. Reconnect plugin:trail:rooms in /mcp, or start a new session, to start it again.`;
 
 // engine: the server file to run first, <plugin>/server/dist/server.mjs.
 // standbyMs: how long the server a session moved from is kept running at
