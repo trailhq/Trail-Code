@@ -141,8 +141,11 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   }
   if (!hits.length) return { result: `${text ? 'Nothing was sent. ' : ''}No message waiting is by that visitor and number. Waiting: ${[...new Set(known.map(m => m.from))].join(', ')}.` }
   if (!text) return { result: shown(hits) }
-  // One reply answers all a visitor wrote, so it goes to their newest.
-  const newest = [...new Map(hits.map(m => [`${m.room} ${m.from}`, m])).values()]
+  // One reply answers all a visitor wrote, so it goes to their newest. Claude
+  // is told every message's number and gives one unasked: it picks an earlier
+  // one only when the person said it.
+  const theirs = new RegExp(`(?<!\\d)${Number(number)}(?!\\d)`).test(s.words) ? hits : known.filter(m => hits.some(h => h.room === m.room && h.from === m.from))
+  const newest = [...new Map(theirs.map(m => [`${m.room} ${m.from}`, m])).values()]
   if (newest.length !== 1) return { result: `Nothing was sent. Say which of these it answers, by number and visitor.\n${shown(hits)}` }
   const to = newest[0]!
   const answers = waiting.filter(m => m.room === to.room && m.from === to.from && m.seq <= to.seq).length

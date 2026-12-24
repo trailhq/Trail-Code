@@ -303,7 +303,7 @@ test("what the person types instead of a yes is their correction: Claude is give
   const { cc, waits } = await written("Bea");
   cc.answer = () => "say Monday, not Friday";
   const { result } = await cc.call(MESSAGES, { visitor: "Bea", reply: "It ships Friday." });
-  assert.match(result, /^Nothing was sent yet\. .*the user typed: "say Monday, not Friday"\. .*call visitor_messages again/);
+  assert.match(result, /^Nothing was sent yet\. .*typed this instead: "say Monday, not Friday"\. .*replaces what they said before.*call visitor_messages again now/);
   assert.deepEqual(waits(), [1]);
   // Asked again, in the same turn; a yes that is typed is no yes either.
   cc.answer = () => "yes, Yes, send it";
@@ -332,9 +332,20 @@ test("a reply to someone with several waiting answers the newest and settles the
   assert.equal((await cc.call("Read")).result, "ok", "and the turn goes on: no visitor's words were read in it");
 });
 
-test("an earlier message named by its number is the one answered, and the later ones wait on", async () => {
+test("a number the person didn't say is Claude's own, and the reply still answers all that visitor wrote", async () => {
+  // Claude is told each message's number, and gives one unasked.
+  const { cc, waits } = await written("Bea", "Cy", "Bea");
+  cc.answer = () => YES;
+  assert.equal((await cc.call(MESSAGES, { reply: "It ships Monday.", number: 1 })).result, "On its way to Bea.", "it still says whose");
+  assert.match(cc.asked[0].question, /It answers 2 of their messages/);
+  assert.deepEqual(waits(), [2]);
+});
+
+test("an earlier message the person names by its number is the one answered, and the later ones wait on", async () => {
   const { cc, waits } = await written("Bea", "Bea");
   cc.answer = () => YES;
+  await cc.end();
+  await cc.prompt("answer Bea's message 1: ok");
   await cc.call(MESSAGES, { reply: "ok", visitor: "Bea", number: 1 });
   assert.doesNotMatch(cc.asked[0].question, /It answers/);
   assert.deepEqual(waits(), [2]);
