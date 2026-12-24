@@ -175,6 +175,19 @@ test("a question passed to the person stays open for both until they answer, and
   assert.ok(!store.pending().toAnswer.includes(1), "their answer closes it");
 });
 
+// Decisions leaves out what you replied to (house-decisions.ts, handled), so
+// your Claude's "I passed it on" must not be listed as your reply.
+test("a question your Claude only passed to you isn't listed as one you replied to, until you do", () => {
+  const r = room();
+  const listed = () => hook(r, "status", ["--pane"]).moves.yours.find((x) => x.seq === 1);
+  r.store.appendMessage(ask(1));
+  assert.equal(listed().acted, undefined);
+  r.store.appendMessage(mine(2, { reply_to: 1, body: "I've passed it to Alex.", passed: true }));
+  assert.equal(listed().acted, undefined);
+  r.store.appendMessage(mine(3, { reply_to: 1 }));
+  assert.equal(listed(), undefined, "their answer closes it");
+});
+
 test("questions from before auto was chosen are left for the person, and so are review requests", () => {
   const { home, store } = room();
   store.appendMessage(ask(1, { ts: Date.now() - DAY }));

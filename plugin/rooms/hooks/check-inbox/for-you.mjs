@@ -498,7 +498,8 @@ function actedOn(st, roomName, h, me) {
     for (const r of reactions.get(x.seq) ?? []) if ((r.what === "seen" || r.what === "done") && isPlainName(r.who)) out.push({ kind: r.what, by: r.who, ago: "", at: 0 });
     for (const m of messages) {
       // A reply from whoever asked isn't news; on what I wait on, mine isn't.
-      if (m.reply_to !== x.seq || m.status || !isPlainName(m.from) || m.from === x.from || (m.from === me && x.from === me)) continue;
+      // One that only passes the question to its person answers nothing.
+      if (m.reply_to !== x.seq || m.status || m.passed || !isPlainName(m.from) || m.from === x.from || (m.from === me && x.from === me)) continue;
       out.push({ kind: "replied", by: m.from, ago: ago(now - m.ts), at: m.ts });
     }
     return out.length ? out.map(({ at, ...a }) => a) : null;
