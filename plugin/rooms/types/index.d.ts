@@ -575,6 +575,7 @@ declare module 'claude-code' {
       // What is open in an opened todo: `move|` or `sub|` and its key.
       houseTodoParts: string[]
       houseTodoLater: Record<string, { until: number; mark: string }>
+      houseAskTicked: Record<string, number>
       houseNewTodo: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.

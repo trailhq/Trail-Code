@@ -71,8 +71,9 @@
   Delete are there, and a todo hidden before shows again. Decisions keep it.
 - **Todos is quieter to read.** Each todo is its title and one grey line under
   it: who asked, where, and how it stands. Red is only for late, urgent and
-  not saved. Headings fold, and Waiting on others, Later and Done start
-  folded.
+  not saved, and of the rest only Claude needs you has a colour. Headings
+  fold, and Waiting on others, Later and Done start folded; a folded one says
+  how many in it are late.
 - **An opened todo shows what to do next, and only that.** A question has the
   answers your Claude thinks fit it, one press each, or its draft in a box to
   change, or an empty box when it doesn't know. Your answer goes from there,
@@ -88,12 +89,12 @@
 - **Mark as done, Remind me later and a menu are on each todo.** In the desktop
   app they show under the pointer; in a terminal they are words in the opened
   todo. Mark as done on something a teammate asked takes it off your list, in
-  all your projects, until they write about it again, and tells nobody; on a
-  shared todo it is done for everyone, and says so. Remind me later keeps it
-  in Later for three hours, until tomorrow or until Monday, and out of
-  Decisions too. It is back sooner if they write about it again, or once you
-  start or move it. The menu has the rest, such as Open
-  the thread, Move to and Delete.
+  all your projects, until they write about it again, and tells nobody. Until
+  it is settled it is in Done, with Put back. On a shared todo it is done for
+  everyone, and says so. Remind me later keeps it in Later for three hours,
+  until tomorrow or until Monday, and out of Decisions too. It is back sooner
+  if they write about it again, or once you start or move it. The menu has the
+  rest, such as Open the thread, Move to and Delete.
 - **A reply you began is kept.** Open another todo, or tick one off, and your
   words are in the box when you come back.
 - **A shared session can be carried on in the visitor's own Claude Code.** Its

@@ -2794,6 +2794,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(6000)
     expect(calls).toEqual([])
     expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ask\|mv\|https:.*\|general\|seq:150\|Prats#150\|/)])
+    // It is in Done, and Put back has it in both lists as it was.
+    await pressKeyed(ui, 'todos-done')
+    expect((await texts(ui)).some(t => /Prats · today/.test(t))).toBe(true)
+    await pressKeyed(ui, `${prats.replace(/^td-/, 'tdn-')}-back`)
+    expect(await rowOf(ui, 150)).toBe(prats)
+    expect([kept.houseDecHidden, kept.houseAskTicked, calls]).toEqual([[], {}, []])
     await ui.unmount()
   })
 
@@ -3574,6 +3580,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(t).toContain('Claude working')
     expect(t).not.toContain('needs you')
     expect(t).not.toContain('Private')
+    await ui.unmount()
+  })
+
+  if (surface === 'desktop') test('of a row’s line only Claude needs you has a colour', async ($, on) => {
+    const feed = { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, sessions: [{ id: 'local_a', title: 'Ship it' }] } : t)) }
+    await house($, on, surface, true, { ...FED, feed } as unknown as Status, { ...FIRST_TIME }, HISTORY, {}, { appList: true, server: () => ({ text: JSON.stringify([{ sessionId: 'local_a', title: 'x', state: 'needs_input' }]) }) })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const amber = (await ui.findAll({ type: 'Text' })).filter(t => (t as { props?: { color?: string } }).props?.color === 'warning')
+    expect(amber.length).toBe(1)
+    expect((await texts(ui)).some(t => t.includes('Claude needs you'))).toBe(true)
     await ui.unmount()
   })
 

@@ -336,12 +336,13 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
   const { press, rowPress, toolWords, takeView, decOwn } = kit
   // The heading's line is dashes, as many as the pane is wide.
   // Pressed, it folds what is under it.
-  const groupHead = (a: Action, title: string, n: number, open: boolean) => {
-    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 8))
+  const groupHead = (a: Action, title: string, n: number, open: boolean, late: string | null) => {
+    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - (late ? late.length + 1 : 0) - 8))
     return rowPress(a.id, a.label, a.run, (
       <Box flexDirection="row" alignItems="center" gap={1} minWidth={0}>
         <Text weight="semibold">{title}</Text>
         {dashes ? <Text dimColor>{'─'.repeat(dashes)}</Text> : null}
+        {late ? <Text color="error">{late}</Text> : null}
         <Text dimColor>{`${n} ${open ? '▾' : '▸'}`}</Text>
       </Box>
     ))
@@ -382,7 +383,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
       ) : null}
       <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
         {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
-        {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
+        {r.due ? <Text size="footnote" {...(r.hot || r.late ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
         {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
         {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
         {r.put ? <Text size="footnote" dimColor>{`back ${r.put}`}</Text> : null}
@@ -437,7 +438,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
       ) : null}
       {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" gap={can.short ? 0 : 1} flexShrink={0}>
-          {groupHead(g.fold, g.title, g.rows.length, g.open)}
+          {groupHead(g.fold, g.title, g.rows.length, g.open, g.late)}
           {g.open ? g.rows.map(row) : null}
         </Box>
       ))}

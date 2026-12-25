@@ -13,7 +13,7 @@ import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
-import { GROUPS } from './house-decisions'
+import { GROUPS, NEEDS_YOU } from './house-decisions'
 import { CARD, CHIP, CLEAR, ICON, ROW_IN, RULE, TL_COL, chevronSvg, doneSvg, foldSvg, fromSvg, placeSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
@@ -540,8 +540,11 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     const tools = [r.tick, r.clock, r.more].filter((a): a is Action => a !== null)
     const shut = !r.open && !r.menuOpen && !r.later.length
     // Red only for what has gone wrong or can't wait: late, urgent, not saved.
-    const red = r.hot && r.due !== 'due today'
+    const red = r.late || (r.hot && r.due !== 'due today')
     const quiet = [r.line, r.saving ? 'still saving' : null].filter(Boolean).join(' · ')
+    // Of the rest of the line only this has a colour: nothing moves until the
+    // person has been there.
+    const needs = quiet.indexOf(NEEDS_YOU)
     // A teammate's says it is urgent on its line, as its end says since when.
     // Any says when it is due there while its end can't: open, or put off (a
     // follow-up has only how long ago it was, which goes with the end).
@@ -561,7 +564,13 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
                 {quiet || dueHere ? (
                   <Box flexDirection="row" alignItems="flex-start" gap={0.5} minWidth={0}>
                     {r.asked && Pic ? <Box flexShrink={0} paddingTop={0.2}><Pic source={placeSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'On GitHub' : 'In a room'} width={13} height={13} /></Box> : null}
-                    <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text></Box>
+                    <Box flexShrink={1} minWidth={0}>{needs < 0 ? <Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text> : (
+                      <Text size="footnote" wrap="wrap">
+                        {needs ? <Text dimColor>{quiet.slice(0, needs)}</Text> : null}
+                        <Text color="warning">{NEEDS_YOU}</Text>
+                        <Text dimColor>{`${quiet.slice(needs + NEEDS_YOU.length)}${dot}`}</Text>
+                      </Text>
+                    )}</Box>
                     {dueHere ? <Box flexShrink={0}><Text size="footnote" {...(red ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
                   </Box>
                 ) : null}
@@ -595,11 +604,12 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     )
   }
   // A heading is words and a count, and folds what is under it.
-  const heading = (a: Action, title: string, n: number | string, open: boolean) => (
+  const heading = (a: Action, title: string, n: number | string, open: boolean, late: string | null = null) => (
     <Box key={`${a.id}-at`} flexDirection="row">
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
         <Box flexDirection="row" alignItems="center" gap={0.6} {...round} paddingX={TODO_X} paddingY={0.3}>
-          <Text size="footnote" dimColor hover={{ color: 'text' }}>{`${title} · ${n}`}</Text>
+          <Text size="footnote" dimColor hover={{ color: 'text' }}>{`${title} · ${n}${late ? ' ·' : ''}`}</Text>
+          {late ? <Text size="footnote" color="error">{late}</Text> : null}
           {Pic ? <Pic source={foldSvg(open)} alt="" width={12} height={12} /> : <Text size="footnote" dimColor>{open ? '▾' : '▸'}</Text>}
         </Box>
       </Button>
@@ -619,7 +629,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       {m.groups.map((g, i) => (
         <Box key={g.k} flexDirection="column" flexShrink={0}>
           <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" justifyContent="space-between" minWidth={0} paddingRight={TODO_X}>
-            {heading(g.fold, g.title, g.rows.length, g.open)}
+            {heading(g.fold, g.title, g.rows.length, g.open, g.late)}
             {i === 0 ? add : null}
           </Box>
           {g.open ? <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(r => row(r, shown.indexOf(r), shown.length - shown.indexOf(r) - 1))}</Box> : null}

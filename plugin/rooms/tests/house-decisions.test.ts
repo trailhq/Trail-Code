@@ -933,7 +933,17 @@ test('a pull request that is a todo of yours already is that one, and one marked
   const off = { decHidden: [offTodos(ASKED as never)] }
   const shown = (s: Status, over: Partial<HouseData>) => [todosOn(s, over).groups.length, collect(contextOf(data(s, over)), recorder().act).length]
   expect(shown(asking([ASKED]), off)).toEqual([0, 0])
-  // They wrote about it again: back in both.
+  // Ticked off, it is in Done to put back, until it is settled in its room.
+  const id = offTodos(ASKED as never)
+  const ticked = { ...off, askTicked: { [id]: Date.now() }, todoParts: ['done|'] }
+  const { did, act } = recorder()
+  const done = todosModel(contextOf(data(asking([ASKED]), ticked)), act).done!
+  expect(done.rows.map(r => [r.title, r.when, r.back.name])).toEqual([['Can you turn off the old account', 'Prats · today', 'Put back']])
+  done.rows[0]!.back.run()
+  expect(did).toEqual([['untickAsk', id]])
+  expect(todosOn(asking([]), ticked).done).toBe(null)
+  // They wrote about it again: back in both, and not in Done.
+  expect(todosOn(asking([{ ...ASKED, again: 199, nudgedAt: 9 }]), ticked).done).toBe(null)
   expect(shown(asking([{ ...ASKED, again: 199, nudgedAt: 9 }]), off)).toEqual([1, 1])
 })
 
@@ -1390,6 +1400,12 @@ test('groups fold; what waits on others and what is for later start folded, and 
   expect(todosOn(s, { todoParts: ['fold|todo'], todoOpen: g.rows[0]!.key }).groups[0]!.open).toBe(true)
   const waiting = (over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' }, feed: { ...FEED, decisions: [], todos: [{ key: 'board:1', source: 'Todo board', title: 'T', status: 'waiting', owners: ['Shrish', 'Prats'], mine: true }] } } as unknown as Status, over)), act).groups[0]!
   expect([waiting().open, waiting({ todoParts: ['fold|waiting'] }).open]).toEqual([false, true])
+  // Folded, its heading says how many in it are late; open, their rows do.
+  const day = (n: number) => { const t = new Date(Date.now() + n * 864e5); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}` }
+  const late = (due: string, over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, agentsWaiting: [], moves: { yours: [], waiting: [], closed: [], github: 'on' }, feed: { ...FEED, decisions: [], todos: [{ key: 'board:1', source: 'Todo board', title: 'The words', status: 'waiting', mine: true, owners: ['Prats'], due }] } } as unknown as Status, over)), act).groups[0]!
+  expect([late(day(-2)).late, late(day(-2)).fold.label, late(day(-2), { todoParts: ['fold|waiting'] }).late, late(day(2)).late]).toEqual(['1 late', 'Show Waiting on others, 1, 1 late', null, null])
+  // Put off, it is late by choice.
+  expect(late(day(-2), { todoLater: { 'board:1': { until: Date.now() + 1e6, mark: '' } } })).toMatchObject({ title: 'Later', late: null })
   // Whoever it waits on can be nudged: a draft in the chat, sent by nobody but you.
   const nudge = waiting().rows[0]!.acts[0]!
   expect(nudge.name).toBe('Nudge Prats')

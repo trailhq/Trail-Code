@@ -184,6 +184,9 @@ const BOARDS_KEY = 'houseBoardsOk'
 // Todos put off, by key, kept across sessions.
 const todoLater = atom({ plugin: 'trail', key: 'houseTodoLater' } as const, {} as Record<string, PutOff>)
 const LATER_KEY = 'houseTodoLater'
+// Teammates' questions ticked off in Todos, and when, so Done can list them.
+const askTicked = atom({ plugin: 'trail', key: 'houseAskTicked' } as const, {} as Record<string, number>)
+const TICKED_KEY = 'houseAskTicked'
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Todos and Decisions: Rooms unless the person turns it off in
@@ -1832,11 +1835,31 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: Answer,
 // Ticked off in Todos: out of both lists on this computer, in every project,
 // until there is word of it again (`id` has what there was). Nobody is told.
 async function offForGood($: EngineInterface, key: string, id: string): Promise<void> {
+  await keepTicked($, t => ({ ...t, [id]: Date.now() }))
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const kept = (Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id)
   await update($, decHidden, h => [...h.filter(k => k !== key && k !== id), id])
   await $.store.set(DEC_HIDDEN_KEY, [...kept, id].slice(-300)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
+
+// Put back, in Done: in both lists again, as if it was never ticked.
+async function untickAsk($: EngineInterface, id: string): Promise<void> {
+  await update($, decHidden, h => h.filter(k => k !== id))
+  await keepTicked($, ({ [id]: _, ...rest }) => rest)
+  const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
+  if (Array.isArray(stored)) await $.store.set(DEC_HIDDEN_KEY, stored.filter(k => k !== id)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+  $.ui.toast('Back in your todos.', { timeoutMs: 3000 })
+  void focusFirst($, ['todos-done', 'tab-todos'])
+}
+// From what is kept, as another session may have ticked one since. A hundred
+// at most, the newest.
+async function keepTicked($: EngineInterface, change: (t: Record<string, number>) => Record<string, number>): Promise<void> {
+  const was = await $.store.get(TICKED_KEY).then(tickedIn, () => read($, askTicked))
+  const next = Object.fromEntries(Object.entries(change(was)).sort((a, b) => b[1] - a[1]).slice(0, 100))
+  await update($, askTicked, () => next)
+  await $.store.set(TICKED_KEY, next).catch(() => undefined)
+}
+const tickedIn = (x: unknown): Record<string, number> => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter((e): e is [string, number] => typeof e[1] === 'number')) : {})
 
 // Remind me later: kept across sessions, less those whose time has come.
 async function putOff($: EngineInterface, key: string, until: number | null, mark: string): Promise<void> {
@@ -2023,6 +2046,8 @@ async function loadDecisions($: EngineInterface): Promise<void> {
   if (Array.isArray(work)) await update($, workStarted, () => work.filter((w): w is WorkStarted => Boolean(w) && typeof w === 'object' && typeof (w as WorkStarted).key === 'string' && typeof (w as WorkStarted).chat === 'string' && typeof (w as WorkStarted).at === 'number'))
   const later = laterIn(await $.store.get(LATER_KEY).catch(() => undefined))
   await update($, todoLater, l => ({ ...later, ...l }))
+  const ticked = tickedIn(await $.store.get(TICKED_KEY).catch(() => undefined))
+  await update($, askTicked, t => ({ ...ticked, ...t }))
   const log = await $.store.get(DEC_LOG_KEY).catch(() => undefined)
   if (Array.isArray(log)) {
     const fit = log.filter((e): e is DecLog => Boolean(e) && typeof e === 'object' && typeof (e as DecLog).at === 'number' && typeof (e as DecLog).text === 'string' && ((e as DecLog).by === 'you' || (e as DecLog).by === 'rule'))
@@ -3119,6 +3144,7 @@ export const houseHooks: Hooks = on => {
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
         todoLater: await read($, todoLater),
+        askTicked: await read($, askTicked),
         sessions: await read($, sessions),
         sessionInfo: await read($, sessionInfo),
         notStarted: await read($, notStarted),
@@ -3268,6 +3294,7 @@ export const houseHooks: Hooks = on => {
             else if (inside && !was) showOpened($, `${todoKey({ key })}-moves`)
           })(),
         putOff: (key, until, mark) => void putOff($, key, until, mark),
+        untickAsk: id => void untickAsk($, id),
         toggleNewTodo: () =>
           void (async () => {
             const was = await read($, newTodo)

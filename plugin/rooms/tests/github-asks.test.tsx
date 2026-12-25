@@ -35,8 +35,8 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
   const [group, ...more] = todosModel(ctx({ reviewsAsked: [LOGIN] }, { todoOpen: TODO }), act).groups
   expect([group!.title, more.length]).toEqual(['Needs your review', 0])
   const [row] = group!.rows
-  expect([row!.title, row!.sub, row!.open]).toEqual(['Fix the login page', 'from maya in app · 2h', true])
-  expect([row!.line, row!.when]).toEqual(['maya', '2h'])
+  expect([row!.title, row!.sub, row!.open]).toEqual(['Fix the login page', 'from maya · acme/app · 2h', true])
+  expect([row!.line, row!.when]).toEqual(['maya · acme/app', '2h'])
   expect(row!.asked).toEqual({ on: 'github', line: 'Asked on GitHub, in app PR 12.' })
   // What needs a message in a room isn't offered.
   expect([row!.acts.map(a => a.name), row!.menu.map(a => a.name), row!.tick!.name, row!.own]).toEqual([['Start the review'], ['Open in GitHub'], 'Mark as done', null])
@@ -182,7 +182,7 @@ test('the review you posted from here waits on its author, and is yours again on
 test('with no todo it is the row an ask gets, with what happened in place of the ask, here and in Decisions', () => {
   const c = ctx({ reviewsAsked: [PUSHED] }, { todoOpen: TODO })
   const row = todosModel(c, recorder().act).groups[0]!.rows[0]!
-  expect([row.title, row.line, row.asked!.line]).toEqual(['Fix the login page', 'maya · 2 new commits', 'maya pushed 2 commits since your review, in app PR 12.'])
+  expect([row.title, row.line, row.asked!.line]).toEqual(['Fix the login page', 'maya · acme/app · 2 new commits', 'maya pushed 2 commits since your review, in app PR 12.'])
   expect([row.acts.map(a => a.name), row.menu.map(a => a.name)]).toEqual([['Start the review'], ['Open in GitHub']])
   expect(collect(c, recorder().act)[0]!.context[0]).toBe('maya pushed 2 commits since your review.')
 })

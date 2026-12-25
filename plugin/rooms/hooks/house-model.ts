@@ -140,6 +140,8 @@ export type Actions = {
   // Remind me later: off its group until then, or back now (null). `mark`:
   // what it is now, so that anything new brings it back sooner.
   putOff: (key: string, until: number | null, mark: string) => void
+  // Back in both lists: a teammate's question ticked off in Todos.
+  untickAsk: (id: string) => void
   // The box for a new todo, opened or put away.
   toggleNewTodo: () => void
   setFaces: (style: FaceStyle) => void
@@ -327,6 +329,8 @@ export type HouseData = {
   todoParts?: string[]
   // Todos put off, by key.
   todoLater?: Record<string, PutOff>
+  // Teammates' questions ticked off in Todos, and when.
+  askTicked?: Record<string, number>
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
