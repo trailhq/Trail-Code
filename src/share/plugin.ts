@@ -15,7 +15,7 @@
  *    session is idle. The turn it starts is theirs (turnOf), and no tool runs
  *    in it.
  */
-import { openSessions, type OpenSession } from './open-sessions.js';
+import { appSession, openSessions, type AppSession } from './open-sessions.js';
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
 import { namer } from './visitor-name.js';
@@ -155,13 +155,13 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
       return Boolean(call) && catchFiles(home, session, call!.files);
     },
 
-    /** The sessions open on this computer, for the person to pick one from. */
-    openSessions: (): OpenSession[] => openSessions(env),
+    /** A session of the Claude app, by its id there: open, closed or archived. Null for one that isn't on this computer. */
+    appSession: (id: string): AppSession | null => appSession(id, env),
     /** The shares open now of sessions in the Claude app, by the session's id there. */
     appShares: (): { app: string; room: string; topic: string; link: string; expiresAt: number; audience?: Audience }[] => {
-      const app = new Map(openSessions(env).map((x) => [x.session, x.app]));
+      const app = new Map([...openSessions(env)].map(([id, x]) => [x.session, id]));
       return shares(home).flatMap((s) => {
-        const id = app.get(s.session);
+        const id = s.app ?? app.get(s.session);
         return id ? [{ app: id, room: s.room, topic: s.topic, link: s.link, expiresAt: s.expiresAt, ...(s.audience && { audience: s.audience }) }] : [];
       });
     },

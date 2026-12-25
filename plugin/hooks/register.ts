@@ -33,7 +33,7 @@ import {
   unwrap,
   visitorOf,
 } from './visitor'
-import { isOwnCall, shareTyped } from './sharing'
+import { shareTyped } from './sharing'
 import { whoFrom } from '../rooms/server/src/shared-todos.mjs'
 
 // Trail's plugin: what a visitor writes to a session the person shares starts a
@@ -598,7 +598,6 @@ export const register: Register = on => {
   // ---- What runs in it ----
 
   on('tool.call', async ($, e, below) => {
-    if (e.agentId === undefined && isOwnCall(e)) return below(e)
     const next: Next = async x => {
       callBegan(shell, x)
       try {

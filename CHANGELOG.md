@@ -27,8 +27,8 @@
   Claude does as you say, as before.
 - **Share the session a todo is on, from the todo.** Under an opened todo,
   Share session copies a link to it, then Copy link and Stop sharing take its
-  place. Where the todo has no session yet, it asks which of the ones open in
-  the Claude app.
+  place. It needn't be open: one you closed or archived is shared too, and
+  answers visitors once you open it.
 - **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
   signed in, Todos lists the open pull requests whose review a person asked
   of you by name in the last 14 days, with who asked, the repo and when. Your

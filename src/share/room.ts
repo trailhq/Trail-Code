@@ -73,8 +73,8 @@ interface Claim {
 interface State {
   lastSeq: number;
   claims: Record<string, Claim>;
-  /** answers: it sends what a visitor's turn said. One of an older Trail doesn't, and doesn't say so. */
-  listener?: { pid: number; at: number; answers?: true };
+  /** answers: it sends what a visitor's turn said. One of an older Trail doesn't say so, or says `true`: it does in a terminal only. */
+  listener?: { pid: number; at: number; answers?: true | typeof ANSWERS };
   /** Everyone who has been there but whoever shared it. */
   people?: string[];
 }
@@ -82,6 +82,8 @@ const PEOPLE_MAX = 50;
 
 /** How long a process that listens is trusted to be there without saying so again. */
 const LISTENER_MS = 15_000;
+/** This Trail's: it knows a turn's end in the Claude app too. Truthy, so that one that says `true` gives way. */
+const ANSWERS = 2;
 
 export type Room = ReturnType<typeof openRoom>;
 
@@ -178,10 +180,10 @@ export function openRoom(folder: string) {
     /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. One of an older Trail gives way at once. */
     listen(pid: number, now = Date.now()): boolean {
       const is = state().listener;
-      if (is?.answers && is.pid === pid && now - is.at < LISTENER_MS / 3) return true;
+      if (is?.answers === ANSWERS && is.pid === pid && now - is.at < LISTENER_MS / 3) return true;
       return change((s) => {
-        if (s.listener?.answers && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
-        s.listener = { pid, at: now, answers: true };
+        if (s.listener?.answers === ANSWERS && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
+        s.listener = { pid, at: now, answers: ANSWERS };
         return true;
       });
     },
@@ -192,7 +194,7 @@ export function openRoom(folder: string) {
      */
     outdated: (): boolean => {
       const { listener } = state();
-      return listener !== undefined && !listener.answers;
+      return listener !== undefined && listener.answers !== ANSWERS;
     },
     stopListening: (pid: number): boolean => change((s) => s.listener?.pid === pid && (delete s.listener, true)),
   };

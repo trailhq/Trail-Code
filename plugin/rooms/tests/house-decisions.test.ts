@@ -742,29 +742,26 @@ test('a session at work shows on its todo or subtask, the most pressing first, a
   expect(mine.agent?.words).toBe('Claude working')
 })
 
-test('a todo has one Share session: its session, or the press asks which; none where there is nothing to share', () => {
+test('a todo has one Share session, for its own session, open or not, and never asks which; none where it has none', () => {
   const { did, act } = recorder()
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'doing', mine: true }
-  const none = { chats: {}, busy: null, open: [{ app: 'local_x', name: 'The docs' }] }
-  const row = (sessions: object[], over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, feed: { ...FEED, decisions: [], todos: [{ ...T, sessions }] } } as unknown as Status, { todoOpen: 'board:9', sessions: { local_a: 'idle', local_b: 'idle' }, sharing: none, inApp: true, ...over })), act, NOW).groups[0]!.rows[0]!
+  const none = { chats: {}, busy: null }
+  const row = (sessions: object[], over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, feed: { ...FEED, decisions: [], todos: [{ ...T, sessions }] } } as unknown as Status, { todoOpen: 'board:9', sessions: { local_a: 'idle', local_b: 'working' }, sharing: none, ...over })), act, NOW).groups[0]!.rows[0]!
   const names = (r: { acts: { name: string }[] }) => r.acts.map(a => a.name)
+  const shared = (r: { acts: { name: string; run: () => void }[] }) => (r.acts.find(a => a.name === 'Share session')!.run(), did.at(-1))
   const [A, B] = [{ id: 'local_a', title: 'Ship' }, { id: 'local_b', title: 'Docs' }]
-  const one = row([A])
-  expect(names(one).slice(0, 3)).toEqual(['Open the session', 'Share session', 'Move to'])
-  one.acts[1]!.run()
-  expect(did.at(-1)).toEqual(['shareSession', 'local_a', undefined, undefined])
+  expect(names(row([A])).slice(0, 3)).toEqual(['Open the session', 'Share session', 'Move to'])
+  expect(shared(row([A]))).toEqual(['shareSession', 'local_a', undefined])
   const chats = { local_a: { room: 'r1', topic: 'Ship', link: 'https://x.test/s#A', expiresAt: NOW + 60_000 } }
   expect(names(row([A, B], { sharing: { ...none, chats } })).slice(0, 4)).toEqual(['Open the session', 'Copy link', 'Stop sharing', 'Move to'])
   expect(names(row([A], { sharing: { ...none, busy: 'local_a' } }))[1]).toBe('Sharing…')
-  // Of two it asks which of them; of none, which of those open.
-  const pick = { todoParts: ['pick|board:9'] }
-  expect([row([A, B]).acts[1]!.name, row([A, B]).moves, row([A, B], pick).moves.map(a => a.name)]).toEqual(['Share session', [], ['Ship', 'Docs']])
-  const asks = row([], pick)
-  expect([asks.acts[1]!.name, asks.moveTo, asks.moves.map(a => a.name)]).toEqual(['Share session', 'Share which session?', ['The docs']])
-  asks.moves[0]!.run()
-  expect(did.at(-1)).toMatchObject(['shareSession', 'local_x', undefined, { todo: 'board:9', work: 'td|board:9' }])
-  // A terminal has no app to list its sessions.
-  expect(names(row([], { inApp: false }))).not.toContain('Share session')
+  // Of two, the one Open the session opens.
+  expect(shared(row([A, B]))).toEqual(['shareSession', 'local_b', undefined])
+  // One the app doesn't list (archived) can't be opened from here, and can be shared.
+  const archived = row([{ ...A, status: 'idle' }], { sessions: {}, sessionInfo: { names: {}, gone: ['local_a'] } })
+  expect(names(archived).slice(0, 2)).toEqual(['Work on it', 'Share session'])
+  expect(shared(archived)).toEqual(['shareSession', 'local_a', undefined])
+  expect(names(row([]))).not.toContain('Share session')
 })
 
 test('an opened todo in review says what it waits on the person for', () => {

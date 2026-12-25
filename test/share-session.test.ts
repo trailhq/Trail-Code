@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { sharePlugin } from "../src/share/plugin.js";
 import { shareHome, shares } from "../src/share/records.js";
+import { shareAtOnce } from "../src/share/server.js";
 import { codeLookup, openInvite, type Invite } from "../src/share/codes.js";
 import { decrypt, encrypt, openList, openPiece, openSnapshot } from "../src/share/seal.js";
 import { OLD_RELAY, startRelay } from "./share-stand-in.js";
@@ -43,7 +44,10 @@ async function until<T>(what: string, ok: () => T | Promise<T>): Promise<NonNull
 }
 
 /** A person's computer: their session's transcript, and Claude Code with the share server. */
-function computer(url = REAL ?? relay.url) {
+const TERMINAL = { type: "system", subtype: "turn_duration", durationMs: 1 };
+/** The Claude app writes no turn_duration. */
+const APP = { type: "system", subtype: "stop_hook_summary", hookCount: 1, hasOutput: false, entrypoint: "claude-desktop" };
+function computer(url = REAL ?? relay.url, end: object = TERMINAL) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-e2e-")));
   const config = path.join(root, "claude");
   const repo = path.join(root, "work");
@@ -55,7 +59,6 @@ function computer(url = REAL ?? relay.url) {
   const plugin = sharePlugin({ env });
   const add = (...rows: any[]) => fs.appendFileSync(transcript, rows.map((r) => JSON.stringify({ timestamp: new Date().toISOString(), cwd: repo, ...r })).join("\n") + "\n");
   const says = (type: string, text: string) => ({ type, message: { role: type, content: [{ type: "text", text }] } });
-  const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
   let calls = 0;
   /** Publishes an artifact as Claude Code records it, with the plugin told as it succeeds. */
   function publish(key: string, version: number, title: string, files: Record<string, string | Buffer>) {
@@ -165,8 +168,8 @@ test("a server that can't start fails the test that waits for it", async () => {
 
 const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
 
-test("a session is shared, watched, asked, answered by itself and by its person, and closed", async () => {
-  const c = computer();
+for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] as const) test(`a session in ${where} is shared, watched, asked, answered by itself and by its person, and closed`, async () => {
+  const c = computer(undefined, end);
   const server = await c.serve();
   try {
     assert.equal(server.hello.result.protocolVersion, "2025-06-18");
@@ -297,13 +300,10 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
-test("pressed in the pane, the page has every whole turn, and one that runs then goes to it live", async () => {
-  const c = computer();
+for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] as const) test(`pressed, the page of a session in ${where} has every whole turn, and one that runs then goes to it live`, async () => {
+  const c = computer(undefined, end);
   const server = await c.serve();
-  const press = async () => {
-    c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo, pressed: true });
-    return server.call("share_session", TALK);
-  };
+  const press = () => shareAtOnce(JSON.stringify({ topic: TALK.topic, session: "s1", transcript: c.transcript, cwd: c.repo }), c.env);
   const texts = (entries: any[]) => entries.map((e) => e.text).filter(Boolean);
   try {
     // No turn asked for it, so the last one, which was only talk, is part of what is shared.
@@ -330,8 +330,11 @@ test("pressed in the pane, the page has every whole turn, and one that runs then
   }
 });
 
-test("another session that is open is found by its id in the app, shared, and stays its own", async () => {
-  const c = computer();
+test("a session is found by its id in the app, open or archived, and shared by nobody's server in particular", async () => {
+  const c = computer(undefined, APP);
+  c.env.HOME = c.root;
+  c.env.XDG_CONFIG_HOME = path.join(c.root, "config");
+  c.env.APPDATA = path.join(c.root, "roaming");
   const file = path.join(path.dirname(c.transcript), "s2.jsonl");
   c.add(c.end);
   fs.copyFileSync(c.transcript, file);
@@ -343,18 +346,27 @@ test("another session that is open is found by its id in the app, shared, and st
   open(2 ** 30, { sessionId: "s1", hostSessionId: "local_a" });
   open(process.ppid, { sessionId: "s3", hostSessionId: "local_c" });
   fs.writeFileSync(path.join(at, "7.json"), "{");
+  const app = path.join(process.platform === "darwin" ? path.join(c.root, "Library", "Application Support") : process.platform === "win32" ? c.env.APPDATA : c.env.XDG_CONFIG_HOME, "Claude", "claude-code-sessions", "account", "org");
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, "local_a.json"), JSON.stringify({ cliSessionId: "s1", cwd: c.repo, title: "The pitch", isArchived: true }));
   const server = await c.serve();
   try {
-    const [found, ...rest] = c.plugin.openSessions();
-    assert.deepEqual([found?.app, found?.session, found?.name, found?.transcript, rest], ["local_b", "s2", "Parser work", file, []]);
-    assert.deepEqual(c.plugin.appShares(), []);
-    c.plugin.noteShareCall({ ...TALK, session: "s2", transcript: file, cwd: c.repo, pressed: true, pid: process.pid });
-    const shared = await server.call("share_session", TALK);
-    assert.equal(shared.isError, false, shared.text);
-    assert.deepEqual(c.plugin.appShares().map((x) => [x.app, x.link]), [["local_b", linkIn(shared.text)]]);
-    // Its visitors are answered where it runs, not where it was pressed.
+    assert.deepEqual(c.plugin.appSession("local_b"), { session: "s2", cwd: c.repo, name: "Parser work", transcript: file, open: true });
+    assert.deepEqual(c.plugin.appSession("local_a"), { session: "s1", cwd: c.repo, name: "The pitch", transcript: c.transcript, open: false });
+    for (const none of ["local_c", "local_z", "../local_a"]) assert.equal(c.plugin.appSession(none), null);
+
+    const { name, open: _, ...found } = c.plugin.appSession("local_a")!;
+    const shared = await shareAtOnce(JSON.stringify({ topic: name, app: "local_a", ...found }), c.env);
+    assert.equal(shared.isError, undefined, shared.text);
+    assert.deepEqual(c.plugin.appShares().map((x) => [x.app, x.topic, x.link]), [["local_a", "The pitch", linkIn(shared.text)]]);
+    // It is on no process until it runs, and the server that is up takes it over.
     const { links } = JSON.parse(fs.readFileSync(path.join(c.home, "links.json"), "utf8"));
-    assert.deepEqual(links.map((l: any) => [l.session, l.pid]), [["s2", process.pid]]);
+    assert.deepEqual(links.map((l: any) => [l.session, l.pid]), [["s1", null]]);
+    const bea = await visitor(linkIn(shared.text), "Bea");
+    assert.ok((await bea.page()).entries.length > 0);
+    c.add(c.says("user", "send it"), c.says("assistant", "sent"), c.end);
+    await until("its next turn", () => bea.work().some((e: any) => e.text === "sent"));
+    bea.leave();
     assert.equal(await c.plugin.closeShare(c.plugin.appShares()[0]!.room), "closed");
     assert.deepEqual(c.plugin.appShares(), []);
   } finally {

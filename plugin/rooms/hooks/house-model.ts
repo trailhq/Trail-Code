@@ -76,8 +76,8 @@ export type Actions = {
   closeShare: (house?: string) => void
   copyLink: (share: SharedHere, press: UiPressArgument) => void
   // The session on a todo: shared with its link copied, its link again, and
-  // closed. `from`: the todo has no session yet, so it is put on that one.
-  shareSession: (chat: string, press?: UiPressArgument, from?: { todo: string; work: string; same?: Change }) => void
+  // closed.
+  shareSession: (chat: string, press?: UiPressArgument) => void
   copyShare: (link: string, press?: UiPressArgument) => void
   stopSharing: (room: string, chat: string) => void
   // The page of a session they visit, in their browser: what it published is
@@ -236,7 +236,7 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
-export type TodoPart = 'move' | 'give' | 'pick' | 'sub' | 'done'
+export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -329,8 +329,6 @@ export type HouseData = {
   boardReads?: BoardReads
   // Which of the app's sessions are shared.
   sharing?: Sharing
-  // Claude Code runs in the Claude app, whose sessions a todo's can be among.
-  inApp?: boolean
 }
 
 // look: the character a teammate picked, as the relay last showed it.

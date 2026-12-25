@@ -14,21 +14,29 @@ const LINK = 'https://team.trailhq.com/s#ABCD-EFGH-JKMN-PQRS'
 const LINK_ONLY = { state: 'link', why: 'signed-out' }
 const CHOOSE = { state: 'choose', audiences: ['team', 'private', 'link'], first: 'team', workspace: 'Acme', repo: 'acme/shop', noTeam: null }
 
-type Opts = { status?: object; running?: object[]; app?: boolean; chats?: Record<string, string>; choices?: object; refuse?: string; answers?: string[] }
+type Opts = { status?: object; found?: Record<string, object>; app?: boolean; chats?: Record<string, string>; choices?: object; refuse?: string; answers?: string[] }
 async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts: Opts = {}) {
-  const seen = { engine: [] as { call: string; args: any }[], mcp: [] as any[], copied: [] as string[], toasts: [] as string[], turns: [] as string[], asked: [] as string[] }
+  const seen = { engine: [] as { call: string; args: any }[], shared: [] as any[], copied: [] as string[], toasts: [] as string[], turns: [] as string[], asked: [] as string[] }
   let shares: object[] = []
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
     const call = e.argv.at(-1)!
+    if (e.argv.some(a => a.endsWith('/server/share.mjs')) && call === 'now') {
+      const ask = JSON.parse(e.init?.stdin ?? '{}')
+      seen.shared.push(ask)
+      if (opts.refuse) return ran({ text: opts.refuse, isError: true })
+      const n = seen.shared.length
+      shares = [...shares, { room: `r${n}`, session: ask.session, app: ask.app, topic: ask.topic, link: `${LINK}${n > 1 ? n : ''}`, audience: ask.audience, createdAt: n, expiresAt: Date.now() + 3 * 60 * 60_000 }]
+      return ran({ text: 'Shared.' })
+    }
     if (e.argv.some(a => a.endsWith('/server/hook.mjs')) && !e.argv.some(a => a.includes('/rooms/'))) {
       const args = JSON.parse(e.init?.stdin ?? '[]')
       seen.engine.push({ call, args })
       if (call === 'shareChoices') return ran(opts.choices ?? LINK_ONLY)
       if (call === 'members') return ran({ people: [{ id: 'p1', name: 'Priya Shah', email: 'priya@acme.test', can_open_repo: true }, { id: 'p2', name: 'Lei', email: 'lei@acme.test', can_open_repo: true }] })
       if (call === 'listShares') return ran(shares)
-      if (call === 'openSessions') return ran(opts.running ?? [])
-      if (call === 'appShares') return ran(shares.map(x => ({ ...x, app: (opts.running as any[])?.find(r => r.session === (x as any).session)?.app })).filter(x => x.app))
+      if (call === 'appSession') return ran(opts.found?.[args[0]] ?? null)
+      if (call === 'appShares') return ran(shares.filter(x => (x as any).app))
       if (call === 'look') return ran({ shares: shares.filter(x => (x as any).session === 's1'), ended: [] })
       if (call === 'closeShare') return (shares = shares.filter(x => (x as any).room !== args[0]), ran('closed'))
       return ran(null)
@@ -37,19 +45,10 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
     if (e.argv.includes('history')) return ran({ messages: [] })
     return ran({ ok: true })
   })
-  ;(on as any)('tool.call', { tool: 'mcp__plugin_trail_share__share_session' }, () => ({ result: 'ok' }))
   on('mcp.call', async (_, e) => {
     // The app's own list of its sessions, where the pane asks how one is doing.
     if (JSON.stringify(e).includes('list_sessions')) return { value: { content: [{ type: 'text', text: JSON.stringify(Object.entries(opts.chats ?? {}).map(([sessionId, state]) => ({ sessionId, title: 'Parser work', state, isRunning: state === 'working' }))) }], isError: false } }
-    // Claude Code asks the plugin's own guard about it, as about any call of the tool.
-    const held = (await $.tool.call({ tool: 'mcp__plugin_trail_share__share_session', ...(e as any).input, ...(e as any).args } as any)) as { deny?: string }
-    if (held.deny) return { value: { content: [{ type: 'text', text: held.deny }], isError: true } }
-    seen.mcp.push(e)
-    if (opts.refuse) return { value: { content: [{ type: 'text', text: opts.refuse }], isError: true } }
-    const { session, audience } = seen.engine.findLast(x => x.call === 'noteShareCall')!.args[0]
-    const n = seen.mcp.length
-    shares = [...shares, { room: `r${n}`, session, topic: 'work', link: `${LINK}${n > 1 ? n : ''}`, audience, createdAt: n, expiresAt: Date.now() + 3 * 60 * 60_000 }]
-    return { value: { content: [{ type: 'text', text: 'Shared.' }], isError: false } }
+    return { value: { content: [], isError: true } }
   })
   ;(on as any)('prompt.submit', (_: unknown, e: { text: string }) => (seen.turns.push(e.text), { text: e.text }))
   // Claude Code's own question, which $.ui.ask raises.
@@ -97,21 +96,18 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
 }
 const TODO = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship the parser', status: 'doing', mine: true }
 const feed = (todo: object) => ({ sources: [{ name: 'Todo board', updatedAt: Date.now(), ago: 'just now' }], todos: [todo], decisions: [], counts: {} })
-const OTHER = { app: 'local_b', session: 's2', pid: 4242, cwd: '/other', name: 'Parser work', transcript: '/home/.claude/projects/-other/s2.jsonl' }
+const OTHER = { session: 's2', cwd: '/other', name: 'Parser work', transcript: '/home/.claude/projects/-other/s2.jsonl', open: true }
 
 const typed = ($: Kit[0], args = '', kind = 'composer') => $.command.run({ command: 'trail:share-session', args, origin: { kind } } as any) as Promise<{ text?: string }>
 
 test('/share-session shares this chat with no turn, copies the link and says who can read it; typed again it is the same link', { timeoutMs: 25000 }, async ($, on) => {
-  const { ui, seen, keys } = await open($, on, 'desktop')
+  const { ui, seen, keys } = await open($, on, 'desktop', { app: true })
   const { text } = await typed($)
-  const note = seen.engine.find(x => x.call === 'noteShareCall')!.args[0]
-  expect(note).toMatchObject({ session: 's1', transcript: '/home/.claude/projects/-work/s1.jsonl', cwd: '/work', pressed: true, audience: 'link' })
-  // The share server knows the session by these two, and by nothing else.
-  expect(JSON.stringify(seen.mcp[0])).toContain(JSON.stringify(note.topic))
+  expect(seen.shared[0]).toEqual({ session: 's1', app: 'local_me', transcript: '/home/.claude/projects/-work/s1.jsonl', cwd: '/work', topic: 'work', audience: 'link' })
   expect(text).toBe(`This chat is shared, and the link is copied: ${LINK}\nAnyone who has it can read this chat and what comes next. /trail:close-share stops it.`)
   expect([seen.copied, seen.turns, seen.asked]).toEqual([[LINK], [], []])
   expect((await typed($)).text).toContain(LINK)
-  expect(seen.mcp.length).toBe(1)
+  expect(seen.shared.length).toBe(1)
   // The panel is the person's todos: nothing in it shares the chat beside it.
   expect((await keys()).filter(k => /share/.test(k))).toEqual([])
   await ui.unmount()
@@ -120,7 +116,7 @@ test('/share-session shares this chat with no turn, copies the link and says who
 test('signed in, /share-session is for the team; one that fails says why', { timeoutMs: 25000 }, async ($, on) => {
   const { ui, seen } = await open($, on, 'desktop', { choices: CHOOSE })
   expect((await typed($)).text).toContain('Your team can read this chat')
-  expect(seen.engine.find(x => x.call === 'noteShareCall')!.args[0]).toMatchObject({ audience: 'team' })
+  expect(seen.shared[0]).toMatchObject({ audience: 'team' })
   await ui.unmount()
 })
 
@@ -135,7 +131,7 @@ test('with more after it, it is Claude’s to read, and nothing is shared by its
   ;(on as any)('command.run', { command: 'trail:share-session' }, () => ({ text: 'to Claude' }))
   const { ui, seen } = await open($, on, 'desktop')
   expect((await typed($, 'with Priya')).text).toBe('to Claude')
-  expect(seen.mcp).toEqual([])
+  expect(seen.shared).toEqual([])
   await ui.unmount()
 })
 
@@ -147,10 +143,10 @@ const button = async (x: Awaited<ReturnType<typeof open>>, end: string) => (awai
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`the session on a todo is shared from it: that one, never this one (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
-    const x = await open($, on, surface, { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, running: [OTHER], app: true, chats: { local_b: 'idle' } })
+    const x = await open($, on, surface, { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, found: { local_b: OTHER }, app: true, chats: { local_b: 'idle' } })
     await opened(x)
     await x.press((await button(x, '-share'))!)
-    expect(x.seen.engine.findLast(e => e.call === 'noteShareCall')!.args[0]).toMatchObject({ session: 's2', transcript: OTHER.transcript, cwd: '/other', pid: 4242, pressed: true, topic: 'Parser work' })
+    expect(x.seen.shared).toEqual([{ session: 's2', app: 'local_b', transcript: OTHER.transcript, cwd: '/other', topic: 'Parser work', audience: 'link' }])
     expect(x.seen.copied).toEqual([LINK])
     expect(x.seen.toasts.at(-1)).toBe('Copied a link to “Parser work”. Anyone who has it can read this chat and what comes next.')
     await x.press((await button(x, '-link'))!)
@@ -162,24 +158,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-test('one that isn’t running is opened, not shared', { timeoutMs: 25000 }, async ($, on) => {
-  const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, running: [], app: true, chats: { local_b: 'idle' } })
+test('one that is archived is shared as well, in one press', { timeoutMs: 25000 }, async ($, on) => {
+  const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work', status: 'idle' }] }) }, found: { local_b: { ...OTHER, open: false } }, app: true, chats: { local_z: 'idle' } })
   await opened(x)
   await x.press((await button(x, '-share'))!)
-  expect([x.seen.mcp, x.seen.copied]).toEqual([[], []])
-  expect(x.seen.toasts.join(' ')).toContain('That session isn’t running')
+  expect(x.seen.copied).toEqual([LINK])
+  expect(x.seen.toasts.at(-1)).toBe('Copied a link to “Parser work”. Anyone who has it can read this chat. It isn’t running, so it answers them once you open it.')
+  expect(await button(x, '-unshare')).toBeTruthy()
   await x.ui.unmount()
 })
 
-test('with no session on the todo yet, Share session asks which, shares it, and it is the todo’s from then on', { timeoutMs: 25000 }, async ($, on) => {
-  const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed(TODO) }, running: [OTHER, { ...OTHER, app: null, name: 'In a terminal' }], app: true, chats: { local_b: 'working' } })
+test('one that isn’t on this computer any more says so', { timeoutMs: 25000 }, async ($, on) => {
+  const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work', status: 'idle' }] }) }, app: true, chats: { local_z: 'idle' } })
   await opened(x)
   await x.press((await button(x, '-share'))!)
-  expect(x.seen.mcp).toEqual([])
-  expect((await x.keys()).filter(k => /-pick-\d+$/.test(k)).length).toBe(1)
-  await x.press((await button(x, '-pick-1'))!)
-  expect(x.seen.copied).toEqual([LINK])
-  expect(await button(x, '-pick-1')).toBe(undefined)
-  expect(await button(x, '-link')).toBeTruthy()
+  expect([x.seen.shared, x.seen.copied, x.seen.toasts.at(-1)]).toEqual([[], [], 'Couldn’t share it: that session isn’t on this computer any more.'])
   await x.ui.unmount()
 })

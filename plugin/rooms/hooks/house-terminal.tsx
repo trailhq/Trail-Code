@@ -402,8 +402,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
           {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
           {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
-          {/* More than a row holds are listed, one a line. */}
-          {r.moves.length > 5 ? r.moves.map(a => rowPress(a.id, a.label, a.run, <Text wrap="truncate-end">{`  ${a.name}`}</Text>)) : toolWords(`${r.k}-moves`, r.moves)}
+          {toolWords(`${r.k}-moves`, r.moves)}
         </Box>
       ) : null}
     </Box>
