@@ -38,7 +38,7 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
   expect([row!.title, row!.sub, row!.open]).toEqual(['Fix the login page', 'from maya in app · 2h', true])
   expect(row!.asked).toEqual({ on: 'github', short: 'app · 2h', line: 'maya asked for your review on GitHub, 2h ago (app PR 12).' })
   // What needs a message in a room isn't offered.
-  expect(row!.acts.map(a => a.name)).toEqual(['Start the review', 'Open in GitHub', 'Done'])
+  expect(row!.acts.map(a => a.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
   for (const a of row!.acts) a.run()
   expect(did.map(d => d[0])).toEqual(['startWork', 'openLink', 'askDone'])
   expect(did[1]![1]).toBe('https://github.com/acme/app/pull/12')
@@ -51,7 +51,7 @@ test('in Decisions it is answered the same ways, with no box to reply in and no 
   const [one, ...more] = collect(c, act)
   expect(more).toEqual([])
   expect([one!.from, one!.title, one!.sub, one!.wait]).toEqual(['github', 'Fix the login page', 'maya · app', 'waiting 2h'])
-  expect(one!.options.map(o => o.act.name)).toEqual(['Start the review', 'Open in GitHub', 'Done'])
+  expect(one!.options.map(o => o.act.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
   expect([one!.own, one!.goesTo, one!.links]).toEqual([null, null, []])
   one!.options[2]!.act.run()
   expect(did.at(-1)!.slice(0, 2)).toEqual(['askDone', one!.key])
@@ -115,7 +115,7 @@ test('a todo that waited on others is back under Needs your review once its auth
   const { row } = rowOf(s, {}, act)
   expect([row.sub, row.news, row.said, row.asks]).toEqual(['maya pushed 2 commits since your review', '2 new commits', 'maya pushed 2 commits since your review, 2h ago (app PR 12).', null])
   // The second look, and where it goes back to once it is posted is its list's.
-  expect([row.acts[0]!.name, row.main]).toEqual(['Start the review', row.acts[0]!.id])
+  expect([row.acts[0]!.name, row.main]).toEqual(['Work on it', row.acts[0]!.id])
   row.acts[0]!.run()
   const work = did[0]![1] as { key: string; title: string; text: string; review?: true; move?: unknown }
   expect([work.title, work.review, work.move]).toEqual(['Review app PR 12 again', true, undefined])
@@ -173,7 +173,7 @@ test('the review you posted from here waits on its author, and is yours again on
   // A todo with no number of its own too.
   expect(todos(room([{ ...todo, num: undefined }], [{ ...PUSHED, onTodo: true }]))).toEqual([['Needs your review', ['Review the login page']]])
   const { row } = rowOf(room([todo], [{ ...PUSHED, onTodo: true }]))
-  expect([row.agent, row.acts[0]!.name, row.acts.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Start the review', true])
+  expect([row.agent, row.acts[0]!.name, row.acts.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Work on it', true])
   expect(todos(room([], []))).toEqual([['Waiting on others', ['Review PR 12']]])
   expect(todos(room([], [PUSHED]))).toEqual([['Needs your review', ['Fix the login page']]])
 })
@@ -182,7 +182,7 @@ test('with no todo it is the row an ask gets, with what happened in place of the
   const c = ctx({ reviewsAsked: [PUSHED] }, { todoOpen: TODO })
   const row = todosModel(c, recorder().act).groups[0]!.rows[0]!
   expect([row.title, row.asked!.line]).toEqual(['Fix the login page', 'maya pushed 2 commits since your review, 2h ago (app PR 12).'])
-  expect(row.acts.map(a => a.name)).toEqual(['Start the review', 'Open in GitHub', 'Done'])
+  expect(row.acts.map(a => a.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
   expect(collect(c, recorder().act)[0]!.context[0]).toBe('maya pushed 2 commits since your review.')
 })
 

@@ -80,6 +80,8 @@ export type Actions = {
   shareSession: (chat: string, press?: UiPressArgument) => void
   copyShare: (chat: string, link: string, press?: UiPressArgument) => void
   stopSharing: (room: string, chat: string) => void
+  // A few words in passing, such as why a press can't be used yet.
+  tell: (words: string) => void
   // The page of a session they visit, in their browser: what it published is
   // drawn there.
   openPage: (visit: VisitHere) => void
@@ -395,7 +397,8 @@ export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github'
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
 // terminal draws (or the app beside its icon), and what pressing it does.
-export type Action = { id: string; label: string; name: string; icon?: ToolIcon; run: (press?: UiPressArgument) => void }
+// `off`: it can't be pressed yet, and why: drawn grey, and a press says so.
+export type Action = { id: string; label: string; name: string; icon?: ToolIcon; off?: string; run: (press?: UiPressArgument) => void }
 export const action = (id: string, label: string, name: string, icon: ToolIcon | undefined, run: (press?: UiPressArgument) => void): Action => ({ id, label, name, ...(icon ? { icon } : {}), run })
 
 // A reply Claude drafted while nobody was at the keyboard, held for the
@@ -604,7 +607,7 @@ export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first 
         const waits = started.state === 'input'
         const doing = waits ? 'Needs input' : started.state === 'prompt' ? 'In your prompt, not sent yet' : (working ? `${WORKING[started.what ?? ''] ?? 'Working on it'}` : `${FINISHED[started.what ?? ''] ?? 'Worked on it'}`).replace(/^./, ch => ch.toUpperCase())
         const ck = `${k}-chat`
-        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'Open the chat working on it', 'Open the chat', undefined, () => act.openChat(started.chat!)) : null }
+        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'Open the session working on it', 'Open the session', undefined, () => act.openChat(started.chat!)) : null }
       })()
     : null
   // Reply opens its box right under the item, as under a message in the

@@ -14,7 +14,7 @@ import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
 import { GROUPS } from './house-decisions'
-import { CARD, CHIP, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 // Activity: who's here as a grid of faces, then For you, what you wait on,
@@ -381,6 +381,8 @@ const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up'
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
+// A grey button and why it is grey light together: one todo is open at a time.
+const WHY = 'todo-why'
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
@@ -392,16 +394,20 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   // A small outlined press, lit under the pointer. Always with its name in it:
   // the desktop app draws a name box that shows on hover as a large card of its
   // own, and presses on a picture that had one never arrived.
+  // One that can't be pressed yet is grey, and lights `why` under the row.
   const chip = (a: Action, words: string, main = false) => (
     <Box key={`${a.id}-chip`} flexShrink={0}>
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" gap="xs" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={{ backgroundColor: CHIP }}>
+        <Box key={`${a.id}-in`} flexDirection="row" alignItems="center" gap="xs" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} {...(main ? { backgroundColor: CHIP } : {})} hover={a.off ? { scope: WHY } : { backgroundColor: CHIP }}>
           {Pic && a.icon ? <Pic source={toolSvg(a.icon)} alt="" width={13} height={13} /> : null}
-          <Text size="footnote" {...(main ? { weight: 'medium' as const } : {})}>{words}</Text>
+          <Text size="footnote" {...(a.off ? { dimColor: true } : main ? { weight: 'medium' as const } : {})}>{words}</Text>
         </Box>
       </Button>
     </Box>
   )
+  // Why a grey one can't be pressed yet. Its line is always there, clear until
+  // the pointer is on the button, so nothing moves and nothing covers a row.
+  const why = (a: Action) => <Text key={`${a.id}-why`} size="footnote" color={CLEAR} hover={{ scope: WHY, color: 'text' }} wrap="wrap">{a.off}</Text>
   // A question's choices, each a press that answers it. A long one wraps.
   const choice = (a: Action) => (
     <Box key={`${a.id}-chip`} minWidth={0}>
@@ -473,8 +479,11 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {r.addSub && !r.subBox ? <Box key={`${r.k}-more`} flexDirection="row">{quiet(r.addSub, `+ ${r.addSub.name}`)}</Box> : null}
       </Box>}
       {r.live ? <Text key={`${r.k}-live-said`} size="footnote" dimColor wrap="wrap">{r.live}</Text> : null}
-      <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
-        {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+      <Box key={`${r.k}-does`} flexDirection="column" gap="xs" minWidth={0}>
+        <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
+          {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+        </Box>
+        {r.acts.filter(a => a.off).map(why)}
       </Box>
       {r.moves.length ? (
         <Box key={`${r.k}-moves`} flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
@@ -508,6 +517,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null}
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
+          {r.session && !r.live && (r.open || !r.agent) ? <Box key={`${r.k}-has`} flexShrink={0}>{Pic ? <Pic source={toolSvg('claude')} alt="Has a session" width={13} height={13} /> : <Text size="footnote" dimColor>has a session</Text>}</Box> : null}
           {r.asking ? <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.asking.from}</Text></Box> : null}
           {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
           {r.news && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.news}</Text></Box> : null}

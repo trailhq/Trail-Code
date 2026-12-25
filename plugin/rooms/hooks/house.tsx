@@ -3274,6 +3274,7 @@ export const houseHooks: Hooks = on => {
         shareSession: (chat, press) => void shareFrom($, chat, press),
         copyShare: (chat, link, press) => void copyShare($, chat, link, press),
         stopSharing: (room, chat) => void endSharing($, room, chat),
+        tell: words => $.ui.toast(words, { timeoutMs: 5000 }),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),

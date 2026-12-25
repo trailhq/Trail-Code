@@ -145,8 +145,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`the session on a todo is shared from it: that one, never this one, and the todo shows it is shared (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
     const x = await open($, on, surface, { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, found: { local_b: OTHER }, app: true, chats: { local_b: 'idle' } })
     const live = async () => (surface === 'desktop' ? (await x.pictures()).includes('Session shared') : (await x.words()).includes('session shared'))
+    const marked = async () => (surface === 'desktop' ? (await x.pictures()).includes('Has a session') : (await x.words()).includes('has a session'))
     await opened(x)
-    expect([await live(), (await x.words()).includes('Share session')]).toEqual([false, true])
+    expect([await live(), Boolean(await button(x, '-share')), await marked()]).toEqual([false, true, true])
     await x.press((await button(x, '-share'))!)
     expect(x.seen.shared).toEqual([{ session: 's2', app: 'local_b', transcript: OTHER.transcript, cwd: '/other', topic: 'Parser work', audience: 'link' }])
     expect([(await x.words()).includes('Link copied'), x.seen.copied, x.seen.toasts, await live(), (await x.words()).includes(READ)]).toEqual([true, [LINK], [], true, true])
@@ -162,6 +163,29 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await x.press((await button(x, '-unshare'))!)
     expect(x.seen.engine.findLast(e => e.call === 'closeShare')!.args).toEqual(['r1'])
     expect([Boolean(await button(x, '-share')), await live(), x.seen.toasts]).toEqual([true, false, []])
+    await x.ui.unmount()
+  })
+}
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a todo Claude hasn’t started has Share all the same, and it says what to do first (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
+    const x = await open($, on, surface, { status: { ...ROOM, feed: feed(TODO) }, app: true, chats: { local_z: 'idle' } })
+    await opened(x)
+    const FIRST = 'Press Work on it first. Then you can share it.'
+    if (surface === 'desktop') {
+      // Grey, and why is in its place, clear until the pointer is on the button.
+      type Drawn = { type?: string; props?: { color?: string; dimColor?: boolean }; hover?: { scope?: string; color?: string }; children?: unknown[] }
+      const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
+      const does = (await x.ui.findAll({ type: 'Box' })).find(b => String(b.key).endsWith('-does')) as Drawn
+      const drawn = under(does)
+      const said = (words: string) => drawn.filter(n => n.type === 'Text' && n.children?.[0] === words)
+      expect(said('Share').map(t => t.props!.dimColor)).toEqual([true])
+      expect(said(FIRST).map(t => [t.props!.color, t.hover])).toEqual([['rgba(0,0,0,0)', { scope: 'todo-why', color: 'text' }]])
+      expect(drawn.filter(n => n.type === 'Box' && n.hover?.scope === 'todo-why').length).toBe(1)
+      expect(await x.pictures()).not.toContain('Has a session')
+    }
+    await x.press((await button(x, '-share'))!)
+    expect([x.seen.toasts, x.seen.shared, x.seen.copied]).toEqual([[FIRST], [], []])
     await x.ui.unmount()
   })
 }

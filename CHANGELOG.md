@@ -25,11 +25,15 @@
   and says who can open it. Your team can, or anyone with the link where Trail
   knows no team of yours. Say more after it ("with Priya, for an hour") and
   Claude does as you say, as before.
-- **Share the session a todo is on, from the todo.** Under an opened todo,
-  Share session copies a link to it, then Copy link and Stop sharing take its
-  place. A green mark on the todo says its session is shared, and opened it
-  says who can read it. It needn't be open: one you closed or archived is
-  shared too, and answers visitors once you open it.
+- **Share the session a todo is on, from the todo.** Every todo you open has
+  Share next to Work on it, reviews too. It copies a link to the todo's
+  session, then Copy link and Stop sharing take its place. It is grey until
+  Claude has worked on the todo, and says so under the pointer. Claude's mark
+  on a todo says it has a session, a green one that the session is shared. It
+  needn't be open: one you closed or archived is shared too, and answers
+  visitors once you open it.
+- **Starting Claude on a todo is Work on it everywhere.** A review had Start
+  the review for the same thing.
 - **Shared Claude app sessions stay live.** Their page now shows what comes
   next, and visitors get their answers, as in a terminal.
 - **A reload keeps the pane on Todos.** It no longer goes to the first screen
