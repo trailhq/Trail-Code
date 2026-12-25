@@ -1,35 +1,45 @@
 import type { EngineInterface } from 'claude-code'
 
-import { engine, TRAIL_MS } from './engine'
+import { engine, links, TRAIL_MS } from './engine'
 import { nameOf } from './inbox'
 import type { Audience, Choices, Person } from './people'
 import { pickPeople } from './pick'
-import type { Listed } from './visitor'
 import { SHARE_TOOL } from './visitor'
 
-// Sharing this session from the pane (../rooms/hooks/house-share.tsx): the same
+// Sharing a session from the pane (../rooms/hooks/house-share.tsx): the same
 // share as /trail:share-session makes, pressed instead of asked for. The press
-// is the person's yes, so no turn runs for it and Claude writes nothing.
+// is the person's yes, so no turn runs for it and Claude writes nothing. Which
+// session it is comes from what was pressed: this one, or one of the Claude
+// app's that is on a todo, found among those open here by the engine.
 
 export type SharedNow = { room: string; topic: string; link: string; expiresAt: number; audience?: Audience }
+/** One of the Claude app's sessions that is open on this computer. */
+export type OpenHere = { app: string; name: string }
+/** This session, or another by its id in the Claude app. */
+export type Which = 'here' | string
 export type Sharing = {
+  /** This session's. */
   shares: SharedNow[]
-  /** Who can be asked to open one, once it is known. */
+  /** The app's sessions', this one's too, by their ids there. */
+  chats: Record<string, SharedNow>
+  /** Which one is being shared or closed now. */
+  busy: Which | null
+  /** Who can be asked to open this one, once Change who is pressed. */
   choices: Choices | null
-  /** What is being done now. */
-  busy: 'share' | 'close' | null
-  /** Why the last press came to nothing. */
-  trouble: string | null
+  /** The app's sessions open now, once a todo asked which. */
+  open: OpenHere[] | null
 }
+type OpenSession = { app: string | null; session: string; pid: number; cwd: string; name: string; transcript: string }
 
-const fresh = (): Sharing => ({ shares: [], choices: null, busy: null, trouble: null })
+const fresh = (): Sharing => ({ shares: [], chats: {}, busy: null, choices: null, open: null })
 let now: Sharing = fresh()
 let session = ''
 let drawn = ''
 
 function draw($: EngineInterface): void {
   // Its minutes are drawn too.
-  const next = JSON.stringify([now, now.shares.length ? Math.floor(Date.now() / 60_000) : 0])
+  const any = now.shares.length || Object.keys(now.chats).length
+  const next = JSON.stringify([now, any ? Math.floor(Date.now() / 60_000) : 0])
   if (next === drawn) return
   drawn = next
   $.ui.invalidate('ui.render')
@@ -39,85 +49,129 @@ function set($: EngineInterface, change: Partial<Sharing>): void {
   draw($)
 }
 
-/** This session's shares, as last looked at. */
 export const sharing = (): Sharing => now
+const only = ({ room, topic, link, expiresAt, audience }: SharedNow): SharedNow => ({ room, topic, link, expiresAt, ...(audience && { audience }) })
 
-/** Told by register.ts, at each look. */
+/** This session's shares, told by register.ts at each look. */
 export function sharesAre($: EngineInterface, id: string, shares: readonly SharedNow[]): void {
   // Another session in the same window (/clear) starts with none of it.
   if (id !== session) {
     session = id
-    now = fresh()
+    now = { ...fresh(), chats: now.chats }
   }
   // One being made or closed is told of by what does it.
   if (now.busy) return
-  set($, { shares: shares.map(({ room, topic, link, expiresAt, audience }) => ({ room, topic, link, expiresAt, ...(audience && { audience }) })) })
+  set($, { shares: shares.map(only), ...(shares.length ? {} : { choices: null }) })
 }
 
-/** As the screen opens: who the person can be offered. */
-export async function sharingOpened($: EngineInterface): Promise<void> {
-  set($, { trouble: null })
-  if (now.choices?.state === 'choose') return
-  const cwd = await $.session.cwd()
-  set($, { choices: await engine<Choices>($, 'shareChoices', [{ cwd }], TRAIL_MS).catch((): Choices => ({ state: 'link', why: 'trail-down' })) })
+// What the app's sessions share, read again only when a share was made or
+// closed: the engine's own file says so without starting anything.
+let rooms = ''
+export async function chatsShared($: EngineInterface, again = false): Promise<void> {
+  const is = ((await links($))?.links ?? []).map(l => (l as { room?: string }).room).sort().join(' ')
+  if (!again && is === rooms) return
+  const list = is ? await engine<(SharedNow & { app: string })[]>($, 'appShares', []) : []
+  rooms = is
+  set($, { chats: Object.fromEntries(list.map(x => [x.app, only(x)])) })
+}
+
+async function openNow($: EngineInterface): Promise<OpenSession[]> {
+  return engine<OpenSession[]>($, 'openSessions', [])
+}
+
+/** The app's sessions open now, for a todo to be put on one. */
+export async function sessionsToPick($: EngineInterface): Promise<void> {
+  const list = await openNow($).catch(() => [])
+  set($, { open: list.flatMap(x => (x.app ? [{ app: x.app, name: x.name }] : [])) })
+}
+
+export async function whoCanOpen($: EngineInterface): Promise<Choices> {
+  return engine<Choices>($, 'shareChoices', [{ cwd: await $.session.cwd() }], TRAIL_MS).catch((): Choices => ({ state: 'link', why: 'trail-down' }))
+}
+/** Change who, pressed: the choices, or put away again. */
+export async function changeWho($: EngineInterface): Promise<Choices | null> {
+  set($, { choices: now.choices ? null : await whoCanOpen($) })
+  return now.choices
 }
 
 // The first sentences of what the share server said, without its closing words.
 const why = (said: string) => said.replace(/\s*Nothing was shared\.?\s*$/, '').replace(/^Nothing was shared[:.]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 240)
+const folder = (cwd: string) => cwd.split(/[\\/]/).filter(Boolean).at(-1) ?? ''
 
-/** What the person's session is called: what a visitor is told it is about. */
-export async function topicHere($: EngineInterface): Promise<string> {
-  const named = (await nameOf($, String(await $.session.id()))) || (await $.session.cwd()).split(/[\\/]/).filter(Boolean).at(-1) || ''
-  return named.length < 3 ? 'this Claude Code session' : named
+async function thisOne($: EngineInterface): Promise<Omit<OpenSession, 'app' | 'pid'>> {
+  const { transcriptPath } = await $.session.info()
+  if (typeof transcriptPath !== 'string') throw new Error('Claude Code doesn’t keep this session, so it can’t be shared.')
+  const [id, cwd] = [String(await $.session.id()), await $.session.cwd()]
+  return { session: id, cwd, transcript: transcriptPath, name: (await nameOf($, id)) || folder(cwd) }
 }
 
-/** Shares this session with whoever was pressed. The link, or null when nothing was shared. */
-export async function shareHere($: EngineInterface, audience: Audience): Promise<string | null> {
+export type Shared = { link: string; audience: Audience } | { gone: true } | { why: string } | null
+
+/**
+ * Shares a session, with `audience` or whoever comes first for this person:
+ * their team where they have one, else whoever has the link. Its link; `gone`
+ * for one of the app's that isn't open; null when nothing was shared because
+ * the person said so.
+ */
+export async function shareSession($: EngineInterface, which: Which, audience?: Audience): Promise<Shared> {
   if (now.busy) return null
-  set($, { busy: 'share', trouble: null })
+  set($, { busy: which })
   try {
-    const cwd = await $.session.cwd()
+    const found = which === 'here' ? await thisOne($) : (await openNow($)).find(x => x.app === which)
+    if (!found) return { gone: true }
+    const { cwd } = found
+    let who = audience
+    if (!who) {
+      const can = which === 'here' ? await whoCanOpen($) : await engine<Choices>($, 'shareChoices', [{ cwd }], TRAIL_MS).catch(() => null)
+      who = can?.state === 'choose' ? can.first : 'link'
+    }
     let people: Person[] | undefined
-    if (audience === 'private') {
+    if (who === 'private') {
       const got = await engine<{ people: Person[] } | { error: string }>($, 'members', [{ cwd }], TRAIL_MS)
-      if ('error' in got || !got.people.length) throw new Error('error' in got ? "Trail couldn't say who is in your workspace." : 'Nobody else is in your Trail workspace yet.')
+      if ('error' in got || !got.people.length) throw new Error('error' in got ? 'Trail couldn’t say who is in your workspace.' : 'Nobody else is in your Trail workspace yet.')
       const picked = await pickPeople($, got.people, [])
       if (!picked) return null
       people = picked
     }
-    const { transcriptPath } = await $.session.info()
-    const id = String(await $.session.id())
-    if (typeof transcriptPath !== 'string') throw new Error("Claude Code doesn't keep this session, so it can't be shared.")
     const tool = (await $.tool.list()).map(t => t.name).find(n => SHARE_TOOL.test(n))
-    if (!tool) throw new Error("Trail's sharing isn't running in this session. Type /reload-plugins, then try again.")
-    const talk = { topic: await topicHere($), summary: 'Shared from the Trail pane.' }
-    await engine($, 'noteShareCall', [{ ...talk, session: id, transcript: transcriptPath, cwd, pressed: true, audience, ...(people && { people }) }])
+    if (!tool) throw new Error('Trail’s sharing isn’t running in this session. Type /reload-plugins, then try again.')
+    const talk = { topic: found.name.length < 3 ? 'this Claude Code session' : found.name.slice(0, 80), summary: 'Shared from the Trail pane.' }
+    await engine($, 'noteShareCall', [{ ...talk, session: found.session, transcript: found.transcript, cwd, pressed: true, audience: who, ...('pid' in found && { pid: found.pid }), ...(people && { people }) }])
     const { content, isError } = await $.mcp.call(tool.slice('mcp__'.length, -'__share_session'.length), 'share_session', talk)
     if (isError) throw new Error(why(content.map(c => (c.type === 'text' ? c.text : '')).join(' ')))
-    const made = (await engine<Listed[]>($, 'listShares', [])).filter(x => x.session === id).sort((a, b) => b.createdAt - a.createdAt)
-    now = { ...now, shares: made.map(({ room, topic, link, expiresAt, audience: who }) => ({ room, topic, link, expiresAt, ...(who && { audience: who }) })) }
-    return made[0]?.link ?? null
+    const made = (await engine<(SharedNow & { session: string; createdAt: number })[]>($, 'listShares', [])).filter(x => x.session === found.session).sort((a, b) => b.createdAt - a.createdAt)
+    if (!made[0]) throw new Error('It was shared, but its link can’t be read. Type /trail:shares to see it.')
+    if (found.session === session || which === 'here') now = { ...now, shares: made.map(only) }
+    await chatsShared($, true).catch(() => undefined)
+    return { link: made[0].link, audience: who }
   } catch (err) {
-    now = { ...now, trouble: (err instanceof Error ? err.message : String(err)).split('\n')[0]! }
-    return null
+    return { why: (err instanceof Error ? err.message : String(err)).split('\n')[0]! }
   } finally {
     set($, { busy: null })
   }
 }
 
-/** Closes one: its page stops showing the session. Whether it is closed. */
-export async function stopSharing($: EngineInterface, room: string): Promise<boolean> {
-  if (now.busy) return false
-  set($, { busy: 'close', trouble: null })
+/** Closes one: its page stops showing the session. Why it couldn't, or null. */
+export async function closeShared($: EngineInterface, room: string, which: Which): Promise<string | null> {
+  if (now.busy) return 'Still busy with another one.'
+  set($, { busy: which })
   try {
     const got = await engine<'closed' | 'gone' | 'unsupported'>($, 'closeShare', [room], TRAIL_MS)
-    if (got === 'unsupported') throw new Error("The relay can't close a share. It closes by itself when its time is up.")
-    now = { ...now, shares: now.shares.filter(x => x.room !== room) }
-    return true
+    if (got === 'unsupported') return 'The relay can’t close a share. It closes by itself when its time is up.'
+    now = { ...now, choices: null, shares: now.shares.filter(x => x.room !== room), chats: Object.fromEntries(Object.entries(now.chats).filter(([, x]) => x.room !== room)) }
+    return null
   } catch {
-    now = { ...now, trouble: "Couldn't close it, so its page is still up. Try again." }
-    return false
+    return 'Couldn’t close it, so its page is still up. Try again.'
   } finally {
     set($, { busy: null })
   }
+}
+
+/** Shares this session with others than now: a new link, and the old one closes once there is one. */
+export async function shareAgain($: EngineInterface, audience: Audience): Promise<Shared> {
+  const old = now.shares.map(x => x.room)
+  const got = await shareSession($, 'here', audience)
+  if (got && 'link' in got) for (const room of old) await closeShared($, room, 'here')
+  set($, { choices: null })
+  return got
 }

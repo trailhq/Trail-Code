@@ -330,6 +330,39 @@ test("pressed in the pane, the page has every whole turn, and one that runs then
   }
 });
 
+test("another session that is open is found by its id in the app, shared, and stays its own", async () => {
+  const c = computer();
+  const file = path.join(path.dirname(c.transcript), "s2.jsonl");
+  c.add(c.end);
+  fs.copyFileSync(c.transcript, file);
+  const at = path.join(c.env.CLAUDE_CONFIG_DIR, "sessions");
+  fs.mkdirSync(at);
+  const open = (pid: number, more: object) => fs.writeFileSync(path.join(at, `${pid}.json`), JSON.stringify({ pid, cwd: c.repo, name: "Parser work", ...more }));
+  open(process.pid, { sessionId: "s2", hostSessionId: "local_b" });
+  // One that ended without tidying up, one with nothing kept of it, and what isn't a session's file.
+  open(2 ** 30, { sessionId: "s1", hostSessionId: "local_a" });
+  open(process.ppid, { sessionId: "s3", hostSessionId: "local_c" });
+  fs.writeFileSync(path.join(at, "7.json"), "{");
+  const server = await c.serve();
+  try {
+    const [found, ...rest] = c.plugin.openSessions();
+    assert.deepEqual([found?.app, found?.session, found?.name, found?.transcript, rest], ["local_b", "s2", "Parser work", file, []]);
+    assert.deepEqual(c.plugin.appShares(), []);
+    c.plugin.noteShareCall({ ...TALK, session: "s2", transcript: file, cwd: c.repo, pressed: true, pid: process.pid });
+    const shared = await server.call("share_session", TALK);
+    assert.equal(shared.isError, false, shared.text);
+    assert.deepEqual(c.plugin.appShares().map((x) => [x.app, x.link]), [["local_b", linkIn(shared.text)]]);
+    // Its visitors are answered where it runs, not where it was pressed.
+    const { links } = JSON.parse(fs.readFileSync(path.join(c.home, "links.json"), "utf8"));
+    assert.deepEqual(links.map((l: any) => [l.session, l.pid]), [["s2", process.pid]]);
+    assert.equal(await c.plugin.closeShare(c.plugin.appShares()[0]!.room), "closed");
+    assert.deepEqual(c.plugin.appShares(), []);
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
 test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
   c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");

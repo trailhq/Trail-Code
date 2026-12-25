@@ -200,7 +200,7 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSes
       // The rest of the turn that asked (its reply with the link) isn't sent: the stream starts with the turn after it.
       stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: !call.pressed, withheld: work.withheld },
     };
-    linkSession(home, { session: call.session, room: made.room, pid: desk.pid });
+    linkSession(home, { session: call.session, room: made.room, pid: call.pid ?? desk.pid });
     saveShare(home, record);
     track('share_started', {}, { host: 'claude-code' });
     // Copied now, while the files are still there.

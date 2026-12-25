@@ -153,15 +153,17 @@ export interface CallSession {
   cwd: string;
   /** Pressed in the pane, so no turn asked for it: nothing of the session's work is part of the asking. */
   pressed?: boolean;
+  /** The Claude Code it runs in, where that isn't the one asked: another session's pane shared it. */
+  pid?: number;
 }
 const callsFile = (home: string) => path.join(home, 'calls.json');
-export const noteCall = (home: string, { topic, summary, session, transcript, cwd, pressed, audience, people }: CallText & CallSession & Chosen, now = Date.now()): void =>
-  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, pressed, audience, people }, CALL_MS, now);
+export const noteCall = (home: string, { topic, summary, session, transcript, cwd, pressed, pid, audience, people }: CallText & CallSession & Chosen, now = Date.now()): void =>
+  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, pressed, pid, audience, people }, CALL_MS, now);
 
 export function sessionOfCall(home: string, call: CallText, now = Date.now()): (CallSession & Chosen) | null {
   const v = kept<CallSession & Chosen>(callsFile(home))[callKey(call)];
   if (!v || now - v.at >= CALL_MS || ![v.session, v.transcript, v.cwd].every((x) => typeof x === 'string' && x)) return null;
-  return { session: v.session, transcript: v.transcript, cwd: v.cwd, ...(v.pressed === true && { pressed: true }), ...chosen(v) };
+  return { session: v.session, transcript: v.transcript, cwd: v.cwd, ...(v.pressed === true && { pressed: true }), ...(typeof v.pid === 'number' && { pid: v.pid }), ...chosen(v) };
 }
 
 /** Whether `file` is a Claude Code transcript: anything else is never read, so it can't be published. */

@@ -11,10 +11,10 @@ export function pressedKey(key: string): string {
 }
 
 // A press: counted before it runs, so the drawing it causes has the new key.
-export function pressing<T>(key: string, run: () => T): () => T {
-  return () => {
+export function pressing<A extends unknown[], T>(key: string, run: (...pressed: A) => T): (...pressed: A) => T {
+  return (...pressed) => {
     presses.set(key, (presses.get(key) ?? 0) + 1)
-    return run()
+    return run(...pressed)
   }
 }
 

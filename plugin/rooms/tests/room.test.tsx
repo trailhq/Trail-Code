@@ -860,7 +860,7 @@ test('with no room, Start a room opens Set up, and Open room makes a private one
   const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
   const texts = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text))
   expect(await texts()).toEqual([
-    'Share this session', 'Let your agents talk',
+    'Let your agents talk',
     'So nobody waits on you, and you only make the calls.',
     'Nothing goes out without your yes.',
     'Have an invite code?',

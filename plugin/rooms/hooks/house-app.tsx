@@ -456,7 +456,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {a.past && a.open ? <Text size="footnote" underline>{a.open.name}</Text> : null}
           </Box>
         )
-        return [a.open ? press(a.open.id, a.open.label, a.open.run, line) : line, need(key, a)]
+        return [a.open ? press(a.open.id, a.open.label, a.open.run, line) : line, need(key, a), a.share?.said ? <Text key={`${key}-shared`} size="footnote" dimColor wrap="wrap">{a.share.said}</Text> : null, a.share?.presses.length ? <Box key={`${key}-share-at`} flexDirection="row" flexWrap="wrap" gap="sm">{a.share.presses.map(p => chip(p, p.name))}</Box> : null]
       })}
       {r.said ? <Text key={`${r.k}-said`} size="footnote" wrap="wrap">{r.said}</Text> : null}
       {takeView(`${r.k}-take`, r.take)}

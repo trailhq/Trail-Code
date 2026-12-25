@@ -13,9 +13,11 @@
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
-import type { Audience } from '../../hooks/people'
+import { type Audience, onlyLinkWhy } from '../../hooks/people'
 import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
-import { shareHere, sharing, sharingOpened, stopSharing } from '../../hooks/sharing'
+import { drawShareLine, drawSharePress } from './house-share'
+import { pressedKey, pressing } from './pressed'
+import { changeWho, chatsShared, closeShared, type Shared, sessionsToPick, shareAgain, shareSession, sharing, type Which } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -609,7 +611,10 @@ async function tick($: EngineInterface): Promise<void> {
   const hidden = await outOfSight($)
   await poll($, hidden ? LINE_MS : PANE_MS)
   await sweepErrands($)
-  if (!hidden) await readSessions($)
+  if (!hidden) {
+    await readSessions($)
+    await chatsShared($).catch(() => undefined)
+  }
   await readBoards($)
 }
 
@@ -1493,9 +1498,7 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
       refused = got?.isError ? oneLine(said) || 'the Claude app said no' : 'the Claude app didn’t answer'
       const chat = got && !got.isError ? /\blocal_[A-Za-z0-9-]{1,64}/.exec(said)?.[0] : undefined
       if (chat) {
-        const next = [...(await read($, workStarted)).filter(x => x.key !== w.key && Date.now() - x.at < WORK_FOR_MS), { key: w.key, chat, at: Date.now() }]
-        await update($, workStarted, () => next)
-        await $.store.set(WORK_KEY, next).catch(() => undefined)
+        await noteWork($, w.key, chat)
         $.ui.toast(`Your Claude started on “${cut(w.title, 50)}” in a new session.`, { timeoutMs: 5000 })
         if (w.move) await saveTodo($, { ...w.move, chat }, true)
         void readSessions($)
@@ -1516,6 +1519,13 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
   } finally {
     starting.delete(w.key)
   }
+}
+
+// Which session is on what, kept for as long as Open the session stands for it.
+async function noteWork($: EngineInterface, key: string, chat: string): Promise<void> {
+  const next = [...(await read($, workStarted)).filter(x => x.key !== key && Date.now() - x.at < WORK_FOR_MS), { key, chat, at: Date.now() }]
+  await update($, workStarted, () => next)
+  await $.store.set(WORK_KEY, next).catch(() => undefined)
 }
 
 // Whether that work is on a todo whose list the pane may write to: then the
@@ -2160,26 +2170,45 @@ async function copyLink($: EngineInterface, share: SharedHere, press: UiPressArg
   $.ui.toast(done?.isCopied ? `Copied the link to "${share.topic}".` : `Couldn't copy the link: ${share.link}`, { timeoutMs: done?.isCopied ? 4000 : 12000 })
 }
 
-// Sharing this session (../../hooks/sharing.ts makes the share).
-async function openShare($: EngineInterface): Promise<void> {
-  if (current(await read($, nav)).kind === 'share') return void (await goBack($))
-  await goTo($, { kind: 'share' })
-  await sharingOpened($)
+// Sharing a session (../../hooks/sharing.ts makes the share).
+async function copyShare($: EngineInterface, link: string, press?: UiPressArgument, said = 'Copied the link.'): Promise<void> {
+  const done = await $.ui.copy({ text: link, ...(press ? { surface: pressedOn(press) } : {}) }).catch(() => null)
+  $.ui.toast(done?.isCopied ? said : `Couldn’t copy the link: ${link}`, { timeoutMs: done?.isCopied ? 6000 : 20000 })
 }
 
-async function copyShare($: EngineInterface, link: string, press: UiPressArgument, made = false): Promise<void> {
-  const done = await $.ui.copy({ text: link, surface: pressedOn(press) }).catch(() => null)
-  if (done?.isCopied) $.ui.toast(made ? 'Shared. The link is copied: send it to whoever should see this.' : 'Copied the link.', { timeoutMs: made ? 8000 : 4000 })
-  else $.ui.toast(`Couldn't copy the link: ${link}`, { timeoutMs: 20000 })
+async function sharedWith($: EngineInterface, got: Shared, press?: UiPressArgument, which: Which = 'here'): Promise<void> {
+  if (!got) return
+  const who = { link: 'Anyone who has it can', team: 'Your team can', private: 'The people you picked can' }
+  if ('link' in got) return copyShare($, got.link, press, `Shared, and the link is copied. ${who[got.audience]} read this chat and what comes next.`)
+  if ('why' in got) return void $.ui.toast(`Couldn’t share it: ${got.why}`, { timeoutMs: 10000 })
+  // Nothing of it runs now: visitors would get no answers.
+  $.ui.toast('That session isn’t running. Opening it: press Share there.', { timeoutMs: 8000 })
+  await openChat($, which)
 }
 
-async function shareWith($: EngineInterface, audience: Audience, press: UiPressArgument): Promise<void> {
-  const link = await shareHere($, audience)
-  if (link) await copyShare($, link, press, true)
+async function endSharing($: EngineInterface, room: string, which: Which): Promise<void> {
+  const why = await closeShared($, room, which)
+  $.ui.toast(why ?? 'Stopped sharing. The page no longer shows this session.', { timeoutMs: 6000 })
 }
 
-async function endSharing($: EngineInterface, room: string): Promise<void> {
-  if (await stopSharing($, room)) $.ui.toast('Stopped sharing. The page no longer shows this session.', { timeoutMs: 6000 })
+const shareActs = ($: EngineInterface) => ({
+  shareSession: (which: Which, press?: UiPressArgument) => void shareSession($, which).then(got => sharedWith($, got, press, which)),
+  copyShare: (link: string, press?: UiPressArgument) => void copyShare($, link, press),
+  stopSharing: (room: string, which: Which) => void endSharing($, room, which),
+  changeWho: () =>
+    void changeWho($).then(can => {
+      if (can?.state === 'link') $.ui.toast(onlyLinkWhy(can.why), { timeoutMs: 10000 })
+    }),
+  shareAgain: (audience: Audience, press?: UiPressArgument) => void shareAgain($, audience).then(got => sharedWith($, got, press)),
+})
+
+// A todo put on a session that is open: kept as one Work on it started is.
+async function pickSession($: EngineInterface, todo: string, w: { key: string; title: string; move?: Change }, chat: string, name: string): Promise<void> {
+  await update($, todoParts, l => l.filter(p => p !== `pick|${todo}`))
+  await noteWork($, w.key, chat)
+  $.ui.toast(`“${cut(w.title, 40)}” is on “${cut(name, 40)}” now.`, { timeoutMs: 5000 })
+  if (w.move) await saveTodo($, { ...w.move, chat }, true)
+  await readSessions($)
 }
 
 async function openPage($: EngineInterface, visit: VisitHere): Promise<void> {
@@ -2995,17 +3024,17 @@ export const houseHooks: Hooks = on => {
       // into one, until one of them is being filled in.
       const filling = (await read($, settingUp)) || (await read($, seat)) !== null
       if (!waitsOutside(seen) && filling) return start
-      if (!waitsOutside(seen) && current(await read($, nav)).kind !== 'share')
+      if (!waitsOutside(seen)) {
+        const kit = { pressedKey: can.ring ? (k: string) => k : pressedKey, pressing, edge: {} }
+        const [el, act] = [$.ui.resolve(e), shareActs($)]
         return (
           <Box flexDirection="column" gap="sm">
-            <Box key="share-row" flexDirection="row" justifyContent="flex-end">
-              <Button key="share-top" label={sharing().shares.length ? 'This session is shared: its link, and Stop sharing' : 'Share this session with a link'} variant="secondary" onPress={() => void openShare($)}>
-                <Text size="footnote">{sharing().shares.length ? '● Shared' : 'Share this session'}</Text>
-              </Button>
-            </Box>
+            <Box key="share-row" flexDirection="row" justifyContent="flex-end">{drawSharePress(el, kit, can.cards, sharing(), act)}</Box>
+            {drawShareLine(el, kit, can.cards, sharing(), act)}
             {start}
           </Box>
         )
+      }
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -3082,6 +3111,7 @@ export const houseHooks: Hooks = on => {
         notStarted: await read($, notStarted),
         boardReads: await read($, boardReads),
         sharing: sharing(),
+        inApp: Boolean(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)),
       }
     const actions: Actions = {
         go: s => void goTo($, s),
@@ -3216,7 +3246,12 @@ export const houseHooks: Hooks = on => {
         toggleTodoPart: (part, key) =>
           void (async () => {
             const was = (await read($, todoParts)).includes(`${part}|${key}`)
-            await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}` && !((part === 'move' || part === 'give') && (p === `move|${key}` || p === `give|${key}`))), ...(was ? [] : [`${part}|${key}`])])
+            if (part === 'pick' && !was) {
+              await sessionsToPick($)
+              if (!sharing().open?.length) return void $.ui.toast('No session is open in the Claude app.', { timeoutMs: 5000 })
+            }
+            const oneRow = [`move|${key}`, `give|${key}`, `pick|${key}`]
+            await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}` && !(oneRow.includes(`${part}|${key}`) && oneRow.includes(p))), ...(was ? [] : [`${part}|${key}`])])
             // The keyboard goes with the box, or what is typed goes to the chat.
             if (part === 'sub') await focusFirst($, [`${todoKey({ key })}-sub${was ? '' : '-title'}`])
             else if (!was) showOpened($, `${todoKey({ key })}-moves`)
@@ -3269,10 +3304,8 @@ export const houseHooks: Hooks = on => {
           showOpened($, openedRow(title))
         },
         openLink: url => void openLink($, url),
-        openShare: () => void openShare($),
-        shareWith: (audience, press) => void shareWith($, audience, press),
-        copyShare: (link, press) => void copyShare($, link, press),
-        stopSharing: room => void endSharing($, room),
+        ...shareActs($),
+        pickSession: (todo, w, chat, name) => void pickSession($, todo, w, chat, name),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),

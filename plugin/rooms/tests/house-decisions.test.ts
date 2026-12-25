@@ -742,6 +742,25 @@ test('a session at work shows on its todo or subtask, the most pressing first, a
   expect(mine.agent?.words).toBe('Claude working')
 })
 
+test('the session on a todo is shared beside Open; of several, each beside its own line; none can be put on one that is open', () => {
+  const { did, act } = recorder()
+  const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'doing', mine: true }
+  const none = { shares: [], chats: {}, busy: null, choices: null, open: null }
+  const row = (sessions: object[], over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, feed: { ...FEED, decisions: [], todos: [{ ...T, sessions }] } } as unknown as Status, { todoOpen: 'board:9', sessions: { local_a: 'idle', local_b: 'idle' }, sharing: none, inApp: true, ...over })), act, NOW).groups[0]!.rows[0]!
+  const names = (r: { acts: { name: string }[] }) => r.acts.map(a => a.name)
+  const A = { id: 'local_a', title: 'Ship' }
+  const one = row([A])
+  expect(names(one).slice(0, 3)).toEqual(['Open the session', 'Share session', 'Move to'])
+  one.acts[1]!.run()
+  expect(did.at(-1)!.slice(0, 2)).toEqual(['shareSession', 'local_a'])
+  const shared = row([A], { sharing: { ...none, chats: { local_a: { room: 'r1', topic: 'Ship', link: 'https://x.test/s#A', expiresAt: Date.now() + 60_000 } } } })
+  expect(names(shared).slice(0, 4)).toEqual(['Open the session', 'Copy link', 'Stop sharing', 'Move to'])
+  const two = row([A, { id: 'local_b', title: 'Docs' }])
+  expect([names(two).includes('Share session'), two.agents.map(a => a.share?.presses.map(p => p.name))]).toEqual([false, [['Share session'], ['Share session']]])
+  expect(names(row([]))).toContain('Use an open session')
+  expect(names(row([], { inApp: false }))).not.toContain('Use an open session')
+})
+
 test('an opened todo in review says what it waits on the person for', () => {
   const { act } = recorder()
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'review', mine: true, note: 'Draft is up', subtasks: [{ title: 'Write it', done: false }], left: ['Write it'], steps: { done: 0, total: 1 } }

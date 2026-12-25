@@ -15,7 +15,7 @@ import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText
 import type { Abilities } from './surface'
 import type { Item } from '../../hooks/asks'
 import type { Audience } from '../../hooks/people'
-import type { Sharing } from '../../hooks/sharing'
+import type { Sharing, Which } from '../../hooks/sharing'
 
 // How long a one-time invite lasts (the relay's policy; the invite's own
 // words say the same).
@@ -76,12 +76,17 @@ export type Actions = {
   // Close a session they shared: the one on screen, or the one named.
   closeShare: (house?: string) => void
   copyLink: (share: SharedHere, press: UiPressArgument) => void
-  // This session, shared from the pane (house-share.tsx): its screen opened or
-  // put away, shared with whoever was pressed, its link copied, and closed.
-  openShare: () => void
-  shareWith: (audience: Audience, press: UiPressArgument) => void
-  copyShare: (link: string, press: UiPressArgument) => void
-  stopSharing: (room: string) => void
+  // A session shared from the pane (house-share.tsx), this one or the one on a
+  // todo: shared at once with its link copied, copied again, and closed. Then
+  // who can open this one, and sharing it with them instead.
+  shareSession: (which: Which, press?: UiPressArgument) => void
+  copyShare: (link: string, press?: UiPressArgument) => void
+  stopSharing: (room: string, which: Which) => void
+  changeWho: () => void
+  shareAgain: (audience: Audience, press?: UiPressArgument) => void
+  // A todo put on a session that is open in the Claude app, as if Work on it
+  // had started that one.
+  pickSession: (todo: string, work: { key: string; title: string; move?: Change }, chat: string, name: string) => void
   // The page of a session they visit, in their browser: what it published is
   // drawn there.
   openPage: (visit: VisitHere) => void
@@ -238,7 +243,7 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
-export type TodoPart = 'move' | 'give' | 'sub' | 'done'
+export type TodoPart = 'move' | 'give' | 'pick' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -329,8 +334,10 @@ export type HouseData = {
   sessionInfo?: SessionInfo
   notStarted?: Record<string, string>
   boardReads?: BoardReads
-  // Whether this session is shared, and who it could be shared with.
+  // What is shared of this session and the app's others.
   sharing?: Sharing
+  // Claude Code runs in the Claude app, whose sessions a todo can be put on.
+  inApp?: boolean
 }
 
 // look: the character a teammate picked, as the relay last showed it.
@@ -397,8 +404,8 @@ export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github'
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
 // terminal draws (or the app beside its icon), and what pressing it does.
-export type Action = { id: string; label: string; name: string; icon?: ToolIcon; run: () => void }
-export const action = (id: string, label: string, name: string, icon: ToolIcon | undefined, run: () => void): Action => ({ id, label, name, ...(icon ? { icon } : {}), run })
+export type Action = { id: string; label: string; name: string; icon?: ToolIcon; run: (press?: UiPressArgument) => void }
+export const action = (id: string, label: string, name: string, icon: ToolIcon | undefined, run: (press?: UiPressArgument) => void): Action => ({ id, label, name, ...(icon ? { icon } : {}), run })
 
 // A reply Claude drafted while nobody was at the keyboard, held for the
 // person: shown whole, since Send sends exactly these words, with Send,
