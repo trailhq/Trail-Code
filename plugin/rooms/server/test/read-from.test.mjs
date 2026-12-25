@@ -83,6 +83,17 @@ test("a folder a status would read once it is there shows in one it was read fro
   assert.notDeepEqual(names(), inner);
 });
 
+test("a room the repo publishes is one of its files before it is there, from this folder up to the repo's root", () => {
+  const c = computer();
+  const repo = tmp("read-from-repo-");
+  const here = path.join(repo, "packages", "web");
+  fs.mkdirSync(path.join(repo, ".git"));
+  fs.mkdirSync(here, { recursive: true });
+  const { at } = status(c, ["status"], { CLAUDE_PID: "777", CLAUDE_PROJECT_DIR: here }).readFrom;
+  for (const dir of [here, path.dirname(here), repo]) assert.ok(at.includes(path.join(dir, ".coffeehouse.json")), dir);
+  assert.ok(!at.includes(path.join(path.dirname(repo), ".coffeehouse.json")));
+});
+
 test("a status brings the room's last messages, the ones history prints", () => {
   const c = computer();
   const [said, history] = [status(c), status(c, ["history"])];

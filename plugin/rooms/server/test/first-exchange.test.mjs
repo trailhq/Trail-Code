@@ -71,7 +71,8 @@ test("a repo's own room is offered, to an agent without slash commands in plain 
 test("outside a room, the status names the folder and whether its repo has a room to join", () => {
   const home = tmp("coffeehouse-test-");
   const dir = tmp("coffeehouse-proj-");
-  const { feed, ...outside } = status(home, dir);
+  // readFrom: which files that was read from (read-from.test.mjs).
+  const { feed, readFrom, ...outside } = status(home, dir);
   assert.deepEqual(outside, { inRoom: false, dir: fs.realpathSync(dir), offer: null });
   assert.deepEqual(feed.sources.map((x) => x.name), ["Your todos"], "their own list is there without a room");
   fs.writeFileSync(path.join(dir, ".coffeehouse.json"), JSON.stringify({ name: "Checkout team", invite: encodeInvite(INVITE) }));

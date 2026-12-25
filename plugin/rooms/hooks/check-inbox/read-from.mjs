@@ -7,9 +7,10 @@ import fs from "node:fs";
 import path from "node:path";
 import { FEED_DIR } from "../../server/src/feed.mjs";
 import { oldHome } from "../../server/src/old-home.mjs";
+import { roomFilesNear } from "../../server/src/rooms.mjs";
 import { shareFiles } from "../../server/src/shared-lists.mjs";
 import { LATEST_DIR, homeDir } from "../../server/src/store.mjs";
-import { claudePid, focused, folderHouse, houseFlag, MINE, ownHouse, PLUGIN_ROOT, roomFlag } from "./setup.mjs";
+import { claudePid, focused, folderHouse, houseFlag, MINE, ownHouse, PLUGIN_ROOT, roomFlag, store } from "./setup.mjs";
 
 const foldersIn = (dir) => {
   try {
@@ -34,7 +35,7 @@ export function readFrom() {
   const folders = [home, projects, ...feeds, path.join(home, "github"), ...rooms];
   const same = JSON.stringify([PLUGIN_ROOT, MINE, folderHouse.projectDir, ownHouse.projectDir, focused, houseFlag, roomFlag]);
   return {
-    at: [...new Set(folders.filter((dir) => fs.existsSync(dir)))].map((dir) => `${dir}/`).concat(shareFiles(home)),
+    at: [...new Set(folders.filter((dir) => fs.existsSync(dir)))].map((dir) => `${dir}/`).concat(shareFiles(home), store.projectDir ? roomFilesNear(store.projectDir) : []),
     links: path.join(home, "session-links.json"),
     ...(claudePid && { own: path.join(home, "sessions", `${claudePid}.json`) }),
     shared: path.join(home, LATEST_DIR, `${createHash("sha256").update(same).digest("hex").slice(0, 16)}.json`),
