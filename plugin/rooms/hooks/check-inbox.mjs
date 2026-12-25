@@ -84,7 +84,7 @@
 // module that answers the event. Each area is a module of its own under
 // check-inbox/, so that a change to one area touches its own file:
 //   setup.mjs          the command line, the hook's input, this folder's
-//                      coffeehouse and room, and emit
+//                      coffeehouse and room, and emit and exit
 //   shared.mjs         helpers many areas use (names, marks, text to show)
 //   checks.mjs         the checks on sends and tools (sendcheck, acts,
 //                      answerable, the pretool hold, heard, inside, skill)
@@ -128,7 +128,7 @@ import { onNotify } from "./check-inbox/for-you.mjs";
 import { noRoom } from "./check-inbox/no-room.mjs";
 import { promptNotes, quietPrompt } from "./check-inbox/prompt.mjs";
 import { sessionStart } from "./check-inbox/session-start.mjs";
-import { alsoSay, event, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
+import { alsoSay, event, exit, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
 import { afterStop, afterTool, quietStop } from "./check-inbox/tool-and-stop.mjs";
 import { claudeCode, noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
 import { onEnd } from "./check-inbox/wakes.mjs";
@@ -144,7 +144,7 @@ if (FEATURES.serverWake && event === "pretool") {
   } catch (err) {
     denyTool(`couldn't check whether this turn was started by a teammate's message (${err.message}), so the tool call is held. Tell your user.`);
   }
-  process.exit(0);
+  await exit();
 }
 readRoom();
 
@@ -152,12 +152,12 @@ readRoom();
 const ON = { ...checks.events, ...reviews.events, ...status.events, ...forYou.events, ...githubAsks.events, ...pane.events, ...history.events, ...wakes.events, ...background.events, ...handOver.events, ...links.events, ...focus.events, ...artifacts.events };
 if (Object.hasOwn(ON, event)) {
   await ON[event]();
-  process.exit(0);
+  await exit();
 }
 // The session ended (Codex): stop waking it.
 if (session && event === "end") {
   onEnd();
-  process.exit(0);
+  await exit();
 }
 
 // A turn started for a shared session (links.mjs) is told that turn's rules
@@ -166,7 +166,7 @@ if (session && event === "end") {
 // one was claimed for this session: the person typing that shape is theirs.
 if (event === "prompt" && (isLinkWake(input.prompt) || (driveOf(input.prompt) && linkTurnDue(homeDir(), input.session_id)))) {
   links.linkPrompt();
-  process.exit(0);
+  await exit();
 }
 // A session that stopped in the middle of one and is open again isn't in it.
 // One that compacts still is: its own coffeehouse's news would reach a turn
@@ -174,7 +174,7 @@ if (event === "prompt" && (isLinkWake(input.prompt) || (driveOf(input.prompt) &&
 if (event === "session" && input.source !== "compact") endLinkTurn(homeDir(), input.session_id);
 if (inLinkTurn(homeDir(), input.session_id)) {
   if (event === "prompt" || event === "stop") endLinkTurn(homeDir(), input.session_id);
-  if (event !== "prompt") process.exit(0);
+  if (event !== "prompt") await exit();
 }
 
 // The room's news is the person's: none of it goes in a turn whose reply a
@@ -182,13 +182,13 @@ if (inLinkTurn(homeDir(), input.session_id)) {
 // turn waits for is still theirs to see.
 if (visitorsTurn()) {
   noteWaitingSession();
-  process.exit(0);
+  await exit();
 }
 
 // The desktop app's next-step box, filled: only what it asks is kept.
 if (event === "box") {
   noteQuestion();
-  process.exit(0);
+  await exit();
 }
 
 // An agent's own hook events (session, prompt, tool, stop, notify, ...).
@@ -212,12 +212,12 @@ const saidLast = () => sayAlso(event === "tool" ? "PostToolUse" : "UserPromptSub
 if (!room) {
   noRoom();
   saidLast();
-  process.exit(0);
+  await exit();
 }
 noteThisTurn();
 if (event === "notify") {
   onNotify();
-  process.exit(0);
+  await exit();
 }
 readNews();
 

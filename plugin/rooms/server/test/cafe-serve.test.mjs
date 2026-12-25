@@ -13,10 +13,12 @@ import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { newKey } from "../src/crypto.mjs";
+import { Store } from "../src/store.mjs";
 
 const pluginRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const SERVE = path.join(pluginRoot, "cafe", "serve.mjs");
-const { roomForPage } = await import(path.join(pluginRoot, "cafe", "room-data.mjs"));
+const { roomForPage, roomReader } = await import(path.join(pluginRoot, "cafe", "room-data.mjs"));
 
 const homes = [];
 const tmp = () => {
@@ -160,4 +162,43 @@ test("only what the page draws leaves the room: no drafts, Needs-you list, wake 
   // Outside a room, or when the read failed, nothing at all.
   assert.deepEqual(roomForPage({ inRoom: false, rooms: [{ name: "x" }] }, history), { status: { inRoom: false }, history: [] });
   assert.deepEqual(roomForPage(null, null), { status: { inRoom: false }, history: [] });
+});
+
+// Found on 2026-12-24: a room of 14 people had a status of 99,938 bytes, and
+// the café drew an empty room. A pipe holds 64 KB, and check-inbox exited
+// before its reader had taken the rest.
+test("a big room reaches the café whole, its status and its history", async (t) => {
+  const home = tmp();
+  const dir = tmp();
+  const store = new Store(home, dir);
+  store.saveRoom({ relayUrl: "https://relay.example", room: "r1", token: "t", key: newKey(), name: "Me", member: "m" });
+  const mates = Array.from({ length: 14 }, (_, i) => `Mate${String.fromCharCode(65 + i)}`);
+  const body = `${"word ".repeat(1500)}ship it?`;
+  for (let seq = 1; seq <= 84; seq++) store.appendMessage({ seq, id: `m${seq}`, ts: Date.now(), from: mates[seq % 14], kind: "ask", body, reply_to: null, to: ["Me"] });
+
+  // Read as the café reads it, through a pipe.
+  const env = { ...process.env, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: dir };
+  const read = (event) =>
+    new Promise((resolve) => {
+      const child = spawn(process.execPath, [path.join(pluginRoot, "hooks", "check-inbox.mjs"), event], { cwd: dir, env, stdio: ["ignore", "pipe", "inherit"] });
+      let out = "";
+      child.stdout.on("data", (d) => (out += d));
+      child.on("close", (code) => resolve({ out, code }));
+    });
+  for (const event of ["status", "history"]) {
+    const { out, code } = await read(event);
+    assert.equal(code, 0, event);
+    // Well over what a pipe holds, on Linux too (about 200 KB there).
+    assert.ok(out.length > 300_000, `${event} was cut at ${out.length} bytes`);
+    assert.doesNotThrow(() => JSON.parse(out), event);
+  }
+
+  const before = process.env.TRAIL_ROOMS_HOME;
+  process.env.TRAIL_ROOMS_HOME = home;
+  t.after(() => (before === undefined ? delete process.env.TRAIL_ROOMS_HOME : (process.env.TRAIL_ROOMS_HOME = before)));
+  const { status, history } = await roomReader(dir)();
+  assert.equal(status.inRoom, true);
+  assert.deepEqual(status.members.map((m) => m.name).sort(), ["Me", ...mates].sort());
+  assert.equal(history.length, 50);
+  assert.equal(history[0].body, body);
 });
