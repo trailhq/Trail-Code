@@ -549,3 +549,39 @@ final class Caller {
   // The single-level stored-property receiver keeps resolving as it did.
   assert.equal(toTarget.find((e) => e.source.endsWith("Caller.storedProperty"))?.recvType, "Engine");
 });
+
+test("swift: callers reaches a `Self.` call and a call through a static property", async () => {
+  // The two receiver forms of #440, end to end: `Self.` is cross-file (the enclosing type is
+  // always local), while the static-property hop needs the property's own file, the same reach
+  // Go's dotted receiver has.
+  const graph = await buildSwift({
+    "Engine.swift": `
+final class Engine {
+    static let shared = Engine()
+
+    func target() {}
+    static func staticTarget() {}
+}
+
+final class Caller {
+    func reachSingleton() { Engine.shared.target() }
+}
+`,
+    "Worker.swift": `
+final class Worker {
+    static func build() {}
+
+    func start() { Self.build() }
+}
+`,
+  });
+  const calls = callEdges(graph);
+  assert.ok(
+    calls.some((c) => c.from === "start" && c.to === "build"),
+    "`Self.` reaches the enclosing type's own method",
+  );
+  assert.ok(
+    calls.some((c) => c.from === "reachSingleton" && c.to === "target"),
+    "a call through a static property reaches the method on that property's type",
+  );
+});
