@@ -4,9 +4,7 @@ import { engine, links, TRAIL_MS } from './engine'
 import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
-import { askUser, lookUp, pickPeople } from './pick'
-import { audienceWords, changeWords, type Audience, type Choices, label, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
-import { sharesAre } from './sharing'
+import { audienceWords, changeWords, type Audience, type Choices, confirmWords, find, label, NOBODY, onlyLinkWords, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   callInput,
   chatRows,
@@ -35,6 +33,7 @@ import {
   unwrap,
   visitorOf,
 } from './visitor'
+import { isOwnCall, shareTyped } from './sharing'
 import { whoFrom } from '../rooms/server/src/shared-todos.mjs'
 
 // Trail's plugin: what a visitor writes to a session the person shares starts a
@@ -224,7 +223,10 @@ async function todosCall($: EngineInterface, e: ToolCallInput): Promise<ToolCall
 
 type Asked = { topic?: unknown; summary?: unknown; preview?: unknown; confirm?: unknown; audience?: unknown; people?: unknown }
 type Who = { audience?: Audience; people?: Person[] } | { deny: string }
+
 const words = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
+const askUser = ($: EngineInterface, question: string, options: string[], header: string, multiSelect = false): Promise<string | null> =>
+  $.ui.ask(question, { options, header, ...(multiSelect && { multiSelect: true as const }) }).catch(() => null)
 
 // Who can open the share: the person's own answers, in Claude Code's question.
 // What the agent put in the call only leads the list, or names whom to look
@@ -256,6 +258,63 @@ async function chooseWho($: EngineInterface, asked: Asked): Promise<Who> {
   if (!got.people.length) return { deny: SAYS.noPeople }
   const people = await pickPeople($, got.people, names)
   return people ? { audience: 'private', people } : { deny: SAYS.notPicked }
+}
+
+// The members each name could mean. One name two people have is asked about.
+async function lookUp($: EngineInterface, all: Person[], names: string[]): Promise<{ picked: Person[]; missing: string[] } | null> {
+  const picked = new Map<string, Person>()
+  const missing: string[] = []
+  for (const name of names) {
+    const hits = find(all, name)
+    if (hits.length === 1) picked.set(hits[0]!.id, hits[0]!)
+    else if (!hits.length) missing.push(name)
+    else {
+      const some = hits.slice(0, 3)
+      const more = hits.length > some.length ? `${hits.length} people match; for one not listed, type their email. ` : ''
+      const said = await askUser($, `${more}Which "${name}" do you mean?`, [...some.map(label), NOBODY], 'People')
+      if (said === null) return null
+      const answer = readAnswer(said, some)
+      const them = answer.picked.length ? answer.picked : answer.terms.flatMap(t => (find(all, t).length === 1 ? find(all, t) : []))
+      for (const p of them) picked.set(p.id, p)
+    }
+  }
+  return { picked: [...picked.values()], missing }
+}
+
+// Ends only with a yes to the names and emails of everyone picked, or null.
+async function pickPeople($: EngineInterface, all: Person[], names: string[]): Promise<Person[] | null> {
+  let picked: Person[] = []
+  let terms = names
+  for (;;) {
+    const found = await lookUp($, all, terms)
+    if (!found) return null
+    for (const p of found.picked) if (!picked.includes(p)) picked.push(p)
+    if (picked.length && !found.missing.length) {
+      const { question, header, no, yes } = confirmWords(picked)
+      const said = await askUser($, question, [no, yes], header)
+      if (said === yes) return picked
+      if (said === null) return null
+      // More names typed under Other are looked up; "Change who" starts over.
+      terms = said === no ? [] : readAnswer(said, []).terms
+      if (said === no) picked = []
+      else if (terms.length) continue
+    }
+    const rest = all.filter(p => !picked.includes(p))
+    const some = rest.slice(0, 4)
+    const parts = [
+      found.missing.length && `Nobody in the workspace matches ${found.missing.join(', ')}.`,
+      picked.length && `Picked so far: ${picked.map(label).join(', ')}.`,
+      rest.length > some.length && `${rest.length} people are in the workspace: for one not listed, type names or emails, with commas between.`,
+    ]
+    // Claude Code fills up a question with fewer than two answers.
+    const options = some.length < 2 ? [...some.map(label), NOBODY, ...(some.length ? [] : ['Go on'])] : some.map(label)
+    const said = await askUser($, `${parts.filter(Boolean).join(' ')} ${picked.length ? 'Who else' : 'Who'} can open it?`.trim(), options, 'People', true)
+    if (said === null) return null
+    const answer = readAnswer(said, some)
+    picked = [...picked, ...answer.picked]
+    terms = answer.terms.filter(t => t !== 'Go on')
+    if (!picked.length && !terms.length) return null
+  }
 }
 
 // The person said, in their own words, who may or may no longer open the share.
@@ -359,10 +418,10 @@ async function show($: EngineInterface, now: Look): Promise<void> {
 async function poll($: EngineInterface): Promise<void> {
   const id = await session($)
   const known = await links($)
-  if (!known) return void sharesAre($, id, [])
+  if (!known) return
   const mine = await pid($)
   const about = known.links?.some(l => l.session === id || (mine !== null && l.pid === mine)) || known.ended?.some(x => x.session === id && !x.told)
-  if (!about) return void sharesAre($, id, [])
+  if (!about) return
   // Only a session with a share has visitors who write.
   if (!s.messagesTool) {
     s.messagesTool = true
@@ -380,7 +439,6 @@ async function poll($: EngineInterface): Promise<void> {
     })
   }
   s.shares = now.shares
-  sharesAre($, id, now.shares)
   await show($, now)
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
   const due = now.shares.find(x => x.next)
@@ -453,6 +511,13 @@ const shell: Shell = {
 
 export const register: Register = on => {
   Object.assign(s, fresh())
+
+  // Typed with nothing after it, the chat is shared at once, with no turn. With
+  // more ("with Priya, for an hour") it is Claude's to read, as the skill says.
+  on('command.run', { command: 'trail:share-session' }, async ($, e, next) => {
+    if (e.args.trim() || (e.origin.kind !== 'composer' && e.origin.kind !== 'bridge')) return next(e)
+    return { text: await shareTyped($) }
+  })
 
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
@@ -533,6 +598,7 @@ export const register: Register = on => {
   // ---- What runs in it ----
 
   on('tool.call', async ($, e, below) => {
+    if (e.agentId === undefined && isOwnCall(e)) return below(e)
     const next: Next = async x => {
       callBegan(shell, x)
       try {

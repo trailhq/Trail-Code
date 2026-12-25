@@ -391,7 +391,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {r.asked ? <Text key={`${r.k}-asked`} dimColor wrap="wrap">{r.asked.line}</Text> : null}
           {r.agents.flatMap((a, i) => {
             const line = `✻ ${a.words}${a.title ? ` · ${a.title}` : ''}`
-            return [a.open ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a), a.share?.said ? <Text key={`${r.k}-shared-${i}`} dimColor wrap="wrap">{`  ${a.share.said}`}</Text> : null, toolWords(`${r.k}-share-${i}`, a.share?.presses ?? [])]
+            return [a.open ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a)]
           })}
           {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
           {takeView(`${r.k}-take`, r.take)}

@@ -51,7 +51,6 @@ import { answeredModel, decisionsModel, pendingOf, rulesModel, todosModel } from
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
-import { drawShareLine, drawSharePress } from './house-share'
 import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, LOGO_SVG, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
 
 // The open screen's café reaches this many cells past the pane's margin at
@@ -682,12 +681,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
-        {d.sharing ? drawSharePress(el, kit, graphic, d.sharing, act) : null}
       </Box>
     )
   }
-  // This session is shared: with whom, its link, and Stop sharing.
-  const sharedLine = () => (d.sharing ? drawShareLine(el, kit, graphic, d.sharing, act) : null)
   const settingsPress = () =>
     press('settings', 'Settings', () => (screen.kind === 'settings' ? act.back() : act.go({ kind: 'settings' })), (
       <Box>
@@ -1751,7 +1747,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   if (d.start)
     return (
       <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-        {keep([onTab || screen.kind === 'room' ? topTabs() : null, onTab || screen.kind === 'room' ? sharedLine() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
+        {keep([onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
       </Box>
     )
 
@@ -1769,7 +1765,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // A short terminal pane draws the tabs in the name's row and no blank
     // rows between the parts, so what is new and the box fit.
     <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-      {keep([houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), sharedLine(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
+      {keep([houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
     </Box>
   )
 }

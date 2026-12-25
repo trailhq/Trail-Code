@@ -14,8 +14,7 @@ import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
 import type { Abilities } from './surface'
 import type { Item } from '../../hooks/asks'
-import type { Audience } from '../../hooks/people'
-import type { Sharing, Which } from '../../hooks/sharing'
+import type { Sharing } from '../../hooks/sharing'
 
 // How long a one-time invite lasts (the relay's policy; the invite's own
 // words say the same).
@@ -76,17 +75,11 @@ export type Actions = {
   // Close a session they shared: the one on screen, or the one named.
   closeShare: (house?: string) => void
   copyLink: (share: SharedHere, press: UiPressArgument) => void
-  // A session shared from the pane (house-share.tsx), this one or the one on a
-  // todo: shared at once with its link copied, copied again, and closed. Then
-  // who can open this one, and sharing it with them instead.
-  shareSession: (which: Which, press?: UiPressArgument) => void
+  // The session on a todo: shared with its link copied, its link again, and
+  // closed. `from`: the todo has no session yet, so it is put on that one.
+  shareSession: (chat: string, press?: UiPressArgument, from?: { todo: string; work: string; same?: Change }) => void
   copyShare: (link: string, press?: UiPressArgument) => void
-  stopSharing: (room: string, which: Which) => void
-  changeWho: () => void
-  shareAgain: (audience: Audience, press?: UiPressArgument) => void
-  // A todo put on a session that is open in the Claude app, as if Work on it
-  // had started that one.
-  pickSession: (todo: string, work: { key: string; title: string; move?: Change }, chat: string, name: string) => void
+  stopSharing: (room: string, chat: string) => void
   // The page of a session they visit, in their browser: what it published is
   // drawn there.
   openPage: (visit: VisitHere) => void
@@ -334,9 +327,9 @@ export type HouseData = {
   sessionInfo?: SessionInfo
   notStarted?: Record<string, string>
   boardReads?: BoardReads
-  // What is shared of this session and the app's others.
+  // Which of the app's sessions are shared.
   sharing?: Sharing
-  // Claude Code runs in the Claude app, whose sessions a todo can be put on.
+  // Claude Code runs in the Claude app, whose sessions a todo's can be among.
   inApp?: boolean
 }
 

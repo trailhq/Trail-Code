@@ -20,15 +20,15 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
-- **Share a session with one press.** Share session, beside the tabs in
-  Trail's panel, shares everything said so far and what comes next, live, and
-  copies the link. Your team can open it, or anyone with the link where Trail
-  knows no team of yours. A line under the tabs then has Copy link, Stop
-  sharing and Change who. `/trail:share-session` still works.
-- **Share the session a todo is on, from the todo.** Beside Open the session
-  is Share session, for the Claude app's sessions that are open on your
-  computer. A todo with no session yet has Use an open session, to put it on
-  one you already have open.
+- **`/share-session` shares at once.** Type it and nothing else: it shares the
+  chat you are in, everything said so far and what comes next, copies the link
+  and says who can open it. Your team can, or anyone with the link where Trail
+  knows no team of yours. Say more after it ("with Priya, for an hour") and
+  Claude does as you say, as before.
+- **Share the session a todo is on, from the todo.** Under an opened todo,
+  Share session copies a link to it, then Copy link and Stop sharing take its
+  place. Where the todo has no session yet, it asks which of the ones open in
+  the Claude app.
 - **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
   signed in, Todos lists the open pull requests whose review a person asked
   of you by name in the last 14 days, with who asked, the repo and when. Your

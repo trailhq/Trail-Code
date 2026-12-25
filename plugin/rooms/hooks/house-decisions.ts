@@ -46,7 +46,6 @@
 
 import type { Asking } from './house-asked'
 import { askingOf, awayOf } from './house-asked'
-import { type ShareOf, shareOf } from './house-share'
 import { giveChoices, sharedFrom, sharedLine, whoChoices } from './house-shared'
 import { boardKey } from './house-board'
 import { fromWords, lookingWords, quotedTitle } from './house-bring'
@@ -995,8 +994,7 @@ export type SubRow = { k: string; title: string; done: boolean; toggle: Action; 
 // `ask`: what it needs the person for, and `about`, where things stood when it
 // asked; null while it works, and where it isn't known.
 // `past`: it isn't on it now; `open` is null where the app no longer lists it.
-// `share`: sharing that session, or its link and Stop sharing where it is.
-export type AgentOn = { state: Sessions[string]; words: string; title: string; ask: string | null; about: string | null; past?: true; open: Action | null; share?: ShareOf }
+export type AgentOn = { state: Sessions[string]; words: string; title: string; ask: string | null; about: string | null; past?: true; open: Action | null }
 const DOING: Record<Sessions[string], string> = { needs: 'Claude needs you', stopped: 'Claude stopped', working: 'Claude working', finished: 'Claude finished', idle: 'Claude idle' }
 // What calls for the person first, first.
 const PRESSING = Object.keys(DOING)
@@ -1374,7 +1372,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const started = workOf(d.workStarted, todoWork(t), now)?.chat
     const ids = [...(t.sessions ?? []), ...(started && !t.sessions?.some(s => s.id === started) ? [{ id: started, title: t.title }] : [])]
     const byPress = (a: AgentOn, b: AgentOn) => Number(a.past ?? false) - Number(b.past ?? false) || PRESSING.indexOf(a.state) - PRESSING.indexOf(b.state)
-    const agents = ids.filter(s => !inSubs.has(s.id)).flatMap((s, i) => on(s.id, s.title, `${k}-chat-${i + 1}`).map((a): AgentOn => (d.sharing && a.open && (!a.past || a.state === 'idle') ? { ...a, share: shareOf(d.sharing, s.id, `${k}-chat-${i + 1}`, `the session on “${t.title}”`, act) } : a))).sort(byPress)
+    const agents = ids.filter(s => !inSubs.has(s.id)).flatMap((s, i) => on(s.id, s.title, `${k}-chat-${i + 1}`)).sort(byPress)
     // The session its review ran in, where its list doesn't have it.
     const reviewer = v.now?.chat ?? v.did?.chat
     if (reviewer && !agents.some(a => a.open?.id === `${k}-chat-r`) && !ids.some(s => s.id === reviewer)) agents.push(v.now && v.now.step !== 'ready' && v.now.step !== 'posted' ? { state: v.now.yours ? 'needs' : 'working', words: v.now.words, title: nameIn(c, reviewer, ''), ask: null, about: null, open: action(`${k}-chat-r`, `${v.now.words}: open the session`, 'Open the session', undefined, () => act.openChat(reviewer)) } : pastOn(c, act, reviewer, '', 'Review', `${k}-chat-r`, 'done'))
@@ -1389,34 +1387,42 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const goTo = back ? undefined : agents.find(a => a.open && (!a.past || a.state === 'idle')) ?? (v.now ? agents.find(a => a.open) : undefined)
     if (v.did?.url) acts.unshift(action(`${k}-github`, `Open in GitHub: the review of “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(v.did!.url!)))
     else if (v.now?.take && v.now.step !== 'reviewing' && t.link) acts.unshift(action(`${k}-github`, `Open in GitHub: “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(t.link!)))
-    // One session has its Share beside Open; of several, each has its own by its line.
-    let after = 1
-    if (goTo?.share && agents.filter(a => a.share).length === 1) {
-      after += goTo.share.presses.length
-      acts.unshift(...goTo.share.presses)
-      goTo.share = { ...goTo.share, presses: [] }
-    }
     if (goTo) acts.unshift(action(`${k}-work`, goTo.open!.label, 'Open the session', 'chat', goTo.open!.run))
     else if (!v.now) acts.unshift(action(`${k}-work`, `Work on “${t.title}” with your Claude`, (review || (plainReview && !v.did)) && !workOf(d.workStarted, key, now) ? 'Start the review' : workWords(c, key), workOf(d.workStarted, key, now) ? 'chat' : 'work', () => act.startWork(work)))
     if (v.now?.step === 'again') acts.unshift(action(`${k}-again`, `Start the review of “${t.title}” again, in a new session`, 'Start the review again', undefined, () => act.startWork({ ...work, again: true })))
     if (v.now?.step === 'ready') acts.unshift(action(`${k}-post`, `Post your Claude’s review of “${t.title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(v.ask!, t.title, t.mine && t.status !== 'waiting' ? moveOf(c, t, 'waiting') : undefined))))
-    // Nothing is on it yet: a session that is open may be, though Trail wasn't told.
-    const picks = d.inApp && t.mine && !goTo && !v.now && !review && !plainReview
-    if (picks) {
-      acts.splice(1, 0, action(`${k}-pick`, `Put “${t.title}” on a session that is open`, 'Use an open session', undefined, () => act.toggleTodoPart('pick', t.key)))
-      after += 1
+    // Its session, shared: one press where it has one. Of several, or where it
+    // has none yet, the press asks which, by name.
+    let after = 1
+    let which: Action[] = []
+    if (d.sharing && t.mine && !v.now && !review && !plainReview) {
+      const { chats, busy, open: running } = d.sharing
+      const own = ids.filter(s => !inSubs.has(s.id) && !d.sessionInfo?.gone.includes(s.id)).map(s => ({ app: s.id, name: nameIn(c, s.id, s.title) }))
+      const live = own.find(s => chats[s.app])
+      const share = (id: string, s: { app: string; name: string }, name: string) => action(id, `Share the session “${s.name}”: copies a link to it`, name, undefined, press => act.shareSession(s.app, press, own.length ? undefined : { todo: t.key, work: key, ...(from?.db || from?.own ? { same: moveOf(c, t, groupOf(t)) } : {}) }))
+      const row = live
+        ? [action(`${k}-link`, `Copy the link to the session “${live.name}”`, 'Copy link', undefined, press => act.copyShare(chats[live.app]!.link, press)), action(`${k}-unshare`, `Stop sharing the session “${live.name}”`, 'Stop sharing', undefined, () => act.stopSharing(chats[live.app]!.room, live.app))]
+        : busy && own.some(s => s.app === busy)
+          ? [action(`${k}-share`, 'Sharing the session', 'Sharing…', undefined, () => undefined)]
+          : own.length === 1
+            ? [share(`${k}-share`, own[0]!, 'Share session')]
+            : own.length || d.inApp
+              ? [action(`${k}-share`, `Share a session of “${t.title}”: asks which`, 'Share session', undefined, () => act.toggleTodoPart('pick', t.key))]
+              : []
+      acts.splice(after, 0, ...row)
+      after += row.length
+      if (!live && own.length !== 1 && has('pick')) which = (own.length ? own : running).map((s, i) => share(`${k}-pick-${i + 1}`, s, s.name.length > 36 ? `${s.name.slice(0, 35)}…` : s.name))
     }
-    const sessions = picks && has('pick') ? (d.sharing?.open ?? []).map((s, i) => action(`${k}-pick-${i + 1}`, `Put “${t.title}” on the session “${s.name}”`, s.name.length > 36 ? `${s.name.slice(0, 35)}…` : s.name, undefined, () => act.pickSession(t.key, work, s.app, s.name))) : []
     const main = acts[0]!.id
     const canMove = t.mine || v.github.length > 0
     if (canMove) acts.splice(after, 0, action(`${k}-move`, `Move “${t.title}”`, 'Move to', 'move', () => act.toggleTodoPart('move', t.key)))
     // Who a shared one is for, or which shared list one of theirs goes on.
     const mineGoes = t.mine && lists.length > 0
-    if (from?.shared || mineGoes) acts.splice(after + (canMove ? 1 : 0), 0, action(`${k}-give`, from?.shared ? `Say who “${t.title}” is for` : `Share “${t.title}”`, from?.shared ? 'Assign' : 'Share the todo', undefined, () => act.toggleTodoPart('give', t.key)))
+    if (from?.shared || mineGoes) acts.splice(after + (canMove ? 1 : 0), 0, action(`${k}-give`, from?.shared ? `Say who “${t.title}” is for` : `Give “${t.title}” to someone on a list you share`, from?.shared ? 'Assign' : 'Give to…', undefined, () => act.toggleTodoPart('give', t.key)))
     const give = !has('give') ? [] : from?.shared ? whoChoices(k, t.title, from, (who, mine, said) => act.saveTodo({ kind: 'give', title: t.title, key: t.key, who, mine, text: `Give “${t.title}” to ${said}` }), t.owners ?? []) : giveChoices(k, t, lists, act)
     // Someone else's is only put back to wait on them: their list isn't changed.
     const places = !t.mine ? (['waiting'] as const) : (Object.keys(GROUPS) as TodoState[]).filter(to => to !== (v.github.length ? groupOf(t) : t.status) && (!from?.shared || to === 'todo' || to === 'doing'))
-    const moves = give.length ? give : sessions.length ? sessions : canMove && has('move') ? places.map(to => action(`${k}-to-${to}`, `Move “${t.title}” to ${GROUPS[to]}`, GROUPS[to], undefined, () => {
+    const moves = give.length ? give : which.length ? which : canMove && has('move') ? places.map(to => action(`${k}-to-${to}`, `Move “${t.title}” to ${GROUPS[to]}`, GROUPS[to], undefined, () => {
       if (to !== 'review') settle(c, act, t)
       if (t.mine) act.saveTodo(moveOf(c, t, to))
       else act.toggleTodoPart('move', t.key)
@@ -1482,7 +1488,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       acts,
       asked: null,
       moves,
-      moveTo: give.length ? (from?.shared ? 'It’s for' : 'Share it, for') : sessions.length ? 'Which session?' : 'Move to',
+      moveTo: give.length ? (from?.shared ? 'It’s for' : 'Give it to') : which.length ? 'Share which session?' : 'Move to',
       ...(from?.shared ? { shared: true as const } : {}),
     }
   }

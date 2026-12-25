@@ -31,8 +31,6 @@ const WHY: Record<OnlyLink, string> = {
   'not-yet': "the relay that carries shares can't check who opens one yet",
   'not-here': "Trail doesn't offer it here",
 }
-/** Why this session can only be shared as an open link, for the pane. */
-export const onlyLinkWhy = (why: OnlyLink) => `Only a link anyone can open is possible: ${WHY[why] ?? WHY['trail-down']}.`
 // Someone signed in may think it stays in their workspace: only an open link is possible, so they are told, and choose it.
 export const onlyLinkWords = (why: OnlyLink) => ({
   question: `This session can't be kept to your team or to certain people: ${WHY[why] ?? WHY['trail-down']}. Anyone who has the link could open it and read all of it. Share it that way?`,
