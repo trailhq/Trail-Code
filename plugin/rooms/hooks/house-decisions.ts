@@ -488,7 +488,7 @@ const SESSION_ASKS = { permission: 'a permission', question: 'an answer', plan: 
 
 // One of your own sessions stopped until you answer (../../hooks/inbox.ts). It
 // is answered in that session, and only there, but for a question its turn
-// ended on: that one has its choices here, as it would under Follow up
+// ended on: that one has its choices here, as it would in Todos
 // (./house-asked.ts).
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
@@ -879,7 +879,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     count: all.length,
     order: all.map(x => x.key),
     firsts: all.map(x => [x.key, x.first]),
-    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} finished on a question: see Follow up in Todos.` : nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
+    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} asked you something: see “${ASKED_YOU}” in Todos.` : nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
     keys: `Keys: ${open?.options.length ? `${open.options.length > 1 ? `1–${Math.min(open.options.length, MAX_OPTIONS)}` : '1'} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
@@ -1010,7 +1010,8 @@ const DOING: Record<Sessions[string], string> = { needs: 'Claude needs you', sto
 // What calls for the person first, first.
 const PRESSING = Object.keys(DOING)
 export type TodoState = 'todo' | 'doing' | 'review' | 'waiting'
-// Follow up is a group of its own and no place a todo can be moved to.
+// `follow`, what sessions asked, is a group of its own and no place a todo can
+// be moved to.
 export type GroupState = TodoState | 'follow'
 export type TodoGroup = { k: string; title: string; state: GroupState; rows: TodoRow[] }
 // `create`: a new todo, which starts in the prompt too. Null with no list to
@@ -1019,6 +1020,7 @@ export type TodoGroup = { k: string; title: string; state: GroupState; rows: Tod
 export type TodosModel = { done: DoneModel | null; create: Action | null; box: { placeholder: string; submit: (title: string) => void } | null; groups: TodoGroup[]; empty: { title: string; line: string } | null; sources: string; refresh: { act: Action | null; reading: boolean; failed: string | null } | null }
 
 // Where a todo can stand, as its group's heading and Move to both say it.
+export const ASKED_YOU = 'Claude asked you'
 export const GROUPS: Record<TodoState, string> = { todo: 'To do', doing: 'Working on', review: 'Needs your review', waiting: 'Waiting on others' }
 
 export const todoKey = (t: { key: string }) => `td-${keyOf(t.key).slice(0, 64)}`
@@ -1341,7 +1343,7 @@ function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
     addSub: null,
     subBox: null,
     main: '',
-    said: open ? (i.here ? 'This is from the chat beside the pane: Claude finished on this question.' : `Your Claude finished on this question, in ${i.where}.`) : null,
+    said: open ? (i.here ? 'Claude asked you this in the chat beside the pane.' : `Your Claude asked you this in ${i.where}.`) : null,
     take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
     asking,
     acts,
@@ -1539,7 +1541,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     if (da !== db) return da - db
     return (a.priority ?? 3) - (b.priority ?? 3)
   }
-  const follow: TodoGroup = { k: 'td-g-follow', title: 'Follow up', state: 'follow', rows: followUps(c, now).map(i => followRow(c, act, i, now)) }
+  const follow: TodoGroup = { k: 'td-g-follow', title: ASKED_YOU, state: 'follow', rows: followUps(c, now).map(i => followRow(c, act, i, now)) }
   const groups: TodoGroup[] = [follow, ...(['review', 'doing', 'todo', 'waiting'] as const)
     .map((g): TodoGroup => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))]
     .filter(g => g.rows.length > 0)

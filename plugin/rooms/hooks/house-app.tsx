@@ -13,7 +13,7 @@ import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
-import { GROUPS } from './house-decisions'
+import { ASKED_YOU, GROUPS } from './house-decisions'
 import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
@@ -376,13 +376,17 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
 // and at the right how far along it is, when it's due and who else is on
 // it. A press opens it in place: the whole title, its subtasks left (or,
 // with none, what comes next) and what can be done.
-const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up' }
+const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: ASKED_YOU }
 // A row's own padding, in cells: the heading's and the opened card's too, so
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
 // A grey button and why it is grey light together: one todo is open at a time.
 const WHY = 'todo-why'
+// New todo, at the end of the tabs (house-screens.tsx), or in the middle of an
+// empty list.
+export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode | null =>
+  m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
@@ -418,7 +422,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       </Button>
     </Box>
   )
-  const add = m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
   const quiet = (a: Action, words: string) => press(a.id, a.label, a.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{words}</Text>)
   // A session of the person's on it, and how it is doing.
   const doing = (key: string, a: { state: string; words: string }) => (
@@ -543,14 +546,12 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   }
   return (
     <Box key="todos" flexDirection="column" gap="md" paddingTop="xs" {...edge}>
-      {/* Over every group, not in the first one's heading: it adds to none of them. */}
-      {add && !m.empty ? <Box key="todos-new" flexDirection="row" justifyContent="flex-end" flexShrink={0} paddingX={TODO_X}>{add}</Box> : null}
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
           <Text size="footnote" dimColor wrap="wrap">{m.empty.line}</Text>
-          {add}
+          {newTodo(el, kit, m)}
         </Box>
       ) : null}
       {m.groups.map(g => (

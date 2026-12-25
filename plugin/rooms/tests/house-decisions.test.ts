@@ -1231,14 +1231,14 @@ test('a permission, a plan and a question of Claude Code’s own have no choice 
   }
 })
 
-test('a session that finished on a question is a todo to follow up, first in the list, and never a decision', () => {
+test('a session that finished on a question is under Claude asked you, first in the list, and never a decision', () => {
   const { act } = recorder()
   const kinds = (['permission', 'question', 'plan'] as const).map(kind => ({ ...SESSION_9, key: `s-${kind}`, session: `s-${kind}`, kind, ask: `A ${kind}`, blocked: true, open: true }))
   const newer = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', at: FOLLOW.at + 30_000 }
   const c = contextOf(data({ ...QUIET, feed: { version: 1, sources: [{ id: 'board', name: 'Board', at: 1, ago: '1m', updatedAt: 1, todos: 1 }], todos: [{ key: 'board:1', source: 'Board', title: 'Ship it', status: 'review', mine: true }], decisions: [] } } as unknown as Status, { items: [FOLLOW, ...kinds, newer] }))
   expect(collect(c, act).filter(x => x.lane === 'agent').map(x => x.title)).toEqual(['A permission', 'A question', 'A plan'])
   const groups = todosModel(c, act).groups
-  expect(groups.map(g => g.title)).toEqual(['Follow up', 'Needs your review'])
+  expect(groups.map(g => g.title)).toEqual(['Claude asked you', 'Needs your review'])
   expect(groups[0]!.rows.map(r => r.title)).toEqual(['Merge it?', 'Which copy goes first?'])
 })
 
@@ -1275,7 +1275,7 @@ test('a session that is stopped until you answer what it ended on is a decision,
 test('a follow-up needs no list set up, and Decisions says where it went', () => {
   const at = (items: HouseData['items']) => contextOf(data(QUIET, { items }))
   const m = decisionsModel(at([FOLLOW]), recorder().act)
-  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session finished on a question: see Follow up in Todos.'])
+  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session asked you something: see “Claude asked you” in Todos.'])
   const todos = todosModel(at([FOLLOW]), recorder().act)
   expect([todos.empty, todos.groups.length]).toEqual([null, 1])
   expect(decisionsModel(at([]), recorder().act).empty?.line).toContain('What your agents and teammates need from you')
@@ -1305,7 +1305,7 @@ test('a follow-up has its choices to press while its session runs, the way back 
   // This chat's own says so, and is answered here: with a choice, or in a box where it has none.
   const mine = { ...other, here: true }
   const here = row(mine)!
-  expect([here.sub, here.said, here.asking!.from]).toEqual(['This chat, beside the pane', 'This is from the chat beside the pane: Claude finished on this question.', 'This chat'])
+  expect([here.sub, here.said, here.asking!.from]).toEqual(['This chat, beside the pane', 'Claude asked you this in the chat beside the pane.', 'This chat'])
   expect([here.asking!.choices.map(a => a.name), here.asking!.box, here.asking!.chat, here.asking!.away]).toEqual([['Short', 'Long'], null, null, null])
   const free = { ...mine, options: undefined }
   row(free)!.asking!.box!.submit('the short one')

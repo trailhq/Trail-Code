@@ -69,14 +69,14 @@
   with the new `add_todos` tool. Each todo says where it came from and opens
   its link. One that is there already, or that you finished or deleted, is
   never added again.
-- **Todos has Follow up, for sessions that finished on a question.** When
-  Claude ends its turn by asking you something, nothing is stopped, so it is
-  first in Todos and no longer in Decisions. It opens back to that session,
+- **Todos starts with Claude asked you, for sessions that ended on a question.**
+  When Claude ends its turn by asking you something, nothing is stopped, so it
+  is first in Todos and no longer in Decisions. It opens back to that session,
   or gives you the command that resumes one you closed. Decisions, and the
   line above the prompt that says another session waits, keep to what is
   stopped until you answer: a permission, a question with choices, a plan, or
   a session that says it can't go on without you, answered there too.
-- **A question in Follow up is answered from its row.** Each of its choices is
+- **What Claude asked you is answered from its row.** Each of its choices is
   a button. A press sends that choice as your answer, in this chat or in the
   other session it came from, and the row goes. A question with no choices has
   a box to answer it, when it is from this chat. The row says when it is from
