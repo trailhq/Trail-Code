@@ -3601,6 +3601,26 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
+  if (surface === 'desktop') test('in a todo’s menu each press lights alone, not with the menu', async ($, on) => {
+    await house($, on, surface, true, FED)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    await pressKeyed(ui, 'td-board_61-more')
+    type Drawn = { type?: string; key?: unknown; hover?: unknown; props?: { key?: unknown; hover?: unknown }; children?: unknown[] }
+    const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
+    const menu = (await ui.findAll({ type: 'Box' })).find(b => String(b.key).endsWith('-float'))
+    const lit = under(menu).filter(n => n.type === 'Box' && (n.hover ?? n.props?.hover)).map(n => String(n.key ?? n.props?.key))
+    expect(lit.length).toBeGreaterThan(1)
+    expect([lit.every(k => k.endsWith('-item')), new Set(lit).size]).toEqual([true, lit.length])
+    // Nor does a row light through the menu that floats over it: what is right under it is no press until it goes.
+    const presses = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).split('~')[0]!)
+    const open = await presses()
+    await pressKeyed(ui, 'td-board_61-more')
+    const shut = await presses()
+    expect(shut.filter(k => /^td-board_\d+-q$/.test(k) && !open.includes(k))).toEqual(['td-board_62-q'])
+    await ui.unmount()
+  })
+
   if (surface === 'desktop') test('of a row’s line only Claude needs you has a colour', async ($, on) => {
     const feed = { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, sessions: [{ id: 'local_a', title: 'Ship it' }] } : t)) }
     await house($, on, surface, true, { ...FED, feed } as unknown as Status, { ...FIRST_TIME }, HISTORY, {}, { appList: true, server: () => ({ text: JSON.stringify([{ sessionId: 'local_a', title: 'x', state: 'needs_input' }]) }) })

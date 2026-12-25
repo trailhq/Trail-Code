@@ -456,7 +456,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     <Box key={`${s.k}-row`} flexDirection="row" alignItems="flex-start" minWidth={0}>
       <Box width={3} flexShrink={0}>
         <Button key={pressedKey(s.toggle.id)} label={s.toggle.label} plain onPress={pressing(s.toggle.id, s.toggle.run)}>
-          <Box padding={0.2} {...round} hover={{ backgroundColor: CHIP }}>{Pic ? <Pic source={tickSvg(s.done)} alt={s.done ? 'Done' : 'Not done'} width={13} height={13} /> : <Text size="footnote" dimColor>{s.done ? '●' : '○'}</Text>}</Box>
+          <Box key={`${s.k}-ring`} padding={0.2} {...round} hover={{ backgroundColor: CHIP }}>{Pic ? <Pic source={tickSvg(s.done)} alt={s.done ? 'Done' : 'Not done'} width={13} height={13} /> : <Text size="footnote" dimColor>{s.done ? '●' : '○'}</Text>}</Box>
         </Button>
       </Box>
       <Box flexGrow={1} flexShrink={1} minWidth={0} flexDirection="column" gap="xs"><Text size="footnote" wrap="wrap" dimColor={s.done}>{s.title}</Text>{s.agent ? need(s.k, s.agent) : null}</Box>
@@ -531,8 +531,19 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     )
   }
   const floating = m.groups.some(g => g.open && g.rows.some(r => r.menuOpen || r.later.length))
-  // `under`: how many rows are drawn after it, and `over`, before it.
-  const row = (r: TodoRow, over: number, under: number) => {
+  const shown = m.groups.filter(g => g.open).flatMap(g => g.rows)
+  const listOf = (r: TodoRow) => (r.later.length ? r.later : r.menuOpen ? r.menu : [])
+  const isUp = (at: number) => shown.length - at - 1 < MENU_ROOM && at >= MENU_ROOM
+  // The app paints what lights under the pointer over all drawn before it, an
+  // open menu too. So what a menu opens down over is no press until it goes:
+  // as many rows as it has presses, and the headings among them. `at`: the row,
+  // or for a heading how many rows are before it.
+  const menuAt = shown.findIndex(r => listOf(r).length > 0)
+  const reach = menuAt < 0 || isUp(menuAt) ? 0 : listOf(shown[menuAt]!).length
+  const covered = (at: number, heads = false) => at > menuAt && at - menuAt <= reach + (heads ? 1 : 0) && reach > 0
+  const row = (r: TodoRow) => {
+    const at = shown.indexOf(r)
+    const under = covered(at)
     if (r.undo) {
       return (
         <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" justifyContent="space-between" gap={TODO_GAP} minWidth={0} flexShrink={0} {...round} paddingX={TODO_X} paddingY={TODO_Y}>
@@ -555,34 +566,35 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     const dueHere = r.due !== null && (r.asked !== null || (r.state !== 'follow' && (r.open || r.put !== null)))
     const dot = quiet && dueHere ? ' ·' : ''
     const end = r.put ?? r.when ?? r.due
-    const list = r.later.length ? r.later : r.menuOpen ? r.menu : []
-    const up = under < MENU_ROOM && over >= MENU_ROOM
+    const list = listOf(r)
+    const up = isUp(at)
+    const said = (
+      <Box flexDirection="row" alignItems="flex-start" gap={TODO_GAP} minWidth={0} paddingX={TODO_X} paddingY={TODO_Y}>
+        {ring(`${r.k}-state`, r.state)}
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={0.1}>
+          <Text wrap="wrap">{r.num ? `#${r.num} ${r.title}` : r.title}</Text>
+          {quiet || dueHere ? (
+            <Box flexDirection="row" alignItems="flex-start" gap={0.5} minWidth={0}>
+              {r.asked && Pic ? <Box flexShrink={0} paddingTop={0.2}><Pic source={placeSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'On GitHub' : 'In a room'} width={13} height={13} /></Box> : null}
+              {r.live && Pic ? <Box key={`${r.k}-live`} flexShrink={0} paddingTop={0.2}><Pic source={LIVE_SVG} alt="Session shared" width={13} height={13} /></Box> : null}
+              <Box flexShrink={1} minWidth={0}>{needs < 0 ? <Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text> : (
+                <Text size="footnote" wrap="wrap">
+                  {needs ? <Text dimColor>{quiet.slice(0, needs)}</Text> : null}
+                  <Text color="warning">{NEEDS_YOU}</Text>
+                  <Text dimColor>{`${quiet.slice(needs + NEEDS_YOU.length)}${dot}`}</Text>
+                </Text>
+              )}</Box>
+              {dueHere ? <Box flexShrink={0}><Text size="footnote" {...(red ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
+            </Box>
+          ) : null}
+        </Box>
+        <Box flexShrink={0} minWidth={TODO_END} justifyContent="flex-end" paddingTop={0.15}>{end && shut ? <Text size="footnote" wrap="truncate-end" {...(red && !r.asked && !r.put ? { color: 'error' } : { dimColor: true })} {...(floating ? {} : { hover: { color: CLEAR } })}>{end}</Text> : null}</Box>
+      </Box>
+    )
     return (
       <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-        <Box key={`${r.k}-head`} position="relative" flexDirection="column" minWidth={0} {...round} padding={0} hover={{ backgroundColor: LIT }}>
-          <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
-            <Box flexDirection="row" alignItems="flex-start" gap={TODO_GAP} minWidth={0} paddingX={TODO_X} paddingY={TODO_Y}>
-              {ring(`${r.k}-state`, r.state)}
-              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap={0.1}>
-                <Text wrap="wrap">{r.num ? `#${r.num} ${r.title}` : r.title}</Text>
-                {quiet || dueHere ? (
-                  <Box flexDirection="row" alignItems="flex-start" gap={0.5} minWidth={0}>
-                    {r.asked && Pic ? <Box flexShrink={0} paddingTop={0.2}><Pic source={placeSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'On GitHub' : 'In a room'} width={13} height={13} /></Box> : null}
-                    {r.live && Pic ? <Box key={`${r.k}-live`} flexShrink={0} paddingTop={0.2}><Pic source={LIVE_SVG} alt="Session shared" width={13} height={13} /></Box> : null}
-                    <Box flexShrink={1} minWidth={0}>{needs < 0 ? <Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text> : (
-                      <Text size="footnote" wrap="wrap">
-                        {needs ? <Text dimColor>{quiet.slice(0, needs)}</Text> : null}
-                        <Text color="warning">{NEEDS_YOU}</Text>
-                        <Text dimColor>{`${quiet.slice(needs + NEEDS_YOU.length)}${dot}`}</Text>
-                      </Text>
-                    )}</Box>
-                    {dueHere ? <Box flexShrink={0}><Text size="footnote" {...(red ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
-                  </Box>
-                ) : null}
-              </Box>
-              <Box flexShrink={0} minWidth={TODO_END} justifyContent="flex-end" paddingTop={0.15}>{end && shut ? <Text size="footnote" wrap="truncate-end" {...(red && !r.asked && !r.put ? { color: 'error' } : { dimColor: true })} {...(floating ? {} : { hover: { color: CLEAR } })}>{end}</Text> : null}</Box>
-            </Box>
-          </Button>
+        <Box key={`${r.k}-head`} position="relative" flexDirection="column" minWidth={0} {...round} padding={0} {...(under ? {} : { hover: { backgroundColor: LIT } })}>
+          {under ? said : <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>{said}</Button>}
           {/* Over the row's end: under the pointer, and for as long as it is open.
               It has no key: a Box with one lights only under its own pointer,
               and this one is not there to point at. The time goes clear for it.
@@ -596,9 +608,10 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           // No height of its own: it floats over the other rows, so none moves.
           <Box key={`${r.k}-menu`} position="relative" height={0} minWidth={0}>
             <Box key={`${r.k}-float`} position="absolute" {...(up ? { bottom: quiet ? 2.4 : 1.5 } : { top: quiet ? -0.8 : 0.05 })} right={0.4} flexDirection="column" backgroundColor="inverseText" borderStyle="round" borderColor={RULE} paddingX={0} paddingY="xs">
+              {/* A key each: a Box with none lights with the whole menu. */}
               {list.map(a => (
                 <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-                  <Box paddingX={1.4} paddingY={0.6} hover={{ backgroundColor: CHIP }}><Text size="footnote" {...(a.off ? { dimColor: true } : {})}>{a.name}</Text></Box>
+                  <Box key={`${a.id}-item`} paddingX={1.4} paddingY={0.6} hover={{ backgroundColor: CHIP }}><Text size="footnote" {...(a.off ? { dimColor: true } : {})}>{a.name}</Text></Box>
                 </Button>
               ))}
             </Box>
@@ -609,18 +622,20 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     )
   }
   // A heading is words and a count, and folds what is under it.
-  const heading = (a: Action, title: string, n: number | string, open: boolean, late: string | null = null) => (
-    <Box key={`${a.id}-at`} flexDirection="row">
-      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
+  const heading = (a: Action, title: string, n: number | string, open: boolean, before: number, late: string | null = null) => {
+    const words = (
         <Box flexDirection="row" alignItems="center" gap={0.6} {...round} paddingX={TODO_X} paddingY={0.3}>
           <Text size="footnote" dimColor hover={{ color: 'text' }}>{`${title} · ${n}${late ? ' ·' : ''}`}</Text>
           {late ? <Text size="footnote" color="error">{late}</Text> : null}
           {Pic ? <Pic source={foldSvg(open)} alt="" width={12} height={12} /> : <Text size="footnote" dimColor>{open ? '▾' : '▸'}</Text>}
         </Box>
-      </Button>
-    </Box>
-  )
-  const shown = m.groups.filter(g => g.open).flatMap(g => g.rows)
+    )
+    return (
+      <Box key={`${a.id}-at`} flexDirection="row">
+        {covered(before, true) ? words : <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>{words}</Button>}
+      </Box>
+    )
+  }
   return (
     <Box key="todos" flexDirection="column" gap="sm" paddingTop="xs" {...edge}>
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
@@ -634,14 +649,14 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" flexShrink={0}>
           <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" minWidth={0} paddingRight={TODO_X}>
-            {heading(g.fold, g.title, g.rows.length, g.open, g.late)}
+            {heading(g.fold, g.title, g.rows.length, g.open, g.rows.length && g.open ? shown.indexOf(g.rows[0]!) : m.groups.slice(0, m.groups.indexOf(g)).reduce((n, x) => n + (x.open ? x.rows.length : 0), 0), g.late)}
           </Box>
-          {g.open ? <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(r => row(r, shown.indexOf(r), shown.length - shown.indexOf(r) - 1))}</Box> : null}
+          {g.open ? <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box> : null}
         </Box>
       ))}
       {m.done ? (
         <Box key="td-g-done" flexDirection="column" flexShrink={0}>
-          <Box key="td-g-done-h" flexDirection="row">{heading(m.done.toggle, 'Done', m.done.count, m.done.open)}</Box>
+          <Box key="td-g-done-h" flexDirection="row">{heading(m.done.toggle, 'Done', m.done.count, m.done.open, shown.length)}</Box>
           {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
             <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap={TODO_GAP} minWidth={0} flexShrink={0} {...round} paddingX={TODO_X} paddingY={0.35}>
               <Box width={TODO_RING} flexShrink={0} alignItems="center">{Pic ? <Pic source={doneSvg} alt="Done" width={15} height={15} /> : <Text dimColor>●</Text>}</Box>
