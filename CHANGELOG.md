@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **More Swift callers found.** A call through `Self.` and one through a
+  static property — `Engine.shared.target()`, the ordinary way to reach a
+  singleton in AppKit/UIKit code — now resolve to the owning type, so
+  `trail callers` lists those call sites instead of dropping them (#440).
+
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

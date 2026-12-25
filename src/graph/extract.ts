@@ -2558,7 +2558,10 @@ if (lang === "kotlin") {
       const receiver = target.namedChildren[0];
       if (!name) return null;
       if (receiver?.type === "simple_identifier")
-        return { name: name.text, viaMember: true, receiver: receiver.text };
+        // `Self` is the enclosing type, not a type of that name: `Self.make()` inside Animal is
+        // Animal's own `make`. It takes the same magic receiver as `self`, which resolveRecvType
+        // already reads as the enclosing class, so both spellings land on the same owner.
+        return { name: name.text, viaMember: true, receiver: receiver.text === "Self" ? "self" : receiver.text };
       if (receiver?.type === "self_expression" || receiver?.type === "super_expression")
         return {
           name: name.text,
@@ -2575,6 +2578,16 @@ if (lang === "kotlin") {
           ?.namedChildren.find((c) => c.type === "simple_identifier");
         if (head?.type === "self_expression" && field)
           return { name: name.text, viaMember: true, receiver: `self.${field.text}` };
+        // `Engine.shared.target()` — a static property on a type, the ordinary way to reach a
+        // singleton in AppKit/UIKit code — and `logger.sink.write()`, the same hop off a value.
+        // Both are a field access on something nameable, so the dotted receiver resolves
+        // field-first (see resolveRecvType) and drops when either hop is unknown.
+        if (head?.type === "simple_identifier" && field)
+          return {
+            name: name.text,
+            viaMember: true,
+            receiver: `${head.text === "Self" ? "self" : head.text}.${field.text}`,
+          };
       }
       // Still a member call even with an unknowable receiver (a chained call, a
       // literal, a subscript): recvType stays unset and resolve drops it rather
