@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Coffeehouse café</title>
+    <style>
+      :root { --side: 0px; --chip: 12px; --chrome: rgba(26, 27, 34, 0.94); --line: rgba(255, 255, 255, 0.07); --text: #eef0f5; --muted: #9a9fae; --hover: #2c2f3a; }
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #24212c; color: var(--text); font: 13px/1.4 Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; }
+      #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+      button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+      button:focus, button:focus-visible { outline: none; }
+
+      #chip { position: fixed; left: 12px; top: 12px; display: flex; gap: 8px; align-items: center; padding: 7px 12px 7px 9px; border-radius: 12px; background: var(--chrome); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); }
+      #chip:empty { display: none; }
+      .cup { width: 22px; height: 22px; border-radius: 7px; background: #e8743b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='white' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4 8h9v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V8Zm9 1h1.5a2 2 0 0 1 0 4H13M7 3.5v2M10 3v2.5'/%3E%3C/svg%3E") center/16px no-repeat; }
+      .chip-name { font-weight: 650; }
+      .chip-count { color: var(--muted); }
+
+      @media (max-width: 980px) { #cards { top: 62px !important; left: 12px !important; } #panel { bottom: 76px !important; } }
+      #cards { position: fixed; top: 12px; left: var(--chip); right: calc(var(--side) + 12px); display: flex; justify-content: center; gap: 10px; pointer-events: none; }
+      .card { width: 252px; min-width: 180px; flex: 0 1 auto; padding: 12px 14px; border-radius: 14px; background: var(--chrome); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.3); animation: rise 0.22s ease-out; }
+      @keyframes rise { from { opacity: 0; transform: translateY(-6px); } }
+      .card-top { display: flex; gap: 10px; align-items: center; }
+      .card-name { font-weight: 650; font-size: 13px; }
+      .card-sub, .me-room { color: var(--muted); font-size: 11px; display: flex; gap: 6px; align-items: center; }
+      .card-now { display: flex; gap: 7px; align-items: flex-start; margin-top: 10px; color: #c3c7d2; font-size: 12px; line-height: 1.4; }
+      .card-now-mark { flex: none; color: var(--muted); margin-top: 1px; }
+      .card-now-mark svg { width: 14px; height: 14px; display: block; }
+      .card-now-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .card-said { margin: 10px 0 2px; color: #d9dce5; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+      .card-said.quiet { color: var(--muted); }
+      .card-foot { display: flex; justify-content: space-between; gap: 8px; }
+      .card-ago { color: var(--muted); font-size: 11px; }
+      .card.opens { pointer-events: auto; cursor: pointer; }
+      .card.opens:hover { background: rgba(38, 40, 50, 0.96); }
+      .more { color: #9db0ff; font-size: 11px; font-weight: 600; }
+
+      .face { position: relative; flex: none; border-radius: 50%; overflow: visible; display: block; }
+      .face img { position: absolute; left: 12%; top: 10%; width: 76%; image-rendering: pixelated; border-radius: 0 0 40% 40%; }
+      .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; background: #9aa0aa; }
+      .dot.active { background: #3fb950; }
+      .dot.idle { background: #e3a008; }
+      .face .dot { position: absolute; right: -1px; bottom: -1px; box-shadow: 0 0 0 2px #1a1b22; }
+
+      #bar { position: fixed; left: calc((100% - var(--side)) / 2); transition: left 0.25s ease; bottom: 12px; transform: translateX(-50%); display: flex; gap: 14px; align-items: center; padding: 7px 8px 7px 8px; border-radius: 16px; background: var(--chrome); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); }
+      .me { display: flex; gap: 10px; align-items: center; padding-right: 4px; }
+      .me-name { font-weight: 650; font-size: 13px; }
+      .tools { display: flex; gap: 4px; align-items: center; }
+      .icon { position: relative; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; color: #c9ccd6; }
+      .icon:hover { background: var(--hover); color: #fff; }
+      .icon.on { background: #3a3f55; color: #fff; }
+      .count { position: absolute; right: 2px; top: 2px; min-width: 15px; height: 15px; border-radius: 8px; background: #4c5fd5; color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; padding: 0 3px; box-sizing: border-box; }
+      .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+
+      #panel { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 272px; display: flex; flex-direction: column; border-radius: 16px; background: var(--chrome); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3); transform: translateX(calc(100% + 24px)); transition: transform 0.25s ease; }
+      #panel.open { transform: none; }
+      .panel-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 8px 6px 16px; }
+      .panel-title { font-weight: 650; font-size: 16px; }
+      .list { overflow-y: auto; padding: 0 8px 12px; scrollbar-width: thin; scrollbar-color: #3a3d48 transparent; }
+      .section { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.04em; padding: 12px 8px 6px; }
+      .row { width: 100%; display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: 10px; text-align: left; }
+      .row:hover { background: var(--hover); }
+      .row.offline { opacity: 0.55; }
+      .row-text { min-width: 0; }
+      .row-name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .row-sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .row-work { color: var(--muted); font-size: 12px; line-height: 1.35; margin-top: 1px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+      #panel.messages { width: 340px; }
+      .thread { padding-top: 4px; }
+      .msg { padding: 10px 8px 12px; border-radius: 10px; }
+      .msg + .msg { margin-top: 2px; }
+      .msg.picked { background: var(--hover); }
+      .msg-top { display: flex; gap: 10px; align-items: center; }
+      .msg-who { min-width: 0; }
+      .msg-name { font-weight: 650; font-size: 13px; }
+      .msg-sub { color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .msg-body { margin: 6px 0 0 38px; color: #d9dce5; white-space: pre-wrap; overflow-wrap: anywhere; }
+      .msg-body a { color: #9db0ff; text-decoration: underline; text-decoration-color: rgba(157, 176, 255, 0.4); text-underline-offset: 2px; }
+      .empty { color: var(--muted); padding: 12px 8px; margin: 0; }
+
+      #hint { position: fixed; left: calc((100% - var(--side)) / 2); bottom: 76px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: var(--chrome); color: #d9dce5; width: max-content; max-width: calc(100vw - 32px); text-align: center; transition: opacity 0.5s; }
+      #hint.gone { opacity: 0; pointer-events: none; }
+      body.ended canvas { filter: grayscale(0.7) brightness(0.55); transition: filter 0.6s; }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="chip"></div>
+    <div id="cards"></div>
+    <div id="panel"></div>
+    <div id="hint" class="gone"></div>
+    <div id="bar"></div>
+    <script src="sprites.js"></script>
+    <script src="props.js"></script>
+    <script src="decor.js"></script>
+    <script src="world.js"></script>
+    <script src="path.js"></script>
+    <script src="actors.js"></script>
+    <script src="text.js"></script>
+    <script src="ui.js"></script>
+    <script src="model.js"></script>
+    <script src="cafe.js"></script>
+  </body>
+</html>

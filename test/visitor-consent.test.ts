@@ -110,7 +110,7 @@ const titles = (dir: string) => listNotes(dir).map((n) => n.title).sort();
 test("the person's private learnings are left out while a visitor's turn runs, and back after it", () => {
   const { dir, env, home } = shop();
   assert.deepEqual(titles(dir), ['My own prod habit', 'Promote to prod only after beta is green']);
-  startTurn(home, 's1', driveLine(said('how do we ship?')), 'default');
+  startTurn(home, 's1', driveLine(said('how do we ship?')));
   process.env.CLAUDE_CODE_SESSION_ID = 's1';
   try {
     assert.deepEqual(titles(dir), ['Promote to prod only after beta is green']);
@@ -126,7 +126,7 @@ test('the map server knows a visitor\'s turn by the Claude Code it runs under, a
   const { env, home } = shop();
   const bare = { TRAIL_HOME: env.TRAIL_HOME };
   assert.equal(visitorHere(bare, process.pid), false);
-  startTurn(home, 's1', talkLine(said('hi')), 'default');
+  startTurn(home, 's1', talkLine(said('hi')));
   assert.equal(visitorHere(bare, process.pid), true);
   assert.equal(visitorHere(bare, 1), false, "another session's server");
   const hook: NodeJS.ProcessEnv = { ...bare };
@@ -138,7 +138,7 @@ test('the map server knows a visitor\'s turn by the Claude Code it runs under, a
 test('a trail command that saves or changes something is refused in a visitor\'s turn, and reading is not', () => {
   const { dir, env, home } = shop();
   const trail = (args: string[], input = '') => spawnSync(process.execPath, ['--import', import.meta.resolve('tsx'), fileURLToPath(new URL('../src/cli.ts', import.meta.url)), ...args], { cwd: dir, env, input, encoding: 'utf8' });
-  startTurn(home, 's1', driveLine(said('save it')), 'default');
+  startTurn(home, 's1', driveLine(said('save it')));
   writeFileSync(join(dir, 'a.ts'), 'export function ship() { return 1; }\n');
   const files = () => readdirSync(join(dir, '.trail', 'learnings')).length;
   const before = files();

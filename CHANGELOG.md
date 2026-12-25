@@ -1,7 +1,134 @@
 # Changelog
 
-## Unreleased
+## 0.33.0
 
+- **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
+  Claude Code, with a question or without (`--yes`, `--agents auto`,
+  `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
+  your todos and decisions and your rooms with teammates, and share a
+  session as a link. It is for all your projects, and init ends with how to
+  see it. `claude plugin uninstall trail@trail-code` takes it out, and init
+  doesn't put it back. `--no-global` and CI leave it out, and `--dry-run`
+  lists it. Already on Trail? `trail upgrade` adds it from this version on;
+  until then, run `trail init` once.
+- **`trail init` no longer asks which agents your team uses.** Where Claude
+  Code is on your computer it sets that up, and one line names the other
+  agents it found with the command that adds them. It still says what usage
+  stats Trail collects and how to turn them off. Running it again takes no
+  agent out. `--dry-run` lists what plain `init` would write; add `--yes` for
+  every agent found. Where Claude Code isn't found, `init` still asks.
+- **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
+  installs Trail, adds it to Claude Code and joins the room they were invited
+  to. Every invite says it, and invites made in Coffeehouse still work.
+- **`/share-session` shares at once.** Type it and nothing else: it shares the
+  chat you are in, everything said so far and what comes next, copies the link
+  and says who can open it. Your team can, or anyone with the link where Trail
+  knows no team of yours. Say more after it ("with Priya, for an hour") and
+  Claude does as you say, as before.
+- **Share the session a todo is on, from the todo.** Every todo you open has
+  Share next to Work on it, reviews too. It copies a link to the todo's
+  session, then Copy link and Stop sharing take its place. It is grey until
+  Claude has worked on the todo, and says so under the pointer. Claude's mark
+  on a todo says it has a session, a green one that the session is shared. It
+  needn't be open: one you closed or archived is shared too, and answers
+  visitors once you open it.
+- **Starting Claude on a todo is Work on it everywhere.** A review had Start
+  the review for the same thing.
+- **Shared Claude app sessions stay live.** Their page now shows what comes
+  next, and visitors get their answers, as in a terminal.
+- **A reload keeps the pane on Todos.** It no longer goes to the first screen
+  and back while your todos are read again.
+- **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
+  signed in, Todos lists the open pull requests whose review a person asked
+  of you by name in the last 14 days, with who asked, the repo and when. Your
+  Claude can start the review from there, and posts nothing before you say
+  so. The line above the prompt says when a new one comes in. It goes by
+  itself once you have reviewed, or the request is withdrawn, merged or
+  closed. Requests to a team, or from a bot, are left out.
+- **A review you gave comes back once its author pushes.** Ask for changes, or
+  only comment, on someone's pull request, and it is under Needs your review
+  again when new commits come in, whether or not they ask you again. The todo
+  that links to it moves there from Waiting on others and says so ("Maya
+  pushed 2 commits since your review"); with no todo, it gets a row of its
+  own. Move it back or mark it done, and it stays there until the next push.
+  Starting the review tells your Claude it is a second look. One you approved
+  doesn't come back, and a merge from the main branch doesn't count as a push.
+- **Todos work with nothing set up.** Someone whose tools list no todos has a
+  list of their own on the Todos tab: New todo, groups, subtasks, delete with
+  undo, and Work on it. It is kept on their computer, in Trail's `rooms`
+  folder, and every session there shows it. It needs no account, network or
+  model. Anyone with a list from another tool keeps that one.
+- **Your first todos are there when you open Trail.** The first `trail init`
+  has your own Claude Code look through the last two weeks of the Slack and
+  email it is connected to, and adds up to five things still open for you.
+  With neither, it looks at your task tools, your own open pull requests and
+  unfinished Claude Code sessions. It can only read there, runs once per
+  person beside the rest of init, and is stopped after three minutes. Not in
+  CI, with `--plain`, or for anyone who has a list already.
+- **Claude can add to your todos.** Ask it to, or have a scheduled task do it,
+  with the new `add_todos` tool. Each todo says where it came from and opens
+  its link. One that is there already, or that you finished or deleted, is
+  never added again.
+- **Todos starts with Claude asked you, for sessions that ended on a question.**
+  When Claude ends its turn by asking you something, nothing is stopped, so it
+  is first in Todos and no longer in Decisions. It opens back to that session,
+  or gives you the command that resumes one you closed. Decisions, and the
+  line above the prompt that says another session waits, keep to what is
+  stopped until you answer: a permission, a question with choices, a plan, or
+  a session that says it can't go on without you, answered there too.
+- **What Claude asked you is answered from its row.** Each of its choices is
+  a button. A press sends that choice as your answer, in this chat or in the
+  other session it came from, and the row goes. A question with no choices has
+  a box to answer it, when it is from this chat. The row says when it is from
+  the chat beside the pane. For another session it has Open the session in the
+  desktop app, and in a terminal it says which session and folder that is.
+- **What you marked done stays in Todos.** A Done line at the bottom has the
+  count. It opens to the last 20, the newest first, each with Put back. It has
+  the todos of Trail's own list, and those of a connected board that are yours.
+- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
+  are there, and a todo hidden before shows again. Questions and decisions
+  keep it.
+- **An opened todo's buttons have a picture and their name in the desktop
+  app.** That goes for Move to, Mark done and Delete, and for Done on
+  something a teammate or GitHub asks you for.
+- **A shared session can be carried on in the visitor's own Claude Code.** Its
+  page has a message to paste into Claude: it adds Trail, reads what you did,
+  and goes on from there on their account (for links anyone can open). In
+  whichever session they go on, one opened after joining included, their "I
+  got the context" reaches you. Someone in several shared sessions reads and
+  writes to the one they joined there, or else last, and Claude names the
+  others.
+- **Claude itself answers the visitors of a shared session, in words only.**
+  What one writes, on the page or from their Claude, starts a turn in your
+  session once it is idle. Claude answers on your plan, at most 30 an hour,
+  and the answer goes straight to them without asking you. No tool runs in
+  that turn, whatever your permission mode and also after you type into it,
+  and nobody can be let in to make changes any more. Press Esc and nothing of
+  the answer goes out: the question is then yours. What is yours to answer
+  shows in your chat: tell Claude what to say ("tell them it ships Friday"),
+  and it goes out once you approve its words; type a change there instead, and
+  Claude words it again and asks again. Your reply answers all that person
+  wrote up to then. Someone who only says they have the context starts no
+  turn: it shows in your chat, once. A session that was open while Trail
+  updated says so and answers nobody until you restart it.
+- **What you tell Claude about a visitor stays off the shared page.** A turn
+  of yours that reads or answers their messages, or in which you name one of
+  them, is left off, with any talk right after it, and the page says a part
+  isn't shown. What Claude answers a visitor by itself always shows; type while
+  it does, and the answer ends there, with the rest between you two. The page
+  shows each step as it happens, except while a message your session couldn't
+  answer waits for you: then a turn shows once it ends.
+- **A shared session has todos you both see.** Everyone in it has one list, in
+  Todos beside their own, which stays theirs. Assign one to someone there or
+  take it back, move it on, mark it done, or put one of yours on it; or tell
+  Claude ("ask them to test the link"). What others change shows in your chat.
+  Nothing on your own list is shared until you share it.
+- **Many open sessions no longer keep your computer busy.** Each open Claude
+  Code session started a program every few seconds to ask how its room stood,
+  and more with Trail's pane open, so twenty idle ones could use whole
+  processor cores. Now a session first looks whether any of Trail's files
+  changed, and the sessions in one folder share one answer. A message, a
+  todo's change and what you press show as soon as they did.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

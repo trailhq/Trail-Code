@@ -1,6 +1,6 @@
 {
   "name": "@nanonets/graft",
-  "version": "0.32.0",
+  "version": "0.33.0",
   "description": "Build a repo's context graph as a folder of linked markdown files: a local, regenerable cache that every query keeps in sync with your code.",
   "keywords": [
     "mcp",
@@ -46,15 +46,21 @@
     "plugin",
     "!plugin/.claude-plugin/types",
     "!plugin/tsconfig.json",
+    "!plugin/rooms/tsconfig.json",
+    "!plugin/rooms/tests",
+    "!plugin/rooms/adapters",
+    "!plugin/rooms/server/test",
+    "!plugin/rooms/server/scripts",
+    "!plugin/rooms/server/package-lock.json",
     "scripts",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs && node scripts/build-plugin.mjs",
+    "build": "tsc -p tsconfig.json && tsc -p viewer/tsconfig.json && node scripts/build-viewer.mjs && node scripts/vendor-grammars.mjs && node scripts/build-plugin.mjs && node scripts/build-rooms.mjs",
     "dev": "tsc -p tsconfig.json --watch",
     "cli": "tsx src/cli.ts",
-    "join": "coffeehouse join",
+    "join": "node plugin/rooms/scripts/join.mjs",
     "test": "node scripts/run-tests.mjs",
     "prepare": "npm run build && node scripts/stamp-telemetry-key.mjs && node scripts/build-plugin.mjs && node scripts/contributor-nudge.mjs",
     "prepublishOnly": "npm run build",
@@ -77,7 +83,7 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@trailhq/coffeehouse": "^0.1.69",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/d3-force": "^3.0.10",
     "@types/node": "^26.1.0",
     "@types/ws": "^8.18.2",
@@ -94,7 +100,9 @@
     "tree-sitter-swift": "^0.7.1",
     "tree-sitter-typescript": "^0.23.2",
     "tsx": "^4.22.4",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "undici": "^6.29.2",
+    "zod": "^4.6.7"
   },
   "allowScripts": {
     "tree-sitter@0.21.1": true,

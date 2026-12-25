@@ -1,10 +1,12 @@
+import { RELAY } from '../../plugin/rooms/server/src/addresses.mjs';
+
 /**
  * Where a shared session lives: the relay that keeps it sealed, the site
  * whose /s page opens it, and the link that names both.
  */
 
 /** The relay shares are made on. Its name is on the wire and in links already sent, so it stays. */
-export const LIVE_RELAY = 'https://coffeehouse.trailhq.workers.dev';
+export const LIVE_RELAY = RELAY;
 export const LIVE_SITE = 'https://team.trailhq.com';
 
 /** A relay on this machine, for testing, may be plain http. */

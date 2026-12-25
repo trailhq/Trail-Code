@@ -1,6 +1,9 @@
 /**
- * A shared session's work, sent to its room as it happens: the person's own
- * turns and a visitor's alike.
+ * A shared session's work, sent to its room as it happens.
+ *
+ * A turn goes out as it happens, from its first step on. While something a
+ * visitor wrote waits for an answer it goes at its end: whether it is about
+ * them, and so isn't sent, may show only there (snapshot.ts, `settled`).
  *
  * The session's transcript, the one it was shared from and no other, is made
  * fit to share exactly as the page is (snapshot.ts), and the entries that are
@@ -20,16 +23,18 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
 import type { Outgoing } from './connection.js';
-import { readPage, withoutEmails } from './page.js';
+import { firstHeard } from './replies.js';
+import { emailsOut, readPage, withoutEmails } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';
 import { openRoom } from './room.js';
 import { sealSnapshot } from './seal.js';
-import { asShown, buildSnapshot, type Built, type Entry } from './snapshot.js';
-import { noteAnswered } from './visitors.js';
+import { asShown, buildSnapshot, deep, type Built, type Entry } from './snapshot.js';
+import { untagged } from './visitor-turn.js';
+import { waitsOf } from './visitors.js';
 
 export const WORK_EVERY_MS = 5000;
-/** A room holds 10,000 messages: the stream stops short of that, so answers and the closing line still fit. */
+/** A room holds 10,000 messages: the stream stops short of that, so replies and the closing line still fit. */
 export const WORK_STOP_AT = 8000;
 /** The relay takes 64 KB of sealed payload a message; a body of this many bytes stays under it once sealed. */
 export const WORK_MAX_CHARS = 40_000;
@@ -115,8 +120,8 @@ export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }
   // nothing goes until it ends, and then from the entry after it.
   if (s.skipTurn) {
     if (turnEnds.length <= s.turns) return none;
-    const after = Math.max(s.sent, turnEnds[s.turns]!);
-    s = { ...s, sent: after, start: Math.max(s.start ?? 0, after), turns: s.turns + 1, skipTurn: false };
+    const after = turnEnds[s.turns]!;
+    s = { ...s, sent: after, start: after, turns: s.turns + 1, skipTurn: false };
   }
   if (roomSeq >= WORK_STOP_AT) return { bodies: [JSON.stringify({ entries: [], stop: 'full' })], stream: { ...s, stopped: true, turns }, upload: false };
   const ended = turns > s.turns;
@@ -153,12 +158,6 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   const save = (change: Partial<Stream>) => updateShare(home, share.room, (s) => ({ ...s, stream: { ...s.stream, ...change } }));
   await emptyOutbox(share, send);
   let { stream } = share;
-  if (share.wait && share.wait.at > (stream.waitSent ?? 0) && !stream.stopped) {
-    await send({ kind: 'work', body: JSON.stringify({ entries: [{ kind: 'wait', text: share.wait.text }] }) });
-    // Kept in the stream at hand too, which is saved whole further down.
-    stream = { ...stream, waitSent: share.wait.at };
-    save({ waitSent: share.wait.at });
-  }
   let text: string;
   try {
     if (statSync(stream.transcript).size === stream.size) return;
@@ -169,7 +168,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   // A last line still being written waits for the next look.
   const whole = text.slice(0, text.lastIndexOf('\n') + 1);
   const where = { repoDir: stream.repoDir, home: homedir() };
-  const snapshot = buildSnapshot(whole, { ...where, host: share.name });
+  const snapshot = buildSnapshot(whole, { ...where, host: share.name, visitors: firstHeard(share), waits: waitsOf(share), since: share.createdAt });
   if (stream.skipTurn) {
     // What is published in the rest of the turn that shared is left out with
     // it. Noted before any is kept: each is looked at once.
@@ -179,22 +178,27 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
     stream = { ...stream, withheld };
     save({ withheld });
   }
+  // What a turn published goes when the turn does.
+  const waits = snapshot.publishes.findIndex((p) => p.entry !== null && p.entry >= snapshot.settled);
   // A copy that couldn't be made never holds up the work itself.
   try {
-    keepPublishes({ ...share, stream }, snapshot.publishes, now);
+    keepPublishes({ ...share, stream }, waits < 0 ? snapshot.publishes : snapshot.publishes.slice(0, waits), now);
   } catch (err) {
     log(`trail share: couldn't keep what "${share.topic}" published: ${(err as Error).message}`);
   }
-  const out = nextWork({ entries: snapshot.entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, roomSeq: openRoom(share.folder).state().lastSeq });
+  // A visitor's turn goes to the page as its answer goes to them.
+  const clean = emailsOut(share.folder);
+  const entries = snapshot.entries.slice(0, snapshot.settled).map((e, i) => (snapshot.theirs.has(i) ? deep(e, clean) : e));
+  const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, roomSeq: openRoom(share.folder).state().lastSeq });
   // Kept before it is sent, so that what fails half way goes on from there.
   const pageDue = out.upload || stream.pageDue === true;
   fillOutbox(share, out.bodies);
   save({ ...out.stream, pageDue, size: null });
   await emptyOutbox(share, send);
   // With the stream as it is now: skipping the turn that shared moves its start.
-  if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.title, snapshot.entries, upload);
-  await answerTalk({ home, share, snapshot, where, send });
-  const caughtUp = out.stream.sent >= snapshot.entries.length && whole.length === text.length;
+  if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.title, entries, upload);
+  await answerTalk({ share, snapshot, where, send, now });
+  const caughtUp = out.stream.sent >= entries.length && whole.length === text.length;
   save({ pageDue: false, size: caughtUp ? bytes(text) : null });
 }
 
@@ -258,30 +262,42 @@ const CLOCK_MS = 1000;
  * A question from a visitor who may only talk ran as a turn of its own: once
  * that turn has ended, its words go to them as the answer, so it reads as the
  * session said it, in the person's terminal and on the page alike. Never words
- * a key was taken out of: the question then waits for another turn.
+ * a key was taken out of: the question then waits for another turn. Where the
+ * person typed into that turn, the answer ends there: the rest answers them.
+ * With nothing said before, the question is theirs to answer. So is one whose
+ * turn they stopped, and none of what it had said goes to anyone.
  */
-async function answerTalk({ home, share, snapshot, where, send }: { home: string; share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send'] }): Promise<void> {
+async function answerTalk({ share, snapshot, where, send, now }: { share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send']; now: number }): Promise<void> {
   const room = openRoom(share.folder);
-  const asks = room.open(share.name);
+  const asks = room.asked(share.name).flatMap(({ m, answer }) => (answer || room.claimOf(m.seq)?.left ? [] : [m]));
   if (!asks.length) return;
-  const { entries, turnEnds, held } = snapshot;
+  const { entries, turnEnds, held, typedOver, stopped } = snapshot;
   for (const [i, e] of entries.entries()) {
     if (e.kind !== 'user' || !e.talk) continue;
     // The turn of this question, not of one asked before in the same words.
     const ask = asks.find((m) => {
       const claim = room.claimOf(m.seq);
-      return m.from === e.by && claim !== null && (!e.at || Date.parse(e.at) >= claim.at - CLOCK_MS) && asShown(m.body, where) === e.text;
+      return m.from === e.by && claim !== null && (!e.at || Date.parse(e.at) >= claim.at - CLOCK_MS) && asShown(untagged(m.body), where) === e.text;
     });
+    if (!ask) continue;
+    const leave = () => {
+      asks.splice(asks.indexOf(ask), 1);
+      room.leave(ask.seq, now);
+    };
+    if (stopped.has(i)) {
+      leave();
+      continue;
+    }
     const ended = turnEnds.find((n) => n > i);
-    if (!ask || ended === undefined) continue;
+    if (ended === undefined) continue;
     const next = entries.findIndex((x, j) => j > i && x.kind === 'user');
     const said = entries.slice(i + 1, next === -1 ? ended : Math.min(next, ended)).flatMap((x, j) => (x.kind === 'assistant' ? [{ text: x.text!, held: held.has(i + 1 + j) }] : []));
+    if (!said.length && typedOver.has(i)) leave();
     if (!said.length || said.some((x) => x.held)) continue;
     // One message holds so much: a longer answer is in the stream whole.
     const answer = withoutEmails(said.map((x) => x.text).join('\n\n'), share.folder);
     const body = bytes(answer) > WORK_MAX_CHARS ? `${splitText(answer)[0]}\n… (the rest is on the page)` : answer;
     asks.splice(asks.indexOf(ask), 1);
     await send({ kind: 'answer', body, replyTo: ask.seq, to: [ask.from], id: `answer-${share.room}-${ask.seq}` });
-    noteAnswered(home, share.room);
   }
 }

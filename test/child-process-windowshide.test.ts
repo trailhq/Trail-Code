@@ -48,7 +48,9 @@ export function unhidden(file: string, source: string): Call[] {
   const out: Call[] = [];
   const visit = (n: ts.Node): void => {
     if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && names.has(n.expression.text)) {
-      const last = n.arguments[n.arguments.length - 1];
+      // The options are the last argument, or the one before a callback.
+      const at = n.arguments.length - 1;
+      const last = n.arguments[at] && ts.isFunctionLike(n.arguments[at]) ? n.arguments[at - 1] : n.arguments[at];
       const props = last && ts.isObjectLiteralExpression(last) ? last.properties : [];
       const value = (name: string): string | undefined =>
         props.find((p): p is ts.PropertyAssignment => ts.isPropertyAssignment(p) && p.name.getText(sf) === name)?.initializer.getText(sf);
@@ -76,14 +78,16 @@ const exempt = (c: Call) => EXEMPT.some((e) => e.file === c.file && c.first.star
 
 test("the scanner finds a child_process call without windowsHide and leaves the others", () => {
   const src = [
-    'import { execFileSync, spawn as run } from "node:child_process";',
+    'import { execFile, execFileSync, spawn as run } from "node:child_process";',
     'execFileSync("git", ["status"], { cwd: "." });',
     'execFileSync("git", ["status"], { cwd: ".", windowsHide: true });',
     'run("node", ["x.js"]);',
     'execFileSync("npm", ["i"], { stdio: "inherit" });',
     'other.spawn("x");',
+    'execFile("gh", ["pr"], { windowsHide: true }, (err) => {});',
+    'execFile("gh", ["pr"], { cwd: "." }, (err) => {});',
   ].join("\n");
-  assert.deepEqual(unhidden("x.ts", src).map((c) => [c.line, c.fn]), [[2, "execFileSync"], [4, "run"]]);
+  assert.deepEqual(unhidden("x.ts", src).map((c) => [c.line, c.fn]), [[2, "execFileSync"], [4, "run"], [8, "execFile"]]);
 });
 
 test("every child process in src hides its console window on Windows", () => {
