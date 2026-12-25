@@ -42,6 +42,9 @@
 //   suggest N TEXT -> a reply Claude drafted to question N in a turn nobody
 //               typed: it waits on the question's card in the room pane, for
 //               the person's Send, and goes nowhere until then
+//   offer N JSON -> with it, what Claude made of question N for the person:
+//               what it is about (`about`) and the short answers that fit it
+//               (`choices`), shown on its row in Todos and never sent as is
 //   answered N -> note that question N was answered with nobody at the
 //               keyboard (auto-answer), for the headline and the inbox
 //   seen     -> the person is back at the keyboard: drop those notes
@@ -57,7 +60,7 @@
 //               files JSON names: copied, if it is a shared one, for its page
 //   links SESSION -> the shared sessions that session shared or joined: what
 //               each is, and the message it should have a turn for. wake,
-//               answerable, sendcheck, sent, answered and suggest take
+//               answerable, sendcheck, sent, answered, suggest and offer take
 //               --link=SESSION/ROOM to be about one of them instead of this
 //               folder's coffeehouse (check-inbox/links.mjs)
 //   inside PATH -> print whether PATH is inside this project's review copies,

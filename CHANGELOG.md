@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+- **Todos is quieter to read.** Each todo is its title and one grey line under
+  it: who asked, where, and how it stands. Red is only for late, urgent and
+  not saved, and of the rest only Claude needs you has a colour. Headings
+  fold, and Waiting on others, Later and Done start folded; a folded one says
+  how many in it are late.
+- **An opened todo shows what to do next, and only that.** A question has the
+  answers your Claude thinks fit it, one press each, or its draft in a box to
+  change, or an empty box when it doesn't know. Your answer goes from there,
+  with a few seconds to undo it in the same place. Otherwise there is one
+  next step: Post the review, Work on it, or Nudge, which has your Claude
+  draft a message to whoever it waits on.
+- **A todo with every subtask ticked asks to be finished.** Work on it gives
+  way to Mark as done, or to Tell Riya it's done where a teammate is on it,
+  which has your Claude draft the message for you to send. Add subtask is
+  beside it, for when there is more to do.
+- **On it is only for a shared todo nobody has.** It tells the others you have
+  it. What was asked of you no longer has it in Todos: your answer says so.
+- **Mark as done, Remind me later and a menu are on each todo.** In the desktop
+  app they show under the pointer; in a terminal they are words in the opened
+  todo. Mark as done on something a teammate asked takes it off your list, in
+  all your projects, until they write about it again, and tells nobody. Until
+  it is settled it is in Done, with Put back. On a shared todo it is done for
+  everyone, and says so. Remind me later keeps it in Later for three hours,
+  until tomorrow or until Monday, and out of Decisions too. It is back sooner
+  if they write about it again, or once you start or move it. The menu has the
+  rest: Share, Open the thread, Move to, Delete and more. A shared session
+  has its green mark on the todo's line.
+- **A reply you began is kept.** Open another todo, or tick one off, and your
+  words are in the box when you come back.
+
 ## 0.33.0
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up

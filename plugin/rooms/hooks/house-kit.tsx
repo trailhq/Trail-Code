@@ -188,8 +188,8 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // the room.
   // Beside a field on desktop: the round send icon, in place of a worded
   // button, so the field takes the rest of the row. Enter sends too.
-  const sendIcon = (key: string, ready: boolean, onPress: () => void) => (
-    <Box key={`${key}-at`} flexShrink={0} paddingBottom="xs">
+  const sendIcon = (key: string, ready: boolean, onPress: () => void, middle = false) => (
+    <Box key={`${key}-at`} flexShrink={0} {...(middle ? {} : { paddingBottom: 'xs' as const })}>
       <Button key={pressedKey(key)} label={d.sending ? 'Sending' : 'Send'} plain onPress={pressing(key, onPress)}>
         <Box flexShrink={0}>
           {Pic ? <Pic source={sendSvg(ready && !d.sending)} alt="" width={SEND} height={SEND} /> : null}
@@ -448,23 +448,35 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // The box for your own words: they go back to whoever asked, as an answer
   // to their question or a reply under their message. Enter sends, and so
   // does the round icon beside it on desktop.
-  const decOwn = (x: Shown) => {
+  // A field one line high and as wide as its place. The app draws a field of
+  // one line at a set width and only taller ones wide, so this is one of two
+  // lines with its second cut off, until what is typed needs it (`grown`).
+  // `framed`: with an edge of its own, as the cut takes the field's foot.
+  const oneLine = (key: string, field: RenderNode, grown = false, framed = true) => (
+    <Box key={`${key}-line`} flexDirection="column" minWidth={0} overflow="hidden" borderStyle="round" borderColor={framed ? RULE : CLEAR} padding={0} height={grown ? 2.9 : 1.9}>
+      {field}
+    </Box>
+  )
+  // `slim`: in Todos, one line until there is more, with send beside its middle.
+  const decOwn = (x: Pick<Shown, 'own'>, lines = 2, slim = false) => {
     const own = x.own
     if (!own || !Input) return null
+    const input = <Input key="dec-own" placeholder={own.placeholder} {...(d.decDrawn === null || d.decDrawn === undefined ? {} : { value: d.decDrawn })} rows={cards ? lines : 1} {...(Pic ? {} : { submitLabel: 'Send' })} onInput={value => act.decType(value, own.ask)} onSubmit={value => own.send(value)} />
     return (
-      <Box key="dec-own-at" flexDirection="row" alignItems={cards ? 'flex-end' : 'flex-start'} gap="sm" width="100%" minWidth={0}>
+      <Box key="dec-own-at" flexDirection="row" alignItems={!cards ? 'flex-start' : slim ? 'center' : 'flex-end'} gap={slim ? 0.8 : 'sm'} width="100%" minWidth={0}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          <Input key="dec-own" placeholder={own.placeholder} {...(d.decDrawn === null || d.decDrawn === undefined ? {} : { value: d.decDrawn })} rows={cards ? 2 : 1} {...(Pic ? {} : { submitLabel: 'Send' })} onInput={value => act.decType(value)} onSubmit={value => own.send(value)} />
+          {slim ? oneLine('dec-own', input, d.decLong) : input}
         </Box>
-        {Pic ? sendIcon('dec-own-send', Boolean(d.decHas), () => own.send()) : null}
+        {Pic ? sendIcon('dec-own-send', Boolean(d.decHas), () => own.send(), slim) : null}
       </Box>
     )
   }
   // The review your Claude wrote, whole findings and all.
-  const takeView = (key: string, lines: TakeLine[]) => (lines.length ? (
+  // `plain`: in Todos, where nothing inside is bold.
+  const takeView = (key: string, lines: TakeLine[], plain = false) => (lines.length ? (
     <Box key={key} flexDirection="column" gap={cards ? 'xs' : 0} minWidth={0} {...(cards ? { backgroundColor: CHIP, paddingX: 'sm' as const, paddingY: 'sm' as const, ...round } : { paddingLeft: 2 })}>
       {lines.map(l => (
-        <Text key={`${key}-${l.k}`} wrap="wrap" size="footnote" {...(l.kind === 'verdict' || l.kind === 'under' ? { weight: 'semibold' as const } : l.kind === 'quiet' ? { dimColor: true } : {})}>{l.kind === 'point' ? `• ${l.text}` : l.text}</Text>
+        <Text key={`${key}-${l.k}`} wrap="wrap" size="footnote" {...(!plain && (l.kind === 'verdict' || l.kind === 'under') ? { weight: 'semibold' as const } : l.kind === 'quiet' ? { dimColor: true } : {})}>{l.kind === 'point' ? `• ${l.text}` : l.text}</Text>
       ))}
     </Box>
   ) : null)
@@ -574,5 +586,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, oneLine, decOwn, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }

@@ -1064,6 +1064,14 @@ test("a reply Claude drafted waits on its question's card, and goes when the que
   // Only an open question takes one.
   assert.deepEqual(statusHook(home, dir, "suggest", "3", "hm"), { ok: false });
   assert.deepEqual(Object.keys(store.hookState().suggested), ["2"]);
+
+  // What helps the person settle it is kept with it, and is on its row.
+  assert.deepEqual(statusHook(home, dir, "offer", "2", JSON.stringify({ about: "It went out this morning.", choices: ["Yes", "Not yet"], other: 1 })), { ok: true });
+  assert.deepEqual(store.hookState().offered, { 2: { about: "It went out this morning.", choices: ["Yes", "Not yet"] } });
+  const mine = statusHook(home, dir).moves.yours.find((m) => m.seq === 2);
+  assert.deepEqual([mine.about, mine.choices], ["It went out this morning.", ["Yes", "Not yet"]]);
+  assert.deepEqual(statusHook(home, dir, "offer", "3", "{}"), { ok: false }, "only an open question takes one");
+  assert.throws(() => statusHook(home, dir, "offer", "x", "{}"));
 });
 
 test("the badge URL matches the relay's key, and gives nothing of the invite away", () => {

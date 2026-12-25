@@ -97,6 +97,10 @@ export type Move = {
   // in; absent for the one the pane shows.
   ask?: boolean
   askedAt?: number
+  // What the person's own Claude made of it, on this computer: what it is
+  // about and where it stands, and the answers that fit it.
+  about?: string
+  choices?: string[]
   // They followed up on it since (`again` is that message).
   nudgedAt?: number
   title?: string
@@ -112,6 +116,8 @@ export type Move = {
   take?: ReviewTake
   merge?: boolean
   house?: string
+  // The coffeehouse it is in, whatever it is called and wherever it is seen from.
+  houseKey?: string
   // Asked for on GitHub, in no message (hooks/github-asks.ts). `fresh`: since
   // this computer first looked there. `onTodo`: a todo is about it already.
   // `pushed`: nobody asked, but its author pushed since the person's review:
@@ -568,6 +574,8 @@ declare module 'claude-code' {
       houseTodoPlan: { steps: { title: string; status: 'pending' | 'in_progress' | 'completed'; todo?: true | 'dropped' }[]; put: string[] }
       // What is open in an opened todo: `move|` or `sub|` and its key.
       houseTodoParts: string[]
+      houseTodoLater: Record<string, { until: number; mark: string }>
+      houseAskTicked: Record<string, number>
       houseNewTodo: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.
@@ -591,6 +599,7 @@ declare module 'claude-code' {
       houseDecText: string
       houseDecDrawn: string | null
       houseDecHas: boolean
+      houseDecLong: boolean
       houseDecLog: Shaped<{ at: number; text: string; by: 'you' | 'rule' }[]>
       houseRulesOff: string[]
       houseRulesNew: string[]

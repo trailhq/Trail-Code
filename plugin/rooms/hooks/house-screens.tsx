@@ -661,7 +661,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const list = todosModel(c, act)
     const { groups } = list
     const showTodos = !all || Boolean(view.feed?.sources.length) || groups.some(g => g.state === 'follow')
-    const todoCount = showTodos ? groups.reduce((n, g) => n + g.rows.length, 0) : 0
+    const todoCount = showTodos ? groups.reduce((n, g) => n + (g.state === 'later' ? 0 : g.rows.length), 0) : 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions and Todos the keyboard starts on their own tab: 1 to 4
@@ -1747,10 +1747,14 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     </Box>
   ) : (foot ?? keysHint)
 
+  // In Todos the answer about to go is said in its own row, where the press
+  // was: the foot of a long list is out of sight in the app.
+  const pendingBar = () => (screen.kind === 'todos' && todosModel(c, act).groups.some(g => g.rows.some(r => r.going)) ? null : kit.pendingBar(pendingOf(c, act)))
+
   if (d.start)
     return (
       <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-        {keep([onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
+        {keep([onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), pendingBar(), screen.kind === 'rooms' ? null : keysHint])}
       </Box>
     )
 
@@ -1768,7 +1772,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // A short terminal pane draws the tabs in the name's row and no blank
     // rows between the parts, so what is new and the box fit.
     <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-      {keep([houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
+      {keep([houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), pendingBar(), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
     </Box>
   )
 }

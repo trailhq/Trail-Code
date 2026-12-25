@@ -19,6 +19,8 @@ export default {
       { "action": "mv-.+-chat", "reason": "Open the chat working on it: a claude:// link to another chat, which only the desktop app can open." },
       { "action": "dec-chat", "screens": ["decisions, your session open"], "reason": "Open the session of yours that waits on you: a claude:// link to another chat, which only the desktop app can open. The terminal says which folder it is in." },
       { "action": "td-.+-chat", "screens": ["todos, a session’s question with choices"], "reason": "Open the session that ended on a question: a claude:// link to another chat, which only the desktop app can open. The terminal says which session it is and its folder." },
+      { "action": "td-.+-more", "reason": "The three dots on a todo, which the app's menu opens from. The terminal draws what is in the menu as words in the opened todo, one press nearer." },
+      { "action": "td-.+-(done|later|hide)", "reason": "Mark as done and Remind me later on a todo that is closed: the app shows them under the pointer, and a terminal has no pointer. There they are words in the opened todo (own-todos.test.tsx checks that an opened todo has the same actions in both)." },
       { "action": "look-toggle", "reason": "Your character: the picker is pictures of you, and the terminal draws initials, never characters." },
       { "action": "more-top", "reason": "The header's menu: the app keeps Visit your room, How to use and Settings behind it, and the terminal draws all three in the header itself, one press nearer." },
       { "action": "p-.+-ask", "screens": ["who's here"], "reason": "Who's here asks from the person's page in a terminal (Ask is one press away there); the row button is the app's shortcut" }

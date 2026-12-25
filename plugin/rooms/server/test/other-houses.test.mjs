@@ -375,6 +375,12 @@ test("the pane's switcher lists every other room, quiet ones too, and can show o
     there.moves.yours.map((x) => [x.from, x.room, x.toRoom === true].join(" ")).sort(),
     ["Alex billing true", "Alex main true", "Rushabh main false"],
   );
+  // The same question has the same key from here and from there: what was
+  // done with it in one project holds in the other.
+  const asked = (s) => [...s.moves.yours, ...(s.moves.elsewhere ?? [])].find((x) => x.ask && x.from === "Rushabh");
+  assert.ok(asked(status).houseKey);
+  assert.deepEqual([asked(status).house, asked(there).house], ["assign", undefined]);
+  assert.equal(asked(status).houseKey, asked(there).houseKey);
   assert.deepEqual(
     there.rooms.map((r) => [r.name, r.joined]),
     [

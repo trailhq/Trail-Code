@@ -30,14 +30,14 @@ import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, current, go, makeAgentPrompt, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
-import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
+import type { Actions, BoardReads, Change, Errand, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted, Answer, PutOff } from './house-model'
 import { INVITE_HOURS, contextOf, openInvite } from './house-model'
 import type { DecKeys } from './house-decisions'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf, offTodos, askTodoKey } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -155,6 +155,7 @@ const decPending = atom({ plugin: 'trail', key: 'houseDecPending' } as const, nu
 const decText = atom({ plugin: 'trail', key: 'houseDecText' } as const, '')
 const decDrawn = atom({ plugin: 'trail', key: 'houseDecDrawn' } as const, null as string | null)
 const decHas = atom({ plugin: 'trail', key: 'houseDecHas' } as const, false)
+const decLong = atom({ plugin: 'trail', key: 'houseDecLong' } as const, false)
 const decLog = atom({ plugin: 'trail', key: 'houseDecLog' } as const, [] as DecLog[], { shape: 'house-dec-log-1' })
 const rulesOff = atom({ plugin: 'trail', key: 'houseRulesOff' } as const, [] as string[])
 const rulesNew = atom({ plugin: 'trail', key: 'houseRulesNew' } as const, [] as string[])
@@ -181,6 +182,12 @@ const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] a
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
+// Todos put off, by key, kept across sessions.
+const todoLater = atom({ plugin: 'trail', key: 'houseTodoLater' } as const, {} as Record<string, PutOff>)
+const LATER_KEY = 'houseTodoLater'
+// Teammates' questions ticked off in Todos, and when, so Done can list them.
+const askTicked = atom({ plugin: 'trail', key: 'houseAskTicked' } as const, {} as Record<string, number>)
+const TICKED_KEY = 'houseAskTicked'
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Todos and Decisions: Rooms unless the person turns it off in
@@ -597,6 +604,13 @@ async function poll($: EngineInterface, within = 0): Promise<void> {
       await update($, heard, () => now)
       moved = true
     }
+  }
+  // Those put off whose time has come are back, and the list redrawn.
+  const put = await read($, todoLater)
+  const still = laterIn(put)
+  if (Object.keys(still).length !== Object.keys(put).length) {
+    await update($, todoLater, () => still)
+    moved = true
   }
   if (moved) void keepRing($)
   await sayShown($)
@@ -1605,7 +1619,8 @@ async function openChat($: EngineInterface, id: string): Promise<void> {
 // to exactly what the button says, and it goes back to whoever asked by the
 // paths the pane already uses: send's reply, and react.
 const UNDO_MS = 5000
-type Answering = { token: number; key: string; typed: string | null; run: () => Promise<void> }
+// `todo`: the todo it was answered from, to open again on Undo.
+type Answering = { token: number; key: string; todo: string | null; held: string | null; typed: string | null; run: () => Promise<void> }
 let answering: Answering | null = null
 let answerToken = 0
 // The item a press is being taken for, until it is the one waiting to go.
@@ -1618,18 +1633,27 @@ let decKeys: (DecKeys & { runs: (() => void)[] }) | null = null
 
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
 
+// More than a line of it, in the narrowest pane it is usually read in: the
+// pane is not told how wide the box is.
+const ONE_LINE = 34
+const isLong = (text: string) => text.length > ONE_LINE || text.includes('\n')
+
 // The box for your own words, kept as the reply box's is (typeReply, setReply).
-async function typeDec($: EngineInterface, text: string): Promise<void> {
+async function typeDec($: EngineInterface, text: string, ask: string): Promise<void> {
+  if (text.trim()) unsentWords.set(ask, text)
+  else unsentWords.delete(ask)
   await update($, decText, () => text)
   if (!steady() && (await read($, decDrawn)) !== null) await update($, decDrawn, () => null)
   const has = text.trim() !== ''
   if ((await read($, decHas)) !== has) await update($, decHas, () => has)
+  if ((await read($, decLong)) !== isLong(text)) await update($, decLong, () => isLong(text))
 }
 async function setDec($: EngineInterface, text: string): Promise<void> {
   await update($, decText, () => text)
   const drawn = steady() && text === '' ? steadyEmpty(await read($, decDrawn)) : text
   await update($, decDrawn, () => drawn)
   await update($, decHas, () => text.trim() !== '')
+  await update($, decLong, () => isLong(text))
 }
 
 // The ring on the first of these that is drawn, once the screen has redrawn:
@@ -1644,11 +1668,12 @@ async function focusFirst($: EngineInterface, keys: string[]): Promise<void> {
 }
 
 // One opens in place, or closes: the page stays where it is.
-// Words typed as an answer that couldn't be sent, by the decision they are
-// for: in its box again when it is opened.
+// Words typed as an answer and not sent, by the decision they are for: in its
+// box again when it is opened, whatever closed it.
 const unsentWords = new Map<string, string>()
 async function decFocus($: EngineInterface, key: string | null, first: string): Promise<void> {
   await update($, decFocusAt, () => key)
+  if (key) await update($, todoOpen, () => null)
   await setDec($, unsentWords.get(key ?? '') ?? '')
   void focusFirst($, [first, 'tab-decisions'])
   const title = decKeys?.rows?.get(key ?? '')
@@ -1656,7 +1681,10 @@ async function decFocus($: EngineInterface, key: string | null, first: string): 
 }
 
 // From a decision to its todo, opened.
-async function toTodo($: EngineInterface, key: string): Promise<void> {
+async function toTodo($: EngineInterface, key: string, box?: { ask: string; draft: string }): Promise<void> {
+  // One box for your own words at a time: it goes with the todo now.
+  await update($, decFocusAt, () => null)
+  await setDec($, box ? (unsentWords.get(box.ask) ?? box.draft) : '')
   await update($, todoOpen, () => key)
   await showTab($, 'todos')
   void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
@@ -1665,6 +1693,7 @@ async function toTodo($: EngineInterface, key: string): Promise<void> {
 // From a teammate's ask in Todos to its decision, opened.
 async function toDecision($: EngineInterface, key: string): Promise<void> {
   await update($, decFocusAt, () => key)
+  await update($, todoOpen, () => null)
   await setDec($, unsentWords.get(key) ?? '')
   await showTab($, 'decisions')
   void focusFirst($, ['dec-o1', 'tab-decisions'])
@@ -1678,7 +1707,7 @@ async function logAnswer($: EngineInterface, text: string): Promise<void> {
   await $.store.set(DEC_LOG_KEY, next).catch(() => undefined)
 }
 
-async function decAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string): Promise<void> {
+async function decAnswer($: EngineInterface, key: string, x: Move, how: Answer, text: string): Promise<void> {
   // A second press on the same item (the key twice, a double click) is the
   // first one again: without this it would send the first at once, with no
   // Undo, and queue a copy. Checked before anything is awaited, so two
@@ -1693,7 +1722,7 @@ async function decAnswer($: EngineInterface, key: string, x: Move, how: 'draft' 
   }
 }
 
-async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string): Promise<void> {
+async function holdAnswer($: EngineInterface, key: string, x: Move, how: Answer, text: string): Promise<void> {
   const from = x.from ?? x.who
   const v = await read($, view)
   // Where it was asked, and the coffeehouse on screen, as they are now: the
@@ -1702,16 +1731,23 @@ async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
   const house = x.house ?? (await read($, viewing))?.house
   const token = ++answerToken
   const words = how === 'draft' || how === 'words'
-  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${from} you’re on it` : `Marking ${from}’s message done`
+  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${from} you’re on it` : how === 'clear' ? `Done on your list. ${from} isn’t told` : `Marking ${from}’s message done`
+  // In Todos, the one it was pressed on, and what its box held where it was
+  // the one open: another that is open stays as it is, words and all.
+  const todo = current(await read($, nav)).kind === 'todos' ? askTodoKey(x) : null
+  const held = todo !== null && (await read($, todoOpen)) === todo ? await read($, decText) : null
+  const kept = how === 'words' ? text : (unsentWords.get(key) ?? null)
   unsentWords.delete(key)
-  answering = { token, key, typed: how === 'words' ? text : null, run: () => sendAnswer($, key, x, how, text, room, house) }
+  answering = { token, key, todo, held, typed: kept, run: () => sendAnswer($, key, x, how, text, room, house) }
   await update($, decPending, () => ({ token, key, text: line, ...(how === 'done' ? { done: true } : {}) }))
   // It leaves the list while it waits to go, and nothing opens in its place.
   const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => k !== key), key])
   await update($, decFocusAt, () => null)
+  if (held !== null) await update($, todoOpen, o => (o === todo ? null : o))
+  await update($, todoParts, l => l.filter(p => keptPart(p) || (todo !== null && !p.endsWith(`|${todo}`))))
   if (how === 'words') await setDec($, '')
-  void focusFirst($, near)
+  void focusFirst($, current(await read($, nav)).kind === 'todos' ? ['dec-undo', 'tab-todos'] : near)
   void (async () => {
     await $.clock.sleep(UNDO_MS).catch(() => undefined)
     if (answering?.token === token) await flushAnswer($)
@@ -1735,13 +1771,22 @@ async function decUndo($: EngineInterface): Promise<void> {
   await update($, decPending, () => null)
   if (!w) return
   await update($, decHidden, h => h.filter(k => k !== w.key))
-  await update($, decFocusAt, () => w.key)
+  if (w.typed) unsentWords.set(w.key, w.typed)
+  if (w.todo) {
+    if (w.held !== null) {
+      await update($, todoOpen, () => w.todo)
+      await setDec($, w.typed ?? w.held)
+    }
+    $.ui.toast('Undone: nothing was sent.', { timeoutMs: 4000 })
+    return void focusFirst($, [`${todoKey({ key: w.todo })}-q`, 'tab-todos'])
+  }
+  if (current(await read($, nav)).kind !== 'todos') await update($, decFocusAt, () => w.key)
   if (w.typed) await setDec($, w.typed)
   $.ui.toast('Undone: nothing was sent.', { timeoutMs: 4000 })
   void focusFirst($, ['dec-o1', 'dec-own', 'tab-decisions'])
 }
 
-async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string, room: string | undefined, house: string | undefined): Promise<void> {
+async function sendAnswer($: EngineInterface, key: string, x: Move, how: Answer, text: string, room: string | undefined, house: string | undefined): Promise<void> {
   const from = x.from ?? x.who
   const there = house ? ` in ${house}` : ''
   const say = (line: string, toast = line, timeoutMs = 8000) => {
@@ -1758,6 +1803,7 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
     }
     say(why)
   }
+  if (how === 'clear') return offForGood($, key, offTodos(x))
   try {
     if (how === 'seen' || how === 'done') {
       const args = { seq: x.seq, what: how, ...(room ? { room } : {}), ...(house ? { house } : {}) }
@@ -1779,6 +1825,8 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
       if (notYet) return void (await back(notYet))
       const v = await read($, view)
       if (!house) await keepReplied($, v, x.seq, v?.kind === 'room' ? (v.members.find(m => m.me)?.name ?? v.me?.who ?? null) : null)
+      // A question is settled by it: not shown again while the room catches up.
+      if (x.kind === 'answer') await update($, decHidden, h => [...h.filter(k => k !== offTodos(x)), offTodos(x)])
       say(`Sent to ${from}${there}: ${text.trim()}`, `Sent to ${from}${there}`, 4000)
       await logAnswer($, `To ${from}: ${text}`)
     }
@@ -1787,6 +1835,56 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
     await back(`Couldn't answer ${from}${there}: ${oneLine(err instanceof Error ? err.message : String(err))}`)
   }
 }
+
+// Ticked off in Todos: out of both lists on this computer, in every project,
+// until there is word of it again (`id` has what there was). Nobody is told.
+async function offForGood($: EngineInterface, key: string, id: string): Promise<void> {
+  await keepTicked($, t => ({ ...t, [id]: Date.now() }))
+  const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
+  const kept = (Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id)
+  await update($, decHidden, h => [...h.filter(k => k !== key && k !== id), id])
+  await $.store.set(DEC_HIDDEN_KEY, [...kept, id].slice(-300)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+}
+
+// Put back, in Done: in both lists again, as if it was never ticked.
+async function untickAsk($: EngineInterface, id: string): Promise<void> {
+  await update($, decHidden, h => h.filter(k => k !== id))
+  await keepTicked($, ({ [id]: _, ...rest }) => rest)
+  const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
+  if (Array.isArray(stored)) await $.store.set(DEC_HIDDEN_KEY, stored.filter(k => k !== id)).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+  $.ui.toast('Back in your todos.', { timeoutMs: 3000 })
+  void focusFirst($, ['todos-done', 'tab-todos'])
+}
+// From what is kept, as another session may have ticked one since. A hundred
+// at most, the newest.
+async function keepTicked($: EngineInterface, change: (t: Record<string, number>) => Record<string, number>): Promise<void> {
+  const was = await $.store.get(TICKED_KEY).then(tickedIn, () => read($, askTicked))
+  const next = Object.fromEntries(Object.entries(change(was)).sort((a, b) => b[1] - a[1]).slice(0, 100))
+  await update($, askTicked, () => next)
+  await $.store.set(TICKED_KEY, next).catch(() => undefined)
+}
+const tickedIn = (x: unknown): Record<string, number> => (x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter((e): e is [string, number] => typeof e[1] === 'number')) : {})
+
+// Remind me later: kept across sessions, less those whose time has come.
+async function putOff($: EngineInterface, key: string, until: number | null, mark: string): Promise<void> {
+  // What is kept, not this session's copy: another may have brought one back
+  // since. Only where that can't be read is this one's used.
+  const was = await $.store.get(LATER_KEY).then(laterIn, () => read($, todoLater))
+  const { [key]: _, ...rest } = was
+  const next = until === null ? rest : { ...rest, [key]: { until, mark } }
+  await update($, todoLater, () => next)
+  await update($, todoParts, l => l.filter(keptPart))
+  if (until !== null) await update($, todoOpen, o => (o === key ? null : o))
+  await $.store.set(LATER_KEY, next).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
+}
+function laterIn(x: unknown, now = Date.now()): Record<string, PutOff> {
+  if (!x || typeof x !== 'object') return {}
+  return Object.fromEntries(Object.entries(x).filter((e): e is [string, PutOff] => typeof e[1]?.until === 'number' && e[1].until > now && typeof e[1].mark === 'string'))
+}
+// The parts of Todos that stay as they are when a todo opens or closes: the
+// groups folded or shown.
+const keptPart = (p: string) => p === 'done|' || p.startsWith('fold|')
 
 // The box's Send (or Enter): the words typed, read when it is pressed.
 async function decSendTyped($: EngineInterface, key: string, x: Move, typed?: string): Promise<void> {
@@ -1828,6 +1926,7 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   const { id } = i.dismiss
   const answer = given ?? (await read($, decText))
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
+  unsentWords.delete(hiddenItem(i))
   const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-todos']
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
@@ -1949,6 +2048,10 @@ async function loadDecisions($: EngineInterface): Promise<void> {
   })
   const work = await $.store.get(WORK_KEY).catch(() => undefined)
   if (Array.isArray(work)) await update($, workStarted, () => work.filter((w): w is WorkStarted => Boolean(w) && typeof w === 'object' && typeof (w as WorkStarted).key === 'string' && typeof (w as WorkStarted).chat === 'string' && typeof (w as WorkStarted).at === 'number'))
+  const later = laterIn(await $.store.get(LATER_KEY).catch(() => undefined))
+  await update($, todoLater, l => ({ ...later, ...l }))
+  const ticked = tickedIn(await $.store.get(TICKED_KEY).catch(() => undefined))
+  await update($, askTicked, t => ({ ...ticked, ...t }))
   const log = await $.store.get(DEC_LOG_KEY).catch(() => undefined)
   if (Array.isArray(log)) {
     const fit = log.filter((e): e is DecLog => Boolean(e) && typeof e === 'object' && typeof (e as DecLog).at === 'number' && typeof (e as DecLog).text === 'string' && ((e as DecLog).by === 'you' || (e as DecLog).by === 'rule'))
@@ -2801,8 +2904,8 @@ export const houseHooks: Hooks = on => {
       void focusFirst($, ['todo-new'])
       return {}
     }
-    if ((await read($, todoParts)).length) {
-      await update($, todoParts, () => [])
+    if ((await read($, todoParts)).some(p => !keptPart(p))) {
+      await update($, todoParts, l => l.filter(keptPart))
       return {}
     }
     // Esc puts away what's open, one thing a press: a reply box, then who
@@ -3065,6 +3168,7 @@ export const houseHooks: Hooks = on => {
         decPending: pending && answering?.token === pending.token ? { key: pending.key, text: pending.text, ...(pending.done ? { done: true } : {}) } : null,
         decDrawn: await read($, decDrawn),
         decHas: await read($, decHas),
+        decLong: await read($, decLong),
         decLog: await read($, decLog),
         rulesOff: await read($, rulesOff),
         rulesNew: await read($, rulesNew),
@@ -3079,6 +3183,8 @@ export const houseHooks: Hooks = on => {
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
+        todoLater: await read($, todoLater),
+        askTicked: await read($, askTicked),
         sessions: await read($, sessions),
         sessionInfo: await read($, sessionInfo),
         notStarted: await read($, notStarted),
@@ -3217,12 +3323,19 @@ export const houseHooks: Hooks = on => {
         giveTodo: (t, list, who) => void giveTodo($, t, list, who),
         toggleTodoPart: (part, key) =>
           void (async () => {
-            const was = (await read($, todoParts)).includes(`${part}|${key}`)
-            await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}` && !((part === 'move' || part === 'give') && (p === `move|${key}` || p === `give|${key}`))), ...(was ? [] : [`${part}|${key}`])])
+            const it = `${part}|${key}`
+            const was = (await read($, todoParts)).includes(it)
+            // Move to, Share and Add subtask are inside: the todo opens for
+            // them. One of the rest shows at a time.
+            const inside = part === 'move' || part === 'give' || part === 'sub'
+            if (inside && !was && (await read($, todoOpen)) !== key) await update($, todoOpen, () => key)
+            await update($, todoParts, l => [...l.filter(p => p !== it && (keptPart(p) || keptPart(it))), ...(was ? [] : [it])])
             // The keyboard goes with the box, or what is typed goes to the chat.
             if (part === 'sub') await focusFirst($, [`${todoKey({ key })}-sub${was ? '' : '-title'}`])
-            else if (!was) showOpened($, `${todoKey({ key })}-moves`)
+            else if (inside && !was) showOpened($, `${todoKey({ key })}-moves`)
           })(),
+        putOff: (key, until, mark) => void putOff($, key, until, mark),
+        untickAsk: id => void untickAsk($, id),
         toggleNewTodo: () =>
           void (async () => {
             const was = await read($, newTodo)
@@ -3252,7 +3365,7 @@ export const houseHooks: Hooks = on => {
         toggleOriginal: seq => void update($, originals, o => (o.includes(seq) ? o.filter(x => x !== seq) : [...o, seq])),
         decFocus: (key, first) => void decFocus($, key, first),
         decAnswer: (key, x, how, text) => void decAnswer($, key, x, how, text),
-        decType: text => void typeDec($, text),
+        decType: (text, ask) => void typeDec($, text, ask),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
@@ -3260,11 +3373,17 @@ export const houseHooks: Hooks = on => {
         answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, last) => void feedHide($, key, last),
-        toTodo: key => void toTodo($, key),
+        toTodo: (key, box) => void toTodo($, key, box),
         toDecision: key => void toDecision($, key),
-        openTodo: key => {
-          void update($, todoParts, l => l.filter(p => p === 'done|'))
-          void update($, todoOpen, o => (o === key ? null : key))
+        openTodo: (key, box) => {
+          void update($, todoParts, l => l.filter(keptPart))
+          void (async () => {
+            const opens = (await read($, todoOpen)) !== key
+            // The box is this one's now: with what didn't send, or its draft.
+            if (opens) await update($, decFocusAt, () => null)
+            if (opens && box) await setDec($, unsentWords.get(box.ask) ?? box.draft)
+            await update($, todoOpen, () => (opens ? key : null))
+          })().catch(() => undefined)
           // The one that was open above it closes, and the keyboard's place moves.
           const title = `${todoKey({ key })}-q`
           void focusFirst($, [title])

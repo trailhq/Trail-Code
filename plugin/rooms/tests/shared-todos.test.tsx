@@ -103,8 +103,15 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => plain(b.key))
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
-  const press = async (key: string) => {
+  const press = async (key: string): Promise<void> => {
     const b = (await ui.findAll({ type: 'Button' })).find(x => plain(x.key) === key)
+    // As a person does in the app: what the row's menu has is a press on its
+    // three dots away. A terminal has it in the opened todo already.
+    const more = /^(td-.+)-(?:give|move)$/.exec(key)?.[1]
+    if (!b && more && (await keys()).includes(`${more}-more`)) {
+      await press(`${more}-more`)
+      return press(key)
+    }
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
   }
@@ -118,10 +125,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const w = world('host', ['Anay', { id: 'a', title: 'Test the link', who: ['Anay'] }], ['Rushabh', { id: 'b', title: 'Pick a name', who: ['Rushabh'] }])
     w.own = change(w.own, { op: 'add', data: { title: 'Buy milk', status: 'todo', done: false } }).next!
     const { keys, words, press, saves, seen } = await open($, on, surface, w)
+    // What waits on others starts folded.
+    await press('td-g-waiting-fold')
     const all = await words()
     for (const t of ['Test the link', 'Pick a name', 'Buy milk']) expect(all).toContain(t)
-    // Under “Waiting on others”, the app's row names only who.
-    expect(all.toLowerCase()).toContain(surface === 'desktop' ? 'on rushabh' : 'waiting on rushabh')
+    expect(all.toLowerCase()).toContain('waiting on rushabh')
     await press(`${ROW}-q`)
     expect(await words()).toContain('Rushabh sees this too, in the shared session “the crash”. It’s for you. You added it.')
     expect(await keys()).not.toContain(`${ROW}-sub`)
@@ -169,6 +177,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(todos(w).map(t => [t.title, t.who, t.by])).toEqual([['Fix the copy', ['Rushabh'], 'Anay']])
     expect(w.own.todos.length).toBe(0)
     expect(seen.toasts).toContain('Rushabh can see it now.')
+    await press('td-g-waiting-fold')
     expect((await words()).split('Fix the copy').length).toBe(2)
   })
 

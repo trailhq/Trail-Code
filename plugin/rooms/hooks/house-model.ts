@@ -142,8 +142,14 @@ export type Actions = {
   keepTodo: (key: string) => void
   // Puts a todo of their own on a shared list, for these people.
   giveTodo: (t: FeedTodo, list: string, who: string[]) => void
-  // Part of an opened todo: where to move it, or the box for a new subtask.
+  // Part of a todo: where to move it, or the box for a new subtask, which
+  // open it too; when to be reminded; the menu.
   toggleTodoPart: (part: TodoPart, key: string) => void
+  // Remind me later: off its group until then, or back now (null). `mark`:
+  // what it is now, so that anything new brings it back sooner.
+  putOff: (key: string, until: number | null, mark: string) => void
+  // Back in both lists: a teammate's question ticked off in Todos.
+  untickAsk: (id: string) => void
   // The box for a new todo, opened or put away.
   toggleNewTodo: () => void
   setFaces: (style: FaceStyle) => void
@@ -181,11 +187,12 @@ export type Actions = {
   // close it (null), and the keyboard on `first`.
   decFocus: (key: string | null, first: string) => void
   // An answer to whoever asked: Send the draft, your own words, On it or
-  // Done. It goes after a few seconds, with Undo until then.
-  decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string) => void
+  // Done. It goes after a few seconds, with Undo until then. `clear` tells
+  // nobody: it is off the person's own lists.
+  decAnswer: (key: string, x: Move, how: Answer, text: string) => void
   // The box for your own words: typed in, sent (what it holds, read when
   // pressed), or given a draft to change.
-  decType: (text: string) => void
+  decType: (text: string, ask: string) => void
   decSendTyped: (key: string, x: Move, typed?: string) => void
   decEditDraft: (text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
@@ -204,10 +211,12 @@ export type Actions = {
   feedHide: (key: string, last?: string) => void
   // From a decision to its todo, and from a teammate's ask in Todos to its
   // decision.
-  toTodo: (key: string) => void
+  toTodo: (key: string, box?: { ask: string; draft: string }) => void
   toDecision: (key: string) => void
-  // A todo opened in Todos, or closed again (pressed twice).
-  openTodo: (key: string) => void
+  // A todo opened in Todos, or closed again (pressed twice). `box`: a
+  // teammate's, which has the box for an answer: whose, and the draft it
+  // starts with.
+  openTodo: (key: string, box?: { ask: string; draft: string }) => void
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
   // Settings: Rooms or Activity beside Todos and Decisions, or not.
@@ -237,8 +246,13 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 // The sessions' names in the app, and the ones it no longer lists.
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
-// What is opened on a todo; `done`, on none: the Done group.
-export type TodoPart = 'move' | 'give' | 'sub' | 'done'
+// What is opened on a todo: `later`, when to be reminded; `menu`, the rest
+// that can be done with it. On none: `done`, the Done group, and `fold`, a
+// group turned from how it starts, by its state.
+export type TodoPart = 'move' | 'give' | 'sub' | 'done' | 'fold' | 'menu' | 'later'
+// A todo put off: until when, and what it was then, so that word of it since
+// brings it back.
+export type PutOff = { until: number; mark: string }
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -301,6 +315,8 @@ export type HouseData = {
   decPending?: { key: string; text: string; done?: boolean } | null
   decDrawn?: string | null
   decHas?: boolean
+  // It is more than one line holds.
+  decLong?: boolean
   decLog?: { at: number; text: string; by: 'you' | 'rule' }[]
   rulesOff?: string[]
   rulesNew?: string[]
@@ -319,6 +335,10 @@ export type HouseData = {
   boardsOk?: Record<string, boolean>
   boardsHere?: boolean
   todoParts?: string[]
+  // Todos put off, by key.
+  todoLater?: Record<string, PutOff>
+  // Teammates' questions ticked off in Todos, and when.
+  askTicked?: Record<string, number>
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
@@ -364,6 +384,22 @@ export type Ctx = {
 
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
+// The same, no longer than a row's key may be. A long name keeps its end,
+// where a message's number is, behind a code of all of it: cut alone, two
+// names that begin the same (one room's address) would be one key, and a press
+// on one row could reach the other.
+const KEY_MOST = 64
+export function rowKeyOf(s: string): string {
+  const k = keyOf(s)
+  if (k.length <= KEY_MOST) return k
+  let [a, b] = [0xdeadbeef, 0x41c6ce57]
+  for (let i = 0; i < s.length; i++) {
+    a = Math.imul(a ^ s.charCodeAt(i), 2654435761)
+    b = Math.imul(b ^ s.charCodeAt(i), 1597334677)
+  }
+  const code = `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}-`
+  return code + k.slice(code.length - KEY_MOST)
+}
 
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d
@@ -392,7 +428,8 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'tick' | 'clock' | 'more'
+export type Answer = 'draft' | 'words' | 'seen' | 'done' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
