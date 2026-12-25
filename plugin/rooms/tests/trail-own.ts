@@ -30,3 +30,30 @@ export function trailInbox(on: any, waits: readonly { session: string; kind: str
   on('fs.remove', (_: unknown, e: { path: string }) => (files.delete(e.path.split('/').at(-1)!), { value: undefined }))
   return files
 }
+
+// The files a status says it was read from (hooks/latest.ts), as they stand:
+// `files` by path, each with its text and when it was written, which a test
+// changes as another session would. In front of what else the test says of
+// files; the clock is the test's own.
+export const READ_FROM = { at: ['/rooms/', '/rooms/projects/p1/'], links: '/rooms/session-links.json', shared: '/rooms/latest/abc.json' }
+export function readFiles(on: any): { files: Map<string, { text: string; mtimeMs: number }>; put: (path: string, text: string) => void } {
+  const files = new Map<string, { text: string; mtimeMs: number }>()
+  let wrote = 0
+  const put = (path: string, text: string) => void files.set(path, { text, mtimeMs: ++wrote })
+  const ours = { path: /^\/rooms(\/|$)/ }
+  put('/rooms/projects/p1/messages.jsonl', '')
+  on('fs.list', ours, (_: unknown, e: { path: string }) => {
+    const dir = `${e.path.replace(/\/$/, '')}/`
+    return { value: [...files].filter(([p]) => p.startsWith(dir) && !p.slice(dir.length).includes('/')).map(([p, f]) => ({ name: p.slice(dir.length), kind: 'file', size: f.text.length, mtimeMs: f.mtimeMs, isLink: false })) }
+  })
+  on('fs.stat', ours, (_: unknown, e: { path: string }) => (files.has(e.path) ? { value: { kind: 'file', size: files.get(e.path)!.text.length, mtimeMs: files.get(e.path)!.mtimeMs, isLink: false } } : { deny: 'ENOENT' }))
+  on('fs.read', ours, (_: unknown, e: { path: string }) => (files.has(e.path) ? { value: files.get(e.path)!.text } : { deny: 'ENOENT' }))
+  on('fs.write', ours, (_: unknown, e: any) => {
+    const made = e.ifVersion !== 0 && e.options?.ifVersion !== 0
+    if (!made && files.has(e.path)) return { value: { isSet: false, version: 1 } }
+    put(e.path, String(e.data ?? e.text ?? e.content ?? ''))
+    return { value: made ? undefined : { isSet: true, version: 1 } }
+  })
+  on('fs.remove', ours, (_: unknown, e: { path: string }) => (files.delete(e.path), { value: undefined }))
+  return { files, put }
+}

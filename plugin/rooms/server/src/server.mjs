@@ -16,7 +16,7 @@ import "./review-gate.mjs";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { experimentalWakeDeclared } from "./agent.mjs";
 import { readInstall } from "./install.mjs";
-import { boundPluginRoot, boundPluginVersion, pruneSessions } from "./store.mjs";
+import { boundPluginRoot, boundPluginVersion, pruneLatest, pruneSessions } from "./store.mjs";
 import { holdsNow, newerPlugin, settle } from "./swap.mjs";
 import { useEnvironmentProxy } from "./proxy.mjs";
 import { FEATURES, HOST_PID, NO_FOLDER, PLUGIN_ROOT, VERSION, autoJoining, connection, drafted, fail, followRequestSession, home, log, server, sessionDir, signIn, standingCodeRun, store } from "./context.mjs";
@@ -54,6 +54,7 @@ watchForWake();
 
 setInterval(safeFollow, 2000).unref();
 pruneSessions(home);
+pruneLatest(home);
 
 // Every tool works on the session's current folder.
 const tool = (name, config, handler) =>

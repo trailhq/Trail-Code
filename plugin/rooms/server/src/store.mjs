@@ -556,6 +556,26 @@ export function boundProjectDir(home, pid) {
   }
 }
 
+// The last answers of the hooks' status, one for all the sessions that would
+// get the same one (hooks/latest.ts). They hold what the rooms' own files do,
+// so they go when a room does, and once no session has asked for a day.
+export const LATEST_DIR = "latest";
+const LATEST_MS = 24 * 60 * 60 * 1000;
+export function pruneLatest(home, now = Date.now(), keepMs = LATEST_MS) {
+  const dir = path.join(home, LATEST_DIR);
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    const file = path.join(dir, name);
+    const at = fs.statSync(file, { throwIfNoEntry: false })?.mtimeMs;
+    if (at !== undefined && now - at >= keepMs) fs.rmSync(file, { force: true });
+  }
+}
+
 // Drops the folders recorded for Claude Code processes that have exited.
 export function pruneSessions(home) {
   let names;
@@ -2037,6 +2057,7 @@ export class Store {
     } catch {
       return;
     }
+    pruneLatest(this.home, Infinity);
     for (const name of names) {
       if (name === "activity.json" || name === "hook-state.json" || name.endsWith(".lock")) continue;
       fs.rmSync(path.join(this.dir, name), { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
@@ -2050,6 +2071,7 @@ export class Store {
   // sharing the folder may be writing into it at that moment (rmSync then
   // fails with ENOTEMPTY): tried again a few times.
   leave() {
+    pruneLatest(this.home, Infinity);
     fs.rmSync(this.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 }

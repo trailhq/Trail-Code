@@ -1,6 +1,7 @@
 import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
+import type { ReadFrom } from './latest'
 
 // The room pane's view of the room, apart from the engine so it can be tested
 // alone: who is here, what was said and what needs you. Each person is drawn
@@ -27,6 +28,10 @@ export type Person = {
 }
 export type Status = {
   inRoom: boolean
+  // The last messages, as `history` prints them, and the files it was all read
+  // from (latest.ts). Absent from older scripts.
+  heard?: Heard[]
+  readFrom?: ReadFrom
   name?: string
   // The room's own name, and this session's folder's (absent from older
   // scripts): the pane's header shows the first it has.
