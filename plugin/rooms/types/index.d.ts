@@ -461,11 +461,11 @@ export type HouseScreen =
   | { kind: 'todos' }
   | { kind: 'rules' }
   | { kind: 'answered' }
-// How faces are drawn in the room pane: initials on a colour, or the
-// café's pixel characters. Kept across sessions in the plugin's store.
+// How faces are drawn in the room pane: initials on a colour, or pixel
+// characters (hooks/face-art.ts). Kept across sessions in the plugin's store.
 export type FaceStyle = 'initials' | 'characters'
 // The character a person picked for themself in Settings: hair style, and
-// which hair, skin and hat colour, by place in the café's lists.
+// which hair, skin and hat colour, by place in its lists.
 export type CharacterLook = { style: 'short' | 'long' | 'knit' | 'bun' | 'spiky'; hair: number; skin: number; knit?: number }
 declare module 'claude-code' {
   interface PluginState {

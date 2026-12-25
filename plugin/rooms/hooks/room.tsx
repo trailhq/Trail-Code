@@ -83,17 +83,16 @@ async function checkInbox($: EngineInterface, args: string[], dir: string): Prom
   return JSON.parse(ran.stdout)
 }
 
-// The café: this room drawn as a little coffeehouse (cafe/), a page that
-// cafe/serve.mjs serves on this machine, opened in the browser by Café in
-// the header. One per session: the first press starts it, and it ends with
-// the session (the engine kills a spawned child when the module unloads,
-// a reload included, and the server stops by itself within seconds once
-// Claude Code's process is gone). A press from another folder's room starts
-// that room's café in its place. The server makes the page's key itself and
-// prints the address with it, and a file only this account can read that
-// forwards the browser there: the browser is opened on the file, so the key
-
-// is on no command line.
+// The café, as the code still calls it: this room and the person's todos
+// drawn as a strategy game (cafe/), a page that cafe/serve.mjs serves on this
+// machine, opened in the browser by Visit in the header. One per session: the
+// first press starts it, and it ends with the session (the engine kills a
+// spawned child when the module unloads, a reload included, and the server
+// stops by itself within seconds once Claude Code's process is gone). A press
+// from another folder's room starts that room's in its place. The server
+// makes the page's key itself and prints the address with it, and a file only
+// this account can read that forwards the browser there: the browser is
+// opened on the file, so the key is on no command line.
 type CafeAt = { url: string; page: string }
 type Cafe = { dir: string; at: Promise<CafeAt>; stop: () => void }
 let cafe: Cafe | null = null
@@ -198,9 +197,9 @@ async function openCafe($: EngineInterface): Promise<void> {
     at = await cafe.at
   } catch (err) {
     const said = (err instanceof Error ? err.message : String(err)).split('\n')[0]
-    return void $.ui.toast(`The café didn't open: ${said}`, { timeoutMs: 8000 })
+    return void $.ui.toast(`Your room didn't open: ${said}`, { timeoutMs: 8000 })
   }
-  if (!(await openInBrowser($, at.page))) void $.ui.toast(`Open the café in your browser: ${at.url}`, { timeoutMs: 20000 })
+  if (!(await openInBrowser($, at.page))) void $.ui.toast(`Open your room in your browser: ${at.url}`, { timeoutMs: 20000 })
 }
 
 async function readRoom($: EngineInterface): Promise<RoomView> {
