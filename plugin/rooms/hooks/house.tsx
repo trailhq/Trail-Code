@@ -2991,7 +2991,10 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
         },
       )
-      // Sharing needs no room and no list: with neither, it is over the ways into one.
+      // Sharing needs no room and no list: with neither, it is over the ways
+      // into one, until one of them is being filled in.
+      const filling = (await read($, settingUp)) || (await read($, seat)) !== null
+      if (!waitsOutside(seen) && filling) return start
       if (!waitsOutside(seen) && current(await read($, nav)).kind !== 'share')
         return (
           <Box flexDirection="column" gap="sm">
