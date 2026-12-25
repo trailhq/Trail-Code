@@ -3,8 +3,9 @@ name: CI
 on:
   push:
     branches: [main]
+  # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
-    branches: [main]
+    branches: [main, claude/trail-rooms]
 
 permissions:
   contents: read
@@ -77,3 +78,53 @@ jobs:
 
       - name: Exercise every breadth grammar
         run: node --import tsx --test test/generic-node24.test.ts
+
+  # The rooms (plugin/rooms) keep the tests they came with, in the runners they
+  # were written for. Jobs of their own, so no other job takes longer.
+  rooms-server:
+    name: Rooms server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: npm
+
+      # Builds the server too, which some of the tests start as it ships.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+        working-directory: plugin/rooms/server
+
+  # Claude Code runs a mod's tests itself. They need no sign-in, no terminal
+  # and nothing installed but Claude Code.
+  rooms-pane:
+    name: Rooms pane
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.357
+
+      # From another folder: Claude Code tests no mod from inside one it
+      # hasn't been told to trust.
+      - name: Test
+        run: claude plugin test "$GITHUB_WORKSPACE/plugin" < /dev/null
+        working-directory: ${{ runner.temp }}

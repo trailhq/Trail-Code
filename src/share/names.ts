@@ -9,6 +9,17 @@ const PLAIN_NAME = /^[A-Za-z0-9 .'_-]{1,32}$/;
 
 export const isPlainName = (name: unknown): name is string => typeof name === 'string' && PLAIN_NAME.test(name) && name.trim() !== '';
 
+/** Whether a message is for others and not for `name`: sent to them alone, with no @their name or @their first name in it. One sent to nobody is for whoever shared the session. */
+export function isAside(name: string, to: unknown, body: string): boolean {
+  if (!Array.isArray(to) || !to.length || to.includes(name)) return false;
+  const said = body.toLowerCase();
+  return ![name, name.split(' ')[0]!].some((n) => {
+    const at = `@${n.toLowerCase()}`;
+    for (let i = said.indexOf(at); i !== -1; i = said.indexOf(at, i + 1)) if (!/[\w-]/.test(said[i + at.length] ?? '') && !/\w/.test(said[i - 1] ?? '')) return true;
+    return false;
+  });
+}
+
 /** Letters that don't come apart into a plain one and its accent. */
 const PLAIN_FOR: Record<string, string> = { ß: 'ss', æ: 'ae', Æ: 'AE', œ: 'oe', Œ: 'OE', ø: 'o', Ø: 'O', ł: 'l', Ł: 'L', đ: 'd', Đ: 'D', ð: 'd', þ: 'th', ı: 'i', '’': "'" };
 

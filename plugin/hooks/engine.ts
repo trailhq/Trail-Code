@@ -1,0 +1,27 @@
+import type { EngineInterface } from 'claude-code'
+
+// The share engine (src/share), through its script and its own file.
+
+export async function engine<T>($: EngineInterface, call: string, args: unknown[], timeoutMs = 8_000): Promise<T> {
+  const argv = [`${$.plugin.root}/server/hook.mjs`, call]
+  const init = { stdin: JSON.stringify(args), timeoutMs }
+  let ran
+  try {
+    ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...argv], init)
+  } catch (err) {
+    // No sh on this computer (Windows without Git Bash).
+    if (!/ENOENT/.test(String(err))) throw err
+    ran = await $.process.run(['node', ...argv], init)
+  }
+  if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `${call} exited ${ran.exitCode}`)
+  return JSON.parse(ran.stdout) as T
+}
+
+export type Links = { links?: { session: string; pid: number | null }[]; turns?: Record<string, { running?: boolean }[]>; ended?: { session: string; told?: boolean }[] }
+// The engine's own file, read without starting Node: most sessions share
+// nothing, and pay one small read. Null when there is none.
+export async function links($: EngineInterface): Promise<Links | null> {
+  const home = (await $.env.get('TRAIL_HOME')) || `${(await $.env.get('HOME')) || (await $.env.get('USERPROFILE'))}/.trail`
+  const file = `${home}/live-shares/links.json`
+  return (await $.fs.exists(file)) ? (JSON.parse(await $.fs.read(file)) as Links) : null
+}

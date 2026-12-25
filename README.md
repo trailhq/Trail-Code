@@ -13,7 +13,7 @@ Trail-code puts every decision your Claude Code sessions need from you in one in
 |---|---|---|
 | **What is it?** | One list of what your sessions are waiting on you for | A link to your live Claude Code session |
 | **What does it do for you?** | You answer without scrolling back through each session | Your teammate sees what was tried and helps you decide |
-| **How do you open it?** | `/inbox` | Ask a teammate from a decision, or `/trail:share-session` |
+| **How do you open it?** | `/inbox` | `/trail:share-session` |
 
 <a href="https://trendshift.io/repositories/92209?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-92209" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/92209/daily?language=TypeScript" alt="trailhq/Trail-Code | Trendshift" width="250" height="55"/></a>
 
@@ -126,20 +126,14 @@ Some of the decisions in your inbox aren't yours to make alone. You need the per
 
 That's usually where you leave Claude. You write up what you've tried, post it in Slack, wait, then paste the answer back in. One engineer described the path an answer takes on their team as agent, person, Slack, person, agent.
 
-A shared session starts from the decision itself. You ask your teammate from the inbox, and they open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
-
-<p align="center">
-  <img src="assets/decision-inbox-ask.png" alt="One decision, open: review Sam's pull request. Your Claude read it and found that refunds over $500 now skip approval, and the pull request doesn't say why. The first button is: ask Sam to join a shared session." width="720"/>
-  <br>
-  <sub>Preview, with example data</sub>
-</p>
+A shared session skips all that. Type `/trail:share-session` and send your teammate the link. They open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
 
 ### One decision, two teammates
 
 An example, using Sam's pull request from the inbox above:
 
-1. You open the decision and ask Sam to join a shared session.
-2. Sam gets a link. He can see the pull request and what your Claude found.
+1. You open the decision, then share your session with `/trail:share-session` and send Sam the link.
+2. Sam opens it. He can see the pull request and what your Claude found.
 3. He asks your session which refunds skip approval, and it answers.
 4. He replies that finance asked for it, but only for repeat customers, and that the check is missing.
 5. His reply shows up in your chat, and you request the change.
@@ -148,13 +142,11 @@ To keep the answer, tell Claude to save it. The next session that works on that 
 
 ### Who can do what
 
-You can share any session with `/trail:share-session`.
-
 | | How it works |
 |---|---|
 | **Who can open it** | Specific people, your team, or anyone with the link. You choose |
 | **What they can do** | Read the session, watch it live and ask it questions |
-| **Making changes** | The first time someone asks for a change, Claude Code asks you whether to allow it |
+| **Making changes** | They can't: nothing they write runs a tool in your session. With a link anyone can open, they can carry on in their own Claude Code |
 
 ---
 
@@ -174,7 +166,7 @@ In Slack, your teammate sees what you paste. In a shared session they can read w
 You do. Your session answers, so it counts toward your Claude usage. It answers up to 30 questions an hour.
 
 **Can a teammate's message make my session do something I don't want?**
-Their messages are marked as a visitor's, and no tool runs for them until you allow that person to make changes. After that, your session's own permission settings still apply. If your session is set to make changes without asking you, visitors can't make any.
+No. Their messages are marked as a visitor's. Your session answers them in words, and no tool runs for them.
 
 **Does my teammate need to install anything?**
 No. The link opens in a browser. If you've limited who can open it, they'll be asked to sign in first.

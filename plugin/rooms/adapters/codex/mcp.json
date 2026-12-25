@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "coffeehouse": {
+      "command": "sh",
+      "args": [
+        "./scripts/node.sh",
+        "./server/dist/server.mjs"
+      ],
+      "cwd": ".",
+      "env_vars": [
+        "TRAIL_ROOMS_HOME",
+        "COFFEEHOUSE_RELAY_URL",
+        "COFFEEHOUSE_FEEDBACK_URL",
+        "COFFEEHOUSE_NO_COUNT"
+      ],
+      "env": {
+        "COFFEEHOUSE_AGENT": "codex",
+        "COFFEEHOUSE_CLIENT_FEATURES": "wake,server-wake",
+        "COFFEEHOUSE_WAKE_COMMAND": "codex queue --thread {session} --message {prompt}"
+      }
+    }
+  }
+}

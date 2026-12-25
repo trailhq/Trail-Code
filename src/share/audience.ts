@@ -143,7 +143,7 @@ export async function sharePeople(home: string, room: string, cwd: string, env: 
   return { people: now.people, members: all };
 }
 
-/** Changes them. Someone taken out keeps no right to make changes, though their pass opens the share for up to ten minutes more. */
+/** Changes them. Someone taken out asks nothing of the person any more, though their pass opens the share for up to ten minutes more. */
 export async function changeSharePeople(home: string, room: string, change: { add: string[]; remove: string[] }, env: NodeJS.ProcessEnv): Promise<{ people: Person[] } | { error: string }> {
   const share = shareOf(home, room);
   const cloud = share && cloudOf(share, env);
@@ -153,6 +153,8 @@ export async function changeSharePeople(home: string, room: string, change: { ad
   const now = await changePeople(cloud, share.cloud!.id, { ...(change.add.length && { add: change.add }), ...(change.remove.length && { remove: change.remove }) });
   if (isError(now)) return { error: now.code === 'ended' ? 'the share is over' : now.code === 'not_private' ? 'a team share only takes back someone who was removed' : now.code === 'not_a_member' ? "someone named isn't in the workspace" : now.error };
   const names = (before?.people ?? []).filter((p) => change.remove.includes(p.id)).map((p) => p.shown_as).filter(isPlainName);
-  if (names.length) updateShare(home, room, (s) => ({ ...s, visitors: { ...s.visitors, ...Object.fromEntries(names.map((n) => [n, 'talk' as const])) }, webAsks: (s.webAsks ?? []).filter((a) => !names.includes(a.name)) }));
+  // Someone added back is heard again at once, before the relay next says who is out.
+  const back = now.people.map((p) => p.shown_as);
+  updateShare(home, room, (s) => ({ ...s, removed: [...new Set([...(s.removed ?? []), ...names])].filter((n) => !back.includes(n)) }));
   return { people: now.people };
 }
