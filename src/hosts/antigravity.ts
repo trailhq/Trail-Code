@@ -10,7 +10,7 @@
  * `antigravitySkillTargets()` is the pure "which files would this touch" half (for
  * `graft init --dry-run` / the picker); `installAntigravitySkill()` does the write.
  */
-import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, rmdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, lstatSync, rmSync, rmdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { skillTemplate } from '../claude/skill-template.js';
 import type { PlannedWrite } from './plan.js';
@@ -20,6 +20,14 @@ import type { Brand } from '../brand.js';
 /** The skill file path, under the user's global Antigravity skills dir. */
 function skillPath(home: string, name: Brand = 'graft'): string {
   return join(home, '.gemini', 'skills', name, 'SKILL.md');
+}
+
+/** Whether the skill's folder or its SKILL.md is a symlink: the person's own skill,
+ * linked in, which a write or a delete would reach through the link (#921). */
+function isLinked(path: string): boolean {
+  return [dirname(path), path].some((p) => {
+    try { return lstatSync(p).isSymbolicLink(); } catch { return false; }
+  });
 }
 
 /** The files installing Antigravity's global skill would touch — pure, no writes. */
@@ -38,7 +46,8 @@ export function antigravitySkillTargets(home: string, name: Brand = 'graft'): Pl
  * trail into `skills/trail/`, in trail's text, and graft's copy goes so the
  * agent doesn't load two. Every workspace reads this one, so once trail's is
  * there a repo still on graft leaves it, rather than add graft's back beside
- * it; trail's text says what to run when only graft is installed.
+ * it; trail's text says what to run when only graft is installed. A skill the
+ * person symlinked there is left as it is.
  */
 export function installAntigravitySkill(home: string, name: Brand = 'graft'): ConfigWrite[] {
   if (name === 'graft' && existsSync(skillPath(home, 'trail'))) {
@@ -46,10 +55,13 @@ export function installAntigravitySkill(home: string, name: Brand = 'graft'): Co
   }
   if (name === 'trail') {
     const old = skillPath(home, 'graft');
-    rmSync(old, { force: true });
-    try { rmdirSync(dirname(old)); } catch { /* not empty, or not there */ }
+    if (!isLinked(old)) {
+      rmSync(old, { force: true });
+      try { rmdirSync(dirname(old)); } catch { /* not empty, or not there */ }
+    }
   }
   const path = skillPath(home, name);
+  if (isLinked(path)) return [{ id: 'antigravity-skill', path, action: 'unchanged' }];
   const content = skillTemplate(name);
   const existed = existsSync(path);
   if (existed && readFileSync(path, 'utf8') === content) {

@@ -139,6 +139,13 @@
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
 
+### Fixed
+
+- **Installing the Antigravity skill no longer replaces one you symlinked.** A
+  linked `graft` or `trail` skill folder or `SKILL.md` in `~/.gemini/skills` is
+  not written through, and the move to `trail` no longer deletes a linked
+  `graft` copy (#921).
+
 ## 0.31.0
 
 ### Added

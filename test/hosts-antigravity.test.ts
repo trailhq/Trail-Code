@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { detectHosts } from '../src/hosts/registry.js';
@@ -50,6 +50,34 @@ test("Antigravity skill lands in ~/.gemini/skills/graft/SKILL.md, idempotently",
   assert.ok(existsSync(target.path) && readFileSync(target.path, 'utf8').includes('graft ask'));
   const second = installAntigravitySkill(home);
   assert.equal(second[0].action, 'unchanged', 're-run is a no-op');
+});
+
+test("installing never writes or removes a skill the person linked into ~/.gemini/skills (#921)", () => {
+  for (const name of ['graft', 'trail'] as const) {
+    const home = fresh(), own = fresh();
+    writeFileSync(join(own, 'SKILL.md'), 'my own skill\n');
+    mkdirSync(join(home, '.gemini', 'skills'), { recursive: true });
+    // 'junction' needs no privilege on Windows, and is ignored elsewhere.
+    symlinkSync(own, join(home, '.gemini', 'skills', 'graft'), 'junction');
+
+    const [r] = installAntigravitySkill(home, 'graft');
+    assert.equal(r.action, 'unchanged');
+    // Moving to trail drops graft's own copy, but not one reached through a link.
+    installAntigravitySkill(home, name);
+    assert.equal(readFileSync(join(own, 'SKILL.md'), 'utf8'), 'my own skill\n', name);
+  }
+});
+
+test("a symlinked SKILL.md is left as it is (#921)", (t) => {
+  const home = fresh(), own = fresh();
+  const mine = join(own, 'SKILL.md');
+  writeFileSync(mine, 'my own skill\n');
+  const [target] = antigravitySkillTargets(home);
+  mkdirSync(join(home, '.gemini', 'skills', 'graft'), { recursive: true });
+  try { symlinkSync(mine, target.path, 'file'); } catch { return t.skip('no permission to link a file here'); }
+
+  assert.equal(installAntigravitySkill(home)[0].action, 'unchanged');
+  assert.equal(readFileSync(mine, 'utf8'), 'my own skill\n');
 });
 
 test("runHostsInit --agents antigravity writes AGENTS.md + MCP + skill", () => {
