@@ -73,6 +73,7 @@ function getRegistryVersion(command: string, args: string[], timeoutMs = 2000): 
     const res = spawnSync(command, args, {
       encoding: "utf8",
       timeout: timeoutMs,
+      shell: process.platform === "win32", // npm is npm.cmd there, which only a shell can start
       windowsHide: true,
     });
     if (res.error || res.signal || res.status !== 0) return { ok: false };
@@ -237,7 +238,12 @@ export function noSudoFix(path: string, pkgs: string[], shell: string = process.
 
 /** Keep the installer's stderr for failure details while showing its stdout. */
 function runInstaller(command: string, args: string[]): { ok: boolean; stderr: string; error?: string } {
-  const res = spawnSync(command, args, { stdio: ["inherit", "inherit", "pipe"], encoding: "utf8", windowsHide: true });
+  const res = spawnSync(command, args, {
+    stdio: ["inherit", "inherit", "pipe"],
+    encoding: "utf8",
+    shell: process.platform === "win32", // npm.cmd, as above
+    windowsHide: true,
+  });
   return { ok: !res.error && res.status === 0, stderr: res.stderr ?? "", error: res.error?.message };
 }
 
