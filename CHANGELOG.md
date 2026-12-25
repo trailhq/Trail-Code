@@ -138,6 +138,10 @@
   Claude Code session after this upgrade in a repo set up with trail, or
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
+- **Windows: `trail upgrade` works, and the check for a newer version gets an
+  answer.** Both started `npm` without a shell, which can't find `npm.cmd`, so
+  the upgrade stopped at `spawnSync npm ENOENT` and the check always said npm
+  was unreachable (#487).
 
 ## 0.31.0
 
