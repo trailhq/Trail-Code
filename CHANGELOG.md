@@ -139,6 +139,12 @@
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
 
+### Added
+
+- **Godot format indexing.** Search GDScript and Godot shader definitions and
+  calls, and navigate declarations in text scenes, resources, and
+  `project.godot` (#911).
+
 ## 0.31.0
 
 ### Added
