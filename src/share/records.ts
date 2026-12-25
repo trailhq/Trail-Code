@@ -45,6 +45,8 @@ export interface Share {
   folder: string;
   /** The Claude Code session that was shared, and the name visitors see. */
   session: string;
+  /** Its id in the Claude app, where the person shared it from there with one press. */
+  app?: string;
   name: string;
   topic: string;
   link: string;

@@ -13,7 +13,7 @@ Trail-code puts every decision your Claude Code sessions need from you in one in
 |---|---|---|
 | **What is it?** | One list of what your sessions are waiting on you for | A link to your live Claude Code session |
 | **What does it do for you?** | You answer without scrolling back through each session | Your teammate sees what was tried and helps you decide |
-| **How do you open it?** | `/inbox` | `/trail:share-session` |
+| **How do you open it?** | `/inbox` | `/share-session`, or **Share** under a todo |
 
 <a href="https://trendshift.io/repositories/92209?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-92209" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/92209/daily?language=TypeScript" alt="trailhq/Trail-Code | Trendshift" width="250" height="55"/></a>
 
@@ -126,13 +126,13 @@ Some of the decisions in your inbox aren't yours to make alone. You need the per
 
 That's usually where you leave Claude. You write up what you've tried, post it in Slack, wait, then paste the answer back in. One engineer described the path an answer takes on their team as agent, person, Slack, person, agent.
 
-A shared session skips all that. Type `/trail:share-session` and send your teammate the link. They open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
+A shared session skips all that. Type `/share-session` and send your teammate the link. They open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
 
 ### One decision, two teammates
 
 An example, using Sam's pull request from the inbox above:
 
-1. You open the decision, then share your session with `/trail:share-session` and send Sam the link.
+1. You open the decision, then share your session with `/share-session` and send Sam the link.
 2. Sam opens it. He can see the pull request and what your Claude found.
 3. He asks your session which refunds skip approval, and it answers.
 4. He replies that finance asked for it, but only for repeat customers, and that the check is missing.
@@ -153,6 +153,7 @@ To keep the answer, tell Claude to save it. The next session that works on that 
 ## What stays on your machine
 
 - **Your sessions.** Nothing goes to a teammate until you share a session. It's encrypted on your machine before it's sent, and anything that looks like a secret is taken out. That check works by pattern and can miss things, so ask for a preview first if you're not sure.
+- **Your first todos.** The first time you run `trail init`, your own Claude Code looks through the last two weeks of the Slack and email you've connected to it, and adds up to five things that are still open for you. It only reads, and the list stays on your computer.
 - **Anonymous usage stats.** Buckets and fixed labels only. [`TELEMETRY.md`](TELEMETRY.md) lists every field. Turn it off with `trail telemetry disable` or `DO_NOT_TRACK=1`.
 
 ---

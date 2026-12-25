@@ -175,6 +175,14 @@ export interface Shared {
   since?: number;
 }
 
+/**
+ * The line a turn ends with. Only a terminal writes `turn_duration`. Elsewhere,
+ * as in the Claude app, it is what the Stop hooks came to, which has output
+ * where one of them kept the turn going.
+ */
+const endsTurn = (o: any): boolean =>
+  o?.type === 'system' && (o.subtype === 'turn_duration' || (o.subtype === 'stop_hook_summary' && o.entrypoint !== 'cli' && o.hasOutput !== true));
+
 export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null, visitors = new Map(), waits = [], since }: Where & Shared = {}): Built {
   const removed: Removed = { context: 0, secrets: 0, coffeehouse: 0 };
   const entries: Entry[] = [];
@@ -396,7 +404,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (o?.type === 'ai-title' && typeof o.aiTitle === 'string') aiTitle = o.aiTitle;
     if (o?.type === 'custom-title' && typeof o.customTitle === 'string') given = o.customTitle;
     const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
-    if (o?.type === 'system' && o.subtype === 'turn_duration') {
+    if (endsTurn(o)) {
       if (at) last = Date.parse(at);
       turnOver();
       open = null;

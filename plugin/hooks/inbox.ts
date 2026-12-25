@@ -62,13 +62,13 @@ const fileOf = (dir: string, session: string) => `${dir}/${session.replace(/[^\w
 
 // The session's name, as Claude Code keeps it for `claude agents`. The inbox
 // does without one where it can't be read.
-async function nameOf($: EngineInterface): Promise<string> {
+export async function nameOf($: EngineInterface, session = s.session): Promise<string> {
   const pid = (await $.process.hookEnv().catch(() => null))?.CLAUDE_PID
   if (!pid) return ''
   const file = `${(await $.env.get('CLAUDE_CONFIG_DIR')) || `${await homeOf($)}/.claude`}/sessions/${pid}.json`
   try {
     const said = JSON.parse(await $.fs.read(file)) as { name?: unknown; sessionId?: unknown }
-    return said.sessionId === s.session && typeof said.name === 'string' ? cut(said.name, 80) : ''
+    return said.sessionId === session && typeof said.name === 'string' ? cut(said.name, 80) : ''
   } catch {
     return ''
   }

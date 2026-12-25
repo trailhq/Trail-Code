@@ -14,6 +14,7 @@ import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
 import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
+import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -607,7 +608,10 @@ async function tick($: EngineInterface): Promise<void> {
   const hidden = await outOfSight($)
   await poll($, hidden ? LINE_MS : PANE_MS)
   await sweepErrands($)
-  if (!hidden) await readSessions($)
+  if (!hidden) {
+    await readSessions($)
+    await chatsShared($).catch(() => undefined)
+  }
   await readBoards($)
 }
 
@@ -2158,6 +2162,30 @@ async function copyLink($: EngineInterface, share: SharedHere, press: UiPressArg
   $.ui.toast(done?.isCopied ? `Copied the link to "${share.topic}".` : `Couldn't copy the link: ${share.link}`, { timeoutMs: done?.isCopied ? 4000 : 12000 })
 }
 
+// That it is copied is said on the button itself.
+async function putLink($: EngineInterface, link: string, press?: UiPressArgument): Promise<boolean> {
+  const done = await $.ui.copy({ text: link, ...(press ? { surface: pressedOn(press) } : {}) }).catch(() => null)
+  if (!done?.isCopied) $.ui.toast(`Couldn’t copy the link: ${link}`, { timeoutMs: 20000 })
+  return done?.isCopied === true
+}
+
+async function copyShare($: EngineInterface, chat: string, link: string, press?: UiPressArgument): Promise<void> {
+  if (await putLink($, link, press)) linkCopied($, chat)
+}
+
+// The session on a todo, shared from it, whether or not it is open. The todo
+// shows the rest: only what it can't is a toast.
+async function shareFrom($: EngineInterface, chat: string, press?: UiPressArgument): Promise<void> {
+  const got = await shareSession($, chat, link => putLink($, link, press))
+  if ('why' in got) return void $.ui.toast(`Couldn’t share it: ${got.why}`, { timeoutMs: 10000 })
+  if (got.copied && !got.open) $.ui.toast('That session isn’t running, so visitors get answers once you open it.', { timeoutMs: 6000 })
+}
+
+async function endSharing($: EngineInterface, room: string, chat: string): Promise<void> {
+  const why = await closeShared($, room, chat)
+  if (why) $.ui.toast(why, { timeoutMs: 6000 })
+}
+
 async function openPage($: EngineInterface, visit: VisitHere): Promise<void> {
   if (!visit.link || (await openInBrowser($, visit.link))) return
   $.ui.toast(`Couldn't open a browser here. ${visit.host}'s page is at the link you joined with.`, { timeoutMs: 8000 })
@@ -2520,7 +2548,17 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   roomActions.visit = null
   if (joined) $.ui.invalidate('ui.render')
   await update($, viewing, () => (joined ? { house: joined.house, room: null } : null))
-  await update($, nav, () => [HOME])
+  // It opens on Todos, where a new person has a list of their own to start; a
+  // shared session just joined opens on its first screen. One already up (the
+  // plugin was reloaded) is there from the start: what follows takes seconds,
+  // and through the first screen it would jump away and back under a press.
+  const onTodos = (v: RoomView | null) => !joined && (v?.kind === 'room' || v?.kind === 'outside') && Boolean(v.feed?.sources.length)
+  const TODOS: Screen[] = [HOME, { kind: 'todos' }]
+  const same = (a: Screen[], b: Screen[]) => JSON.stringify(a) === JSON.stringify(b)
+  const first = onTodos(await read($, view)) ? TODOS : [HOME]
+  const stays = !asked && first === TODOS && same(await read($, nav), first) && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE)
+  if (first === TODOS) await update($, roomOpen, () => false)
+  await update($, nav, () => first)
   await update($, shown, () => PAGE)
   await loadFaces($)
   await loadDecisions($).catch(() => undefined)
@@ -2536,12 +2574,11 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   await update($, originals, () => [])
   await lookAgain($)
   await poll($)
-  // It opens on Todos, where a new person has a list of their own to start; a
-  // shared session just joined opens on its first screen.
+  // Where the person went meanwhile stays.
   const at = await read($, view)
-  if (!joined && (at?.kind === 'room' || at?.kind === 'outside') && at.feed?.sources.length) {
+  if (first !== TODOS && onTodos(at) && same(await read($, nav), first)) {
     await update($, roomOpen, () => false)
-    await update($, nav, () => [HOME, { kind: 'todos' }])
+    await update($, nav, () => TODOS)
   }
   // The line above the prompt said an answer came: it opens on that answer.
   const answer = asked && !joined ? roomActions.answer : null
@@ -2569,7 +2606,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // Above the prompt the pane asks for as many rows as leave the line above
   // the prompt in sight (pane-rows.ts). A size the person dragged to still
   // wins, and a pane docked beside the transcript ignores it.
-  topPending = true
+  topPending = !stays
   openers.length = 0
   const keys = asked && hasTerminal(await $.session.surfaces().catch(() => [] as readonly RenderSurface[]))
   askedRows = paneRows()
@@ -2577,8 +2614,11 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // from before an update: it goes, so one Coffeehouse pane shows.
   await closeEarlierPane($).catch(() => undefined)
   await $.ui.open({ id: PANE, title: TITLE, rows: askedRows, ...(keys ? { focus: true as const } : {}) })
-  if (opensAtFoot({ seated, view: await read($, view), depth: (await read($, nav)).length, roomOpen: await read($, roomOpen), activityTab: await read($, activityTab) })) toFoot($)
-  else toTop($)
+  // One already up on it stays where the person has scrolled it.
+  if (seated || !stays) {
+    if (opensAtFoot({ seated, view: await read($, view), depth: (await read($, nav)).length, roomOpen: await read($, roomOpen), activityTab: await read($, activityTab) })) toFoot($)
+    else toTop($)
+  }
   if (seated) void focusIn($, 'seat-name')
   // Alone in a coffeehouse anyone invited can join: its standing code is
   // made as the pane opens, so the invite is there to copy, not a press
@@ -3043,6 +3083,7 @@ export const houseHooks: Hooks = on => {
         sessionInfo: await read($, sessionInfo),
         notStarted: await read($, notStarted),
         boardReads: await read($, boardReads),
+        sharing: sharing(),
       }
     const actions: Actions = {
         go: s => void goTo($, s),
@@ -3230,6 +3271,10 @@ export const houseHooks: Hooks = on => {
           showOpened($, openedRow(title))
         },
         openLink: url => void openLink($, url),
+        shareSession: (chat, press) => void shareFrom($, chat, press),
+        copyShare: (chat, link, press) => void copyShare($, chat, link, press),
+        stopSharing: (room, chat) => void endSharing($, room, chat),
+        tell: words => $.ui.toast(words, { timeoutMs: 5000 }),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),

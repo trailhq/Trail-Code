@@ -1,6 +1,6 @@
 import type { EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
 
-import { engine, links } from './engine'
+import { engine, links, TRAIL_MS } from './engine'
 import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
@@ -33,6 +33,7 @@ import {
   unwrap,
   visitorOf,
 } from './visitor'
+import { shareTyped } from './sharing'
 import { whoFrom } from '../rooms/server/src/shared-todos.mjs'
 
 // Trail's plugin: what a visitor writes to a session the person shares starts a
@@ -222,7 +223,6 @@ async function todosCall($: EngineInterface, e: ToolCallInput): Promise<ToolCall
 
 type Asked = { topic?: unknown; summary?: unknown; preview?: unknown; confirm?: unknown; audience?: unknown; people?: unknown }
 type Who = { audience?: Audience; people?: Person[] } | { deny: string }
-const TRAIL_MS = 30_000
 
 const words = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
 const askUser = ($: EngineInterface, question: string, options: string[], header: string, multiSelect = false): Promise<string | null> =>
@@ -511,6 +511,13 @@ const shell: Shell = {
 
 export const register: Register = on => {
   Object.assign(s, fresh())
+
+  // Typed with nothing after it, the chat is shared at once, with no turn. With
+  // more ("with Priya, for an hour") it is Claude's to read, as the skill says.
+  on('command.run', { command: 'trail:share-session' }, async ($, e, next) => {
+    if (e.args.trim() || (e.origin.kind !== 'composer' && e.origin.kind !== 'bridge')) return next(e)
+    return { text: await shareTyped($) }
+  })
 
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
