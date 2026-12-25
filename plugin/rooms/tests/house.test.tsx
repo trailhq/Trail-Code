@@ -4181,6 +4181,18 @@ for (const surface of ['desktop', 'terminal'] as const)
       await ui.unmount()
     })
 
+// It adds to none of them, so it is in no group's heading.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`New todo is over every group, Follow up too (${surface})`, async ($, on) => {
+    await house($, on, surface, true, { inRoom: false, feed: FEED, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const said = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const [add, first] = [said.findIndex(t => /^(\+ )?New todo/.test(t)), said.findIndex(t => /^follow up$/i.test(t))]
+    expect([add >= 0, first > add]).toEqual([true, true])
+    await ui.unmount()
+  })
+
 // Its choices answer it: a press hands that session the choice's number, and
 // the row goes.
 const NOTE = { session: 'sess-7', kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', title: 'Release notes', options: ['Post it', 'Not now'] }

@@ -472,7 +472,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       {r.asks ? <Text key={`${r.k}-asks`} size="footnote" wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
       {r.asked ? <Text key={`${r.k}-asked`} size="footnote" dimColor wrap="wrap">{r.asked.line}</Text> : null}
       {!r.asks && !r.subs.length && (r.next || r.note) ? <Text key={`${r.k}-next`} size="footnote" dimColor wrap="wrap">{r.next ?? r.note}</Text> : null}
-      {r.asked ? null : <Box key={`${r.k}-ll`} flexDirection="column" gap="xs">
+      {r.asked || !(r.steps || r.subs.length || r.subBox || r.addSub) ? null : <Box key={`${r.k}-ll`} flexDirection="column" gap="xs">
         {r.steps ? small(`${r.k}-lh`, `Subtasks ${r.steps.done}/${r.steps.total}`) : null}
         {r.subs.map(sub)}
         {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
@@ -543,6 +543,8 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   }
   return (
     <Box key="todos" flexDirection="column" gap="md" paddingTop="xs" {...edge}>
+      {/* Over every group, not in the first one's heading: it adds to none of them. */}
+      {add && !m.empty ? <Box key="todos-new" flexDirection="row" justifyContent="flex-end" flexShrink={0} paddingX={TODO_X}>{add}</Box> : null}
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -551,14 +553,12 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {add}
         </Box>
       ) : null}
-      {m.groups.map((g, i) => (
+      {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" gap="xs" flexShrink={0}>
           <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" minWidth={0} backgroundColor={CARD} paddingX={TODO_X} paddingY={0.2} {...round}>
             {ring(`${g.k}-state`, g.state)}
             <Text size="footnote" weight="semibold">{g.title}</Text>
             <Text size="footnote" dimColor>{`\u2002${g.rows.length}`}</Text>
-            <Box flexGrow={1} />
-            {i === 0 ? add : null}
           </Box>
           <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>
         </Box>
