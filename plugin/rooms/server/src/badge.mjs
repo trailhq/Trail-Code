@@ -60,10 +60,11 @@ export function initialsOf(name) {
 }
 
 // The character a person picked in the room pane's Settings: a hair style,
-// and which hair, skin and hat colour, by place in the café's lists. It
-// reaches other people's screens sealed through the relay, so it is a
-// teammate's data: only these fields, only small numbers, or nothing. The
-// pane picks within its own lists, so a number past them draws its default.
+// and which hair, skin and hat colour, by place in the pane's lists
+// (hooks/face-art.ts). It reaches other people's screens sealed through the
+// relay, so it is a teammate's data: only these fields, only small numbers,
+// or nothing. The pane picks within its own lists, so a number past them
+// draws its default.
 export const LOOK_STYLES = ["short", "long", "knit", "bun", "spiky"];
 const LOOK_INDEX = (v) => Number.isInteger(v) && v >= 0 && v < 64;
 export function plainLook(v) {

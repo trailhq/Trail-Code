@@ -1,9 +1,8 @@
 // Character faces for the room pane, the second face style beside initials:
-// the café's own pixel people (plugin/cafe/sprites.js), head and shoulders,
-// so a teammate looks the same in the pane as in the café. The look is
-// picked from the name with the café's hash and lists; the shirt is the
-// person's colour. Agents get a pixel robot in their owner's colour, in a
-// rounded square, as initials draw them, so people and agents stay apart.
+// pixel people, head and shoulders. The look is picked from the name, by
+// hash, out of the lists below; the shirt is the person's colour. Agents get
+// a pixel robot in their owner's colour, in a rounded square, as initials
+// draw them, so people and agents stay apart.
 // Drawn as SVG rectangles: the pane has no canvas.
 
 const OUTLINE = '#2a2633'
@@ -11,10 +10,10 @@ const SKIN = [['#ffdcc0', '#f2bb98'], ['#f7c9a0', '#e2a77c'], ['#e3aa7a', '#c889
 const HAIR = [['#3b2a22', '#291c16'], ['#5c3b28', '#43291b'], ['#24222a', '#151419'], ['#8c5b33', '#6e4525'], ['#c98a4a', '#a86e36'], ['#e6c27c', '#c8a05b'], ['#7c3b2d', '#5f2c21']]
 const KNIT = ['#e8743b', '#4c6fd5', '#d94a55', '#2f9466', '#f0c24b', '#8a5cd6']
 const STYLES = ['short', 'long', 'knit', 'bun', 'spiky'] as const
-// The café's own colours, for someone with no badge colour yet.
+// For someone with no badge colour yet.
 const CAFE = ['#4C5FD5', '#C2408E', '#9F691B', '#D73644', '#12817B', '#7E4CC2', '#9A6B45', '#C05422', '#1D74D5', '#0D7E9A', '#5A6B7D']
 
-// Heads facing us, 14 wide by 12 tall, as the café draws them: h hair,
+// Heads facing us, 14 wide by 12 tall: h hair,
 // H its shade, s skin, S its shade, w eye shine, e eye, m mouth, r blush,
 // k knit hat, K its band.
 const SHORT = ['....hhhhhh....', '..hhhhhhhhhh..', '.hhhhhhhhhhhh.', 'hhhhhhhhhhhhhh', 'hhhhhhhhhhhhhh', 'hhhhHHhhHHhhhh', 'hhHssssssssHhh', 'hHssssssssssHh', 'hsswessssweSsh', 'hsseesssseessh', '.srsssmmsssrS.', '..SSssssssSS..']
@@ -28,7 +27,7 @@ const HEADS: Record<(typeof STYLES)[number], string[]> = {
 // Shoulders: t shirt, T its shade, u its light, c collar.
 const SHOULDERS = ['.....SSSS.....', '..ttttcctttt..', '.uttttttttttT.', '.utttttttttTT.']
 
-// The café's hash (FNV-1a), so the same name gets the same look there.
+// FNV-1a, so the same name gets the same look every time.
 function hash(s: string): number {
   let h = 2166136261
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
@@ -44,7 +43,7 @@ const mix = (a: string, b: string, t: number) => {
 const shade = (c: string, t: number) => mix(c, '#1a1424', t)
 const light = (c: string, t: number) => mix(c, '#ffffff', t)
 
-// Only a #rrggbb colour is used; anything else falls back to the café's.
+// Only a #rrggbb colour is used; anything else falls back to CAFE.
 function shirtOf(name: string, colour?: string): string {
   return colour && /^#[0-9a-fA-F]{6}$/.test(colour) ? colour : CAFE[hash(name) % CAFE.length]!
 }
@@ -72,7 +71,7 @@ function personRows(name: string, chosen?: Partial<Look> | null): { rows: string
   const style = look.style
   const knit = KNIT[look.knit]!
   let rows = [...HEADS[style], ...SHOULDERS]
-  // Long hair falls past the shoulders on both sides, as in the café.
+  // Long hair falls past the shoulders on both sides.
   if (style === 'long') rows = rows.map((r, y) => (y >= 8 && y <= 13 ? 'h' + r.slice(1, 13) + 'h' : r))
   const pal = {
     h: hair[0]!, H: hair[1]!, s: skin[0]!, S: skin[1]!, w: '#ffffff', e: OUTLINE, m: '#b85450',
@@ -81,8 +80,8 @@ function personRows(name: string, chosen?: Partial<Look> | null): { rows: string
   return { rows, pal }
 }
 
-// Pixels to rectangles, a run of one colour on a row at a time, with the
-// café's one-pixel dark outline round the shape.
+// Pixels to rectangles, a run of one colour on a row at a time, with a
+// one-pixel dark outline round the shape.
 function pixels(rows: string[], pal: Record<string, string>): string {
   const top = Math.floor((18 - (rows.length + 2)) / 2)
   const W = Math.max(...rows.map(r => r.length)) + 2

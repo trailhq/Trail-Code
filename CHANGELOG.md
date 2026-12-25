@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Visit your room opens a strategy game.** Each of your todos is an empire
+  and its steps are the buildings: a finished one stands, the next one is
+  going up. Your open Claude Code sessions are the villagers, at work on the
+  todo they are linked to or waiting by the fire, and each says what it is
+  doing. Teammates have outposts on the edge of the map, and their messages
+  ride in on horseback. What waits on you is marked, and a todo past its date
+  is under siege. It works with Trail's own list and any list your tools
+  write, in a room or not. Nothing on the page changes a todo or a session.
+  It takes the place of the pixel café that opened there before.
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
   Claude Code, with a question or without (`--yes`, `--agents auto`,
   `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
