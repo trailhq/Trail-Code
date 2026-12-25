@@ -51,6 +51,7 @@ import { answeredModel, decisionsModel, pendingOf, rulesModel, todosModel } from
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
+import { drawShare, shareModel, sharePress } from './house-share'
 import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, LOGO_SVG, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
 
 // The open screen's café reaches this many cells past the pane's margin at
@@ -681,6 +682,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
+        {d.sharing ? sharePress(el, kit, graphic, d.sharing, screen.kind === 'share', act.openShare) : null}
       </Box>
     )
   }
@@ -1687,6 +1689,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         return housesScreen()
       case 'sessions':
         return sessionsScreen()
+      case 'share':
+        return drawShare(el, kit, graphic, shareModel(d.sharing ?? { shares: [], choices: null, busy: null, trouble: null }, act))
       default:
         return roomScreen()
     }
@@ -1722,7 +1726,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       ? (joinedHome ? welcomeFoot() : addSheet())
       : fs.kind === 'newroom'
         ? newRoomSheet()
-        : fs.kind === 'settings' || fs.kind === 'houses' || fs.kind === 'sessions' || fs.kind === 'howto' || fs.kind === 'decisions' || fs.kind === 'todos' || fs.kind === 'rules' || fs.kind === 'answered'
+        : fs.kind === 'settings' || fs.kind === 'houses' || fs.kind === 'sessions' || fs.kind === 'share' || fs.kind === 'howto' || fs.kind === 'decisions' || fs.kind === 'todos' || fs.kind === 'rules' || fs.kind === 'answered'
           ? null
           : fs.kind === 'peek'
           ? peekBar(fs.name)

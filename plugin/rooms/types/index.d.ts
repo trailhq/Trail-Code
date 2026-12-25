@@ -454,6 +454,8 @@ export type HouseScreen =
   | { kind: 'houses' }
   // The sessions they shared, and the ones they visit.
   | { kind: 'sessions' }
+  // Sharing this session: who can open it, then its link.
+  | { kind: 'share' }
   // Decisions, the first tab: what waits on the person's answer, from
   // teammates and from their own sessions; and its two pages, the rules
   // that answer for them and what was answered today.

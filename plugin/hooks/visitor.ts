@@ -28,7 +28,7 @@ export type Look = {
 }
 // A share's todos (src/share/todos.ts); `words`: all of them, for Claude.
 export type ShareTodos = { room: string; topic: string; me: string; people: string[]; todos: SharedTodo[]; words: string }
-export type Listed = { room: string; topic: string; audience?: Audience; session: string }
+export type Listed = { room: string; topic: string; audience?: Audience; session: string; link: string; createdAt: number; expiresAt: number }
 export type Message = { room: string; topic: string; seq: number; from: string; text: string; at: number; owner?: true; /** They only said they have the context. */ notice?: true }
 
 export const SHARE_TOOL = /(?:^|__)plugin_trail_share__share_session$/

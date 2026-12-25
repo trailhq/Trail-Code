@@ -13,7 +13,9 @@
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
+import type { Audience } from '../../hooks/people'
 import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
+import { shareHere, sharing, sharingOpened, stopSharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
 
@@ -2158,6 +2160,28 @@ async function copyLink($: EngineInterface, share: SharedHere, press: UiPressArg
   $.ui.toast(done?.isCopied ? `Copied the link to "${share.topic}".` : `Couldn't copy the link: ${share.link}`, { timeoutMs: done?.isCopied ? 4000 : 12000 })
 }
 
+// Sharing this session (../../hooks/sharing.ts makes the share).
+async function openShare($: EngineInterface): Promise<void> {
+  if (current(await read($, nav)).kind === 'share') return void (await goBack($))
+  await goTo($, { kind: 'share' })
+  await sharingOpened($)
+}
+
+async function copyShare($: EngineInterface, link: string, press: UiPressArgument, made = false): Promise<void> {
+  const done = await $.ui.copy({ text: link, surface: pressedOn(press) }).catch(() => null)
+  if (done?.isCopied) $.ui.toast(made ? 'Shared. The link is copied: send it to whoever should see this.' : 'Copied the link.', { timeoutMs: made ? 8000 : 4000 })
+  else $.ui.toast(`Couldn't copy the link: ${link}`, { timeoutMs: 20000 })
+}
+
+async function shareWith($: EngineInterface, audience: Audience, press: UiPressArgument): Promise<void> {
+  const link = await shareHere($, audience)
+  if (link) await copyShare($, link, press, true)
+}
+
+async function endSharing($: EngineInterface, room: string): Promise<void> {
+  if (await stopSharing($, room)) $.ui.toast('Stopped sharing. The page no longer shows this session.', { timeoutMs: 6000 })
+}
+
 async function openPage($: EngineInterface, visit: VisitHere): Promise<void> {
   if (!visit.link || (await openInBrowser($, visit.link))) return
   $.ui.toast(`Couldn't open a browser here. ${visit.host}'s page is at the link you joined with.`, { timeoutMs: 8000 })
@@ -2967,7 +2991,18 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
         },
       )
-      if (!waitsOutside(seen)) return start
+      // Sharing needs no room and no list: with neither, it is over the ways into one.
+      if (!waitsOutside(seen) && current(await read($, nav)).kind !== 'share')
+        return (
+          <Box flexDirection="column" gap="sm">
+            <Box key="share-row" flexDirection="row" justifyContent="flex-end">
+              <Button key="share-top" label={sharing().shares.length ? 'This session is shared: its link, and Stop sharing' : 'Share this session with a link'} variant="secondary" onPress={() => void openShare($)}>
+                <Text size="footnote">{sharing().shares.length ? '● Shared' : 'Share this session'}</Text>
+              </Button>
+            </Box>
+            {start}
+          </Box>
+        )
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -3043,6 +3078,7 @@ export const houseHooks: Hooks = on => {
         sessionInfo: await read($, sessionInfo),
         notStarted: await read($, notStarted),
         boardReads: await read($, boardReads),
+        sharing: sharing(),
       }
     const actions: Actions = {
         go: s => void goTo($, s),
@@ -3230,6 +3266,10 @@ export const houseHooks: Hooks = on => {
           showOpened($, openedRow(title))
         },
         openLink: url => void openLink($, url),
+        openShare: () => void openShare($),
+        shareWith: (audience, press) => void shareWith($, audience, press),
+        copyShare: (link, press) => void copyShare($, link, press),
+        stopSharing: room => void endSharing($, room),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         alwaysAllow: name => void alwaysAllow($, name),
         setRule: (name, turnOn) => void setRule($, name, turnOn),

@@ -297,6 +297,39 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
+test("pressed in the pane, the page has every whole turn, and one that runs then goes to it live", async () => {
+  const c = computer();
+  const server = await c.serve();
+  const press = async () => {
+    c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo, pressed: true });
+    return server.call("share_session", TALK);
+  };
+  const texts = (entries: any[]) => entries.map((e) => e.text).filter(Boolean);
+  try {
+    // No turn asked for it, so the last one, which was only talk, is part of what is shared.
+    c.add(c.end, c.says("user", "which fix is best"), c.says("assistant", "the guard"), c.end);
+    const bea = await visitor(linkIn((await press()).text), "Bea");
+    const page = texts((await bea.page()).entries);
+    assert.deepEqual([page.includes("which fix is best"), page.at(-1)], [true, "the guard"]);
+    c.add(c.says("user", "do it"), c.says("assistant", "done"), c.end);
+    await until("the next turn", () => texts(bea.work()).includes("done"));
+    assert.deepEqual(texts(bea.work()), ["do it", "done"]);
+    bea.leave();
+    await server.call("close_share");
+
+    c.add(c.says("user", "now the docs"));
+    const lei = await visitor(linkIn((await press()).text), "Lei");
+    assert.equal(texts((await lei.page()).entries).at(-1), "done");
+    c.add(c.says("assistant", "docs written"), c.end);
+    await until("the turn that ran", () => texts(lei.work()).includes("docs written"));
+    assert.deepEqual(texts(lei.work()), ["now the docs", "docs written"]);
+    lei.leave();
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
 test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
   c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");

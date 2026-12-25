@@ -14,6 +14,8 @@ import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
 import type { Abilities } from './surface'
 import type { Item } from '../../hooks/asks'
+import type { Audience } from '../../hooks/people'
+import type { Sharing } from '../../hooks/sharing'
 
 // How long a one-time invite lasts (the relay's policy; the invite's own
 // words say the same).
@@ -74,6 +76,12 @@ export type Actions = {
   // Close a session they shared: the one on screen, or the one named.
   closeShare: (house?: string) => void
   copyLink: (share: SharedHere, press: UiPressArgument) => void
+  // This session, shared from the pane (house-share.tsx): its screen opened or
+  // put away, shared with whoever was pressed, its link copied, and closed.
+  openShare: () => void
+  shareWith: (audience: Audience, press: UiPressArgument) => void
+  copyShare: (link: string, press: UiPressArgument) => void
+  stopSharing: (room: string) => void
   // The page of a session they visit, in their browser: what it published is
   // drawn there.
   openPage: (visit: VisitHere) => void
@@ -321,6 +329,8 @@ export type HouseData = {
   sessionInfo?: SessionInfo
   notStarted?: Record<string, string>
   boardReads?: BoardReads
+  // Whether this session is shared, and who it could be shared with.
+  sharing?: Sharing
 }
 
 // look: the character a teammate picked, as the relay last showed it.

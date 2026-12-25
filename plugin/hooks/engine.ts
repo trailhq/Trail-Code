@@ -2,6 +2,9 @@ import type { EngineInterface } from 'claude-code'
 
 // The share engine (src/share), through its script and its own file.
 
+/** For what asks Trail or the relay. */
+export const TRAIL_MS = 30_000
+
 export async function engine<T>($: EngineInterface, call: string, args: unknown[], timeoutMs = 8_000): Promise<T> {
   const argv = [`${$.plugin.root}/server/hook.mjs`, call]
   const init = { stdin: JSON.stringify(args), timeoutMs }

@@ -144,14 +144,17 @@ function prepare(desk: Desk, asked: Asked, call: CallSession & Chosen) {
   if (seen && seen.name !== name) again(`the preview the user saw had the name "${seen.name}"`);
   if (seen && seen.hours !== asked.hours) again(`the preview the user saw had it open for ${seen.hours} hours`);
   const count = seen?.count ?? all.entries.length;
-  // The turn that asked to share is left out: visitors see the work.
-  const shown = beforeShareTurn(all, count);
+  // The turn that asked to share is left out: visitors see the work. Pressed in
+  // the pane, no turn asked: the page has every whole turn, and one that runs
+  // now goes to it live, from its start.
+  const shown = call.pressed ? Math.max(0, ...all.turnEnds) : beforeShareTurn(all, count);
   let page = firstEntries(all, shown);
   const outside = asked.dropOutside ? page.outside.map((o) => o.index) : [];
   if (outside.length) page = dropEntries(page, outside);
-  if (!page.entries.length) refuse('This session has nothing to share yet.');
+  if (!page.entries.length) refuse(call.pressed ? 'There is nothing to share yet. Try again once Claude has finished its first answer.' : 'This session has nothing to share yet.');
   const chosen: Chosen = seen ? { audience: seen.audience, people: seen.people } : { audience: call.audience, people: call.people };
-  return { name, chosen, key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
+  const publishes = call.pressed ? all.publishes.filter((p) => p.entry === null || p.entry < shown) : all.publishes;
+  return { name, chosen, key, repoDir, page, count, atYes: call.pressed ? shown : all.entries.length, turns: all.turnEnds.length, publishes, withheld: leftOff(publishes, { count: shown, drop: outside }) };
 }
 
 function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: string, name: string, { chosen, key, page, count }: Work): string {
@@ -194,8 +197,8 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSes
       room: made.room, relayUrl: relay, member, folder, session: call.session, name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
       createdAt: Date.now(), expiresAt: made.expiresAt, pageKey: sealed.key,
       ...(cloud && { audience, ownerKey, cloud }),
-      // The rest of this turn (its reply with the link) isn't sent: the stream starts with the turn after it.
-      stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: true, withheld: work.withheld },
+      // The rest of the turn that asked (its reply with the link) isn't sent: the stream starts with the turn after it.
+      stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: !call.pressed, withheld: work.withheld },
     };
     linkSession(home, { session: call.session, room: made.room, pid: desk.pid });
     saveShare(home, record);

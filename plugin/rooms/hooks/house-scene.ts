@@ -61,6 +61,8 @@ export function titleOf(s: Screen): string {
       return 'Your team rooms'
     case 'sessions':
       return 'Shared sessions'
+    case 'share':
+      return 'Share'
     case 'howto':
       return 'How to use'
     case 'decisions':
