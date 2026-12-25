@@ -341,6 +341,9 @@ export interface WalkCtx {
    * named import from a relative module, mapped to the class's own name. A receiver
    * outside it (an external import, a local value) is never read as a class. */
   tsClassRefs: ReadonlyMap<string, string>;
+  /** TS/JS: the file declares its own `require` (a parameter, a local, an import), so
+   * a `require(...)` call here is not Node's module loader. */
+  requireShadowed: boolean;
   goImports: ReadonlyMap<string, string>;
   /** Java single-type imports: simple class name → fully qualified name. */
   javaImports: ReadonlyMap<string, string>;
@@ -395,6 +398,8 @@ function extractTree(rel: string, source: string, lang: Language, root: SyntaxNo
   const bindings = collectBindings(root, lang);
   const importedSymbols = collectImportedSymbols(root, lang);
   const tsClassRefs = lang === "typescript" || lang === "tsx" ? collectTsClassRefs(root, importedSymbols) : new Map<string, string>();
+  const requireShadowed =
+    (lang === "typescript" || lang === "tsx") && source.includes("require") && declaredNames(root).has("require");
   const goImports = lang === "go" ? collectGoImports(root) : new Map<string, string>();
   const javaImports = lang === "java" ? collectJavaImports(root) : new Map<string, string>();
   const rGenerics = lang === "r" ? collectRGenerics(root) : EMPTY_SET;
@@ -431,6 +436,7 @@ function extractTree(rel: string, source: string, lang: Language, root: SyntaxNo
     goReceiverVar: null,
     importedSymbols,
     tsClassRefs,
+    requireShadowed,
     goImports,
     javaImports,
     goLocals: new Map(),
@@ -728,6 +734,13 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
       edges.push({ source: ctx.parentId, relation: "references", ...ref, file: ctx.rel });
     }
   }
+  // A static `import("./x")` or `require("./x")` loads a file just as an import
+  // statement does. Unlike a statement it sits inside an expression, so the walk keeps
+  // descending: the callback of `import("./x").then(...)` still holds calls.
+  if (ctx.lang === "typescript" || ctx.lang === "tsx") {
+    const loaded = moduleLoadSpecifier(node, ctx.requireShadowed);
+    if (loaded) edges.push({ source: ctx.rel, relation: "imports", specifier: loaded, file: ctx.rel });
+  }
   // R's `call` node is also its ONLY vehicle for library()/require()/source() —
   // there's no separate import-statement grammar construct to key off, so isImport
   // must be checked before the generic calls path or every import call would be
@@ -952,9 +965,9 @@ function collectTsClassRefs(
   return out;
 }
 
-/** Drop the class names a function redeclares anywhere inside it (a local, a parameter,
- * a nested function or class): the name then stands for that value, not the class. */
-function withoutDeclaredNames(refs: ReadonlyMap<string, string>, definition: SyntaxNode): ReadonlyMap<string, string> {
+/** Every name declared anywhere inside `definition`: a local, a parameter, a nested
+ * function or class, a catch parameter or an import binding. */
+function declaredNames(definition: SyntaxNode): Set<string> {
   const declared = new Set<string>();
   const collect = (pattern: SyntaxNode | null): void => {
     if (!pattern) return;
@@ -969,6 +982,14 @@ function withoutDeclaredNames(refs: ReadonlyMap<string, string>, definition: Syn
     }
     else if (node.type === "arrow_function") collect(node.childForFieldName("parameter"));
     else if (node.type === "catch_clause") collect(node.childForFieldName("parameter"));
+    else if (node.type === "import_clause") {
+      for (const c of node.namedChildren) if (c.type === "identifier") declared.add(c.text);
+    }
+    else if (node.type === "namespace_import") collect(node);
+    else if (node.type === "import_specifier") {
+      const local = (node.childForFieldName("alias") ?? node.childForFieldName("name"))?.text;
+      if (local) declared.add(local);
+    }
     else if (!sameSyntaxNode(node, definition) && /^(function|generator_function|class|abstract_class)_declaration$/.test(node.type)) {
       const name = node.childForFieldName("name")?.text;
       if (name) declared.add(name);
@@ -976,6 +997,13 @@ function withoutDeclaredNames(refs: ReadonlyMap<string, string>, definition: Syn
     for (const c of node.namedChildren) visit(c);
   };
   visit(definition);
+  return declared;
+}
+
+/** Drop the class names a function redeclares anywhere inside it (a local, a parameter,
+ * a nested function or class): the name then stands for that value, not the class. */
+function withoutDeclaredNames(refs: ReadonlyMap<string, string>, definition: SyntaxNode): ReadonlyMap<string, string> {
+  const declared = declaredNames(definition);
   if (![...declared].some((name) => refs.has(name))) return refs;
   return new Map([...refs].filter(([local]) => !declared.has(local)));
 }
@@ -2861,6 +2889,27 @@ if (lang === "kotlin") return node.type === "import_header";
   return node.type === "import_statement" || node.type === "import_from_statement";
 }
 
+/** A string, or a template literal without substitutions, whose value is plain text.
+ * An escape sequence or a `${}` makes it computed, so there is no specifier to read. */
+function plainStringValue(node: SyntaxNode | undefined): string | null {
+  if (node?.type !== "string" && node?.type !== "template_string") return null;
+  if (!node.namedChildren.every((c) => c.type === "string_fragment")) return null;
+  return node.text.slice(1, -1);
+}
+
+/** The module a TS/JS call loads: `import("./x")` or Node's free `require("./x")`.
+ * `import()` may carry an attributes object after the specifier, `require()` takes
+ * exactly one argument, and `require.resolve()` or `obj.require()` is not a load. */
+function moduleLoadSpecifier(node: SyntaxNode, requireShadowed: boolean): string | null {
+  if (node.type !== "call_expression") return null;
+  const fn = node.childForFieldName("function");
+  const isRequire = fn?.type === "identifier" && fn.text === "require" && !requireShadowed;
+  if (fn?.type !== "import" && !isRequire) return null;
+  const args = (node.childForFieldName("arguments")?.namedChildren ?? []).filter((c) => c.type !== "comment");
+  if (isRequire ? args.length !== 1 : args.length < 1 || args.length > 2) return null;
+  return plainStringValue(args[0]);
+}
+
 function importSpecifier(node: SyntaxNode, lang: Language): string | null {
   if (lang === "php") {
     // namespace_use_clause → its `qualified_name`/`name`, e.g. `App\Models\Animal`.
@@ -2911,7 +2960,12 @@ function importSpecifier(node: SyntaxNode, lang: Language): string | null {
   // `source` is the module string on both an import_statement and a re-export's
   // export_statement; fall back to the first string child for grammars that do
   // not name the field.
-  const str = node.childForFieldName("source") ?? node.namedChildren.find((c) => c.type === "string");
+  // `import x = require("./m")` keeps its string inside the import-require clause.
+  const requireClause = node.namedChildren.find((c) => c.type === "import_require_clause");
+  const str =
+    node.childForFieldName("source") ??
+    node.namedChildren.find((c) => c.type === "string") ??
+    requireClause?.namedChildren.find((c) => c.type === "string");
   if (!str || str.type !== "string") return null;
   const frag = str.namedChildren.find((c) => c.type === "string_fragment");
   return frag?.text ?? str.text.replace(/^['"]|['"]$/g, "");
