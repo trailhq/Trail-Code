@@ -61,14 +61,14 @@ export async function setUp() {
   // only that this is a review session, so the module draws no line.
   if (inReviewSession()) {
     if (fromMod) process.stdout.write(event === "status" ? '{"reviewSession":true}\n' : "{}\n");
-    process.exit(0);
+    await exit();
   }
   // Nor does a session that has Coffeehouse's own plugin on (beside.mjs). The
   // module asks once, as its session starts.
   const beside = besideCoffeehouse();
   if (beside || event === "beside") {
     if (fromMod || event === "beside") process.stdout.write(event === "beside" ? `${JSON.stringify({ beside })}\n` : "{}\n");
-    process.exit(0);
+    await exit();
   }
   input = fromMod ? {} : JSON.parse((await readStdin()) || "{}");
   bringRooms(homeDir());
@@ -111,7 +111,7 @@ export async function setUp() {
   // room there (cleared), and an answer opened there (shown): lists and notes
   // on this computer. Nothing is sent, and no folder's current room moves.
   const LOOKS = ["status", "history", "clear-sent", "clear-move", "cleared", "shown"];
-  looking = houseFlag && LOOKS.includes(event) ? lookAt(houseFlag.slice("--house=".length), roomFlag?.slice("--room=".length)) : null;
+  looking = houseFlag && LOOKS.includes(event) ? await lookAt(houseFlag.slice("--house=".length), roomFlag?.slice("--room=".length)) : null;
   link = linkFlag ? await linkTo(linkFlag.slice("--link=".length)) : null;
   house = looking ? looking.house : link ? link.store : folderHouse;
   store = looking ? looking.store : link ? link.store : house.room() ? house.current() : house;
@@ -127,12 +127,12 @@ export function readRoom() {
 
 // Another coffeehouse to show, for --house: { name, house, store }. One not
 // found (not the person's, left, or turned off) says why and stops here.
-function lookAt(named, roomNamed) {
+async function lookAt(named, roomNamed) {
   const here = folderHouse.room() ? folderHouse.current() : null;
   const found = findHouse(otherHouses(homeDir(), here), named);
   if (!found.house) {
     emit({ why: found.why });
-    process.exit(0);
+    await exit();
   }
   const there = found.house.store;
   const name = roomNameFrom(roomNamed ?? "");
@@ -151,7 +151,7 @@ async function linkTo(named) {
   const found = mine && linked(homeDir(), mine);
   if (found) return { ...found, sid };
   emit({ why: "this session isn't in that shared session" });
-  process.exit(0);
+  await exit();
 }
 
 export function emit(obj) {
@@ -162,6 +162,15 @@ export function emit(obj) {
     also = null;
   }
   process.stdout.write(JSON.stringify(obj));
+}
+
+// Ends this run, once whoever reads it has all that was printed. A pipe takes
+// only so much at a time (64 KB), the rest waits for the reader, and
+// process.exit drops what still waits: a big room's status reached the café
+// cut short, and it drew an empty room. Always awaited, and never comes back.
+// A reader that has gone ends the run too.
+export function exit() {
+  return new Promise(() => process.stdout.write("", () => process.exit(0)));
 }
 
 // Something to tell the agent whatever else this event says: with it, or, if
