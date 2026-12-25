@@ -31,7 +31,7 @@ import { asksForTrail, brand, cmd, commandOnPath, graftNotice, inBrand, PACKAGE_
 import { branchDiff } from "./cloud/diff.js";
 import { openBrowser } from "./util/browser.js";
 import { committedAtBase, learningsAtBase, teammateEdits, withBaseLearnings } from "./check/learning-edits.js";
-import { CACHE_DIR, contextDirFor } from "./context/node-file.js";
+import { CACHE_DIR, contextDirFor, gitignoreFooter } from "./context/node-file.js";
 import { loadGraphCached } from "./graph/load.js";
 import { ensureFreshChildren, ensureFreshGraph, refreshNote } from "./graph/refresh.js";
 import { isWorkspaceBuildRoot, readWorkspace } from "./graph/workspace.js";
@@ -842,10 +842,9 @@ grouped(program.command("build"), GROUP.setup)
     if (fallbackNotice) console.error(fallbackNotice);
 
     const rel = relative(process.cwd(), g.contextDir) || "graft";
-    if (process.env.GRAFT_NO_GITIGNORE) {
-      console.log(`  ${rel}/ is a local cache: add it to your gitignore if you want it untracked.`);
-    } else {
-      console.log(`  ${rel}/ is git-ignored (added automatically), a local cache; teammates run \`${cmd("graft build")}\` to get their own.`);
+    if (g.gitignore) {
+      const footer = gitignoreFooter(g.gitignore, rel, cmd("graft build"));
+      (footer.warn ? console.error : console.log)(footer.text);
     }
 
     // #127: a --deep run whose LLM calls failed used to print the same success
