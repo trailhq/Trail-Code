@@ -331,10 +331,8 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
     try {
       const done = new Set();
       const doneBy = new Map();
-      const taken = new Set();
       for (const [seq, list] of st.reactionsBySeq()) {
         for (const r of list) {
-          if (r.what === "seen" && r.who === me) taken.add(seq);
           if (r.what !== "done") continue;
           doneBy.set(seq, [...(doneBy.get(seq) ?? []), r.who]);
           if (r.who === me) done.add(seq);
@@ -350,7 +348,7 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
       // The messages to the whole room the person cleared in this room
       // (clearedIn), by message number.
       const clearedSeqs = new Set(Object.keys(clearedHere).filter((k) => k.startsWith(`${name}#`)).map((k) => Number(k.slice(name.length + 1))));
-      const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, taken, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
+      const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
       // Someone who left the coffeehouse is not waited on for an answer.
       const left = st.leftNames();
       out.push({ name, st, found: { ...found, yours: found.yours.filter((x) => !x.clear || !cleared.includes(x.clear)).map(offered), waiting: found.waiting.filter((x) => x.pr || !left.includes(x.who)) } });

@@ -97,11 +97,6 @@ test("a message to the whole room is everyone else's to read for a day, and a re
   assert.deepEqual(moves([ask], { doneBy: new Map([[ask.seq, ["Rushabh"]]]) }).yours, []);
   assert.equal(moves([ask], { doneBy: new Map([[ask.seq, ["Prats"]]]) }).yours.length, 1);
   assert.deepEqual(moves([ask], { cleared: new Set([ask.seq]) }).yours, []);
-  // A day on it is nobody's, but for whoever said they are on it: a week.
-  const old = { ...ask, ts: NOW - 2 * DAY };
-  assert.deepEqual(moves([old]).yours, []);
-  assert.equal(moves([old], { taken: new Set([ask.seq]) }).yours.length, 1);
-  assert.deepEqual(moves([{ ...ask, ts: NOW - 8 * DAY }], { taken: new Set([ask.seq]) }).yours, []);
   // Never a question waiting on me by name, and nothing I wait on.
   assert.equal(moves([ask, note]).yours.some((x) => x.kind === "answer"), false);
   assert.deepEqual(moves([ask, note]).waiting, []);

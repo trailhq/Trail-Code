@@ -1724,7 +1724,7 @@ async function holdAnswer($: EngineInterface, key: string, x: Move, how: Answer,
   const house = x.house ?? (await read($, viewing))?.house
   const token = ++answerToken
   const words = how === 'draft' || how === 'words'
-  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${x.toRoom ? 'the room' : from} you’re on it` : how === 'clear' ? `Done on your list. ${from} isn’t told` : `Marking ${from}’s message done`
+  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${from} you’re on it` : how === 'clear' ? `Done on your list. ${from} isn’t told` : `Marking ${from}’s message done`
   // In Todos, the one it was pressed on, and what its box held where it was
   // the one open: another that is open stays as it is, words and all.
   const todo = current(await read($, nav)).kind === 'todos' ? askTodoKey(x) : null
@@ -1840,8 +1840,10 @@ async function offForGood($: EngineInterface, key: string, id: string): Promise<
 
 // Remind me later: kept across sessions, less those whose time has come.
 async function putOff($: EngineInterface, key: string, until: number | null, mark: string): Promise<void> {
-  const stored = laterIn(await $.store.get(LATER_KEY).catch(() => undefined))
-  const { [key]: _, ...rest } = { ...(await read($, todoLater)), ...stored }
+  // What is kept, not this session's copy: another may have brought one back
+  // since. Only where that can't be read is this one's used.
+  const was = await $.store.get(LATER_KEY).then(laterIn, () => read($, todoLater))
+  const { [key]: _, ...rest } = was
   const next = until === null ? rest : { ...rest, [key]: { until, mark } }
   await update($, todoLater, () => next)
   await update($, todoParts, l => l.filter(keptPart))

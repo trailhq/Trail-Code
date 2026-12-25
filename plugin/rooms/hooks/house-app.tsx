@@ -427,17 +427,14 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       </Button>
     </Box>
   )
-  // On a row: a picture alone, its name over it under the pointer.
-  const tool = (a: Action, named: boolean) => (
+  // On a row: a picture alone, which its label names. No box with its name
+  // over it: the desktop app draws one as a large card of its own, and presses
+  // on a picture that had one never arrived.
+  const tool = (a: Action) => (
     <Box key={`${a.id}-tool`} flexShrink={0}>
       <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
         <Box padding={0.5} {...round} hover={{ backgroundColor: CHIP }}>{Pic && a.icon ? <Pic source={toolSvg(a.icon)} alt="" width={15} height={15} /> : <Text size="footnote">{a.name}</Text>}</Box>
       </Button>
-      {named ? (
-        <Box position="absolute" top={-1.6} right={0} width={a.name.length + 3} paddingX="sm" paddingY="xs" justifyContent="center" display="none" hover={{ display: 'flex' }} backgroundColor="inverseText" borderStyle="round" borderColor={RULE}>
-          <Text size="footnote" wrap="truncate-end">{a.name}</Text>
-        </Box>
-      ) : null}
     </Box>
   )
   const add = m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
@@ -578,7 +575,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
               None on the others while a menu is open: the app paints a row that
               holds one over the menu above it. */}
           {floating && !list.length ? null : <Box position="absolute" top={0.1} right={0.3} flexDirection="row" alignItems="center" {...(shut ? { display: 'none' as const, hover: { display: 'flex' as const } } : {})}>
-            {tools.map(a => tool(a, !list.length))}
+            {tools.map(tool)}
           </Box>}
         </Box>
         {list.length ? (

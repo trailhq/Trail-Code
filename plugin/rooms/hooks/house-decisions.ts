@@ -427,13 +427,12 @@ function handledRow(c: Ctx, act: Actions, x: HandledAsk): TodoRow {
     open,
     select: action(`${k}-q`, `${x.title}, from ${x.who}${where}, ${didWords(x)}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(key)),
     take: open ? foundLines(x.take) : [],
+    // Which session did it, and what it wrote, are what there is to look at.
+    agents: open && past ? [past] : [],
+    acts: x.url ? [action(`${k}-github`, `Open in GitHub: ${x.title}`, 'Open in GitHub', undefined, () => act.openLink(x.url!))] : [],
     asked: { on: 'coffeehouse', line: handledLines(x).join(' ') },
     tick: action(`${k}-done`, `Mark “${x.title}” as done on your list. Nothing is sent`, 'Mark as done', 'tick', () => act.readHandled(key, x)),
-    rest: [
-      x.url ? action(`${k}-github`, `Open in GitHub: ${x.title}`, 'Open in GitHub', undefined, () => act.openLink(x.url!)) : null,
-      action(`${k}-thread`, `Open the thread with ${x.who}`, 'Open the thread', undefined, () => act.openMove(handledMove(x))),
-      past?.open ?? null,
-    ].filter((a): a is Action => a !== null),
+    rest: [action(`${k}-thread`, `Open the thread with ${x.who}`, 'Open the thread', undefined, () => act.openMove(handledMove(x)))],
   }
 }
 
@@ -772,6 +771,14 @@ export function answeredRows(c: Ctx, now = Date.now()): AnsweredRow[] {
 // How many rules are on: answering everyone, and each teammate always allowed.
 export const rulesOn = (c: Ctx) => (c.d.view.mode === 'auto' ? 1 : 0) + (c.d.view.rules?.people.length ?? 0)
 
+// Put off in Todos, by its own row or by that of the todo it is on: it waits
+// nowhere until then.
+const laterMark = (c: Ctx, t: FeedTodo) => [...new Set([...asksFor(c, t), ...githubLeft(c, t)].map(markOf))].join(';')
+const todoIsPutOff = (c: Ctx, t: FeedTodo, now: number) => isPutOff(c.d, { key: t.key, mark: laterMark(c, t) }, now) !== null
+const askIsPutOff = (c: Ctx, x: Move, now: number) => {
+  const t = tieOfPull(c, x.pr?.url)?.todo
+  return t ? todoIsPutOff(c, t, now) : isPutOff(c.d, { key: askTodoKey(x), mark: markOf(x) }, now) !== null
+}
 // Teammates' asks that wait on the person's answer.
 const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] => askedAll(c).filter(x => {
   if (!DECIDED.has(x.kind) || x.seq <= 0 || hidden.has(hiddenAsked(x)) || hidden.has(offTodos(x))) return false
@@ -798,12 +805,12 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
   const { d } = c
   const hidden = new Set(d.decHidden ?? [])
   const feed = (d.view.feed?.decisions ?? []).filter(f => !hidden.has(hiddenFeed(f)))
-  const asked = asksWaiting(c, hidden, now).map(x => askedDecision(c, act, x))
+  const asked = asksWaiting(c, hidden, now).filter(x => !askIsPutOff(c, x, now)).map(x => askedDecision(c, act, x))
   // How many wait on each todo, to say how many are left.
   const count = new Map<string, number>()
   for (const num of [...asked.map(x => x.todo?.num), ...feed.map(f => f.todo)]) if (num) count.set(num, (count.get(num) ?? 0) + 1)
   // A todo to review is one more, unless what it waits on is already here.
-  const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !(t.num && count.has(t.num)) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`))
+  const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !todoIsPutOff(c, t, now) && !(t.num && count.has(t.num)) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`))
   const agents = itemsLeft(c, hidden, now).filter(holdsUp).map(i => itemDecision(c, act, i, now))
   const all = [...asked, ...agents, ...feed.map(f => feedDecision(c, act, f, now, f.todo && count.get(f.todo) === 1 ? f.todo : undefined)), ...reviews.map(t => reviewDecision(c, act, t, now)), ...handledAsks(c).filter(x => !x.mine).map(x => handledDecision(c, act, x))]
   const due = new Map(feed.map(f => [hiddenFeed(f), dueOf(f.due, now)?.days]))
@@ -1209,13 +1216,17 @@ function dressed(c: Ctx, act: Actions, r: TodoRow, now: number): TodoRow {
   const has = (part: TodoPart) => (c.d.todoParts ?? []).includes(`${part}|${r.key}`)
   const inside = new Set([...r.acts, ...r.choices].map(a => a.id))
   const menuOpen = has('menu')
-  // The menu goes with the press in it.
-  const menu = r.rest.filter(a => !inside.has(a.id)).map(a => ({ ...a, icon: undefined, ...(menuOpen ? { run: () => (act.toggleTodoPart('menu', r.key), a.run()) } : {}) }))
   const put = isPutOff(c.d, r, now)
+  // One put off that is started, taken or moved is not for later any more.
+  const begins = (a: Action) => (put && a.name !== 'Open the session' && /-(work|again|take|to-[a-z]+)$/.test(a.id) ? { ...a, run: () => (act.putOff(r.key, null, r.mark), a.run()) } : a)
+  // The menu goes with the press in it.
+  const menu = r.rest.filter(a => !inside.has(a.id)).map(begins).map(a => ({ ...a, icon: undefined, ...(menuOpen ? { run: () => (act.toggleTodoPart('menu', r.key), a.run()) } : {}) }))
   // A new one that isn't on its list yet can't be put off: its key changes there.
   const waits = !r.key.startsWith('added:')
   return {
     ...r,
+    acts: r.acts.map(begins),
+    moves: r.moves.map(begins),
     menu,
     menuOpen,
     put: put ? backWhen(put.until, now) : null,
@@ -1233,11 +1244,11 @@ function dressed(c: Ctx, act: Actions, r: TodoRow, now: number): TodoRow {
 // is there whichever session read it, it is one however often it is asked,
 // and it goes when it is settled: answered, done, reviewed, merged, or taken
 // back. One about a pull request that is a todo already is that todo's. A
-// question to the whole room is here too, for whoever takes it.
+// question to the whole room is nobody's in particular: it stays in the room.
 function asksOf(c: Ctx): Move[] {
   const going = c.d.decPending?.key
   const off = (x: Move) => hiddenAsked(x) !== going && c.d.decHidden?.includes(offTodos(x))
-  return askedAll(c).filter(x => (x.ask || (x.toRoom && x.asks)) && x.seq > 0 && !off(x) && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
+  return askedAll(c).filter(x => x.ask && x.seq > 0 && !off(x) && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
 }
 // One answered or ticked off, among what is hidden here: as it was then, so
 // that word of it since brings it back.
@@ -1267,17 +1278,12 @@ function askRow(c: Ctx, act: Actions, x: Move): TodoRow {
   const github = onGitHub(x)
   const where = x.house ? ` in ${x.house}` : ''
   const id = hiddenAsked(x)
-  // Put to the whole room: whoever says so has it.
-  const group = x.toRoom === true
-  const taker = group ? (x.acted ?? []).find(a => a.kind === 'seen')?.by : undefined
-  const mineNow = taker !== undefined && (taker === c.me || taker === 'You')
   const isReview = isReviewAsk(x)
   const again = review?.step === 'again' ? action(`${k}-again`, `Start the review of “${title}” again, in a new session`, 'Start again', undefined, () => act.startWork({ ...work, again: true })) : null
   const post = review?.step === 'ready' ? action(`${k}-post`, `Post your Claude’s review of “${title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(x, title))) : null
   const start = session || review ? null : action(`${k}-work`, `${isReview ? 'Start' : 'Work on'} “${title}” with your Claude`, startWords(c, x), undefined, () => act.startWork(work))
   const page = x.pr ? action(`${k}-github`, `Open in GitHub: ${title}`, 'Open in GitHub', undefined, () => act.openLink(x.pr!.url)) : null
   const thread = github ? null : action(`${k}-thread`, `Open the thread with ${from}`, 'Open the thread', undefined, () => act.openMove(x))
-  const take = group && !taker ? action(`${k}-seen`, `Say you’re on it: everyone in the room is told`, 'On it', undefined, () => act.decAnswer(id, x, 'seen', `On it, for ${from}`)) : null
   // Someone waits for an answer: what your Claude has for it, and the box for
   // your own words. A review is answered by the review.
   const answers = !isReview && !github
@@ -1289,16 +1295,14 @@ function askRow(c: Ctx, act: Actions, x: Move): TodoRow {
     again ?? post ??
     (review?.step === 'reviewing' || review?.step === 'posting' ? null
       : review ? (session ?? page)
-      : take ? take
-      : state === 'working' || (group && !mineNow) ? null
+      : state === 'working' ? null
       : isReview || !(choices.length || draft || x.looksDone) ? (session ?? start) : null)
   const acts = next ? [next] : []
   const rules = d.view.rules
   const allow = !d.view.lookingAt && !x.house && rules && d.view.autoAnswer !== true && rules.nameable.includes(from) && !rules.people.some(p => p.name === from) && !(d.rulesNew ?? []).includes(from)
-    ? action(`${k}-always`, `Let your Claude answer ${from}’s questions from what it knows. Anything that decides something still comes to you`, `Let Claude answer ${from}`, undefined, () => act.alwaysAllow(from)) : null
+    ? action(`${k}-always`, `Always allow ${from}: your Claude answers their questions from what it knows. Anything that decides something still comes to you`, `Always allow ${from}`, undefined, () => act.alwaysAllow(from)) : null
   const status =
-    group ? (!taker ? 'asked everyone' : mineNow ? 'you’re on it' : `${taker} is on it`)
-    : review ? lower(review.words)
+    review ? lower(review.words)
     : state && state !== 'idle' ? DOING[state]
     : x.looksDone ? 'looks answered'
     : waitsToStart(c, x) ? 'waits for you to start it'
@@ -1324,8 +1328,8 @@ function askRow(c: Ctx, act: Actions, x: Move): TodoRow {
     line: [`${from}${where}`, status].filter(Boolean).join(' · '),
     when: ago,
     mark: markOf(x),
-    sub: `from ${from}${github ? ` in ${x.pr!.repo}` : where} · ${ago}${group || x.looksDone ? ` · ${status}` : ''}`,
-    state: group ? (mineNow ? 'doing' : taker ? 'waiting' : 'todo') : doing ? 'doing' : isReview ? 'review' : 'todo',
+    sub: `from ${from}${github ? ` in ${x.pr!.repo}` : where} · ${ago}${x.looksDone ? ` · ${status}` : ''}`,
+    state: doing ? 'doing' : isReview ? 'review' : 'todo',
     others: [{ name: from, colour: seat?.colour, initials: seat?.initials ?? initialsOf(from), isAgent: seat?.isAgent, role: seat?.role, look: seat?.look }],
     due: x.urgent ? 'urgent' : null,
     hot: x.urgent === true,
@@ -1554,7 +1558,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       ...PLAIN,
       line: upper([doingNow?.words, sub, doingNow || sub ? null : nextOf(t)].filter(Boolean).join(' · ')),
       // What teammates and GitHub have asked about it.
-      mark: [...new Set([...asksFor(c, t), ...v.github].map(markOf))].join(';'),
+      mark: laterMark(c, t),
       tick,
       rest: [sub_, give_, move_, page_, session, start, del].filter((a): a is Action => a !== null),
       k,

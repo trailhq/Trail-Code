@@ -3456,9 +3456,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await mine()).sort()).toEqual(app ? ['done', 'later', 'more', 'work'] : ['delete', 'done', 'later', 'move', 'open', 'sub', 'work'])
     const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
     for (const icon of ['tick', 'clock', 'more'] as const) expect(pics.includes(toolSvg(icon))).toBe(app)
-    // Each picture has its name over it under the pointer.
+    // A picture's label is its name. No box has it over the picture: the app
+    // draws that as a large card, and presses on what it named never arrived.
     if (app) {
-      expect(await texts(ui)).toEqual(expect.arrayContaining(['Mark as done', 'Remind me later', 'More']))
+      const said = (await ui.findAll({ type: 'Button' })).map(b => (b as { props?: { label?: string } }).props?.label)
+      expect(said).toEqual(expect.arrayContaining(['Mark “Ship the decisions pane” done', 'Remind me later about “Ship the decisions pane”', 'More for “Ship the decisions pane”']))
+      for (const name of ['Mark as done', 'Remind me later', 'More']) expect(await texts(ui)).not.toContain(name)
       await pressKeyed(ui, 'td-board_61-more')
       expect((await mine()).sort()).toEqual(['delete', 'done', 'later', 'more', 'move', 'open', 'sub', 'work'])
       // A press in the menu closes it.

@@ -83,18 +83,16 @@
   way to Mark as done, or to Tell Riya it's done where a teammate is on it,
   which has your Claude draft the message for you to send. Add subtask is
   beside it, for when there is more to do.
-- **On it is only for what was asked of everyone.** It tells the others you
-  have it. What was asked of you alone no longer has it: your answer says so.
-- **A question to the whole room is in everyone's Todos.** It leaves once
-  somebody answers it, or after a day. Whoever presses On it keeps it for a
-  week.
+- **On it is only for a shared todo nobody has.** It tells the others you have
+  it. What was asked of you no longer has it in Todos: your answer says so.
 - **Mark as done, Remind me later and a menu are on each todo.** In the desktop
   app they show under the pointer; in a terminal they are words in the opened
   todo. Mark as done on something a teammate asked takes it off your list, in
   all your projects, until they write about it again, and tells nobody; on a
   shared todo it is done for everyone, and says so. Remind me later keeps it
-  in Later for three hours, until tomorrow or until Monday, and it is back
-  sooner if they write about it again. The menu has the rest, such as Open
+  in Later for three hours, until tomorrow or until Monday, and out of
+  Decisions too. It is back sooner if they write about it again, or once you
+  start or move it. The menu has the rest, such as Open
   the thread, Move to and Delete.
 - **A reply you began is kept.** Open another todo, or tick one off, and your
   words are in the box when you come back.

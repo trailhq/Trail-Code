@@ -470,4 +470,24 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await words(ui)).toContain('Fix the login page')
     await ui.unmount()
   })
+
+  test(`one another session brought back stays back when this one puts off another (${surface})`, async ($, on) => {
+    const disk = empty()
+    for (const title of ['Fix the login page', 'Send the invoice']) disk.list = change(disk.list, { op: 'add', data: { title, createdAt: title, status: 'todo', done: false, subtasks: [], agents: [] } }).next!
+    const { kept } = await open($, on, surface, disk)
+    const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
+    await press(ui, 'tab-todos')
+    const later = async (n: number) => {
+      if (surface === 'terminal') await press(ui, `td-_todos_${n}-q`)
+      await press(ui, `td-_todos_${n}-later`)
+      await press(ui, `td-_todos_${n}-when-tomorrow`)
+    }
+    await later(1)
+    // The other session's Bring back now.
+    kept.houseTodoLater = {}
+    await later(2)
+    expect(Object.keys(kept.houseTodoLater as object)).toEqual(['@todos:2'])
+    expect(await words(ui)).toContain('Fix the login page')
+    await ui.unmount()
+  })
 }
