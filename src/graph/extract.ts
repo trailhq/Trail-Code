@@ -627,6 +627,9 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
     });
     // structural containment
     edges.push({ source: ctx.parentId, relation: "contains", targetId: id, file: ctx.rel });
+    if (HAS_DECORATORS.has(ctx.lang)) {
+      for (const decorator of decoratorsOf(node)) decoratorEdges(decorator, id, ctx, out, edges, minted);
+    }
     // class heritage — in Java an interface may also `extends`, and a record/enum
     // may `implements`, so every type declaration is a heritage site, not just a class.
     const javaTypeDecl = ctx.lang === "java" && JAVA_TYPE_KINDS.has(desc.kind);
@@ -719,6 +722,12 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
       }
       return;
     }
+  }
+
+  // A decorator the definition it decorates already walked: its calls belong to that symbol.
+  if (node.type === "decorator" && HAS_DECORATORS.has(ctx.lang)) {
+    const target = decoratedNode(node);
+    if (target && describe(target, ctx)) return;
   }
 
   // not a definition — capture calls/imports/references, then descend with the same context
@@ -908,6 +917,57 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
   }
 
   for (const child of node.namedChildren) walk(child, ctx, out, edges, minted);
+}
+
+const HAS_DECORATORS: ReadonlySet<Language> = new Set<Language>(["python", "typescript", "tsx"]);
+
+/** The decorators applied to a definition: those written in front of it as siblings (a method
+ * in a class body, a Python `decorated_definition`, a class after `@Entity export`) and a
+ * TS class's own (`export @Entity class`). A comment between them does not break the run. */
+function decoratorsOf(node: SyntaxNode): SyntaxNode[] {
+  const before: SyntaxNode[] = [];
+  for (let s = node.previousNamedSibling; s && (s.type === "decorator" || s.type === "comment"); s = s.previousNamedSibling) {
+    if (s.type === "decorator") before.unshift(s);
+  }
+  return [...before, ...node.namedChildren.filter((c) => c.type === "decorator")];
+}
+
+/** The definition a decorator is applied to: the declaration it sits in when it is a class's
+ * own, else the first following sibling that is neither a decorator nor a comment. */
+function decoratedNode(decorator: SyntaxNode): SyntaxNode | null {
+  const parent = decorator.parent;
+  if (!parent) return null;
+  if (parent.type === "class_declaration" || parent.type === "abstract_class_declaration") return parent;
+  const siblings = parent.namedChildren;
+  const at = siblings.findIndex((c) => c.id === decorator.id);
+  return siblings.slice(at + 1).find((c) => c.type !== "decorator" && c.type !== "comment") ?? null;
+}
+
+/** A decorator is a function called with the decorated symbol, so its calls (`@retry(3)`, and any
+ * in the arguments) and a bare `@log_call` are edges from that symbol, not from what encloses it. */
+function decoratorEdges(
+  decorator: SyntaxNode,
+  sourceId: string,
+  ctx: WalkCtx,
+  out: NodeV1[],
+  edges: RawEdge[],
+  minted: Set<string>,
+): void {
+  const expression = decorator.namedChildren[0];
+  if (!expression) return;
+  if (expression.type !== "identifier") {
+    walk(expression, { ...ctx, parentId: sourceId }, out, edges, minted);
+    return;
+  }
+  const imported = ctx.lang === "python" ? undefined : ctx.importedSymbols.get(expression.text);
+  edges.push({
+    source: sourceId,
+    relation: "calls",
+    name: imported ? imported.name : expression.text,
+    viaMember: false,
+    file: ctx.rel,
+    ...(imported ? { specifier: imported.specifier } : {}),
+  });
 }
 
 /**
