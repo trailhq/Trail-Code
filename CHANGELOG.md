@@ -138,6 +138,11 @@
   Claude Code session after this upgrade in a repo set up with trail, or
   `trail init`. The scrubbed copies in `~/.trail/share/` stay on your
   laptop; delete that folder if you don't want them.
+- **TypeScript aliases written with `${configDir}` now resolve.** A shared
+  base config such as `"@/*": ["${configDir}/src/*"]` left every import made
+  through the alias unresolved in the packages that extend it, so `callers`
+  and `blast` missed those calls. The template now means the directory of
+  the extending config, as in TypeScript 5.5, in `paths` and in `baseUrl`.
 
 ## 0.31.0
 
