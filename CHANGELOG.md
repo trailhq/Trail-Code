@@ -20,6 +20,11 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
+- **Share a session with a button.** Press Share beside the tabs in Trail's
+  panel and pick who can open it: anyone with the link, your team, or people
+  you name. It shares everything said so far and what comes next, live, and
+  copies the link. The button then reads Shared, and opens the link again and
+  Stop sharing. `/trail:share-session` still works.
 - **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
   signed in, Todos lists the open pull requests whose review a person asked
   of you by name in the last 14 days, with who asked, the repo and when. Your

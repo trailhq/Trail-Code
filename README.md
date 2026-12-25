@@ -13,7 +13,7 @@ Trail-code puts every decision your Claude Code sessions need from you in one in
 |---|---|---|
 | **What is it?** | One list of what your sessions are waiting on you for | A link to your live Claude Code session |
 | **What does it do for you?** | You answer without scrolling back through each session | Your teammate sees what was tried and helps you decide |
-| **How do you open it?** | `/inbox` | `/trail:share-session` |
+| **How do you open it?** | `/inbox` | Press **Share** in the panel, or `/trail:share-session` |
 
 <a href="https://trendshift.io/repositories/92209?utm_source=trendshift-badge&utm_medium=badge&utm_campaign=badge-trendshift-92209" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/92209/daily?language=TypeScript" alt="trailhq/Trail-Code | Trendshift" width="250" height="55"/></a>
 
