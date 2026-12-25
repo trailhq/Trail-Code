@@ -90,6 +90,8 @@ export interface NodeV1 {
   //                 languages that do not emit it — resolution then behaves as before.
   variadic?: boolean; // the last parameter is a vararg (`String... xs`), so the declared
   //                 arity is a MINIMUM, not an equality. Never arity-filtered out.
+  prototype?: boolean; // C/C++ only: a function declared without its body, as in a
+  //                 header. resolve.ts prefers the definition over it.
 
   // meaning (Tier-2, one LLM call)
   summary_state: SummaryState;
