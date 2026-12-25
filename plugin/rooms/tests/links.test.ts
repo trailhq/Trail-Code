@@ -1,5 +1,5 @@
-import { expect, test } from 'claude-code/testing'
-import { trailOwn, trailQuiet } from './trail-own'
+import { expect, mock, test } from 'claude-code/testing'
+import { READ_FROM, readFiles, trailOwn, trailQuiet } from './trail-own'
 
 declare function setTimeout(callback: (value?: unknown) => void, ms: number): unknown
 
@@ -22,11 +22,11 @@ const HOST = { room: ROOM, house: HOUSE, role: 'host', host: 'Anay', topic: 'the
 const VISITOR = { ...HOST, role: 'visitor' }
 const OUTSIDE = { inRoom: false, dir: '/work/app', offer: null, hasLinks: true }
 
-type Options = { drive?: boolean; talk?: boolean; tickMs?: number; mode?: string | null; verdict?: 'allow' | 'ask' | 'deny'; link?: object; asks?: { seq: number; from: string }[]; status?: object; draft?: string; ticks?: number; sendcheck?: object | 'fail'; answerable?: object; replaced?: object[]; ended?: object[]; told?: boolean; interactive?: boolean }
+type Options = { drive?: boolean; talk?: boolean; tickMs?: number; mode?: string | null; verdict?: 'allow' | 'ask' | 'deny'; link?: object; asks?: { seq: number; from: string }[]; status?: object; draft?: string; ticks?: number; sendcheck?: object | 'fail'; answerable?: object; replaced?: object[]; ended?: object[]; told?: boolean; interactive?: boolean; clock?: boolean }
 
 function engine(on: any, o: Options = {}) {
   const shown = { toasts: [] as string[], logs: [] as string[], lines: [] as string[], steps: [] as string[][], ran: [] as any[], pids: [] as unknown[] }
-  const asks = [...(o.asks ?? [{ seq: 1, from: 'Maint' }])]
+  const asks = o.clock ? o.asks! : [...(o.asks ?? [{ seq: 1, from: 'Maint' }])]
   const claimed = new Set<number>()
   let told = 0
   let ended = o.ended ?? []
@@ -48,7 +48,7 @@ function engine(on: any, o: Options = {}) {
     }
     return { text: e.text }
   })
-  on('clock.every', async () => {
+  if (!o.clock) on('clock.every', async () => {
     const ms = o.tickMs
     if (ms) await new Promise(resolve => setTimeout(resolve, ms))
     return period++ < (o.ticks ?? 0) ? { value: undefined } : { deny: 'test over' }
@@ -347,3 +347,40 @@ test('a visitor who wants to use the session is said once, with where to choose'
 // Claude Code starts a turn a plugin submitted with its own words around it.
 const wrapped = (line: string) => `The room plugin sent a message:\n${line}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`
 
+
+// The timer's reads: Node is started for this session's own links, and only as
+// often as there is something to say or its share must see it open.
+test("another session's share costs this one nothing", async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000_000_000 })
+  const { put } = readFiles(on)
+  put('/rooms/session-links.json', JSON.stringify({ links: [{ sid: 's2', room: ROOM, role: 'host', pid: 7, seenAt: 1 }] }))
+  const shown = engine(on, { asks: [], clock: true, status: { ...OUTSIDE, readFrom: READ_FROM } })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(60_000)
+  expect(shown.steps).toEqual([])
+  // Shared here now.
+  put('/rooms/session-links.json', JSON.stringify({ links: [{ sid: 's1', room: ROOM, role: 'host', pid: 4242, seenAt: 1 }] }))
+  await clock.advance(4_000)
+  expect(shown.steps.map(s => s[0])).toEqual(['links'])
+})
+
+test('a session with a share asks again when something changed, or often enough to be seen open', async ($, on) => {
+  const clock = mock.clock(on, { now: 1_000_000_000_000 })
+  const { put } = readFiles(on)
+  put('/rooms/session-links.json', JSON.stringify({ links: [{ sid: 's1', room: ROOM, role: 'host', pid: 4242, seenAt: 1 }] }))
+  const asks: { seq: number; from: string }[] = []
+  const shown = engine(on, { asks, clock: true, status: { ...OUTSIDE, readFrom: READ_FROM } })
+  const times = () => shown.steps.filter(s => s[0] === 'links').length
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await clock.advance(4_000)
+  const settled = times()
+  await clock.advance(16_000)
+  expect(times()).toBe(settled)
+  await clock.advance(40_000)
+  expect(times()).toBe(settled + 2)
+  // A visitor's question comes in: its turn starts at the next tick.
+  asks.push({ seq: 1, from: 'Maint' })
+  put('/rooms/projects/p1/messages.jsonl', 'a question')
+  await clock.advance(4_000)
+  expect(shown.lines).toEqual([LINE])
+})

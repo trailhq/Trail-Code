@@ -1,4 +1,5 @@
 import type { NewsLine } from '../server/src/shared-todos.mjs'
+import type { LinksFile } from './latest'
 import { coffeehouseTool } from './tool-names'
 
 // A session and the shared sessions it is linked to: one it shared, where it
@@ -28,6 +29,16 @@ export const DRIVE_OWN_TOOLS = "trail: a visitor is using this session, so Trail
 export const DRIVE_MODE =
   "trail: a visitor is using this session, and its permission mode allows calls without asking, or Claude Code didn't say which mode it is in, so nothing runs for them. Say so in plain words and stop."
 export const DRIVE_CHECK_FAILED = "trail: couldn't ask this session's own permission settings about this call, so it doesn't run for a visitor."
+
+// Whether anything in the file of who is linked to what (session-links.mjs) is
+// for this session: a session shared or joined here or by the one this took the
+// place of, a visit waiting to be picked up, or an end not yet told. Where it
+// can't be read, that is the hook script's to say.
+export function linkedHere(file: LinksFile | null, me: { sid: string; pid: string; since: number }): boolean {
+  if (!file) return true
+  const mine = (pid?: number | null) => me.pid !== '' && String(pid) === me.pid
+  return Boolean(file.links?.some(l => l.sid === me.sid || mine(l.pid)) || file.waiting?.some(w => mine(w.pid) || (!w.pid && me.since >= (w.at ?? 0))) || file.ended?.some(e => e.sid === me.sid && !e.told))
+}
 
 export const linkFlag = (sid: string, room: string) => `--link=${sid}/${room}`
 

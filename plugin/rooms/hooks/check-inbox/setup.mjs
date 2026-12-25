@@ -16,8 +16,8 @@ import { MAIN_ROOM, Store, findHouse, forgetFocus, otherHouses, roomNameFrom, ag
 const flag = process.argv.slice(2).find((a) => a.startsWith("--features="));
 const agentFlag = process.argv.slice(2).find((a) => a.startsWith("--agent="));
 // The room pane showing another coffeehouse of the person's (see `looking`).
-const houseFlag = process.argv.slice(2).find((a) => a.startsWith("--house="));
-const roomFlag = process.argv.slice(2).find((a) => a.startsWith("--room="));
+export const houseFlag = process.argv.slice(2).find((a) => a.startsWith("--house="));
+export const roomFlag = process.argv.slice(2).find((a) => a.startsWith("--room="));
 // A step for a shared session this session is linked to, not for its folder's
 // coffeehouse: --link=SESSION/ROOM (see links.mjs).
 const linkFlag = process.argv.slice(2).find((a) => a.startsWith("--link="));

@@ -25,7 +25,9 @@ import { sharedSessions } from "./links.mjs";
 import { lateReview, markToStart, reviewsNow } from "./reviews.mjs";
 import { emit, focused, house, looking, room, store } from "./setup.mjs";
 import { ownHouseName } from "./focus.mjs";
+import { heardHere } from "./history.mjs";
 import { furthest, shownAnswers } from "./marks.mjs";
+import { readFrom } from "./read-from.mjs";
 import { backgroundAsks, startsTurns } from "./background.mjs";
 import { ago, MAX_QUESTIONS, notInBackground, personBadge, readable, suggestedOpen, unsigned, whole } from "./shared.mjs";
 
@@ -170,7 +172,7 @@ function printStatus() {
     const all = allOtherHouses();
     // justMe: a repo Trail is on in just for them, where nothing asks them to
     // share, this line included.
-    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(store.projectDir && isJustMe(store.projectDir) && { justMe: true }), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }), ...waitsNow() });
+    emit({ inRoom: false, dir: store.projectDir ?? null, offer: roomOffered(), ...(store.projectDir && isJustMe(store.projectDir) && { justMe: true }), ...(news.length && { otherHouses: news }), ...(all.length && { houses: all }), ...reviewsFor(null), ...hasLinks(), ...(sessions && { sessions }), ...waitsNow(), readFrom: readFrom() });
     return;
   }
   const s = store.state();
@@ -228,6 +230,10 @@ function printStatus() {
   const work = workNow();
   emit({
     inRoom: true,
+    // The room pane's History with it, so that the pane starts one Node for
+    // both, and what it was all read from (read-from.mjs).
+    heard: heardHere(),
+    readFrom: readFrom(),
     // Whether a turn started for a message may answer it here, and how the
     // person's messages go out: "auto", "manual", or null until they choose.
     autoAnswer: answersHere(mine, store),

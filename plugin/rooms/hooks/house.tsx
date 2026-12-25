@@ -40,6 +40,7 @@ import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisio
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
+import { LINE_MS, PANE_MS, latest } from './latest'
 import type { Abilities } from './surface'
 import { abilitiesOf, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
 
@@ -511,10 +512,20 @@ async function guide($: EngineInterface, event: string, detail?: string): Promis
 // check-inbox's flags for the coffeehouse on screen: none for this folder's.
 const lookFlags = (v: Viewing | null): string[] => (v ? [`--house=${v.house}`, ...(v.room ? [`--room=${v.room}`] : [])] : [])
 
+// The room on screen, and what was said in it where the script says both.
+// `within`: how old an answer may be where nothing changed (latest.ts); a press
+// reads the room as it is now.
+type Seen = { view: RoomView; heard?: Heard[] }
 async function readView($: EngineInterface): Promise<RoomView> {
+  return (await readSeen($)).view
+}
+async function readSeen($: EngineInterface, within = 0): Promise<Seen> {
+  const seen = (s: Status): Seen => ({ view: roomView(s), ...(s.heard ? { heard: s.heard } : {}) })
   try {
     const v = await read($, viewing)
-    const got = (await checkInbox($, ['status', '--pane', ...lookFlags(v)])) as Status & { why?: unknown }
+    const dir = await projectDir($)
+    const status = (flags: string[]) => latest($, [dir, ...flags].join('\n'), within, async () => (await checkInbox($, ['status', '--pane', ...flags])) as Status & { why?: unknown })
+    const got = await status(lookFlags(v))
     if (v && got.lookingAt !== v.house) {
       // That coffeehouse can't be shown (left, renamed, or turned off): back
       // to this folder's, saying why.
@@ -524,12 +535,12 @@ async function readView($: EngineInterface): Promise<RoomView> {
       const was = await read($, view)
       const ended = was?.kind === 'room' && was.lookingAt === v.house && (was.visit || was.share)
       if (!ended) $.ui.toast(`Couldn't open ${v.house}${typeof got.why === 'string' ? `: ${oneLine(got.why)}` : ''}`, { timeoutMs: 8000 })
-      return roomView((await checkInbox($, ['status', '--pane'])) as Status)
+      return seen(await status([]))
     }
-    return roomView(got)
+    return seen(got)
   } catch (err) {
     const why = (err instanceof Error ? err.message : String(err)).replace(/\s+/g, ' ').trim()
-    return { kind: 'error', why: why.length > 120 ? `${why.slice(0, 119)}…` : why }
+    return { view: { kind: 'error', why: why.length > 120 ? `${why.slice(0, 119)}…` : why } }
   }
 }
 
@@ -559,8 +570,8 @@ async function refreshSetup($: EngineInterface): Promise<void> {
 // Writes only what changed, so a quiet room draws nothing new. Going in or
 // out of a coffeehouse (started, joined or left, here or by Claude) reads
 // the ways in again, and starts the pane over at its first screen.
-async function poll($: EngineInterface): Promise<void> {
-  const next = await readView($)
+async function poll($: EngineInterface, within = 0): Promise<void> {
+  const { view: next, heard: said } = await readSeen($, within)
   let moved = false
   const was = await read($, view)
   if (was && was.kind !== next.kind && (was.kind === 'outside' || next.kind === 'outside') && !(await read($, viewing))) {
@@ -580,7 +591,7 @@ async function poll($: EngineInterface): Promise<void> {
   }
   if (next.kind === 'room') {
     const was = await read($, heard)
-    const now = await readHeard($).catch(() => was)
+    const now = said ?? (await readHeard($).catch(() => was))
     if (now && JSON.stringify(now) !== JSON.stringify(was)) {
       await update($, heard, () => now)
       moved = true
@@ -588,6 +599,16 @@ async function poll($: EngineInterface): Promise<void> {
   }
   if (moved) void keepRing($)
   await sayShown($)
+}
+
+// The open pane's timer. Behind another tab it keeps up as the line above the
+// prompt does, and doesn't ask the app how its sessions are.
+async function tick($: EngineInterface): Promise<void> {
+  const hidden = await outOfSight($)
+  await poll($, hidden ? LINE_MS : PANE_MS)
+  await sweepErrands($)
+  if (!hidden) await readSessions($)
+  await readBoards($)
 }
 
 // The answers in the message on screen are in front of the person: check-inbox
@@ -1394,6 +1415,10 @@ async function boardAllowed($: EngineInterface, s: FeedSource | undefined): Prom
     return false
   }
 }
+async function outOfSight($: EngineInterface): Promise<boolean> {
+  return (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown === false)
+}
+
 async function readBoards($: EngineInterface): Promise<void> {
   const seen = (await read($, view)) as { feed?: Feed | null } | null
   const boards = (seen?.feed?.sources ?? []).filter(s => s.db)
@@ -1406,7 +1431,7 @@ async function readBoards($: EngineInterface): Promise<void> {
   const left = (await read($, errands)).filter(leftOver)
   const old = boards.filter(s => (Date.now() - s.updatedAt > BOARD_EVERY_MS || left.some(e => sourceOf(seen?.feed ?? null, e)?.id === s.id)) && now - (boardTried.get(boardKey(s.db!)) ?? -BOARD_EVERY_MS - 1) > BOARD_EVERY_MS)
   // Out of sight, behind another tab, it isn't read.
-  if (!old.length || (await $.ui.panes().catch(() => [])).some(p => p.id === PANE && p.isShown === false)) return
+  if (!old.length || (await outOfSight($))) return
   for (const s of old) if (await boardAllowed($, s)) await readBoard($, s)
 }
 
@@ -2539,7 +2564,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   open = true
   if (!ticking) {
     ticking = true
-    $.clock.every(POLL_MS, () => void (open ? poll($).then(() => sweepErrands($)).then(() => readSessions($)).then(() => readBoards($)).catch(() => undefined) : undefined))
+    $.clock.every(POLL_MS, () => void (open ? tick($).catch(() => undefined) : undefined))
   }
   // Above the prompt the pane asks for as many rows as leave the line above
   // the prompt in sight (pane-rows.ts). A size the person dragged to still
