@@ -130,6 +130,12 @@
   take it back, move it on, mark it done, or put one of yours on it; or tell
   Claude ("ask them to test the link"). What others change shows in your chat.
   Nothing on your own list is shared until you share it.
+- **Many open sessions no longer keep your computer busy.** Each open Claude
+  Code session started a program every few seconds to ask how its room stood,
+  and more with Trail's pane open, so twenty idle ones could use whole
+  processor cores. Now a session first looks whether any of Trail's files
+  changed, and the sessions in one folder share one answer. A message, a
+  todo's change and what you press show as soon as they did.
 - **`trail share-session` is gone, and with it the Trail team's internal
   session sync.** The command, the background send it started at each
   session start, and its two usage events (`session_shared`,

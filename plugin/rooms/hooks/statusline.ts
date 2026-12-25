@@ -18,8 +18,10 @@ import { coffeehouseTool } from './tool-names'
 import { noteWindow } from './pane-rows'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
+import { LINE_MS, PANE_MS, forgetLatest, latest, linksNow } from './latest'
+import type { ReadFrom } from './latest'
 import type { LinkTurn, Links, VisitCheck } from './links'
-import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHORT, MESSAGE_TOOL, TODOS_TOOL, onlyStatus, readsTodos, todoWordsOf, NO_LINK, firstMessage, waitStep, isPending, startedFrom, linkFlag, linkRefusal, linkToasts, messageInput, notAnswerable } from './links'
+import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHORT, MESSAGE_TOOL, TODOS_TOOL, onlyStatus, readsTodos, todoWordsOf, NO_LINK, firstMessage, linkedHere, waitStep, isPending, startedFrom, linkFlag, linkRefusal, linkToasts, messageInput, notAnswerable } from './links'
 
 // The Coffeehouse headline: one colored row above the prompt that says the single
 // thing that matters most in the room, refreshed every few seconds from the
@@ -74,6 +76,8 @@ type Status = {
   inRoom: boolean
   // Whether a session on this computer shared or joined one (links.ts).
   hasLinks?: boolean
+  // The files it was all read from (latest.ts).
+  readFrom?: ReadFrom
   // A review session (see server/src/review-session.mjs): Coffeehouse does
   // nothing there, so no line is drawn.
   reviewSession?: boolean
@@ -316,7 +320,7 @@ const COLORS: Record<Tone, string> = { attention: 'error', news: 'suggestion', q
 // `otherHouses`: the same, per other coffeehouse of mine.
 // `archived` / `handedOverAt`: the archived room and the hand-over already
 // said this session, so a mark that fails to save doesn't say it every poll.
-export type Seen = { toastSeq: Record<string, number>; wakeSeq: Record<string, number>; wakeSince?: Record<string, number>; lastJoinAt: number; isFirstPoll: boolean; elsewhere?: Record<string, number>; otherHouses?: Record<string, number>; elsewhereSeq?: Record<string, number>; otherHousesAt?: Record<string, number>; leftWoken?: Record<string, number>; reviews?: Set<string>; archived?: string; handedOverAt?: number; links: Set<string> }
+export type Seen = { toastSeq: Record<string, number>; wakeSeq: Record<string, number>; wakeSince?: Record<string, number>; lastJoinAt: number; isFirstPoll: boolean; elsewhere?: Record<string, number>; otherHouses?: Record<string, number>; elsewhereSeq?: Record<string, number>; otherHousesAt?: Record<string, number>; leftWoken?: Record<string, number>; reviews?: Set<string>; archived?: string; handedOverAt?: number; links: Set<string>; linksRead?: { links: Links['links']; stamp: string | null; at: number } }
 
 export function freshSeen(): Seen {
   return { toastSeq: {}, wakeSeq: {}, lastJoinAt: 0, isFirstPoll: true, links: new Set() }
@@ -1484,8 +1488,12 @@ function show($: EngineInterface, shown: Shown, next: Headline | undefined): voi
   $.ui.invalidate('ui.render')
 }
 
-async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended): Promise<void> {
-  let s = (await inbox($, ['status'])) as Status
+// `timed`: the timer's read, which takes the last answer while it stands
+// (latest.ts).
+async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended, timed: boolean): Promise<void> {
+  const here = await $.session.cwd()
+  const status = (within: number) => latest($, here, within, async () => (await inbox($, ['status'])) as Status)
+  let s = await status(!timed ? 0 : (await roomOnScreen($)) ? PANE_MS : LINE_MS)
   session.hasLinks = s.hasLinks === true
   session.noRoom = !s.inRoom && !s.hasLinks && !s.houses?.length && !s.otherHouses?.length
   session.interactive ||= await inDesktopApp($)
@@ -1494,7 +1502,7 @@ async function poll($: EngineInterface, seen: Seen, session: Omit<Session, 'typi
   // the person; only a coffeehouse agent's session wakes for it, below.
   if (s.reviewsToStart && session.interactive) {
     await inbox($, ['review-start', await sessionId($)])
-    s = (await inbox($, ['status'])) as Status
+    s = await status(0)
   }
   if (s.reviewsAsked) s = { ...s, reviewsAsked: notStartedOf(s, await $.store.get('houseWorkStarted').catch(() => undefined)) }
   shown.answered = s.inRoom ? (s.answeredForYou ?? []).length : 0
@@ -1618,12 +1626,14 @@ async function answerInBackground($: EngineInterface, seq: number, session: Omit
 // A shared session joined just now (roomActions.visit): /house opens on it.
 const connectedLine = (host: string): Headline => ({ icon: CUP, lead: `Connected to ${host}'s session`, action: 'Open it', tone: 'news', notes: {}, unread: 0 })
 
+// Since when the person has been at this session.
+const sinceOf = (session?: Omit<Session, 'typing'>) => Math.max(session?.startedAt ?? 0, session?.usedAt ?? 0)
+
 // The shared sessions this session shared or visits (links.ts), whether or
 // not its folder is in a coffeehouse. Read while a turn runs too: that is how
 // visitors' questions know the session is open.
 async function readLinks($: EngineInterface, sid: string, said: Set<string>, session?: Omit<Session, 'typing'>): Promise<Links> {
-  const since = Math.max(session?.startedAt ?? 0, session?.usedAt ?? 0)
-  const now = (await inbox($, ['links', sid, String(since)])) as Links
+  const now = (await inbox($, ['links', sid, String(sinceOf(session))])) as Links
   const joined = now.links.find(l => l.isNew && l.role === 'visitor')
   if (joined) {
     roomActions.visit = { house: joined.house, host: joined.host }
@@ -1648,13 +1658,28 @@ async function sayTodos($: EngineInterface, now: Links, said: Set<string>): Prom
   }
 }
 
+// The links of this session, asked of the hook script only where there is
+// something for this session to hear: another session's share is not. On the
+// timer, only once something changed since, or often enough that the ones in the
+// share see this session is still open (OPEN_MS in session-links.mjs).
+const LINKS_MS = 20_000
+async function linksDue($: EngineInterface, sid: string, seen: Seen, session: Omit<Session, 'typing'>, timed: boolean): Promise<Links['links']> {
+  const now = await linksNow($, await $.session.cwd())
+  if (now && !linkedHere(now.file, { sid, pid: await sessionPid($), since: sinceOf(session) })) return []
+  const was = seen.linksRead
+  if (timed && was && now?.stamp && now.stamp === was.stamp && now.at - was.at < LINKS_MS) return was.links
+  const { links } = await readLinks($, sid, seen.links, session)
+  if (now) seen.linksRead = { links, stamp: now.stamp, at: now.at }
+  return links
+}
+
 // Starts a turn for the visitor's question, or the reply, that waits longest.
 // The hook script writes the turn's line and rules as it claims the message.
-async function pollLinks($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, unattended: Unattended): Promise<void> {
+async function pollLinks($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, unattended: Unattended, timed: boolean): Promise<void> {
   if (!session.hasLinks) return
   const sid = await sessionId($)
   if (!sid) return
-  const { links } = await readLinks($, sid, seen.links, session)
+  const links = await linksDue($, sid, seen, session, timed)
   const l = links.find(x => x.wake > 0)
   if (!l || !session.interactive || session.busy || unattended.next || isPending(unattended.linkNext)) return
   if ((await $.prompt.read()).text.trim() !== '') return
@@ -1811,14 +1836,14 @@ export function unavailable(err: unknown): Headline {
   return { icon: '○', lead: `Trail can't read the room: ${why.length > 100 ? `${why.slice(0, 99)}…` : why || 'unknown error'}`, tone: 'trouble', notes: {}, unread: 0 }
 }
 
-async function safePoll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended): Promise<void> {
+async function safePoll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended, timed = false): Promise<void> {
   try {
-    await poll($, seen, session, shown, unattended)
+    await poll($, seen, session, shown, unattended, timed)
   } catch (err) {
     show($, shown, unavailable(err))
   }
   // Tried again at the next read; the headline is about the room.
-  await pollLinks($, seen, session, unattended).catch(() => undefined)
+  await pollLinks($, seen, session, unattended, timed).catch(() => undefined)
 }
 
 // The timer's read. With no room anywhere it rests between reads, unless the
@@ -1833,7 +1858,7 @@ async function timedPoll($: EngineInterface, seen: Seen, session: Omit<Session, 
     if (session.rested < RESTING_POLLS && !moved && !(await roomOnScreen($))) return
   }
   session.rested = 0
-  await safePoll($, seen, session, shown, unattended)
+  await safePoll($, seen, session, shown, unattended, true)
 }
 
 // `hidden`: the folders the person hid the outside-a-room line for.
@@ -1922,6 +1947,7 @@ async function noteAttendance($: EngineInterface, e: { origin?: { kind?: string 
 
 export const headlineHooks: Hooks = on => {
   state = freshState()
+  forgetLatest()
   const attendance: Attendance = { said: null }
   const { seen, session, shown, unattended, hidden } = state
 

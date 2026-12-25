@@ -5,22 +5,31 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { sharedFrom, sharedWith } from "./shared-todo-files.mjs";
+import { HOST_LOG, HOST_OUT, sharedFrom, sharedWith } from "./shared-todo-files.mjs";
 import { isFor, sameName } from "./shared-todos.mjs";
 import { Store } from "./store.mjs";
 import { visits } from "./visits.mjs";
 
 const DONE_MAX = 10;
 
-function shared(home, now) {
+const sharesFile = (home) => path.join(path.dirname(home), "live-shares", "shares.json");
+function open(home, now) {
   let list;
   try {
-    list = JSON.parse(fs.readFileSync(path.join(path.dirname(home), "live-shares", "shares.json"), "utf8"));
+    list = JSON.parse(fs.readFileSync(sharesFile(home), "utf8"));
   } catch {
     return []; // nothing was ever shared
   }
-  return (Array.isArray(list) ? list : [])
-    .filter((s) => typeof s?.room === "string" && typeof s.folder === "string" && typeof s.name === "string" && !(now >= s.expiresAt))
+  return (Array.isArray(list) ? list : []).filter((s) => typeof s?.room === "string" && typeof s.folder === "string" && typeof s.name === "string" && !(now >= s.expiresAt));
+}
+
+// The files the shared ones are read from, for whoever wants to know whether
+// any changed (hooks/check-inbox/read-from.mjs). Those of a session joined are
+// in this home.
+export const shareFiles = (home, now = Date.now()) => [sharesFile(home), ...open(home, now).flatMap((s) => [HOST_LOG, HOST_OUT, "state.json"].map((f) => path.join(s.folder, f)))];
+
+function shared(home, now) {
+  return open(home, now)
     .map((s) => {
       const gone = Array.isArray(s.removed) ? s.removed : [];
       const got = sharedFrom(s.folder, s.name);

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { trailInbox, trailOwn, trailTimer } from './trail-own'
+import { READ_FROM, readFiles, trailInbox, trailOwn, trailTimer } from './trail-own'
 
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
@@ -450,6 +450,35 @@ test('in a room with no pane open, only the line above the prompt reads the room
   const { timersAtStart } = await house($, on, 'terminal')
   expect(timersAtStart).toBe(1)
 })
+
+// The open pane's timer (hooks/latest.ts): in a quiet room it starts nothing
+// and draws nothing; what a teammate writes shows at the next tick.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`the open pane reads a quiet room twice a minute, and a new message at once (${surface})`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000_000_000 })
+    const { put } = readFiles(on)
+    let said = HISTORY
+    const ran: string[] = []
+    const steps = (argv: readonly string[]) => {
+      const step = argv[argv.findIndex(a => a.endsWith('check-inbox.mjs')) + 1]
+      ran.push(step)
+      // Every read is a little later than the last, as its words for it are.
+      return step === 'status' ? { ...STATUS, heard: said.map(m => ({ ...m, minutes: (m.minutes ?? 0) + ran.length })), readFrom: READ_FROM } : undefined
+    }
+    await house($, on, surface, true, STATUS, {}, HISTORY, {}, { clock: true, steps })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await clock.advance(10_000)
+    ran.length = 0
+    await clock.advance(60_000)
+    expect(ran).toEqual(['status', 'status'])
+    said = [msg(208, 'Prats', 'tell', [], 'The build is green'), ...HISTORY]
+    put('/rooms/projects/p1/messages.jsonl', 'one more')
+    await clock.advance(5_000)
+    expect(await texts(ui)).toContain('The build is green')
+    expect(ran).toEqual(['status', 'status', 'status'])
+    await ui.unmount()
+  })
+}
 
 test('a pane the person closed stays shut at the next start', async ($, on) => {
   const shut = await house($, on, 'desktop', true, STATUS, { roomClosed: true })

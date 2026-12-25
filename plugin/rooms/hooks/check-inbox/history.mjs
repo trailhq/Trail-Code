@@ -8,7 +8,7 @@ import { emit, room, store } from "./setup.mjs";
 import { ago, personBadge, whole } from "./shared.mjs";
 
 function onHistory() {
-  printHistory();
+  emit({ messages: room ? heardHere() : [] });
 }
 
 // The events this module answers, for check-inbox.mjs to look up.
@@ -16,14 +16,10 @@ export const events = { history: onHistory };
 
 // The room's last messages from everyone, newest first, each whole: shown to
 // the person in the room pane's History and never put in a prompt.
-function printHistory() {
+export function heardHere() {
   // Declared here, not beside the function: this runs before the rest of
   // this file's constants exist.
   const HISTORY_MAX = 50;
-  if (!room) {
-    emit({ messages: [] });
-    return;
-  }
   const now = Date.now();
   const all = store.messages();
   const reactions = store.reactionsBySeq();
@@ -67,8 +63,7 @@ function printHistory() {
       reactions: [],
       work: true,
     }));
-    emit({ messages: [...messages, ...work].sort((a, b) => b.seq - a.seq).slice(0, HISTORY_MAX * 4) });
-    return;
+    return [...messages, ...work].sort((a, b) => b.seq - a.seq).slice(0, HISTORY_MAX * 4);
   }
-  emit({ messages });
+  return messages;
 }

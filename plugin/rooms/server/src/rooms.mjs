@@ -331,17 +331,28 @@ export function restoreFormerToken(store) {
 // package of a monorepo can publish its own room, and the root's covers the
 // rest. Where it was found, and the key it's listed under.
 function publishedNear(dir, userHome) {
-  const root = repoRoot(dir, userHome);
-  let at = path.resolve(dir);
-  for (;;) {
+  for (const at of upToRepo(dir, userHome)) {
     const published = repoInvite(at);
     if (published) return { ...published, folder: at, key: roomKey(published.relayUrl, published.room) };
-    if (root === null || at === root) return null;
-    const up = path.dirname(at);
-    if (up === at) return null;
-    at = up;
   }
+  return null;
 }
+
+// The folders it looks in, the nearest first.
+function upToRepo(dir, userHome) {
+  const root = repoRoot(dir, userHome);
+  const all = [path.resolve(dir)];
+  while (root !== null && all.at(-1) !== root) {
+    const up = path.dirname(all.at(-1));
+    if (up === all.at(-1)) break;
+    all.push(up);
+  }
+  return all;
+}
+
+// The files a room could be published in there, whether or not they exist:
+// one that comes with a pull is a change (hooks/check-inbox/read-from.mjs).
+export const roomFilesNear = (dir, userHome = os.homedir()) => upToRepo(dir, userHome).flatMap((at) => REPO_ROOM_FILES.map((file) => path.join(at, file)));
 
 // The room this folder could join, for the line above the prompt outside a
 // room: the one its repo publishes, by name when it has one. Null without
