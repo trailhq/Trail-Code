@@ -1179,7 +1179,7 @@ function askRow(c: Ctx, act: Actions, x: Move, waits: Decision[]): TodoRow {
     dec && x.kind === 'answer' ? action(`${k}-answer`, `Answer ${from} in Decisions`, 'Answer', undefined, () => act.toDecision(dec.key)) : null,
     action(`${k}-thread`, `Open the thread with ${from}`, 'Open the thread', undefined, () => act.openMove(x)),
     doing || review ? null : action(`${k}-seen`, `Say you're on it: ${from} is told`, 'Say I’m on it', undefined, () => act.decAnswer(hiddenAsked(x), x, 'seen', `On it, for ${from}`)),
-    action(`${k}-done`, `Done: tell ${from} it's done`, 'Done', undefined, () => act.decAnswer(hiddenAsked(x), x, 'done', `Done, for ${from}`)),
+    action(`${k}-done`, `Done: tell ${from} it's done`, 'Done', 'done', () => act.decAnswer(hiddenAsked(x), x, 'done', `Done, for ${from}`)),
   ].filter((a): a is Action => a !== null)
   // Looks done already: the press that says so comes first.
   if (x.looksDone && !review) acts.unshift(acts.pop()!)

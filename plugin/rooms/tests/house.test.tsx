@@ -3319,19 +3319,24 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`an opened todo's main press has a picture and its words; Move to, Mark done and Delete are pictures that name themselves in the app, and words in a terminal (${surface})`, async ($, on) => {
+  test(`an opened todo's presses all say what they do, with a picture in the app, and no box over them on hover (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-todos')
     await pressKeyed(ui, 'td-board_61-q')
     const acts = (await ui.findAll({ type: 'Button' })).map(b => ({ key: String(b.key).replace(/~\d+$/, ''), label: (b as { props?: { label?: string } }).props?.label })).filter(b => /^td-board_61-(work|open|move|done|delete)$/.test(b.key))
     const app = surface === 'desktop'
-    expect(acts.map(a => a.key.slice('td-board_61-'.length))).toEqual(app ? ['work', 'open', 'move', 'done', 'delete'] : ['work', 'move', 'open', 'done', 'delete'])
+    expect(acts.map(a => a.key.slice('td-board_61-'.length))).toEqual(['work', 'move', 'open', 'done', 'delete'])
     expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Move “Ship the decisions pane”', 'Mark “Ship the decisions pane” done', 'Delete “Ship the decisions pane”'] : ['Move to', 'Mark done', 'Delete'])
     const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
     for (const icon of ['work', 'move', 'done', 'delete'] as const) expect(pics.filter(p => p === toolSvg(icon)).length).toBe(app ? 1 : 0)
-    // Their names are over each under the pointer.
     if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
+    // The app draws a box like this as a large card, and presses on what it
+    // named never arrived.
+    const boxes = (await ui.findAll({ type: 'Box' })).map(b => (b as { props?: { position?: string; display?: string } }).props)
+    expect(boxes.filter(b => b?.position === 'absolute' && b.display === 'none')).toEqual([])
+    await pressKeyed(ui, 'td-board_61-move')
+    expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('td-board_61-to-'))).toBe(true)
     await ui.unmount()
   })
 
