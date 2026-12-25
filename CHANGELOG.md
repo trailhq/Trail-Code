@@ -70,9 +70,9 @@
 - **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
   are there, and a todo hidden before shows again. Questions and decisions
   keep it.
-- **An opened todo's buttons have pictures in the desktop app.** Open the
-  session and Work on it keep their words. Move to, Mark done and Delete are
-  a picture each, with the name under the pointer.
+- **An opened todo's buttons have a picture and their name in the desktop
+  app.** That goes for Move to, Mark done and Delete, and for Done on
+  something a teammate or GitHub asks you for.
 - **A shared session can be carried on in the visitor's own Claude Code.** Its
   page has a message to paste into Claude: it adds Trail, reads what you did,
   and goes on from there on their account (for links anyone can open). In
