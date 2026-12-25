@@ -444,7 +444,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       for (const k of await row()) all.add(k)
     }
     HAS[surface] = [...all].sort()
-    expect(HAS[surface]).toEqual(['delete', 'done', 'later', 'move', 'open', 'q', 'sub', 'work'].map(a => `td-_todos_1-${a}`))
+    expect(HAS[surface]).toEqual(['delete', 'done', 'later', 'move', 'open', 'q', 'share', 'sub', 'work'].map(a => `td-_todos_1-${a}`))
     await ui.unmount()
   })
 

@@ -13,8 +13,8 @@ import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
-import { GROUPS, NEEDS_YOU } from './house-decisions'
-import { CARD, CHIP, CLEAR, ICON, ROW_IN, RULE, TL_COL, chevronSvg, doneSvg, foldSvg, fromSvg, placeSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { ASKED_YOU, GROUPS, NEEDS_YOU } from './house-decisions'
+import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, doneSvg, foldSvg, fromSvg, placeSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 // Activity: who's here as a grid of faces, then For you, what you wait on,
@@ -376,7 +376,7 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
 // who asked and how it stands. When is at the end, and under the pointer its
 // place is taken by what every row has: done, not now, and a menu. A press
 // opens it in place: what it is about, and what answers it.
-const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: 'Follow up' }
+const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: ASKED_YOU }
 // A row's own padding, in cells: the heading's too, so all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.6
@@ -392,6 +392,10 @@ const TODO_END = 8.6
 const MENU_ROOM = 5
 // Under the whole row, its tools too: the app lights only what a press covers.
 const LIT = 'rgba(128,128,128,0.08)'
+// New todo, at the end of the tabs (house-screens.tsx), or in the middle of an
+// empty list.
+export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode | null =>
+  m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
   const { Pic, edge, round, small, press, pressedKey, pressing, takeView, oneLine, decOwn } = kit
@@ -437,7 +441,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       </Button>
     </Box>
   )
-  const add = m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
   // A session of the person's on it, and how it is doing.
   const doing = (key: string, a: { words: string }) => <Text key={`${key}-doing`} size="footnote" dimColor>{a.words}</Text>
   // What a session needs the person for, under it: its question, then where
@@ -499,6 +502,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {takeView(`${r.k}-take`, r.take, true)}
         {line(`${r.k}-asks`, r.asks ? `Waiting on you: ${r.asks}` : null)}
         {line(`${r.k}-next`, r.asks || r.subs.length ? null : (r.next ?? r.note), true)}
+        {line(`${r.k}-live-said`, r.live, true)}
         {listed ? null : tools}
         {r.asking?.box && Input ? oneLine(r.asking.box.key, <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={2} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} />, false, false) : null}
         {r.own ? (
@@ -564,6 +568,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
                 {quiet || dueHere ? (
                   <Box flexDirection="row" alignItems="flex-start" gap={0.5} minWidth={0}>
                     {r.asked && Pic ? <Box flexShrink={0} paddingTop={0.2}><Pic source={placeSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'On GitHub' : 'In a room'} width={13} height={13} /></Box> : null}
+                    {r.live && Pic ? <Box key={`${r.k}-live`} flexShrink={0} paddingTop={0.2}><Pic source={LIVE_SVG} alt="Session shared" width={13} height={13} /></Box> : null}
                     <Box flexShrink={1} minWidth={0}>{needs < 0 ? <Text size="footnote" dimColor wrap="wrap">{`${quiet}${dot}`}</Text> : (
                       <Text size="footnote" wrap="wrap">
                         {needs ? <Text dimColor>{quiet.slice(0, needs)}</Text> : null}
@@ -593,7 +598,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             <Box key={`${r.k}-float`} position="absolute" {...(up ? { bottom: quiet ? 2.4 : 1.5 } : { top: quiet ? -0.8 : 0.05 })} right={0.4} flexDirection="column" backgroundColor="inverseText" borderStyle="round" borderColor={RULE} paddingX={0} paddingY="xs">
               {list.map(a => (
                 <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-                  <Box paddingX={1.4} paddingY={0.6} hover={{ backgroundColor: CHIP }}><Text size="footnote">{a.name}</Text></Box>
+                  <Box paddingX={1.4} paddingY={0.6} hover={{ backgroundColor: CHIP }}><Text size="footnote" {...(a.off ? { dimColor: true } : {})}>{a.name}</Text></Box>
                 </Button>
               ))}
             </Box>
@@ -623,14 +628,13 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
           <Text size="footnote" dimColor wrap="wrap">{m.empty.line}</Text>
-          {add}
+          {newTodo(el, kit, m)}
         </Box>
       ) : null}
-      {m.groups.map((g, i) => (
+      {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" flexShrink={0}>
-          <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" justifyContent="space-between" minWidth={0} paddingRight={TODO_X}>
+          <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" minWidth={0} paddingRight={TODO_X}>
             {heading(g.fold, g.title, g.rows.length, g.open, g.late)}
-            {i === 0 ? add : null}
           </Box>
           {g.open ? <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(r => row(r, shown.indexOf(r), shown.length - shown.indexOf(r) - 1))}</Box> : null}
         </Box>

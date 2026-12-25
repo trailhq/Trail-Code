@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { itemsFrom } from './waits'
 
-import type { Actions, HouseData } from '../hooks/house-model'
+import type { Action, Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
 import { answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, todosModel, openWords, fromOf, offTodos, whens } from '../hooks/house-decisions'
 import type { DecKeys, DecisionsModel } from '../hooks/house-decisions'
@@ -164,7 +164,7 @@ test("Work on it starts a review with only the pull request's link and names, ne
   const m = decisionsModel(contextOf(data(STATUS, { decFocus: 'dc-github_com_acme_app_37_Rushabh#194' })), act)
   const x = m.focused!
   expect(x.who).toBe('Rushabh')
-  expect(x.options.map(o => o.act.name)).toEqual(['Start the review', 'On it', 'Done'])
+  expect(x.options.map(o => o.act.name)).toEqual(['Work on it', 'On it', 'Done'])
   x.options[0]!.act.run()
   expect(did.at(-1)![0]).toBe('startWork')
   expect(did.at(-1)![1]).toMatchObject({ key: 'mv|||github.com/acme/app#37|Rushabh', title: 'Review app PR 37' })
@@ -743,6 +743,53 @@ test('a session at work shows on its todo or subtask, the most pressing first, a
   expect(mine.agent?.words).toBe('Claude working')
 })
 
+test('every todo has one Share, for its own session, open or not, and never asks which; grey where it has none, saying what to do first', () => {
+  const { did, act } = recorder()
+  const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'doing', mine: true }
+  const none = { chats: {}, busy: null, copied: null }
+  const row = (sessions: object[], over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, feed: { ...FEED, decisions: [], todos: [{ ...T, sessions }] } } as unknown as Status, { todoOpen: 'board:9', sessions: { local_a: 'idle', local_b: 'working' }, sharing: none, ...over })), act, NOW).groups[0]!.rows[0]!
+  // What is next on it, then its menu, where Share is first.
+  type Has = { acts: Action[]; menu: Action[] }
+  const names = (r: Has) => [...r.acts, ...r.menu].map(a => a.name)
+  const shared = (r: Has) => (r.menu.find(a => a.name === 'Share')!.run(), did.at(-1))
+  const [A, B] = [{ id: 'local_a', title: 'Ship' }, { id: 'local_b', title: 'Docs' }]
+  expect(names(row([A])).slice(0, 3)).toEqual(['Open the session', 'Share', 'Add subtask'])
+  expect(shared(row([A]))).toEqual(['shareSession', 'local_a', undefined])
+  const chats = { local_a: { room: 'r1', topic: 'Ship', link: 'https://x.test/s#A', expiresAt: NOW + 60_000 } }
+  expect(names(row([A, B], { sharing: { ...none, chats } })).slice(0, 4)).toEqual(['Open the session', 'Copy link', 'Stop sharing', 'Add subtask'])
+  expect(names(row([A], { sharing: { ...none, busy: 'local_a' } }))[1]).toBe('Sharing…')
+  expect(names(row([A], { sharing: { ...none, chats, copied: 'local_a' } })).slice(1, 3)).toEqual(['Link copied', 'Stop sharing'])
+  // The todo itself says so while it lasts, and who can read it.
+  const says = (r: { live?: string; sub: string; select: { label: string } }) => [r.live, r.sub.includes('session shared'), r.select.label.includes('session shared')]
+  expect(says(row([A], { sharing: { ...none, chats } }))).toEqual(['Session shared. Anyone with the link can read this chat and what comes next.', true, true])
+  expect(says(row([A], { sharing: { ...none, chats: { local_a: { ...chats.local_a, audience: 'team' } } } }))[0]).toBe('Session shared. Your team can read this chat and what comes next.')
+  expect(says(row([A], { sharing: { ...none, chats }, todoOpen: null }))).toEqual(['Session shared. Anyone with the link can read this chat and what comes next.', true, true])
+  expect(says(row([A], { sharing: none }))).toEqual([undefined, false, false])
+  const over = { local_a: { ...chats.local_a, expiresAt: NOW - 1 } }
+  expect([says(row([A], { sharing: { ...none, chats: over } }))[0], names(row([A], { sharing: { ...none, chats: over } }))[1]]).toEqual([undefined, 'Share'])
+  // Of two, the one Open the session opens.
+  expect(shared(row([A, B]))).toEqual(['shareSession', 'local_b', undefined])
+  // One the app doesn't list (archived) can't be opened from here, and can be shared.
+  const archived = row([{ ...A, status: 'idle' }], { sessions: {}, sessionInfo: { names: {}, gone: ['local_a'] } })
+  expect(names(archived).slice(0, 2)).toEqual(['Work on it', 'Share'])
+  expect(shared(archived)).toEqual(['shareSession', 'local_a', undefined])
+  // With none it is there all the same, in the same place, and says what comes first.
+  const FIRST = 'Press Work on it first. Then you can share it.'
+  const bare = row([])
+  expect([names(bare).slice(0, 2), bare.menu[0]!.off, bare.session]).toEqual([['Work on it', 'Share'], FIRST, undefined])
+  bare.menu[0]!.run()
+  expect(did.at(-1)).toEqual(['tell', FIRST])
+  // One just started is its session, and one on a step of it counts too.
+  const begun = row([], { workStarted: [{ key: 'td|board:9', chat: 'local_new', at: NOW }] })
+  expect([shared(begun), begun.menu[0]!.off]).toEqual([['shareSession', 'local_new', undefined], undefined])
+  // The line says it has one, open or closed, unless it says more.
+  const marks = (r: { session?: true; live?: string; sub: string; agent: { words: string } | null }) => [r.session, r.sub.includes('has a session'), r.agent?.words]
+  expect(marks(row([A], { todoOpen: null }))).toEqual([true, true, undefined])
+  expect(marks(row([B], { todoOpen: null }))).toEqual([true, false, 'Claude working'])
+  expect(marks(row([], { todoOpen: null }))).toEqual([undefined, false, undefined])
+  expect(row([A], { sharing: { ...none, chats }, todoOpen: null }).sub).not.toContain('has a session')
+})
+
 test('an opened todo in review says what it waits on the person for', () => {
   const { act } = recorder()
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'review', mine: true, note: 'Draft is up', subtasks: [{ title: 'Write it', done: false }], left: ['Write it'], steps: { done: 0, total: 1 } }
@@ -1013,11 +1060,11 @@ test('a review nothing starts by itself says it waits for you, and one press sta
   const { did, act } = recorder()
   const r = todosOn(s, { todoOpen: key }, act).groups[0]!.rows[0]!
   expect([r.line, r.when]).toEqual(['Rushabh · waits for you to start it', '12m'])
-  expect(r.acts[0]!.name).toBe('Start the review')
+  expect(r.acts[0]!.name).toBe('Work on it')
   r.acts[0]!.run()
   const d = decisionsModel(contextOf(data(s, { decFocus: collect(contextOf(data(s)), act)[0]!.key })), act).focused!
   expect(d.sub).toBe('Rushabh · #general · waits for you to start it')
-  expect([d.options[0]!.act.name, d.options[0]!.reason]).toEqual(['Start the review', 'It won’t start by itself. A new session reviews it, and asks before it posts.'])
+  expect([d.options[0]!.act.name, d.options[0]!.reason]).toEqual(['Work on it', 'It won’t start by itself. A new session reviews it, and asks before it posts.'])
   d.options[0]!.act.run()
   expect(did.map(x => x[0])).toEqual(['startWork', 'startWork'])
   // Once someone has started it, or it starts by itself, it reads as any other.
@@ -1070,14 +1117,30 @@ const onReview = (take: object | null, over: Partial<HouseData> = {}, more: obje
 }
 const STARTED_AT = (min: number, chat = 'local_r') => ({ workStarted: [{ key: `mv||general|${REVIEWS.key}`, chat, at: at0 - min * 60_000 }] })
 
-test('a review waits under Needs your review, and Start the review asks for a session that keeps it, ends on it and posts nothing by itself', () => {
+test('a review waits under Needs your review, and Work on it asks for a session that keeps it, ends on it and posts nothing by itself', () => {
   const { did, group, row } = onReview(null)
-  expect([group, row.acts[0]!.name, row.main]).toEqual(['review', 'Start the review', row.acts[0]!.id])
+  expect([group, row.acts[0]!.name, row.main]).toEqual(['review', 'Work on it', row.acts[0]!.id])
   row.acts[0]!.run()
   const w = did[0]![1] as { title: string; text: string; review?: boolean }
   expect([w.title, w.review]).toEqual(['Review app PR 37', true])
   for (const said of ['naming seq 194, room "general"', 'submit and keep: true', 'end your message on the review itself', 'the verdict first', 'what you didn’t check', 'Only once I say post']) expect(w.text).toContain(said)
   expect(w.text).not.toContain('README')
+})
+
+test('a review has Share too, first in its menu: grey until it is started, then its session', () => {
+  const sharing = { chats: {}, busy: null, copied: null }
+  const look = (row: { acts: Action[]; menu: Action[]; session?: true }) => [[...row.acts, ...row.menu].slice(0, 3).map(a => a.name), row.menu.find(a => a.name === 'Share')?.off, row.session]
+  expect(look(onReview(null, { sharing }).row)).toEqual([['Work on it', 'Share', 'Open the thread'], 'Press Work on it first. Then you can share it.', undefined])
+  const on = onReview(null, { ...STARTED_AT(0), sharing })
+  // Nothing is next while it is under way.
+  expect(look(on.row)).toEqual([['Share', 'Open the thread', 'Open in GitHub'], undefined, true])
+  on.row.menu[0]!.run()
+  expect(on.did.at(-1)).toEqual(['shareSession', 'local_r', undefined])
+  // Written, and to be posted first.
+  expect(look(onReview(TAKE, { ...STARTED_AT(9), sessions: { local_r: 'needs' }, sharing }).row)).toEqual([['Post the review', 'Share', 'Open the thread'], undefined, true])
+  // Overtaken by new commits, with no session here.
+  const { chat: _, ...took } = TAKE
+  expect(look(onReview({ ...took, state: 'moved' }, { sharing }).row)).toEqual([['Work on it again', 'Share', 'Open the thread'], 'Press Work on it again first. Then you can share it.', undefined])
 })
 
 test('a review under way says so at once and is off Decisions; its session needing you is on both, once', () => {
@@ -1114,7 +1177,7 @@ test('a review that is ready shows its verdict and whole findings, and posts onl
 
 test('a review overtaken by new commits, failed or held says why, and starts afresh in a new session', () => {
   const moved = onReview({ ...TAKE, state: 'moved' })
-  expect([moved.group, moved.row.agent!.words, moved.row.acts[0]!.name]).toEqual(['review', 'New commits since', 'Start again'])
+  expect([moved.group, moved.row.agent!.words, moved.row.acts[0]!.name]).toEqual(['review', 'New commits since', 'Work on it again'])
   moved.row.acts[0]!.run()
   expect((moved.did[0]![1] as { again?: boolean }).again).toBe(true)
   // Started again since: that is what counts.
@@ -1235,14 +1298,14 @@ test('a permission, a plan and a question of Claude Code’s own have no choice 
   }
 })
 
-test('a session that finished on a question is a todo to follow up, first in the list, and never a decision', () => {
+test('a session that finished on a question is under Claude asked you, first in the list, and never a decision', () => {
   const { act } = recorder()
   const kinds = (['permission', 'question', 'plan'] as const).map(kind => ({ ...SESSION_9, key: `s-${kind}`, session: `s-${kind}`, kind, ask: `A ${kind}`, blocked: true, open: true }))
   const newer = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', at: FOLLOW.at + 30_000 }
   const c = contextOf(data({ ...QUIET, feed: { version: 1, sources: [{ id: 'board', name: 'Board', at: 1, ago: '1m', updatedAt: 1, todos: 1 }], todos: [{ key: 'board:1', source: 'Board', title: 'Ship it', status: 'review', mine: true }], decisions: [] } } as unknown as Status, { items: [FOLLOW, ...kinds, newer] }))
   expect(collect(c, act).filter(x => x.lane === 'agent').map(x => x.title)).toEqual(['A permission', 'A question', 'A plan'])
   const groups = todosModel(c, act).groups
-  expect(groups.map(g => g.title)).toEqual(['Follow up', 'Needs your review'])
+  expect(groups.map(g => g.title)).toEqual(['Claude asked you', 'Needs your review'])
   expect(groups[0]!.rows.map(r => r.title)).toEqual(['Merge it?', 'Which copy goes first?'])
 })
 
@@ -1279,7 +1342,7 @@ test('a session that is stopped until you answer what it ended on is a decision,
 test('a follow-up needs no list set up, and Decisions says where it went', () => {
   const at = (items: HouseData['items']) => contextOf(data(QUIET, { items }))
   const m = decisionsModel(at([FOLLOW]), recorder().act)
-  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session finished on a question: see Follow up in Todos.'])
+  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session asked you something: see “Claude asked you” in Todos.'])
   const todos = todosModel(at([FOLLOW]), recorder().act)
   expect([todos.empty, todos.groups.length]).toEqual([null, 1])
   expect(decisionsModel(at([]), recorder().act).empty?.line).toContain('What your agents and teammates need from you')

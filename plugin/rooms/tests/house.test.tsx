@@ -2739,7 +2739,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(calls.filter(c => c.tool === 'send').at(-1)).toMatchObject({ args: { kind: 'answer', reply_to: 150, body: 'Billing first' } })
     // Rushabh's review: work on it with your Claude, or say you're on it.
     await pressKeyed(ui, 'dc-github_com_acme_app_37_Rushabh-q')
-    expect(await texts(ui)).toContain('Start the review')
+    expect(await texts(ui)).toContain('Work on it')
     await pressKeyed(ui, 'dec-o2')
     expect(calls.filter(c => c.tool === 'react').at(-1)).toMatchObject({ args: { seq: 194, what: 'seen' } })
     await ui.unmount()
@@ -2838,7 +2838,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`Start the review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
+  test(`Work on it on a review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
     const { calls, filled, toasts } = await house($, on, surface, true, { ...DECIDING, moves: { ...MOVES, yours: [MOVES.yours[0]!] } } as unknown as Status)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
@@ -3244,6 +3244,24 @@ test("who's here is one row of faces on Decisions, five and how many more, and e
 })
 
 for (const surface of ['desktop', 'terminal'] as const) {
+  test(`read again while it is up, as after a reload, the pane stays on Todos: it goes nowhere first, and nowhere after (${surface})`, async ($, on) => {
+    const went: string[] = []
+    on('state.set', async (_, e, next) => {
+      const { key, value } = e as unknown as { key?: string; value?: unknown }
+      if (key === 'houseNav') went.push([...JSON.stringify(value).matchAll(/"kind":"(\w+)"/g)].at(-1)![1]!)
+      return next(e)
+    })
+    await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    went.length = 0
+    await $.session.start({ cwd: '/work', surface, isInteractive: false })
+    // The app opens it again: once, before the seconds it takes to read, so a
+    // tab pressed in them stays. A terminal leaves it as it was.
+    expect(went).toEqual(surface === 'desktop' ? ['todos'] : [])
+    expect((await ui.findAll({ type: 'Button' })).some(b => /^td-board_/.test(String(b.key)))).toBe(true)
+    await ui.unmount()
+  })
+
   test(`the pane opens on Todos where the person has a list, each time (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -3350,7 +3368,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-') && k.endsWith('-q'))!)
-    expect(await texts(ui)).toContain('Start the review')
+    expect(await texts(ui)).toContain('Work on it')
     await pressKeyed(ui, 'dec-o1')
     expect([...ran, ...filled]).toEqual([])
     await pressKeyed(ui, 'tab-todos')
@@ -4270,7 +4288,7 @@ for (const surface of ['desktop', 'terminal'] as const)
 // no list set up and Activity and Rooms on too.
 for (const surface of ['desktop', 'terminal'] as const)
   for (const allTabs of [true, false])
-    test(`a session that finished on a question is under Follow up in Todos, and its tick takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+    test(`a session that finished on a question is under Claude asked you in Todos, and its tick takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
       const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
       const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -4278,7 +4296,7 @@ for (const surface of ['desktop', 'terminal'] as const)
       expect(await texts(ui)).toContain('Nothing is waiting on you.')
       expect(await texts(ui)).not.toContain('Should the old entries go?')
       await pressKeyed(ui, 'tab-todos')
-      expect((await texts(ui)).join(' ')).toMatch(/follow up/i)
+      expect((await texts(ui)).join(' ')).toMatch(/claude asked you/i)
       await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
       await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-hide'))!)
       expect(await texts(ui)).not.toContain('Should the old entries go?')
@@ -4286,6 +4304,27 @@ for (const surface of ['desktop', 'terminal'] as const)
       expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
       await ui.unmount()
     })
+
+// It adds to none of them, so it is in no group's heading: in the app it ends
+// the row of tabs, on Todos alone.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`New todo is over every group, Claude asked you too (${surface})`, async ($, on) => {
+    await house($, on, surface, true, { inRoom: false, feed: FEED, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-todos')
+    const said = (await ui.findAll({ type: 'Text' })).map(t => t.text)
+    const [add, first] = [said.findIndex(t => /^(\+ )?New todo/.test(t)), said.findIndex(t => /^claude asked you( ·|$)/i.test(t))]
+    expect([add >= 0, first > add]).toEqual([true, true])
+    if (surface === 'desktop') {
+      type Drawn = { type?: string; key?: unknown; props?: { key?: unknown }; children?: unknown[] }
+      const buttons = (n: unknown): string[] => (n && typeof n === 'object' ? [...((n as Drawn).type === 'Button' ? [String((n as Drawn).props?.key ?? (n as Drawn).key).replace(/~\d+$/, '')] : []), ...((n as Drawn).children ?? []).flatMap(buttons)] : [])
+      const inTabs = async () => buttons((await ui.findAll({ type: 'Box' })).find(b => b.key === 'tabs'))
+      expect((await inTabs()).at(-1)).toBe('todo-new')
+      await pressKeyed(ui, 'tab-decisions')
+      expect(await inTabs()).not.toContain('todo-new')
+    }
+    await ui.unmount()
+  })
 
 // Its choices answer it: a press hands that session the choice's number, and
 // the row goes.

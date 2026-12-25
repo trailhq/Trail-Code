@@ -46,7 +46,7 @@ import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, facesOf, rootOf, seatL
 import type { Actions, El, HouseData, Msg, Target } from './house-model'
 import { INVITE_HOURS, action, arrivalOf, contextOf, homeModel, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms, terminalRow, terminalTodos } from './house-terminal'
-import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos } from './house-app'
+import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import { answeredModel, decisionsModel, pendingOf, rulesModel, todosModel } from './house-decisions'
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
@@ -656,9 +656,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onTodos = screen.kind === 'todos'
     const toDecide = decisionsModel(c, act).count
     // Todos shows beside Decisions always, and beside all four when a feed
-    // has a list or a session is to be followed up; its count is how many
+    // has a list or a session asked something; its count is how many
     // are on it.
-    const groups = todosModel(c, act).groups
+    const list = todosModel(c, act)
+    const { groups } = list
     const showTodos = !all || Boolean(view.feed?.sources.length) || groups.some(g => g.state === 'follow')
     const todoCount = showTodos ? groups.reduce((n, g) => n + (g.state === 'later' ? 0 : g.rows.length), 0) : 0
     const forYou = moves?.yours.length ?? 0
@@ -681,6 +682,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
+        {/* The terminal has it over its list, where a narrow pane has room. */}
+        {graphic && onTodos && !list.empty ? <Box key="tabs-new" flexShrink={0}>{newTodo(el, kit, list)}</Box> : null}
       </Box>
     )
   }

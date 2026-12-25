@@ -97,13 +97,28 @@ function nameFor(desk: Desk, asked: Asked, cwd: string, title: string | null): s
 
 const VISITORS_TURN = "A visitor is using this session, and only its own person can share it or close a share. Say so in plain words.";
 
-export function shareSession(desk: Desk, args: Record<string, unknown>): Promise<Answer> {
+type Call = CallSession & Chosen & {
+  /** The person pressed or typed it, and no turn asked: nothing of the session's work is part of the asking. */
+  pressed?: true;
+  app?: string;
+};
+
+/** Asked of the agent. Which session it is, its own hook noted for this call; never a path the agent names. */
+export const shareSession = (desk: Desk, args: Record<string, unknown>): Promise<Answer> =>
+  made(desk, () => {
+    const asked = read(args);
+    return { asked, call: sessionOfCall(desk.home, asked) };
+  });
+
+/** Pressed on a todo, or /share-session typed: which session it is comes from that, and no agent has a part in it. */
+export const shareNow = (desk: Desk, { topic, ...call }: Omit<Call, 'pressed'> & { topic: string }): Promise<Answer> =>
+  made(desk, () => ({ asked: read({ topic, summary: 'Shared from Trail.' }), call: { ...call, pressed: true } }));
+
+function made(desk: Desk, what: () => { asked: Asked; call: Call | null }): Promise<Answer> {
   let relay = '';
   return answered(
     async () => {
-      const asked = read(args);
-      // Which session this is, as its own hook noted it for this call; never a path the agent names.
-      const call = sessionOfCall(desk.home, asked);
+      const { asked, call } = what();
       if (!call || !transcriptAllowed(call.transcript, { env: desk.env })) return refuse("Sharing works in Claude Code with Trail's plugin, which tells it which session this is. Nothing was shared.");
       if (turnOf(desk.home, call.session)) return refuse(`Nothing was shared. ${VISITORS_TURN}`);
       relay = relayUrl(desk.env);
@@ -124,7 +139,7 @@ export function shareSession(desk: Desk, args: Record<string, unknown>): Promise
 type Work = Omit<ReturnType<typeof prepare>, 'name'>;
 
 /** The page to share, and where the stream starts. */
-function prepare(desk: Desk, asked: Asked, call: CallSession & Chosen) {
+function prepare(desk: Desk, asked: Asked, call: Call) {
   let jsonl = '';
   try {
     jsonl = readFileSync(call.transcript, 'utf8');
@@ -144,14 +159,17 @@ function prepare(desk: Desk, asked: Asked, call: CallSession & Chosen) {
   if (seen && seen.name !== name) again(`the preview the user saw had the name "${seen.name}"`);
   if (seen && seen.hours !== asked.hours) again(`the preview the user saw had it open for ${seen.hours} hours`);
   const count = seen?.count ?? all.entries.length;
-  // The turn that asked to share is left out: visitors see the work.
-  const shown = beforeShareTurn(all, count);
+  // The turn that asked to share is left out: visitors see the work. Pressed,
+  // no turn asked: the page has every whole turn, and one that runs now goes to
+  // it live, from its start.
+  const shown = call.pressed ? Math.max(0, ...all.turnEnds) : beforeShareTurn(all, count);
   let page = firstEntries(all, shown);
   const outside = asked.dropOutside ? page.outside.map((o) => o.index) : [];
   if (outside.length) page = dropEntries(page, outside);
-  if (!page.entries.length) refuse('This session has nothing to share yet.');
+  if (!page.entries.length) refuse(call.pressed ? 'There is nothing to share yet. Try again once Claude has finished its first answer.' : 'This session has nothing to share yet.');
   const chosen: Chosen = seen ? { audience: seen.audience, people: seen.people } : { audience: call.audience, people: call.people };
-  return { name, chosen, key, repoDir, page, count, atYes: all.entries.length, turns: all.turnEnds.length, publishes: all.publishes, withheld: leftOff(all.publishes, { count: shown, drop: outside }) };
+  const publishes = call.pressed ? all.publishes.filter((p) => p.entry === null || p.entry < shown) : all.publishes;
+  return { name, chosen, key, repoDir, page, count, atYes: call.pressed ? shown : all.entries.length, turns: all.turnEnds.length, publishes, withheld: leftOff(publishes, { count: shown, drop: outside }) };
 }
 
 function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: string, name: string, { chosen, key, page, count }: Work): string {
@@ -165,7 +183,7 @@ function preview(desk: Desk, { topic, hours, dropOutside }: Asked, session: stri
   return previewText({ snapshot: page, name, topic, hours, page: file, who: chosen });
 }
 
-async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSession, name: string, relay: string, has: RelayConfig, work: Work): Promise<string> {
+async function share(desk: Desk, { topic, summary, hours }: Asked, call: Call, name: string, relay: string, has: RelayConfig, work: Work): Promise<string> {
   const { home, runner } = desk;
   const { page, publishes } = work;
   const { audience = 'link', people = [] } = work.chosen;
@@ -191,13 +209,14 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: CallSes
     const kept = await uploadCode(seat, { lookup: await codeLookup(code), sealed: await sealInvite(code, seat, { ...(audience === 'link' && { by: name, house: topic }), snapshotKey: sealed.key, expiresAt: made.expiresAt }) });
     if (kept !== 'ok') throw new Refusal(`The relay didn't keep the share's code (${kept}).`);
     const record: Share = {
-      room: made.room, relayUrl: relay, member, folder, session: call.session, name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
+      room: made.room, relayUrl: relay, member, folder, session: call.session, ...(call.app && { app: call.app }), name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
       createdAt: Date.now(), expiresAt: made.expiresAt, pageKey: sealed.key,
       ...(cloud && { audience, ownerKey, cloud }),
-      // The rest of this turn (its reply with the link) isn't sent: the stream starts with the turn after it.
-      stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: true, withheld: work.withheld },
+      // The rest of the turn that asked (its reply with the link) isn't sent: the stream starts with the turn after it.
+      stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: !call.pressed, withheld: work.withheld },
     };
-    linkSession(home, { session: call.session, room: made.room, pid: desk.pid });
+    // A pressed one may run elsewhere, or not at all: it says where it is by itself (look).
+    linkSession(home, { session: call.session, room: made.room, pid: call.pressed ? null : desk.pid });
     saveShare(home, record);
     track('share_started', {}, { host: 'claude-code' });
     // Copied now, while the files are still there.

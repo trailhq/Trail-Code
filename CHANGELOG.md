@@ -2,6 +2,38 @@
 
 ## Unreleased
 
+- **Todos is quieter to read.** Each todo is its title and one grey line under
+  it: who asked, where, and how it stands. Red is only for late, urgent and
+  not saved, and of the rest only Claude needs you has a colour. Headings
+  fold, and Waiting on others, Later and Done start folded; a folded one says
+  how many in it are late.
+- **An opened todo shows what to do next, and only that.** A question has the
+  answers your Claude thinks fit it, one press each, or its draft in a box to
+  change, or an empty box when it doesn't know. Your answer goes from there,
+  with a few seconds to undo it in the same place. Otherwise there is one
+  next step: Post the review, Work on it, or Nudge, which has your Claude
+  draft a message to whoever it waits on.
+- **A todo with every subtask ticked asks to be finished.** Work on it gives
+  way to Mark as done, or to Tell Riya it's done where a teammate is on it,
+  which has your Claude draft the message for you to send. Add subtask is
+  beside it, for when there is more to do.
+- **On it is only for a shared todo nobody has.** It tells the others you have
+  it. What was asked of you no longer has it in Todos: your answer says so.
+- **Mark as done, Remind me later and a menu are on each todo.** In the desktop
+  app they show under the pointer; in a terminal they are words in the opened
+  todo. Mark as done on something a teammate asked takes it off your list, in
+  all your projects, until they write about it again, and tells nobody. Until
+  it is settled it is in Done, with Put back. On a shared todo it is done for
+  everyone, and says so. Remind me later keeps it in Later for three hours,
+  until tomorrow or until Monday, and out of Decisions too. It is back sooner
+  if they write about it again, or once you start or move it. The menu has the
+  rest: Share, Open the thread, Move to, Delete and more. A shared session
+  has its green mark on the todo's line.
+- **A reply you began is kept.** Open another todo, or tick one off, and your
+  words are in the box when you come back.
+
+## 0.33.0
+
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
   Claude Code, with a question or without (`--yes`, `--agents auto`,
   `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
@@ -20,6 +52,24 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
+- **`/share-session` shares at once.** Type it and nothing else: it shares the
+  chat you are in, everything said so far and what comes next, copies the link
+  and says who can open it. Your team can, or anyone with the link where Trail
+  knows no team of yours. Say more after it ("with Priya, for an hour") and
+  Claude does as you say, as before.
+- **Share the session a todo is on, from the todo.** Every todo you open has
+  Share next to Work on it, reviews too. It copies a link to the todo's
+  session, then Copy link and Stop sharing take its place. It is grey until
+  Claude has worked on the todo, and says so under the pointer. Claude's mark
+  on a todo says it has a session, a green one that the session is shared. It
+  needn't be open: one you closed or archived is shared too, and answers
+  visitors once you open it.
+- **Starting Claude on a todo is Work on it everywhere.** A review had Start
+  the review for the same thing.
+- **Shared Claude app sessions stay live.** Their page now shows what comes
+  next, and visitors get their answers, as in a terminal.
+- **A reload keeps the pane on Todos.** It no longer goes to the first screen
+  and back while your todos are read again.
 - **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
   signed in, Todos lists the open pull requests whose review a person asked
   of you by name in the last 14 days, with who asked, the repo and when. Your
@@ -51,14 +101,14 @@
   with the new `add_todos` tool. Each todo says where it came from and opens
   its link. One that is there already, or that you finished or deleted, is
   never added again.
-- **Todos has Follow up, for sessions that finished on a question.** When
-  Claude ends its turn by asking you something, nothing is stopped, so it is
-  first in Todos and no longer in Decisions. It opens back to that session,
+- **Todos starts with Claude asked you, for sessions that ended on a question.**
+  When Claude ends its turn by asking you something, nothing is stopped, so it
+  is first in Todos and no longer in Decisions. It opens back to that session,
   or gives you the command that resumes one you closed. Decisions, and the
   line above the prompt that says another session waits, keep to what is
   stopped until you answer: a permission, a question with choices, a plan, or
   a session that says it can't go on without you, answered there too.
-- **A question in Follow up is answered from its row.** Each of its choices is
+- **What Claude asked you is answered from its row.** Each of its choices is
   a button. A press sends that choice as your answer, in this chat or in the
   other session it came from, and the row goes. A question with no choices has
   a box to answer it, when it is from this chat. The row says when it is from
@@ -67,36 +117,12 @@
 - **What you marked done stays in Todos.** A Done line at the bottom has the
   count. It opens to the last 20, the newest first, each with Put back. It has
   the todos of Trail's own list, and those of a connected board that are yours.
-- **Todos have no Hide.** Nobody could tell what it did. Mark as done and
-  Delete are there, and a todo hidden before shows again. Decisions keep it.
-- **Todos is quieter to read.** Each todo is its title and one grey line under
-  it: who asked, where, and how it stands. Red is only for late, urgent and
-  not saved, and of the rest only Claude needs you has a colour. Headings
-  fold, and Waiting on others, Later and Done start folded; a folded one says
-  how many in it are late.
-- **An opened todo shows what to do next, and only that.** A question has the
-  answers your Claude thinks fit it, one press each, or its draft in a box to
-  change, or an empty box when it doesn't know. Your answer goes from there,
-  with a few seconds to undo it in the same place. Otherwise there is one
-  next step: Start the review, Post the review, Work on it, or Nudge, which
-  has your Claude draft a message to whoever it waits on.
-- **A todo with every subtask ticked asks to be finished.** Work on it gives
-  way to Mark as done, or to Tell Riya it's done where a teammate is on it,
-  which has your Claude draft the message for you to send. Add subtask is
-  beside it, for when there is more to do.
-- **On it is only for a shared todo nobody has.** It tells the others you have
-  it. What was asked of you no longer has it in Todos: your answer says so.
-- **Mark as done, Remind me later and a menu are on each todo.** In the desktop
-  app they show under the pointer; in a terminal they are words in the opened
-  todo. Mark as done on something a teammate asked takes it off your list, in
-  all your projects, until they write about it again, and tells nobody. Until
-  it is settled it is in Done, with Put back. On a shared todo it is done for
-  everyone, and says so. Remind me later keeps it in Later for three hours,
-  until tomorrow or until Monday, and out of Decisions too. It is back sooner
-  if they write about it again, or once you start or move it. The menu has the
-  rest, such as Open the thread, Move to and Delete.
-- **A reply you began is kept.** Open another todo, or tick one off, and your
-  words are in the box when you come back.
+- **Todos have no Hide.** Nobody could tell what it did. Mark done and Delete
+  are there, and a todo hidden before shows again. Questions and decisions
+  keep it.
+- **An opened todo's buttons have a picture and their name in the desktop
+  app.** That goes for Move to, Mark done and Delete, and for Done on
+  something a teammate or GitHub asks you for.
 - **A shared session can be carried on in the visitor's own Claude Code.** Its
   page has a message to paste into Claude: it adds Trail, reads what you did,
   and goes on from there on their account (for links anyone can open). In
