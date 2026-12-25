@@ -400,6 +400,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
           {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
+          {r.live ? <Text key={`${r.k}-live-said`} dimColor wrap="wrap">{r.live}</Text> : null}
           {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
           {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
           {toolWords(`${r.k}-moves`, r.moves)}

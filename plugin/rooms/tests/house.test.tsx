@@ -3142,6 +3142,22 @@ test("who's here is one row of faces on Decisions, five and how many more, and e
   await ui.unmount()
 })
 
+test('read again while it is up, as after a reload, the pane stays on Todos: it goes nowhere first, and nowhere after', async ($, on) => {
+  const went: string[] = []
+  on('state.set', async (_, e, next) => {
+    const { key, value } = e as unknown as { key?: string; value?: unknown }
+    if (key === 'houseNav') went.push([...JSON.stringify(value).matchAll(/"kind":"(\w+)"/g)].at(-1)![1]!)
+    return next(e)
+  })
+  await house($, on, 'desktop', true, FED, { ...FIRST_TIME })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  went.length = 0
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: false })
+  // Once, before the seconds it takes to read: a tab pressed in them stays.
+  expect(went).toEqual(['todos'])
+  await ui.unmount()
+})
+
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`the pane opens on Todos where the person has a list, each time (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })

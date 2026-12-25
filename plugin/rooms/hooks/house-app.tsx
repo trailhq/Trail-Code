@@ -14,7 +14,7 @@ import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
 import { GROUPS } from './house-decisions'
-import { CARD, CHIP, ICON, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 // Activity: who's here as a grid of faces, then For you, what you wait on,
@@ -472,6 +472,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
         {r.addSub && !r.subBox ? <Box key={`${r.k}-more`} flexDirection="row">{quiet(r.addSub, `+ ${r.addSub.name}`)}</Box> : null}
       </Box>}
+      {r.live ? <Text key={`${r.k}-live-said`} size="footnote" dimColor wrap="wrap">{r.live}</Text> : null}
       <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
         {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
       </Box>
@@ -504,6 +505,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={16} height={16} /> : null}</Box> : null}
             <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(r.open ? { weight: 'semibold' as const } : {})} wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
           </Box>
+          {r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null}
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
           {r.asking ? <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.asking.from}</Text></Box> : null}

@@ -52,6 +52,7 @@ import { fromWords, lookingWords, quotedTitle } from './house-bring'
 import { doneOf, lastSaid, putBack, type DoneModel } from './house-done'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
+import { whoReads } from '../../hooks/sharing'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
 import { action, backAction, keyOf, mainActOf } from './house-model'
@@ -980,6 +981,8 @@ export type TodoRow = {
   moveTo?: string
   // On a list others see too.
   shared?: true
+  // Its session is shared now: who can read it.
+  live?: string
   // The press that comes first, by its id.
   main: string
   // Opened: where its review stands, or why it hasn't started, and the review.
@@ -1394,15 +1397,18 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     // Its session, shared with one press, open or not. Of several, the one that
     // Open the session opens; with none there is nothing to share.
     let after = 1
+    let readers: string | null = null
     if (d.sharing && t.mine && !v.now && !review && !plainReview) {
-      const { chats, busy } = d.sharing
+      const { busy, copied } = d.sharing
+      const chats = Object.fromEntries(Object.entries(d.sharing.chats).filter(([, x]) => x.expiresAt > now))
       const its = ids.map(s => ({ app: s.id, name: nameIn(c, s.id, s.title), at: on(s.id, s.title, `${k}-its`)[0] }))
       const one = its.find(s => chats[s.app]) ?? its.sort((x, y) => Number(!x.at?.open) - Number(!y.at?.open) || (x.at && y.at ? byPress(x.at, y.at) : 0))[0]
       const live = one && chats[one.app]
+      if (live) readers = whoReads(live.audience)
       const row = !one
         ? []
         : live
-          ? [action(`${k}-link`, `Copy the link to the session “${one.name}”`, 'Copy link', undefined, press => act.copyShare(live.link, press)), action(`${k}-unshare`, `Stop sharing the session “${one.name}”`, 'Stop sharing', undefined, () => act.stopSharing(live.room, one.app))]
+          ? [action(`${k}-link`, `Copy the link to the session “${one.name}”`, copied === one.app ? 'Link copied' : 'Copy link', copied === one.app ? 'done' : undefined, press => act.copyShare(one.app, live.link, press)), action(`${k}-unshare`, `Stop sharing the session “${one.name}”`, 'Stop sharing', undefined, () => act.stopSharing(live.room, one.app))]
           : [action(`${k}-share`, `Share the session “${one.name}”: copies a link to it`, busy === one.app ? 'Sharing…' : 'Share session', undefined, press => (busy ? undefined : act.shareSession(one.app, press)))]
       acts.splice(after, 0, ...row)
       after += row.length
@@ -1441,6 +1447,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       fromWords(t),
       from?.shared ? (others.length ? 'shared' : from.name.replace(/^S/, 's')) : null,
       from?.shared && !(t.owners ?? []).length ? 'for whoever takes it' : null,
+      readers ? 'session shared' : null,
       t.steps ? `${t.steps.done} of ${t.steps.total} done` : null,
       others.length ? `${groupOf(t) === 'waiting' ? 'waiting on' : 'with'} ${others.slice(0, 3).join(', ')}${others.length > 3 ? ` +${others.length - 3}` : ''}` : null,
       open || nextOf(t) ? null : (t.note ?? null),
@@ -1465,7 +1472,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       due: due?.text ?? null,
       hot: due !== null && due.days <= 0 && groupOf(t) !== 'waiting' && t.mine,
       open,
-      select: action(`${k}-q`, `${t.title}${due ? `, ${due.text}` : ''}${xs.length ? `, ${waiting(xs.length)}` : ''}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(t.key)),
+      select: action(`${k}-q`, `${t.title}${due ? `, ${due.text}` : ''}${xs.length ? `, ${waiting(xs.length)}` : ''}${readers ? ', session shared' : ''}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(t.key)),
       saving: errands.some(e => slow(e, now) && (e.key === t.key || e.key === reviewId(t))),
       undo: errands.some(e => e.kind === 'delete' && e.held && e.key === t.key) ? action(`${k}-undo`, `Undo: keep “${t.title}”`, 'Undo', 'reply', () => act.keepTodo(t.key)) : null,
       subs,
@@ -1484,6 +1491,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       moves,
       moveTo: give.length ? (from?.shared ? 'It’s for' : 'Give it to') : 'Move to',
       ...(from?.shared ? { shared: true as const } : {}),
+      ...(readers ? { live: `Session shared. ${readers}` } : {}),
     }
   }
   // Teammates' asks, over the rest of their group: someone is stopped until

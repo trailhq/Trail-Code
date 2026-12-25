@@ -18,10 +18,12 @@ export type Sharing = {
   chats: Record<string, SharedNow>
   /** The one being shared or closed now. */
   busy: Which | null
+  /** The one whose link was copied a moment ago. */
+  copied: Which | null
 }
 type AppSession = { session: string; cwd: string; name: string; transcript: string; open: boolean }
 
-let now: Sharing = { chats: {}, busy: null }
+let now: Sharing = { chats: {}, busy: null, copied: null }
 let rooms = ''
 export const sharing = (): Sharing => now
 function set($: EngineInterface, change: Partial<Sharing>): void {
@@ -30,9 +32,19 @@ function set($: EngineInterface, change: Partial<Sharing>): void {
   if (JSON.stringify(now) !== was) $.ui.invalidate('ui.render')
 }
 
+// Its button says so for a few seconds.
+const COPIED_MS = 4000
+let copies = 0
+export function linkCopied($: EngineInterface, which: Which): void {
+  const mine = ++copies
+  set($, { copied: which })
+  void $.clock.sleep(COPIED_MS).catch(() => undefined).then(() => (mine === copies ? set($, { copied: null }) : undefined))
+}
+
 // Read again only when a share was made or closed: the engine's own file says
-// so without starting anything.
+// so without starting anything. One being made shows once its link is copied.
 export async function chatsShared($: EngineInterface, again = false): Promise<void> {
+  if (now.busy && !again) return
   const is = ((await links($))?.links ?? []).map(l => (l as { room?: string }).room).sort().join(' ')
   if (!again && is === rooms) return
   const list = is ? await engine<(SharedNow & { app: string })[]>($, 'appShares', []) : []
@@ -50,9 +62,9 @@ async function thisOne($: EngineInterface): Promise<AppSession & { app?: string 
 // What the share engine said went wrong, without its closing words.
 const why = (said: string) => said.replace(/\s*Nothing was shared\.?\s*$/, '').replace(/^Nothing was shared[:.]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 240)
 
-/** Its link, the one it has already where it is shared. `open`: it runs now. */
-export type Shared = { name: string; link: string; audience: Audience; open: boolean } | { why: string }
-export async function shareSession($: EngineInterface, which: Which): Promise<Shared> {
+/** Its link, the one it has already where it is shared, put where `copy` does. `open`: it runs now. */
+export type Shared = { link: string; audience: Audience; open: boolean; copied: boolean } | { why: string }
+export async function shareSession($: EngineInterface, which: Which, copy: (link: string) => Promise<boolean>): Promise<Shared> {
   if (now.busy) return { why: 'another one is being shared right now.' }
   set($, { busy: which })
   try {
@@ -70,8 +82,10 @@ export async function shareSession($: EngineInterface, which: Which): Promise<Sh
       is = await shared()
       if (!is) throw new Error('it was shared, but its link can’t be read. /trail:close-share closes it.')
     }
+    const copied = await copy(is.link)
+    if (copied) linkCopied($, which)
     await chatsShared($, true).catch(() => undefined)
-    return { name, open, link: is.link, audience: is.audience ?? 'link' }
+    return { open, copied, link: is.link, audience: is.audience ?? 'link' }
   } catch (err) {
     return { why: (err instanceof Error ? err.message : String(err)).split('\n')[0]! }
   } finally {
@@ -95,13 +109,12 @@ export async function closeShared($: EngineInterface, room: string, which: Which
   }
 }
 
-const WHO: Record<Audience, string> = { link: 'Anyone who has it can', team: 'Your team can', private: 'The people you picked can' }
-export const whoReads = (a: Audience, open = true) => `${WHO[a]} read this chat${open ? ' and what comes next' : '. It isn’t running, so it answers them once you open it'}.`
+const WHO: Record<Audience, string> = { link: 'Anyone with the link can', team: 'Your team can', private: 'The people you picked can' }
+export const whoReads = (a: Audience = 'link') => `${WHO[a]} read this chat and what comes next.`
 
 /** /share-session, typed with nothing after it: what it answers. */
 export async function shareTyped($: EngineInterface): Promise<string> {
-  const got = await shareSession($, 'here')
+  const got = await shareSession($, 'here', link => $.ui.copy({ text: link }).then(x => x.isCopied, () => false))
   if ('why' in got) return `Couldn’t share it: ${got.why}`
-  const copied = await $.ui.copy({ text: got.link }).then(x => x.isCopied, () => false)
-  return `This chat is shared${copied ? ', and the link is copied' : ''}: ${got.link}\n${whoReads(got.audience)} /trail:close-share stops it.`
+  return `This chat is shared${got.copied ? ', and the link is copied' : ''}: ${got.link}\n${whoReads(got.audience)} /trail:close-share stops it.`
 }

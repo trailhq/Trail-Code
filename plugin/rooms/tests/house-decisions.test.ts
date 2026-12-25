@@ -745,7 +745,7 @@ test('a session at work shows on its todo or subtask, the most pressing first, a
 test('a todo has one Share session, for its own session, open or not, and never asks which; none where it has none', () => {
   const { did, act } = recorder()
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'doing', mine: true }
-  const none = { chats: {}, busy: null }
+  const none = { chats: {}, busy: null, copied: null }
   const row = (sessions: object[], over: Partial<HouseData> = {}) => todosModel(contextOf(data({ ...STATUS, feed: { ...FEED, decisions: [], todos: [{ ...T, sessions }] } } as unknown as Status, { todoOpen: 'board:9', sessions: { local_a: 'idle', local_b: 'working' }, sharing: none, ...over })), act, NOW).groups[0]!.rows[0]!
   const names = (r: { acts: { name: string }[] }) => r.acts.map(a => a.name)
   const shared = (r: { acts: { name: string; run: () => void }[] }) => (r.acts.find(a => a.name === 'Share session')!.run(), did.at(-1))
@@ -755,6 +755,15 @@ test('a todo has one Share session, for its own session, open or not, and never 
   const chats = { local_a: { room: 'r1', topic: 'Ship', link: 'https://x.test/s#A', expiresAt: NOW + 60_000 } }
   expect(names(row([A, B], { sharing: { ...none, chats } })).slice(0, 4)).toEqual(['Open the session', 'Copy link', 'Stop sharing', 'Move to'])
   expect(names(row([A], { sharing: { ...none, busy: 'local_a' } }))[1]).toBe('Sharing…')
+  expect(names(row([A], { sharing: { ...none, chats, copied: 'local_a' } })).slice(1, 3)).toEqual(['Link copied', 'Stop sharing'])
+  // The todo itself says so while it lasts, and who can read it.
+  const says = (r: { live?: string; sub: string; select: { label: string } }) => [r.live, r.sub.includes('session shared'), r.select.label.includes('session shared')]
+  expect(says(row([A], { sharing: { ...none, chats } }))).toEqual(['Session shared. Anyone with the link can read this chat and what comes next.', true, true])
+  expect(says(row([A], { sharing: { ...none, chats: { local_a: { ...chats.local_a, audience: 'team' } } } }))[0]).toBe('Session shared. Your team can read this chat and what comes next.')
+  expect(says(row([A], { sharing: { ...none, chats }, todoOpen: null }))).toEqual(['Session shared. Anyone with the link can read this chat and what comes next.', true, true])
+  expect(says(row([A], { sharing: none }))).toEqual([undefined, false, false])
+  const over = { local_a: { ...chats.local_a, expiresAt: NOW - 1 } }
+  expect([says(row([A], { sharing: { ...none, chats: over } }))[0], names(row([A], { sharing: { ...none, chats: over } }))[1]]).toEqual([undefined, 'Share session'])
   // Of two, the one Open the session opens.
   expect(shared(row([A, B]))).toEqual(['shareSession', 'local_b', undefined])
   // One the app doesn't list (archived) can't be opened from here, and can be shared.

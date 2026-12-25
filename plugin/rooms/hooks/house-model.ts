@@ -78,7 +78,7 @@ export type Actions = {
   // The session on a todo: shared with its link copied, its link again, and
   // closed.
   shareSession: (chat: string, press?: UiPressArgument) => void
-  copyShare: (link: string, press?: UiPressArgument) => void
+  copyShare: (chat: string, link: string, press?: UiPressArgument) => void
   stopSharing: (room: string, chat: string) => void
   // The page of a session they visit, in their browser: what it published is
   // drawn there.

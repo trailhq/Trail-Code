@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 
 // Sharing a session at once, with no turn: this one by typing /share-session,
@@ -19,6 +19,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
   const seen = { engine: [] as { call: string; args: any }[], shared: [] as any[], copied: [] as string[], toasts: [] as string[], turns: [] as string[], asked: [] as string[] }
   let shares: object[] = []
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  const clock = mock.clock(on, { now: Date.now() })
   on('process.run', (_, e) => {
     const call = e.argv.at(-1)!
     if (e.argv.some(a => a.endsWith('/server/share.mjs')) && call === 'now') {
@@ -77,34 +78,32 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
-  on('clock.every', () => ({ value: undefined }))
-  on('clock.sleep', () => ({ value: undefined }))
   ;(on as any)('tool.register', () => ({ value: { tool: 'mcp__trail__x' } }))
-  ;(on as any)('clock.now', () => ({ value: Date.now() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface, isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, ''))
-  const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
+  const words = async () => [...(await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')), ...(await ui.findAll({ type: 'Button' })).map(b => `${String(b.text ?? '')} ${b.props?.label ?? ''}`)].join(' ')
   const press = async (key: string) => {
     const b = (await ui.findAll({ type: 'Button' })).find(x => String(x.key).replace(/~\d+$/, '') === key)
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
   }
-  return { ui, seen, keys, words, press }
+  const pictures = async () => (await ui.findAll({ type: 'Svg' })).map(x => String((x.props as { alt?: string } | undefined)?.alt ?? ''))
+  return { ui, seen, keys, words, press, clock, pictures }
 }
 const TODO = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship the parser', status: 'doing', mine: true }
 const feed = (todo: object) => ({ sources: [{ name: 'Todo board', updatedAt: Date.now(), ago: 'just now' }], todos: [todo], decisions: [], counts: {} })
 const OTHER = { session: 's2', cwd: '/other', name: 'Parser work', transcript: '/home/.claude/projects/-other/s2.jsonl', open: true }
 
-const typed = ($: Kit[0], args = '', kind = 'composer') => $.command.run({ command: 'trail:share-session', args, origin: { kind } } as any) as Promise<{ text?: string }>
+const typed = ($: Kit[0], args = '') => $.command.run({ command: 'trail:share-session', args, origin: { kind: 'composer' } } as any) as Promise<{ text?: string }>
 
 test('/share-session shares this chat with no turn, copies the link and says who can read it; typed again it is the same link', { timeoutMs: 25000 }, async ($, on) => {
   const { ui, seen, keys } = await open($, on, 'desktop', { app: true })
   const { text } = await typed($)
   expect(seen.shared[0]).toEqual({ session: 's1', app: 'local_me', transcript: '/home/.claude/projects/-work/s1.jsonl', cwd: '/work', topic: 'work', audience: 'link' })
-  expect(text).toBe(`This chat is shared, and the link is copied: ${LINK}\nAnyone who has it can read this chat and what comes next. /trail:close-share stops it.`)
+  expect(text).toBe(`This chat is shared, and the link is copied: ${LINK}\nAnyone with the link can read this chat and what comes next. /trail:close-share stops it.`)
   expect([seen.copied, seen.turns, seen.asked]).toEqual([[LINK], [], []])
   expect((await typed($)).text).toContain(LINK)
   expect(seen.shared.length).toBe(1)
@@ -141,19 +140,28 @@ const opened = async (x: Awaited<ReturnType<typeof open>>) => {
 }
 const button = async (x: Awaited<ReturnType<typeof open>>, end: string) => (await x.keys()).find(k => k.startsWith('td-') && k.endsWith(end))
 
+const READ = 'Session shared. Anyone with the link can read this chat and what comes next.'
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`the session on a todo is shared from it: that one, never this one (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
+  test(`the session on a todo is shared from it: that one, never this one, and the todo shows it is shared (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
     const x = await open($, on, surface, { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, found: { local_b: OTHER }, app: true, chats: { local_b: 'idle' } })
+    const live = async () => (surface === 'desktop' ? (await x.pictures()).includes('Session shared') : (await x.words()).includes('session shared'))
     await opened(x)
+    expect([await live(), (await x.words()).includes('Share session')]).toEqual([false, true])
     await x.press((await button(x, '-share'))!)
     expect(x.seen.shared).toEqual([{ session: 's2', app: 'local_b', transcript: OTHER.transcript, cwd: '/other', topic: 'Parser work', audience: 'link' }])
-    expect(x.seen.copied).toEqual([LINK])
-    expect(x.seen.toasts.at(-1)).toBe('Copied a link to “Parser work”. Anyone who has it can read this chat and what comes next.')
+    expect([(await x.words()).includes('Link copied'), x.seen.copied, x.seen.toasts, await live(), (await x.words()).includes(READ)]).toEqual([true, [LINK], [], true, true])
+    await x.clock.advance(4000)
+    expect([(await x.words()).includes('Link copied'), (await x.words()).includes('Copy link')]).toEqual([false, true])
     await x.press((await button(x, '-link'))!)
-    expect(x.seen.copied).toEqual([LINK, LINK])
+    expect([(await x.words()).includes('Link copied'), x.seen.copied]).toEqual([true, [LINK, LINK]])
+    // It still says so with the todo closed.
+    const line = (await x.keys()).find(k => /^td-.*-q$/.test(k))!
+    await x.press(line)
+    expect([await live(), await button(x, '-unshare')]).toEqual([true, undefined])
+    await x.press(line)
     await x.press((await button(x, '-unshare'))!)
     expect(x.seen.engine.findLast(e => e.call === 'closeShare')!.args).toEqual(['r1'])
-    expect(await button(x, '-share')).toBeTruthy()
+    expect([Boolean(await button(x, '-share')), await live(), x.seen.toasts]).toEqual([true, false, []])
     await x.ui.unmount()
   })
 }
@@ -162,9 +170,8 @@ test('one that is archived is shared as well, in one press', { timeoutMs: 25000 
   const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work', status: 'idle' }] }) }, found: { local_b: { ...OTHER, open: false } }, app: true, chats: { local_z: 'idle' } })
   await opened(x)
   await x.press((await button(x, '-share'))!)
-  expect(x.seen.copied).toEqual([LINK])
-  expect(x.seen.toasts.at(-1)).toBe('Copied a link to “Parser work”. Anyone who has it can read this chat. It isn’t running, so it answers them once you open it.')
   expect(await button(x, '-unshare')).toBeTruthy()
+  expect([x.seen.copied, x.seen.toasts]).toEqual([[LINK], ['That session isn’t running, so visitors get answers once you open it.']])
   await x.ui.unmount()
 })
 
