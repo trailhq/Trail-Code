@@ -54,7 +54,7 @@ function parsePnpmPackagesList(text: string): string[] | null {
   if (idx === -1) return null;
   const globs: string[] = [];
   for (let i = idx + 1; i < lines.length; i++) {
-    const line = lines[i];
+    const line = lines[i].replace(/(^|\s)#.*$/, ""); // a YAML comment is not part of the list
     if (line.trim() === "") continue;
     if (!/^\s*-\s*/.test(line)) break; // dedented — list ended
     const val = line.replace(/^\s*-\s*/, "").trim().replace(/^['"]|['"]$/g, "");
@@ -93,7 +93,7 @@ function readWorkspaceGlobs(root: string): string[] | null {
 /** Resolve one workspace glob against visible directories only. Supports
  * `dir/*` (immediate subdirs), `dir/**` (any nested depth), and literal dirs. */
 function resolveGlob(dirs: string[], pattern: string): string[] {
-  const norm = pattern.replace(/\\/g, "/").replace(/\/$/, "");
+  const norm = pattern.replace(/\\/g, "/").replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
   let base: string;
   let recursive: boolean;
   if (norm === "**") {
