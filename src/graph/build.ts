@@ -16,7 +16,7 @@
 import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { walkDir } from "../ingest/fs.js";
-import { contextDirFor, ensureGitignored, ensureSearchable } from "../context/node-file.js";
+import { contextDirFor, ensureGitignored, ensureSearchable, type GitignoreOutcome } from "../context/node-file.js";
 import { extractFile, languageLabelOf, languageOf, type Language, type RawEdge } from "./extract.js";
 import { extractGeneric, fallbackLangOf, genericLangOf, warmGenericGrammars, type GenericLang } from "./generic.js";
 import { containerLangOf, extractContainer, warmContainerGrammars, type ContainerLang } from "./container.js";
@@ -165,6 +165,8 @@ export interface GraphBuildOptions {
 export interface GraphBuildResult {
   contextDir: string;
   graphPath: string;
+  /** Whether git ignores the map dir after this build. Absent on `graphOnly` builds, which don't look. */
+  gitignore?: GitignoreOutcome;
   /** Per-file wiring cards written (Tier-2 passive surface). */
   cards: number;
   files: number;
@@ -453,10 +455,11 @@ export async function buildGraph(
   // (`ensureGitignored` writes `.gitignore`, which a read has no business doing),
   // and means a failure here can never be triggered by a query.
   let cardStats: CardStats = { written: 0, pruned: 0, files: [] };
+  let gitignore: GitignoreOutcome | undefined;
   if (!opts.graphOnly) {
     // The graph is a local, regenerable cache — make sure git ignores it. Cheap and
     // idempotent, so a fresh clone's first build self-ignores.
-    ensureGitignored(root, outDir);
+    gitignore = ensureGitignored(root, outDir);
     // …and that gitignoring it doesn't hide the cards from search: ripgrep honours
     // .gitignore, so without this the cards can never be grepped, which is the one
     // way an agent was supposed to stumble onto them.
@@ -476,6 +479,7 @@ export async function buildGraph(
   return {
     contextDir: outDir,
     graphPath,
+    ...(gitignore ? { gitignore } : {}),
     cards: cardStats.written,
     files: files.length,
     parsed,

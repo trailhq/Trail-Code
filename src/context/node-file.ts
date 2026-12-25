@@ -125,7 +125,7 @@ export function contextDirFor(root: string, override?: string): string {
  * `core.excludesFile`), or when the dir lives outside `root`; migrates a
  * legacy unanchored trailing-slash entry (`graft/`) to the anchored form in
  * place (see below). Best-effort: an unwritable `.gitignore` must never abort
- * a build, so write failures are swallowed.
+ * a build, so write failures are returned rather than thrown.
  */
 const GRAPH_CACHE_NOTE = "graft's local graph cache — regenerable, not committed (run `graft build`).";
 
@@ -133,15 +133,19 @@ const GRAPH_CACHE_NOTE = "graft's local graph cache — regenerable, not committ
  *  to regenerate, but that it holds a token. */
 export const LINK_NOTE = "graft's brain link — holds a read token, never commit it.";
 
-export function ensureGitignored(root: string, contextDir: string, note = GRAPH_CACHE_NOTE): void {
-  if (envTruthy("GRAFT_NO_GITIGNORE")) return;
+/** What {@link ensureGitignored} found or did, so the caller reports that and not a guess (#772).
+ *  `ignored`: an ignore rule was already there. `outside`: the dir is at or above the repo root. */
+export type GitignoreOutcome = "added" | "ignored" | "opted-out" | "outside" | "write-failed";
+
+export function ensureGitignored(root: string, contextDir: string, note = GRAPH_CACHE_NOTE): GitignoreOutcome {
+  if (envTruthy("GRAFT_NO_GITIGNORE")) return "opted-out";
   // trail's map: `.trail/.gitignore` keeps it out, and the repo's own file is never touched.
   if (isTrailMapDir(root, contextDir)) {
-    try { ignoreInTrailDir(root, "cache/"); } catch { /* best-effort */ }
-    return;
+    try { ignoreInTrailDir(root, "cache/"); } catch { return "write-failed"; }
+    return "ignored";
   }
   const rel = relPosix(root, contextDir);
-  if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || win32.isAbsolute(rel)) return; // dir is at/above the repo root — nothing sane to ignore
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel) || win32.isAbsolute(rel)) return "outside"; // dir is at/above the repo root — nothing sane to ignore
   const bare = stripTrailingSlashes(rel); // "graft" (or a `--dir` subpath like "tools/ctx")
   // Root-ANCHORED, so it ignores exactly this repo's `graft/` and not a directory named
   // `graft` at any depth. An unanchored `graft/` also matched `.claude/skills/graft/`, so
@@ -175,18 +179,37 @@ export function ensureGitignored(root: string, contextDir: string, note = GRAPH_
       }
       out.push(line);
     }
+    // On failure the legacy line is still in the file, and it ignores the dir too.
     try { writeFileSync(path, out.join("\n")); } catch { /* best-effort — build already succeeded */ }
-    return;
+    return "ignored";
   }
-  if (lines.some((l) => { const t = l.trim(); return t === entry || t === bare; })) return;
+  if (lines.some((l) => { const t = l.trim(); return t === entry || t === bare; })) return "ignored";
   // Not in `.gitignore` itself, but git may already ignore the dir through `.git/info/exclude`,
   // a parent `.gitignore` or `core.excludesFile`. Then there is nothing to add, and appending
   // would dirty the checkout again on every build for a user who keeps tooling noise out of
   // the tracked `.gitignore` on purpose.
-  if (gitAlreadyIgnores(root, bare)) return;
+  if (gitAlreadyIgnores(root, bare)) return "ignored";
   const gap = current === "" ? "" : current.endsWith("\n") ? "\n" : "\n\n";
   const block = `${gap}# ${note}\n${entry}\n`;
-  try { writeFileSync(path, current + block); } catch { /* best-effort — build already succeeded */ }
+  try { writeFileSync(path, current + block); } catch { return "write-failed"; }
+  return "added";
+}
+
+/** The build footer's line about git for the map dir `rel`, and whether it is a warning (stderr). */
+export function gitignoreFooter(outcome: GitignoreOutcome, rel: string, buildCmd: string): { text: string; warn: boolean } {
+  const regenerate = `a local cache; teammates run \`${buildCmd}\` to get their own.`;
+  switch (outcome) {
+    case "added":
+      return { text: `  ${rel}/ is git-ignored (added automatically), ${regenerate}`, warn: false };
+    case "ignored":
+      return { text: `  ${rel}/ is git-ignored, ${regenerate}`, warn: false };
+    case "opted-out":
+      return { text: `  ${rel}/ is a local cache: add it to your gitignore if you want it untracked.`, warn: false };
+    case "outside":
+      return { text: `  ${rel}/ is a local cache outside this repo, so its .gitignore was left alone.`, warn: false };
+    case "write-failed":
+      return { text: `⚠ ${rel}/ is NOT git-ignored: couldn't write the ignore file. Add it yourself before you commit, it is a local cache.`, warn: true };
+  }
 }
 
 /** Variables that point git at a different repo than the one in `cwd` (a git hook exports

@@ -6,7 +6,7 @@
  * this file only renders them and wires the child builds through the engine.
  */
 import { Graft } from "../engine.js";
-import { contextDirFor, ensureGitignored } from "../context/node-file.js";
+import { contextDirFor, ensureGitignored, gitignoreFooter } from "../context/node-file.js";
 import { patchBuildConfig, type BuildConfig } from "../util/state.js";
 import { brand, cmd, PACKAGE_FOR } from "../brand.js";
 import { nativeFallbackNotice } from "./native.js";
@@ -118,7 +118,7 @@ export async function runWorkspaceBuild(root: string, opts: WorkspaceBuildOption
   );
   // Each child self-ignored during its own build; the parent's federation
   // index (graft/workspace.json) is written outside buildGraph, so ignore it here too.
-  ensureGitignored(root, contextDirFor(root, opts.override));
+  const gitignore = ensureGitignored(root, contextDirFor(root, opts.override));
   if (opts.strict && failedChildren.length > 0) {
     track(
       "build_failed",
@@ -133,7 +133,8 @@ export async function runWorkspaceBuild(root: string, opts: WorkspaceBuildOption
   } else {
     console.log(`✓ workspace: ${children.length} repos federated → graft/workspace.json`);
   }
-  console.log(`  graft/ is git-ignored — each teammate runs \`${cmd("graft build")}\` to regenerate it locally.`);
+  const footer = gitignoreFooter(gitignore, "graft", cmd("graft build"));
+  (footer.warn ? console.error : console.log)(footer.text);
   const notice = nativeFallbackNotice(
     { languages: [...fellBack.languages].sort(), packages: [...fellBack.packages].sort() },
     opts.packageName ?? PACKAGE_FOR[brand()],

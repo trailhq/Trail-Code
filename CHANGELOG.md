@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A build no longer says the map is git-ignored when it isn't.** When
+  `.gitignore` couldn't be written, `trail build` still printed "git-ignored
+  (added automatically)", and the next `git add -A` staged the whole cache. It
+  now warns instead, and says "added" only when it added the line.
+
 ## 0.33.0
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
