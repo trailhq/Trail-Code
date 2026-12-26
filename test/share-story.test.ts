@@ -186,6 +186,6 @@ test("what the tools say uses Trail's words, and names no other tool", () => {
   const preview = previewText({ ...about, page: "file:///p.html" });
   assert.match(preview, /^Nothing is shared yet\./);
   assert.match(preview, /1 message and 2 steps[\s\S]*Plan\.[\s\S]*4 pieces of hidden context[\s\S]*\/etc\/hosts[\s\S]*drop_outside: true/);
-  assert.match(preview, /without asking the user each time[\s\S]*closes by itself after 1 hour,[\s\S]*file:\/\/\/p\.html[\s\S]*confirm: true/);
+  assert.match(preview, /answered by it in words, by itself, on the user's Claude plan, 30 times an hour[\s\S]*not only what the page shows[\s\S]*No tool runs for them[\s\S]*closes by itself after 1 hour,[\s\S]*file:\/\/\/p\.html[\s\S]*confirm: true/);
   for (const text of [preview, sharedText({ ...about, link: "https://x.example/s#1" }), ...SHARE_TOOLS.map((t) => JSON.stringify([t.description, t.inputSchema]))]) assert.doesNotMatch(text, /coffeehouse|npx|\b(notes?|memory|memories|rules?|workflows?)\b/i);
 });

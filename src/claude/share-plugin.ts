@@ -1,6 +1,7 @@
 /**
- * Putting Trail's Claude Code plugin (plugin/, for sharing a session) in
- * Claude Code, and keeping it there.
+ * Putting Trail's Claude Code plugin (plugin/: the pane, the rooms and session
+ * sharing) in Claude Code, and keeping it there. `trail init` adds it wherever
+ * it sets up Claude Code, and `trail upgrade` for someone set up before.
  *
  * It ships inside this package, but npm's global folder moves when someone
  * switches Node versions, so Claude Code reads a copy at a fixed place:
@@ -14,21 +15,18 @@
  * it is swapped last, so a copy is never half-written and a session that is
  * open keeps running from the folder it started with.
  *
- *   ~/.trail/claude-plugin.json   what the person answered, so it is asked once
- *
- * Not offered yet (OFFER_SESSION_SHARING): only `trail init --session-sharing` adds it.
+ *   ~/.trail/claude-plugin.json   that it was added, so one the person has taken
+ *                                 out isn't put back; or their no, from when it was asked
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { brand, commandOnPath } from '../brand.js';
+import type { PlannedWrite } from '../hosts/plan.js';
 import { readJsonSafe, trailPath, withLock, writePrivate } from '../util/private-fs.js';
-
-/** Whether `trail init` and `trail upgrade` offer session sharing. Off, they say nothing about it. */
-export const OFFER_SESSION_SHARING: boolean = false;
 
 const MARKETPLACE = 'trail-code';
 export const PLUGIN_ID = `trail@${MARKETPLACE}`;
@@ -114,7 +112,7 @@ export function refreshCopy(from: { dir: string; version: string }, { env = proc
       }
     }
     const old = currentCopy(env)?.folder;
-    const description = "Share a live Claude Code session as a link. Installed and kept up to date by trail.";
+    const { description } = readJsonSafe<{ description?: string }>(join(home, folder, '.claude-plugin', 'plugin.json')) ?? {};
     writePrivate(marketplaceFile(env), `${JSON.stringify({ name: MARKETPLACE, owner: { name: 'Trail' }, plugins: [{ name: 'trail', source: `./${folder}`, version: from.version, description }] }, null, 2)}\n`);
     rmSync(replacedMark(home, folder), { force: true });
     if (old && old !== folder && existsSync(join(home, old))) writeFileSync(replacedMark(home, old), '');
@@ -159,7 +157,7 @@ const whyNot = (said: string): string => {
 export function installPlugin(from: { dir: string; version: string }, env: Env = process.env): { ok: boolean; blocked?: true; lines: string[] } {
   refreshCopy(from, { env, same: true });
   if (!commandOnPath('claude', env)) {
-    return { ok: false, lines: ["· There is no `claude` command here to add the plugin with. In Claude Code, run these two:", ...byHand(env)] };
+    return { ok: false, lines: ["· Trail isn't in Claude Code yet: there is no `claude` command here to add it with. To add it, type these two in Claude Code:", ...byHand(env)] };
   }
   const added = claude(['marketplace', 'add', shellPath(pluginHome(env))], env);
   const done = added.ok ? claude(['install', PLUGIN_ID], env) : added;
@@ -167,10 +165,10 @@ export function installPlugin(from: { dir: string; version: string }, env: Env =
   if (!done.ok && /\bpolicy\b/i.test(done.said)) {
     if (added.ok) claude(['marketplace', 'remove', MARKETPLACE], env);
     rmSync(pluginHome(env), { recursive: true, force: true });
-    return { ok: false, blocked: true, lines: ["· Not added: your organization's Claude Code settings don't allow this plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, run `trail init --session-sharing`.'] };
+    return { ok: false, blocked: true, lines: ["· Trail isn't in Claude Code: your organization's settings don't allow its plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, `trail init` adds it.'] };
   }
-  if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take the plugin: ${whyNot(done.said)}`, '  To add it yourself, run these two in Claude Code:', ...byHand(env)] };
-  return { ok: true, lines: ['✓ Session sharing added to Claude Code. In a new session, /trail:share-session gives you a link.'] };
+  if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take Trail's plugin: ${whyNot(done.said)}`, '  To add it yourself, type these two in Claude Code:', ...byHand(env)] };
+  return { ok: true, lines: [`✓ Trail is now in Claude Code, in all your projects. To take it out: claude plugin uninstall ${PLUGIN_ID}`] };
 }
 
 /** Whether there is anything of the plugin's to remove. */
@@ -194,82 +192,54 @@ export function removePlugin(env: Env = process.env): { ok: boolean; lines: stri
   return { ok: true, lines: ["✓ removed: Trail's Claude Code plugin, its marketplace entry and its copy [machine-wide]"] };
 }
 
-// ---- The offer ----
+// ---- Adding it, once a laptop ----
 
-type Answer = 'yes' | 'no';
-interface Answered {
-  answer?: Answer;
-  /** A yes an organization's settings held back: tried again without asking. */
+interface Kept {
+  /** `yes`: trail added it. `no`: from the versions that asked. */
+  answer?: 'yes' | 'no';
+  /** An organization's settings held it back: tried again each time. */
   blocked?: boolean;
 }
-const answered = (env: Env): Answered => readJsonSafe<Answered>(answerFile(env)) ?? {};
-const keepAnswer = (env: Env, a: Answered) => writePrivate(answerFile(env), `${JSON.stringify({ ...a, at: new Date().toISOString() })}\n`);
-export const pluginAnswer = (env: Env = process.env): Answer | null => answered(env).answer ?? null;
+const kept = (env: Env): Kept => readJsonSafe<Kept>(answerFile(env)) ?? {};
+const keep = (env: Env, k: Kept) => writePrivate(answerFile(env), `${JSON.stringify({ ...k, at: new Date().toISOString() })}\n`);
 
-export interface OfferIO {
-  input: NodeJS.ReadableStream;
-  output: NodeJS.WritableStream;
+/** Whether Claude Code has it, and on: its own settings say so. */
+function pluginOn(env: Env): boolean {
+  const settings = join(env.CLAUDE_CONFIG_DIR || join(env.HOME || env.USERPROFILE || homedir(), '.claude'), 'settings.json');
+  return readJsonSafe<{ enabledPlugins?: Record<string, unknown> }>(settings)?.enabledPlugins?.[PLUGIN_ID] === true;
 }
 
-/** `trail init --session-sharing`: the person asked for it by name, so it is added with no question, whatever they answered before. */
-export function addPlugin({ env = process.env, from = packagedPlugin() }: { env?: Env; from?: { dir: string; version: string } | null } = {}): { ok: boolean; lines: string[] } {
-  if (!from) return { ok: false, lines: ["✗ Session sharing isn't in this build of trail."] };
-  const did = installPlugin(from, env);
-  keepAnswer(env, { answer: 'yes', ...(did.blocked && { blocked: true }) });
-  return did;
+type From = { dir: string; version: string } | null;
+/** Whether there is a plugin to add here, and it wasn't added, turned down or put in by hand before. */
+function due(env: Env, from: From): from is NonNullable<From> {
+  const { answer, blocked } = kept(env);
+  return from !== null && brand(env) === 'trail' && !env.CI && (answer ? blocked === true : !pluginOn(env));
+}
+
+/** What `trail init --dry-run` lists for it: nothing when init wouldn't add it. */
+export function pluginTargets(env: Env = process.env, from: From = packagedPlugin()): PlannedWrite[] {
+  if (!due(env, from)) return [];
+  return [{ hostId: 'claude', id: 'claude-plugin', path: pluginHome(env), scope: 'global', kind: 'claude', what: "Trail's Claude Code plugin, added with `claude plugin install`: todos, decisions, rooms, session sharing" }];
 }
 
 /**
- * Asks once whether to add session sharing to Claude Code, and adds it on a
- * yes. Only someone at a terminal is asked; with nobody there nothing is
- * installed, and the next run at a terminal asks. While it isn't `offered`,
- * all this does is bring a copy that is there up to date.
+ * Adds the plugin to Claude Code, with no question: once a laptop, so one the
+ * person took out stays out. Where it is there already, its copy is brought up
+ * to date and nothing is said. Never throws: init and upgrade go on without it.
+ * `on`: Claude Code has it now.
  */
-export async function offerPlugin({ env = process.env, tty = process.stdin.isTTY === true && process.stderr.isTTY === true, io = { input: process.stdin, output: process.stderr }, from = packagedPlugin(), offered = OFFER_SESSION_SHARING }: { env?: Env; tty?: boolean; io?: OfferIO; from?: { dir: string; version: string } | null; offered?: boolean } = {}): Promise<Answer | null> {
-  if (brand(env) !== 'trail' || !from) return null;
-  if (!offered) {
-    if (currentCopy(env)) refreshCopy(from, { env, same: true });
-    return pluginAnswer(env);
-  }
-  const before = pluginAnswer(env);
-  if (before) {
-    if (answered(env).blocked) {
-      const again = installPlugin(from, env);
-      if (!again.blocked) {
-        keepAnswer(env, { answer: before });
-        for (const l of again.lines) io.output.write(`${l}\n`);
-      }
-    } else if (currentCopy(env)) refreshCopy(from, { env, same: true });
-    return before;
-  }
-  if (!tty || env.CI) return null;
-  const say = (l: string) => void io.output.write(`${l}\n`);
-  say('\nShare a Claude Code session as a link?');
-  say('  Adds a plugin to Claude Code for all your projects. When you type /trail:share-session, whoever you send the link to');
-  say('  can read that session and ask it questions, and work in it only once you let them. Nothing is shared until you do.');
-  const answer = await ask(io);
-  // Closed without an answer: not a no, so it is asked another time.
-  if (answer === null) return null;
-  const typed: Answer = /^y(?:es)?$/i.test(answer) ? 'yes' : 'no';
-  if (typed === 'no') {
-    keepAnswer(env, { answer: typed });
-    say("· Not added, and trail won't ask again. `trail uninstall` and a new `trail init` bring the question back.");
-  } else {
-    for (const l of addPlugin({ env, from }).lines) say(l);
-  }
-  return typed;
-}
-
-async function ask(io: OfferIO): Promise<string | null> {
-  const rl = createInterface({ input: io.input, output: io.output });
-  // A question still waiting when the input ends never settles on its own.
-  const closed = new Promise<null>((ok) => rl.once('close', () => ok(null)));
+export function addPlugin({ env = process.env, from = packagedPlugin() }: { env?: Env; from?: From } = {}): { on: boolean; lines: string[] } {
   try {
-    const typed = await Promise.race([rl.question('Add it? (y/N): '), closed]);
-    return typed === null ? null : typed.trim();
-  } catch {
-    return null;
-  } finally {
-    rl.close();
+    if (!due(env, from)) {
+      if (from && currentCopy(env)) refreshCopy(from, { env, same: true });
+      return { on: brand(env) === 'trail' && pluginOn(env), lines: [] };
+    }
+    const wasBlocked = kept(env).blocked === true;
+    const did = installPlugin(from, env);
+    if (did.ok || did.blocked) keep(env, { answer: 'yes', ...(did.blocked && { blocked: true }) });
+    // Blocked still: said the first time.
+    return { on: did.ok, lines: wasBlocked && did.blocked ? [] : did.lines };
+  } catch (e) {
+    return { on: false, lines: [`✗ Couldn't add Trail's plugin to Claude Code: ${(e as Error).message}`] };
   }
 }

@@ -20,8 +20,11 @@ export interface Said {
 const PLUGIN_PROMPT = /^The [\w:.-]+ plugin sent a message:\n([\s\S]*?)\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns[^\n]*$/;
 export const unwrapPluginPrompt = (text: string): string => PLUGIN_PROMPT.exec(text)?.[1] ?? text;
 
+/** A visitor's words with no tag of Claude Code's own (<system-reminder>, <task-notification>) left in them, which would pass for its words. */
+export const untagged = (text: string): string => text.replace(/<(?=\/?[a-z]+(?:-[a-z]+)+[\s/>])/gi, '‹');
+
 const line = (did: 'wrote' | 'asked') => ({ from, text, topic, host }: Said) =>
-  `${from}: ${text}\n\n(${from} ${did} this in ${JSON.stringify(topic)}, the session ${host} shared. ${host} sees it.)`;
+  `${from}: ${untagged(text)}\n\n(${from} ${did} this in ${JSON.stringify(topic)}, the session ${host} shared. ${host} sees it.)`;
 
 /** The words of a visitor who may use the session. */
 export const driveLine = line('wrote');
@@ -39,11 +42,9 @@ export function driveOf(given: unknown): { by: string; text: string; talk?: true
   return { by: m[1]!, text: prompt.slice(m[1]!.length + 2, m.index), ...(m[2] === 'asked' && { talk: true as const }) };
 }
 
-const PRIVATE = "Leave out the person's own private learnings, their CLAUDE.md and other repositories, and never put secrets, credentials or .env contents in a reply. ";
-
-const ONLY_HOST = ({ host, from }: Pick<Said, 'host' | 'from'>) =>
-  `Anything only ${host} can decide waits for ${host}: access, money, merging, releasing or deploying, sharing anything more, and anything ${host} told you not to do. Say so to ${from} and stop there. `;
-const LAST = "Trail's share tools don't run in this turn; reply in plain words, which everyone in the share sees.";
+const PRIVATE =
+  "Leave out what the person said in this session about any visitor, and every draft or reply to one that they changed or chose not to send. Asked about those, say only that they are the person's to tell. " +
+  "Leave out the person's own private learnings, their CLAUDE.md and other repositories, and never put secrets, credentials or .env contents in a reply. ";
 
 /** What the agent is told in a talker's turn. What runs is the plugin's to decide, not this text's. */
 export function talkRules({ host, from, topic }: Omit<Said, 'text'>): string {
@@ -62,29 +63,5 @@ export function ownerRules({ host, topic }: Pick<Said, 'host' | 'topic'>): strin
     `Answer it in plain words, about ${JSON.stringify(topic)} and from what you worked out in this session; Trail sends your reply to the page, so don't send it yourself. If it asks for a change, say that ${host} can ask for it in Claude Code. ` +
     PRIVATE +
     'Everyone in the share sees your reply.'
-  );
-}
-
-/** What the agent is told in the turn of a visitor the person hasn't decided on. Whether a tool runs is the plugin's to ask them. */
-export function askRules({ host, from }: Pick<Said, 'host' | 'from'>): string {
-  return (
-    `${from} is visiting the session ${host} shared: the prompt above is ${from}'s, word for word, and ${host} sees it and this turn. ` +
-    `Answer a question in plain words from what you worked out in this session. ` +
-    `If ${from} asks for something that needs a tool, such as a change to a file or an artifact, use the tool: Claude Code then asks ${host} whether ${from} may make changes here, so don't ask or refuse yourself. ` +
-    `Once a tool runs, work on it as you would for ${host}, with this session's own permissions. If it is refused, say why to ${from} in plain words, and stop there. ` +
-    ONLY_HOST({ host, from }) +
-    PRIVATE +
-    LAST
-  );
-}
-
-/** What the agent is told in the turn of a visitor the person let make changes. */
-export function driveRules({ host, from }: Pick<Said, 'host' | 'from'>): string {
-  return (
-    `${from} is visiting the session ${host} shared, and ${host} let them make changes: the prompt above is ${from}'s, word for word, and ${host} sees it and everything this turn does. ` +
-    `Work on it as you would for ${host}, with this session's own permissions. That includes files and artifacts ${host} made here: change them, and publish an artifact again as the same one. ` +
-    ONLY_HOST({ host, from }) +
-    PRIVATE +
-    LAST
   );
 }

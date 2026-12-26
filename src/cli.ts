@@ -25,8 +25,9 @@ import { runHostsInit } from "./hosts/init.js";
 import { codexStatusLines, codexTrustLine } from "./hosts/codex-trust.js";
 import { hostIds } from "./hosts/registry.js";
 import { agentList, autoSelection, autoSummary } from "./hosts/auto.js";
+import { claudeFound, othersLine, withoutAsking } from "./init/no-questions.js";
 import { checkoutRoot, ensureRepoHome, keepsNotes, noteCount, rememberRepo, repoName, repoPlace, shownPath } from "./notes/home.js";
-import { asksForTrail, brand, cmd, commandOnPath, graftNotice, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
+import { asksForTrail, brand, cmd, commandOnPath, graftNotice, inBrand, PACKAGE_FOR, setBrand, strandedRepoNotice, tag, trailOnPath } from "./brand.js";
 import { branchDiff } from "./cloud/diff.js";
 import { openBrowser } from "./util/browser.js";
 import { committedAtBase, learningsAtBase, teammateEdits, withBaseLearnings } from "./check/learning-edits.js";
@@ -51,7 +52,7 @@ import { planInit, selectedWrites } from "./hosts/plan.js";
 import { planRetract, runRetract, changed, type Retraction } from "./hosts/retract.js";
 import { compactWrites, formatNonInteractiveHelp, formatPlan, runPicker } from "./cli-picker.js";
 import { buildGraphWithProgress } from "./claude/build-progress.js";
-import { installBrainsServer, installCursorBrainsServer, removeBrainsServer, removeCursorBrainsServer } from "./hosts/claude-global.js";
+import { globalHelpersDir, installBrainsServer, installCursorBrainsServer, removeBrainsServer, removeCursorBrainsServer } from "./hosts/claude-global.js";
 import { upsertCodexToml } from "./hosts/mcp-config.js";
 import { homedir } from "node:os";
 import { formatUpgradeReport, formatVersionReport, getNpmViewVersion, readCurrentVersion, readPackageName, runUpgrade } from "./cli-meta.js";
@@ -67,7 +68,8 @@ import { costLabel, listNotes, noteName, notePlace, noteTargets, readingTokens, 
 import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
 import { beginLookBack, finishLookBack, type FoundSkill, type SessionsKept } from "./init/run.js";
-import { planEnding, sayEnding, type Ending } from "./init/first-minute.js";
+import { beginFirstTodos, findFirstTodos } from "./init/first-todos.js";
+import { PANE_LINE, planEnding, sayEnding, tryLines, type Ending } from "./init/first-minute.js";
 import { discoverOffThread } from "./init/discover-worker.js";
 import { keepCommand } from "./init/keep.js";
 import { recordInit, snapInit } from "./init/install-paths.js";
@@ -122,6 +124,7 @@ import {
   langsValue,
   offReason,
   maybeFlushInBackground,
+  NOTICE,
   patchState,
   runFlush,
   track,
@@ -129,7 +132,8 @@ import {
 } from "./telemetry/index.js";
 import { trailHome } from "./notes/trail-home.js";
 import { visitorHere } from "./share/visitor-here.js";
-import { addPlugin, offerPlugin, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { addPlugin, pluginTargets, pluginThere, removePlugin } from "./claude/share-plugin.js";
+import { registerJoin } from "./join.js";
 
 const program = new Command();
 const currentVersion = readCurrentVersion(import.meta.url);
@@ -314,7 +318,7 @@ function parseTabs(raw: string | undefined): VizTab[] | undefined {
  * not editorialize on stderr at startup (`mcp` runs its own upkeep at boot, and
  * internal helpers must not schedule another copy of themselves).
  */
-const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "mcp"]);
+const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "_first-todos", "mcp"]);
 
 /**
  * What runs in the turn of a visitor to a shared session: reading the map and
@@ -325,6 +329,9 @@ const VISITOR_MAY = new Set([
   "ask", "grep", "skeleton", "callers", "map", "build", "blast", "check", "version", "status", "mcp",
   "_update-check", "_telemetry-flush", "_trail-branches", "_trail-sync",
 ]);
+
+/** This run said what usage stats Trail collects and how to turn them off. */
+let usageStatsSaid = false;
 
 /**
  * Every other command: top up the cached registry answer in the background and,
@@ -353,6 +360,7 @@ program.hook("preAction", (_parent, action) => {
   // fork, in CI, under DO_NOT_TRACK, or after `graft telemetry disable`.
   const notice = firstRunNotice();
   if (notice) console.error(notice);
+  usageStatsSaid = notice !== null;
   trackFirstRunIfNew();
   maybeFlushInBackground();
 });
@@ -433,6 +441,14 @@ program
     await runFlush();
   });
 
+// Hidden too: started by init, once per person, and it outlives init. By hand it does nothing.
+program
+  .command("_first-todos", { hidden: true })
+  .description("internal: find a new person's first todos")
+  .action(async () => {
+    await findFirstTodos();
+  });
+
 grouped(program.command("telemetry"), GROUP.setup)
   .description("Show, inspect, or turn off the anonymous usage stats (see TELEMETRY.md)")
   .argument("[action]", "status (default) | enable | disable | debug", "status")
@@ -475,8 +491,13 @@ grouped(program.command("upgrade"), GROUP.setup)
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
-    // Once it is offered, someone set up before session sharing came is asked here, once. npx leaves no package to keep it current.
-    if (result.ran && commandOnPath("claude")) await offerPlugin();
+    // Someone set up before init added Trail's plugin gets it here, where init set Claude Code up for the whole
+    // laptop (never with --no-global). npx leaves no package to keep it current.
+    if (result.ran && commandOnPath("claude") && existsSync(join(globalHelpersDir(homedir()), "graft-hooks.cjs"))) {
+      const { on, lines } = addPlugin();
+      if (on && lines.length) lines.push('  Next: start a new Claude Code session.', `  ${PANE_LINE}`);
+      for (const l of lines) console.log(l);
+    }
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
 
@@ -1299,7 +1320,7 @@ for (const c of program.commands) if (c.name() === "skills") grouped(c, GROUP.me
 grouped(program.command("init"), GROUP.setup)
   .description(
     TRAIL
-      ? "Wire trail into your agents: instruction files and MCP for each, plus hooks and a statusline for Claude Code"
+      ? "Wire trail into your agents: instruction files and MCP for each, plus hooks, a statusline and Trail's plugin for Claude Code"
       : "Wire Graft into the AI coding agents used with this repo (instruction files + MCP server; full hooks + statusline + MCP for Claude Code)",
   )
   .argument("[dir]", "target repo directory", ".")
@@ -1314,7 +1335,7 @@ grouped(program.command("init"), GROUP.setup)
   .option("--dry-run", "print every file init would touch, then exit without writing")
   .option("--just-me", "trail just for you here: git sees none of it, your learnings stay in ~/.trail, and nothing asks you to commit or share")
   .option("--team", "share trail with your team here: you commit .trail/ and .claude/settings.json once, and teammates' Claude reads your learnings")
-  .option("-y, --yes", "skip the picker and wire every detected agent (the pre-0.8 default)")
+  .option("-y, --yes", "ask nothing and wire every detected agent, not only Claude Code (the pre-0.8 default)")
   .option("--no-global", "skip writes and removals outside this repo")
   .option("--verbose", "print every file written, the graph build's own output and the closing banner")
   .option(
@@ -1329,8 +1350,8 @@ grouped(program.command("init"), GROUP.setup)
     "--claude-memory <file>",
     "a memory export from Claude.ai (ask it to write out your memories, save its answer; - reads stdin): init offers the parts about code, just for you",
   )
-  // For testers until it is announced (OFFER_SESSION_SHARING), so help doesn't name it.
-  .addOption(new Option("--session-sharing", "add session sharing to Claude Code, without asking").hideHelp())
+  // How testers added Trail's plugin before init did it for everyone. Does nothing now.
+  .addOption(new Option("--session-sharing").hideHelp())
   .action(async (dir: string, opts: InitOptions) => {
     if (opts.connect !== undefined && opts.pair !== undefined) {
       console.error("✗ --connect and --pair are two ways in: use the one your Trail page gave you");
@@ -1564,7 +1585,7 @@ function printLines(lines: string[]): void {
 }
 
 /** `graft init`'s flags, as commander hands them over. */
-interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string; sessionSharing?: boolean }
+interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
 
 /** What `init --connect` and `--pair` hear from a run of init, as it happens: the stages the web page ticks off. */
 interface InitProgress {
@@ -1684,17 +1705,24 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     }
 
     // Which agents to wire, decided before anything is written. Explicit flags
-    // win; otherwise prompt on a TTY, and on a pipe write nothing rather than
-    // guessing (pre-0.8 this silently wired every agent the machine had ever
-    // installed — see --yes to get that back).
+    // win. On a TTY it's Claude Code where that is found, and a question where
+    // it isn't; on a pipe write nothing rather than guessing (pre-0.8 this
+    // silently wired every agent the machine had ever installed — see --yes to
+    // get that back).
     const home = homedir();
     const plan = planInit(repo, { home, mcp: opts.mcp, hooks: opts.hooks, global: opts.global });
+    if (opts.dryRun && opts.global !== false) plan.find((p) => p.id === "claude")?.writes.push(...pluginTargets());
     const detectedIds = plan.filter((p) => p.detected).map((p) => p.id);
     const noAgents = (opts as { agents?: unknown }).agents === false;
 
     // auto: the main agents' repo files plus the laptop's; out-of-repo writes only for `laptop`, the agents installed here and the caller.
     const autoSel = auto ? autoSelection({ home, repo }) : null;
-    const laptop = autoSel?.laptop;
+    let laptop = autoSel?.laptop;
+    // Claude Code is here and no flag says otherwise: nothing to pick (init/no-questions.ts).
+    const unasked =
+      !autoSel && !explicit && !opts.allAgents && !noAgents && !opts.yes && (opts.dryRun || (process.stdin.isTTY && process.stderr.isTTY)) && claudeFound(home)
+        ? withoutAsking(repo)
+        : null;
     let ids: string[];
     // The consent answer from the picker. Undefined everywhere else — a scripted
     // or flag-driven init never asked, so it must not silently answer.
@@ -1703,7 +1731,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     else if (explicit) ids = explicit;
     else if (opts.allAgents) ids = plan.map((p) => p.id);
     else if (noAgents) ids = ["claude"];
-    else if (opts.yes || opts.dryRun) ids = detectedIds;
+    else if (unasked) {
+      ids = unasked.ids;
+      laptop = unasked.laptop;
+    } else if (opts.yes || opts.dryRun) ids = detectedIds;
     else if (process.stdin.isTTY && process.stderr.isTTY) {
       // Only offer the row when telemetry could actually run. `disabled` still
       // counts: someone who turned it off should be able to turn it back on here.
@@ -1743,6 +1774,8 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       if (autoSel)
         console.error(`· --agents auto: repo files for Claude Code, Cursor, Codex and OpenCode; laptop settings for ${autoSel.agents.length ? agentList(autoSel.agents) : "none (no agent found here)"}\n`);
       console.error(formatPlan(laptopOnly(plan, laptop), ids, repo, home));
+      const others = unasked && othersLine(repo, ids, home);
+      if (others) console.error(others);
       for (const child of children)
         console.error(`\n· ${child}/ (workspace child)\n` + formatPlan(laptopOnly(planInit(join(repo, child), { home, mcp: opts.mcp, hooks: opts.hooks, global: opts.global }), laptop), ids, join(repo, child), home));
       return null;
@@ -1751,6 +1784,9 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       console.error("· no agents selected, nothing written");
       return null;
     }
+    // The picker says this in its last row. With no picker, it's said here,
+    // before this run sends anything.
+    if (unasked && !usageStatsSaid && offReason() === null) console.error(inBrand(NOTICE));
 
     // Who trail is for here (notes/just-me.ts), settled before anything is written. Asked on a terminal, in a repo
     // whose team hasn't committed `.trail/`; a repo already on trail just for this person stays so until --team.
@@ -1857,6 +1893,10 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       ? beginLookBack(repo, { plain: opts.plain === true, again: opts.lookBack === true, pair: pair !== null, ...(claudeExport !== undefined ? { claudeExport } : {}) })
       : null;
     for (const line of lookBack?.lines ?? []) console.error(line);
+    // A new person's first todos, found beside the rest of init and after it. They show in the plugin's pane.
+    const person = lookBack?.reads.person.ok === true;
+    const firstTodos = lookBack && opts.global !== false ? await beginFirstTodos({ asked: person || pair !== null, person, plain: opts.plain === true, cliPath }) : null;
+    if (firstTodos) console.error(firstTodos.line);
     if (pair) {
       const sessions = lookBack?.reads.sessions;
       if (sessions) {
@@ -1890,7 +1930,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     const reports: WireReport[] = [];
     for (const target of targets) {
       if (verbose && target !== repo) console.error(`\n· ${relative(repo, target)}/`);
-      reports.push(wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude, quiet: !verbose, laptop }));
+      reports.push(wireTarget(target, ids, { home, cliPath, plan, opts, wantClaude, quiet: !verbose, laptop, keep: unasked !== null }));
     }
     // The agents now working on this laptop, for Trail's page, as soon as they are.
     if (pair && autoSel) pair.findings({ agents: autoSel.agents });
@@ -1950,7 +1990,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       for (const id of removed) console.error(`- removed ${id} (agent not selected)`);
       for (const w of reports.flatMap((r) => r.warnings)) console.error(w);
       const writesFor = (id: string) =>
-        (plan.find((p) => p.id === id)?.writes ?? []).filter((w) => opts.global !== false || w.scope !== "global");
+        (laptopOnly(plan, laptop).find((p) => p.id === id)?.writes ?? []).filter((w) => opts.global !== false || w.scope !== "global");
       if (graphLine) console.error(graphLine);
       if (autoSel) console.error(`✓ ${autoSummary(autoSel.agents)}`);
       else {
@@ -1961,6 +2001,12 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
         }
       }
     }
+    const others = unasked && othersLine(repo, ids, home);
+    if (others) console.error(others);
+
+    // Trail's plugin for Claude Code, in every project: the pane, the rooms and session sharing.
+    const plugin = opts.global !== false && (laptop ?? ids).includes("claude") ? addPlugin() : { on: false, lines: [] };
+    if (plugin.on) for (const l of plugin.lines) console.error(l);
 
     // Under trail: what the look-back found, and #662's team rows (what
     // reviewers kept flagging on merged PRs, and Claude Code's notes about the
@@ -2069,7 +2115,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
         if (!tops.includes(top)) tops.push(top);
       }
       // The last lines' "start a new Claude Code session here" says it, for Claude Code.
-      if (!ending?.tryPrompt && !ending?.lookup) console.error(`· restart your agents so a new session picks up ${brand()}`);
+      if (!ending?.tryPrompt && !ending?.lookup && !plugin.on) console.error(`· restart your agents so a new session picks up ${brand()}`);
       if (TRAIL && !tops.includes(".trail/")) tops.push(".trail/");
       // Only what git sees as new or changed: a teammate's init over committed files has nothing to commit.
       const changedTops = tops.filter((t) => {
@@ -2100,7 +2146,7 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
     if (ending) {
       // y/n on each learning only for the person at their own terminal, who didn't ask for --yes.
       const asks = tty && !opts.yes && lookBack?.reads.person.ok === true && !lookBack.reads.agent;
-      await sayEnding(ending, repo, { say: (l) => console.error(l), tryIt: !verbose, ...(asks ? { io: { stdin: process.stdin, stdout: process.stderr } } : {}) });
+      await sayEnding(ending, repo, { say: (l) => console.error(l), ...(asks ? { io: { stdin: process.stdin, stdout: process.stderr } } : {}) });
     }
     if (verbose) console.error(
       "\n" +
@@ -2128,8 +2174,12 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       livePair = null;
       pair.handOff(repo);
       console.error(`✓ Trail has what it found · review it in the browser: ${pair.url}`);
-      if (!process.stdout.isTTY) console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there. If it isn't open, the link is ${pair.url}`);
     }
+    for (const l of plugin.on ? (firstTodos?.ending() ?? []) : []) console.error(l);
+    // The last lines: how to add the plugin by hand when it didn't go in, and what to do next. --verbose's epilogue has the prompt.
+    for (const l of [...(plugin.on ? [] : plugin.lines), ...tryLines(verbose ? null : ending, plugin.on)]) console.error(l);
+    if (pair && !process.stdout.isTTY)
+      console.error(`[trail] Tell the user, in one line: their Trail page has moved on; review what Trail found there${plugin.on ? ", then start a new Claude Code session in this repo and type /inbox in it to open Trail" : ""}. If it isn't open, the link is ${pair.url}`);
 
     // Run by an agent, not a person: the last line tells it to ask about the
     // commit, since the person never saw the picker and Claude Code folds the rest.
@@ -2149,11 +2199,6 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       },
       { repo },
     );
-    // Last, once the repo is set up: it is about Claude Code everywhere, and asked once a laptop.
-    if (opts.sessionSharing) {
-      const lines = opts.global === false ? ["· Session sharing not added: it goes in Claude Code for all your projects, which --no-global leaves alone."] : addPlugin().lines;
-      for (const l of lines) console.error(l);
-    } else if (ids.includes("claude") && opts.global !== false && !opts.yes && !pair) await offerPlugin();
     return { ids, laptop: laptop ?? ids };
 }
 
@@ -2287,6 +2332,8 @@ function wireTarget(
     quiet?: boolean;
     /** When given, only these hosts write outside the repo (`--agents auto`). */
     laptop?: string[];
+    /** Take nothing out: the person wasn't asked which agents they want. */
+    keep?: boolean;
   },
 ): WireReport {
     const { home, cliPath, plan, wantClaude } = ctx;
@@ -2306,9 +2353,9 @@ function wireTarget(
     // `reconcileWiring` then keeps them *up to date*, which is worse than stale.
     // Retract every host NOT being written now; `exclude` spares the ones about to
     // be rewritten, and the graph cache is kept (init is one step from using it).
-    const retracted = changed(
-      runRetract(repo, { home, apply: true, global: opts.global, cache: false, exclude: ids }),
-    ).filter((r) => r.action !== "skipped-unparseable");
+    const retracted = ctx.keep
+      ? []
+      : changed(runRetract(repo, { home, apply: true, global: opts.global, cache: false, exclude: ids })).filter((r) => r.action !== "skipped-unparseable");
     for (const r of retracted) say(`- removed ${r.path} (${r.what}): agent not selected`);
     report.retracted = [...new Set(retracted.map((r) => r.hostId))];
 
@@ -2372,7 +2419,7 @@ function wireTarget(
     // them on a mismatch, so an `npm i -g` upgrade reaches the hooks/skill/rules
     // too — not just the binary. The flags ride along so a refresh replays the
     // user's choices (notably --no-global) instead of overriding them.
-    writeStamp(repo, currentVersion, ids, {
+    writeStamp(repo, currentVersion, ctx.keep ? [...new Set([...ids, ...(readStamp(repo)?.hosts ?? [])])] : ids, {
       global: opts.global !== false,
       mcp: opts.mcp !== false,
       hooks: opts.hooks !== false,
@@ -3068,6 +3115,7 @@ if (TRAIL) {
   program.addCommand(loginCommand().helpGroup(GROUP.cloud));
   for (const c of [workspaceCommand(), logoutCommand()]) program.addCommand(c.helpGroup(GROUP.cloud), { hidden: !cloudEnabled() });
   program.addCommand(statusCommand().helpGroup(GROUP.setup));
+  registerJoin(program);
 
   // Help lists the groups in this order, and the commands within each.
   const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];

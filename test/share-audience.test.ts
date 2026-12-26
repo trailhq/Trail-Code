@@ -220,9 +220,9 @@ test("someone taken out here loses the right to make changes at once", async () 
   await c.share({ audience: "private", people: [PRIYA, LEI] });
   const { room } = shares(c.home)[0]!;
   trail.shares.get("c1").names = { p1: "Priya Shah" };
-  saveShare(c.home, { ...shares(c.home)[0]!, visitors: { "Priya Shah": "drive", "Li Lei": "drive" } });
+  saveShare(c.home, { ...shares(c.home)[0]!, removed: ["Li Lei"] });
   assert.deepEqual(((await c.plugin.changePeople({ room, add: [], remove: ["p1"] })) as any).people.map((p: any) => p.id), ["p2"]);
-  assert.deepEqual(shares(c.home).find((s) => s.room === room)!.visitors, { "Priya Shah": "talk", "Li Lei": "drive" });
+  assert.deepEqual(shares(c.home).find((s) => s.room === room)!.removed, ["Li Lei", "Priya Shah"]);
   trail.fail = { people: [409, { error: "x", code: "ended" }] };
   assert.deepEqual(await c.plugin.changePeople({ room, add: ["p1"], remove: [] }), { error: "the share is over" });
 });
