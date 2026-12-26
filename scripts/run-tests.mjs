@@ -70,10 +70,12 @@ const tmpEnv = { TMPDIR: runTmp, TEMP: runTmp, TMP: runTmp };
 // A graft repo moves to trail when a session opens on a machine with the trail
 // command, so a contributor who has trail installed would see test repos move.
 // Off for the run; the tests of the move turn it back on.
+// CI, as in CI: `trail init` adds Trail's plugin with whatever `claude` is on
+// PATH, and doesn't there. The tests of that give it a stand-in and unset CI.
 const spawnOptions = {
   cwd: repoRoot,
   stdio: "inherit",
-  env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1" },
+  env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1", CI: process.env.CI || "1" },
 };
 const fixedArgs = ["--import", "tsx", "--test", ...concurrencyArgs];
 

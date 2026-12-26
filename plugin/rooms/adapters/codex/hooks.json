@@ -1,0 +1,64 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" session --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" prompt --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" pretool --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" tool --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" stop --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"${CLAUDE_PLUGIN_ROOT}/scripts/node.sh\" \"${CLAUDE_PLUGIN_ROOT}/hooks/check-inbox.mjs\" end --agent=codex --features=wake,server-wake"
+          }
+        ]
+      }
+    ]
+  }
+}

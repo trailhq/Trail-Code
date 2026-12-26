@@ -3,8 +3,9 @@ name: CodeQL
 on:
   push:
     branches: [main]
+  # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
-    branches: [main]
+    branches: [main, claude/trail-rooms]
   schedule:
     - cron: '30 3 * * 3'
 
