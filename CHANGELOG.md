@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Lean 4** (`.lean`) files are searchable without a Lean installation or
+  a Lake build. Trail indexes declarations and proofs, follows imports, and
+  infers references to definitions and theorems for `trail callers`.
+
 ## 0.33.0
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
