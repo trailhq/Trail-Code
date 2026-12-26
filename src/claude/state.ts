@@ -13,6 +13,8 @@ export {
   LOCK_STALE_MS,
   acquireLock,
   acquireLockIn,
+  claimLockPid,
+  claimLockPidIn,
   releaseLockIn,
   cacheDir,
   emptyStats,
