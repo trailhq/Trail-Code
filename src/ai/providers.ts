@@ -62,6 +62,7 @@ export interface ResolvedConfig {
 
 const OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
 const ORCAROUTER_BASE_URL = "https://api.orcarouter.ai/v1";
+const MARTLLM_BASE_URL = "https://api.martllm.com/v1";
 
 /** Per-provider default model. */
 export const DEFAULT_MODELS: Record<ProviderKind, string> = {
@@ -71,6 +72,8 @@ export const DEFAULT_MODELS: Record<ProviderKind, string> = {
   litellm: "openai/gpt-4o-mini",
   // Provider-prefixed so the OrcaRouter gateway routes it; override with GRAFT_MODEL.
   orcarouter: "openai/gpt-4o-mini",
+  // Provider-prefixed so the MartLLM marketplace routes it; override with GRAFT_MODEL.
+  martllm: "deepseek/deepseek-v4.1-flash",
 };
 
 export const DEFAULTS = {
@@ -85,7 +88,7 @@ export function resolveConfig(config: EngineConfig = {}): ResolvedConfig {
 
   const explicitKey = config.apiKey ?? env.GRAFT_API_KEY;
   const legacyKey = env.OPENROUTER_API_KEY;
-  const apiKey = explicitKey ?? legacyKey ?? env.ORCAROUTER_API_KEY;
+  const apiKey = explicitKey ?? legacyKey ?? env.ORCAROUTER_API_KEY ?? env.MARTLLM_API_KEY;
   const usedLegacyEnv = !explicitKey && !!legacyKey;
 
   const model =
@@ -93,17 +96,20 @@ export function resolveConfig(config: EngineConfig = {}): ResolvedConfig {
     env.GRAFT_MODEL ??
     env.GRAFT_OPENROUTER_MODEL ??
     env.ORCAROUTER_MODEL ??
+    env.MARTLLM_MODEL ??
     DEFAULT_MODELS[provider];
 
   // Synthesis rides the build model unless a synthesis model of its own is set.
   const synthModel = config.synthModel ?? env.GRAFT_SYNTH_MODEL ?? model;
 
-  let baseUrl = config.baseUrl ?? env.GRAFT_BASE_URL ?? env.OPENROUTER_BASE_URL ?? env.ORCAROUTER_BASE_URL;
+  let baseUrl = config.baseUrl ?? env.GRAFT_BASE_URL ?? env.OPENROUTER_BASE_URL ?? env.ORCAROUTER_BASE_URL ?? env.MARTLLM_BASE_URL;
   // Back-compat: an existing setup with only OPENROUTER_API_KEY keeps hitting
   // OpenRouter without any config change.
   if (!baseUrl && provider === "openai" && usedLegacyEnv) baseUrl = OPENROUTER_BASE_URL;
   // The orcarouter provider points at the gateway unless a base URL is given.
   if (!baseUrl && provider === "orcarouter") baseUrl = ORCAROUTER_BASE_URL;
+  // The martllm provider points at the marketplace unless a base URL is given.
+  if (!baseUrl && provider === "martllm") baseUrl = MARTLLM_BASE_URL;
 
   const headers =
     provider === "openai" && baseUrl?.includes("openrouter.ai")
