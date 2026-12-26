@@ -17,14 +17,17 @@ import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { batchByLength } from "./batch-args.mjs";
+
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const testDir = join(repoRoot, "test");
 
 // Sorted so a failure is reported in the same order on every platform and run.
+// Relative to the repo root, which is the spawn's cwd: see the length note below.
 const files = readdirSync(testDir)
   .filter((f) => f.endsWith(".test.ts"))
   .sort()
-  .map((f) => join(testDir, f));
+  .map((f) => join("test", f));
 
 if (files.length === 0) {
   console.error(`✗ no test files found in ${testDir}`);
@@ -69,20 +72,50 @@ const tmpEnv = { TMPDIR: runTmp, TEMP: runTmp, TMP: runTmp };
 // Off for the run; the tests of the move turn it back on.
 // CI, as in CI: `trail init` adds Trail's plugin with whatever `claude` is on
 // PATH, and doesn't there. The tests of that give it a stand-in and unset CI.
-const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...concurrencyArgs, ...files], {
+const spawnOptions = {
   cwd: repoRoot,
   stdio: "inherit",
   env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1", CI: process.env.CI || "1" },
-});
+};
+const fixedArgs = ["--import", "tsx", "--test", ...concurrencyArgs];
+
+// Windows builds one string from the argument list and refuses it past 32,767
+// characters: the spawn fails with ENAMETOOLONG and the run reports failure
+// having executed zero tests — the outcome this script exists to prevent. The
+// paths therefore go in relative to the repo root (the spawn's cwd), a third of
+// the length of the absolute ones, and the list is split into batches that each
+// stay inside the limit, so the run keeps working however many tests there are.
+// One batch is the usual case; several print one summary each.
+const batches = batchByLength(
+  files,
+  30_000,
+  [process.execPath, ...fixedArgs].reduce((n, a) => n + a.length + 3, 0),
+);
+
+let failure = 0;
+let startError;
+for (const batch of batches) {
+  const result = spawnSync(process.execPath, [...fixedArgs, ...batch], spawnOptions);
+  if (result.error) {
+    startError = result.error;
+    break;
+  }
+  // Ctrl-C reaches the child: stop here rather than starting the next batch.
+  if (result.signal) {
+    failure = 1;
+    break;
+  }
+  if (result.status !== 0) failure = result.status ?? 1;
+}
+
 try {
   rmSync(runTmp, { recursive: true, force: true });
 } catch {
   /* best effort: a locked file on Windows must not fail the run */
 }
 
-if (result.error) {
-  console.error(`✗ could not start the test runner: ${result.error.message}`);
+if (startError) {
+  console.error(`✗ could not start the test runner: ${startError.message}`);
   process.exit(1);
 }
-// A signal-killed run reports null status; treat anything non-zero as failure.
-process.exit(result.status ?? 1);
+process.exit(failure);
