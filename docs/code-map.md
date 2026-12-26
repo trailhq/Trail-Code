@@ -404,6 +404,11 @@ compiler-grade layer, all `$0` and deterministic (no model, no key):
   call edges via a generic tree-sitter extractor, one grammar per language:
   **Rust, C, C++, C#, Ruby, Scala, Elixir, Solidity,
   Dart, Clojure, Nix, Lua, Gleam, Julia, PowerShell**, and **OCaml, Zig, GLSL** (symbols only for now, no call edges).
+  **Lean 4** (`.lean`) uses a bundled [tree-sitter grammar](https://github.com/Julian/tree-sitter-lean).
+  Search definitions and proofs with `trail ask`, or use a qualified name such as
+  `trail callers Demo.Arithmetic.successor_zero` to find uses in other declarations.
+  Trail follows imports and infers dependencies from explicit names. It can miss
+  custom syntax, implicit arguments and dependencies introduced by tactics.
   **Bash** (`.sh`, `.bash`) also uses this tier for function symbols;
   Bash call edges and extensionless shell scripts are not yet supported.
   **MQL5** files (`.mq5`, `.mqh`) use the C++ parser for definitions, local

@@ -70,7 +70,7 @@ test("every depth grammar loads and extracts on WASM", async () => {
   }
 });
 
-test("the build vendors every depth grammar, byte for byte, with its license", () => {
+test("the build vendors the depth grammars and Lean, byte for byte, with their licenses", () => {
   const out = tmpRepo("vendor");
   const run = spawnSync(process.execPath, [join(root, "scripts", "vendor-grammars.mjs"), out], { encoding: "utf8" });
   assert.equal(run.status, 0, run.stderr);
@@ -80,6 +80,9 @@ test("the build vendors every depth grammar, byte for byte, with its license", (
     "vendor-grammars.mjs and DEPTH_WASM name the same files",
   );
   const dir = join(out, "grammars");
+  for (const file of ["tree-sitter-lean.wasm", "tree-sitter-lean.LICENSE"]) {
+    assert.deepEqual(readFileSync(join(dir, file)), readFileSync(join(root, "src", "graph", "grammars", file)));
+  }
   for (const lang of LANGS) {
     assert.deepEqual(readDepthWasm(lang, dir), readDepthWasm(lang, join(out, "nowhere")), `${lang} differs from its source`);
     assert.ok(existsSync(join(dir, `${DEPTH_WASM[lang].module}.LICENSE`)), `${lang} license`);

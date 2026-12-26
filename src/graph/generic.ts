@@ -17,13 +17,14 @@
  * receiver typing (recvType) is NOT produced here — that needs a per-language
  * binding pass; the opt-in LSP tier fills that gap for popular languages.
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { contentHash } from "../util/id.js";
 import type { Kind, NodeV1 } from "./types.js";
 import type { ExtractResult, Language, RawEdge } from "./extract.js";
+import { extractLean } from "./lean.js";
 import { webTreeSitter } from "./wasm-runtime.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -63,6 +64,7 @@ export const GENERIC_LANGS: readonly GenericLang[] = [
   { name: "nix", exts: [".nix"], wasm: "nix" },
   { name: "lua", exts: [".lua"], wasm: "lua" },
   { name: "gleam", exts: [".gleam"], wasm: "gleam" },
+  { name: "lean", exts: [".lean"], wasm: "lean" },
   { name: "powershell", exts: [".ps1", ".psm1"], wasm: "powershell" },
   { name: "julia", exts: [".jl"], wasm: "julia" },
   { name: "glsl", exts: [".glsl"], wasm: "glsl" }, // #293; gdscript is #299
@@ -132,6 +134,12 @@ function requireWasm(wasm: string): Buffer | null {
   // Resolve the grammar wasm from the tree-sitter-wasm bundle (its package.json
   // `exports` maps the bare "<lang>/…" subpath to the actual "out/<lang>/…" file).
   try {
+    // Lean ships beside the source and is copied into dist by vendor-grammars.mjs.
+    if (wasm === "lean") {
+      const file = "tree-sitter-lean.wasm";
+      const built = join(HERE, "..", "vendor", "grammars", file);
+      return readFileSync(existsSync(built) ? built : join(HERE, "grammars", file));
+    }
     const p = require.resolve(`tree-sitter-wasm/${wasm}/tree-sitter-${wasm}.wasm`);
     return readFileSync(p);
   } catch {
@@ -243,7 +251,7 @@ const parsers = new Map<unknown, import("web-tree-sitter").Parser>();
 /** Parse `source` with a reused parser for `language`. The caller owns the returned
  * tree and must `.delete()` it. A parser that threw is dropped, not reused: its WASM
  * state is unknown after a failure. */
-function parseTree(language: unknown, source: string): import("web-tree-sitter").Tree | null {
+function parseTree(language: unknown, source: string, range?: import("web-tree-sitter").Range): import("web-tree-sitter").Tree | null {
   let parser = parsers.get(language);
   try {
     if (!parser) {
@@ -251,7 +259,7 @@ function parseTree(language: unknown, source: string): import("web-tree-sitter")
       parser.setLanguage(language as never);
       parsers.set(language, parser);
     }
-    return parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK));
+    return parser.parse((i: number) => source.slice(i, i + PARSE_CHUNK), null, range && { includedRanges: [range] });
   } catch (err) {
     parsers.delete(language);
     try { parser?.delete(); } catch { /* already unusable */ }
@@ -322,6 +330,9 @@ export function extractGeneric(rel: string, source: string, langName: string): E
   }
   if (!tree) return { nodes, rawEdges };
   try {
+    if (langName === "lean") {
+      return extractLean(tree.rootNode, nodes[0], source, (range) => parseTree(entry.language, source, range));
+    }
     return extractFromTree(tree.rootNode as TsNode, rel, source, langName, entry, nodes, rawEdges);
   } finally {
     tree.delete(); // WASM memory: never garbage-collected (see `parsers`)

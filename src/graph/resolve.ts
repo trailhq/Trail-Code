@@ -17,6 +17,7 @@ import { toPosixPath } from "../util/paths.js";
 import type { EdgeV1, Kind, NodeV1, Relation } from "./types.js";
 import { languageOf, type RawEdge } from "./extract.js";
 import { genericLangOf } from "./generic.js";
+import { resolveLeanEdges } from "./lean-resolve.js";
 import { resolveTsAlias, type TsPathConfig } from "./ts-paths.js";
 
 const IMPORT_EXTS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".py"];
@@ -166,8 +167,16 @@ export function resolveEdges(
   // node ids. A Gleam package roots every module at its own `src/` (or `test/`),
   // so an `import app/thing` is exactly that suffix under some unknown root.
   const gleamFilesBySuffix = new Map<string, string[]>();
+  const leanNodes: NodeV1[] = [];
+  const leanEdges: RawEdge[] = [];
   const hasGoModules = !!opts.goModules?.length;
   for (const n of nodes) {
+    // Lean resolves names through namespaces and the module import graph.
+    // Keep its declarations out of the repo-wide bare-name fallback.
+    if (/\.lean$/i.test(n.path)) {
+      leanNodes.push(n);
+      continue;
+    }
     if (n.kind === "file") {
       if (hasGoModules && n.path.endsWith(".go")) {
         const dir = posix.dirname(toPosixPath(n.path));
@@ -255,6 +264,8 @@ export function resolveEdges(
   for (const e of rawEdges) {
     if (e.relation === "contains" && e.targetId) {
       add(e.source, e.targetId, "contains", "extracted");
+    } else if (/\.lean$/i.test(e.file)) {
+      leanEdges.push(e);
     } else if (e.relation === "imports" && e.specifier) {
       const target =
         hasGoModules && e.file.endsWith(".go")
@@ -451,6 +462,7 @@ export function resolveEdges(
       if (hit) add(e.source, hit.id, "calls", hit.confidence); // drop unresolved calls (too noisy)
     }
   }
+  if (leanNodes.length) resolveLeanEdges(leanNodes, leanEdges, add);
   return out;
 }
 
