@@ -32,7 +32,7 @@ import {
   writeExtractCache,
   type ExtractEntry,
 } from "./extract-cache.js";
-import { writeFingerprint } from "./fingerprint.js";
+import { readFingerprint, writeFingerprint } from "./fingerprint.js";
 import { seedGraph, type SeedResult } from "./seed.js";
 import { filterByOnlyDirs, listSourceStats, normalizeExtensions } from "./source-files.js";
 import { resolveEdges, type GoModule } from "./resolve.js";
@@ -228,7 +228,12 @@ export async function buildGraph(
     followSubmodules: readFollowSubmodules(root),
     followNestedRepos: readFollowNestedRepos(root),
   });
-  const onlyDirs = opts.onlyDirs && opts.onlyDirs.length > 0 ? new Set(opts.onlyDirs) : undefined;
+  // `--only-dir` is recorded in the fingerprint; a later plain build (the Stop-hook
+  // sync, or `trail build .`) must walk the same set, mirroring `resolveOnlyDirs`
+  // in context/build.ts (#646). An explicit flag wins; otherwise reuse the record.
+  const explicitOnlyDirs = opts.onlyDirs && opts.onlyDirs.length > 0 ? opts.onlyDirs : undefined;
+  const effectiveOnlyDirs = explicitOnlyDirs ?? readFingerprint(outDir)?.onlyDirs ?? [];
+  const onlyDirs = effectiveOnlyDirs.length > 0 ? new Set(effectiveOnlyDirs) : undefined;
   const repoFiles = filterByOnlyDirs(walked, root, onlyDirs);
   const extensions = normalizeExtensions(opts.extensions);
   const files = listSourceStats(root, outDir, repoFiles, undefined, extensions);
@@ -440,7 +445,7 @@ export async function buildGraph(
   // these source bytes." Nothing about the projections below — which is why it is
   // safe to write here, and why `graphOnly` builds (the query path, which stops
   // right after this line) are still recorded as fresh.
-  writeFingerprint(outDir, entries, opts.onlyDirs, extensions);
+  writeFingerprint(outDir, entries, effectiveOnlyDirs, extensions);
 
   // Tier-2 passive surface: project the nodes into per-file markdown cards, and
   // refresh the INDEX roster. Pure projection — no LLM, no network.
