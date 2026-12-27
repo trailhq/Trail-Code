@@ -533,6 +533,7 @@ grouped(program.command("build"), GROUP.setup)
   .option("--check", "build nothing: fail if graft/ is stale relative to the code (for CI)")
   .option("--json", "with --check: output the drift as JSON")
   .option("--deep", "run the LLM pass: concept nodes (graft/*.md) + per-symbol summary/crux")
+  .option("--no-concepts", "with --deep: skip the concept pass and run only the per-symbol summary pass")
   .option("-e, --extensions <exts...>", 'code extensions to include (e.g. ".ts" ".py"); an extension with no parser is ignored with a warning that lists the supported set')
   .option("-j, --concurrency <n>", "files summarized in parallel during --deep (default 5)")
   .option(
@@ -593,6 +594,7 @@ grouped(program.command("build"), GROUP.setup)
       check?: boolean;
       json?: boolean;
       deep?: boolean;
+      concepts?: boolean;
       extensions?: string[];
       concurrency?: string;
       reuse?: boolean;
@@ -702,6 +704,7 @@ grouped(program.command("build"), GROUP.setup)
 
     // --deep needs a key; without one, degrade to the $0 structural build.
     let deep = opts.deep;
+    const skipConcepts = opts.concepts === false;
     const resolved = resolveConfig(cliConfig());
     if (deep && !resolved.apiKey) {
       deep = false;
@@ -723,6 +726,10 @@ grouped(program.command("build"), GROUP.setup)
     // Another build or sync of this map already running as this one starts.
     const overlap = lockHeldByOther(join(contextDirFor(buildRoot, buildGlobalDir), CACHE_DIR));
     if (isWorkspaceBuildRoot(buildRoot, buildGlobalDir)) {
+      if (opts.deep && skipConcepts) {
+        console.error("✗ --no-concepts is not supported on a workspace parent; run it on each child repo instead.");
+        process.exit(1);
+      }
       await runWorkspaceBuild(buildRoot, {
         deep: !!deep,
         extensions: opts.extensions,
@@ -755,7 +762,9 @@ grouped(program.command("build"), GROUP.setup)
     // --deep: concept nodes first, then the wiring graph links cards up to them.
     let conceptErrors: string[] = [];
     let conceptFatal: string | undefined;
-    if (deep) {
+    if (deep && skipConcepts) {
+      console.log("  concepts: skipped (--no-concepts)");
+    } else if (deep) {
       const c = await engine.init(dir, {
         extensions: opts.extensions,
         onlyDirs,
