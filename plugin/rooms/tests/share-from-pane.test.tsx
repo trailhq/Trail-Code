@@ -139,7 +139,8 @@ const opened = async (x: Awaited<ReturnType<typeof open>>) => {
   await x.press((await x.keys()).find(k => /^td-.*-q$/.test(k))!)
   await menu(x)
 }
-// In the app Share is in the todo's menu; a terminal has it in the opened todo.
+// Share is a button on the opened todo once it has a session. Until then, and
+// to stop sharing, it is in the todo's menu, which a terminal shows as words.
 const menu = async (x: Awaited<ReturnType<typeof open>>) => {
   const more = await button(x, '-more')
   if (more && !(await button(x, '-share')) && !(await button(x, '-unshare'))) await x.press(more)
@@ -200,6 +201,7 @@ test('one that is archived is shared as well, in one press', { timeoutMs: 25000 
   const x = await open($, on, 'desktop', { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work', status: 'idle' }] }) }, found: { local_b: { ...OTHER, open: false } }, app: true, chats: { local_z: 'idle' } })
   await opened(x)
   await x.press((await button(x, '-share'))!)
+  await x.press((await button(x, '-more'))!)
   expect(await button(x, '-unshare')).toBeTruthy()
   expect([x.seen.copied, x.seen.toasts]).toEqual([[LINK], ['That session isn’t running, so visitors get answers once you open it.']])
   await x.ui.unmount()
