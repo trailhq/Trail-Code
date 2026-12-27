@@ -431,7 +431,7 @@ function handledRow(c: Ctx, act: Actions, x: HandledAsk, now: number): TodoRow {
     take: open ? foundLines(x.take) : [],
     // Which session did it, and what it wrote, are what there is to look at.
     agents: open && past ? [past] : [],
-    acts: [...(x.url ? [action(`${k}-github`, `Open in GitHub: ${x.title}`, 'Open in GitHub', undefined, () => act.openLink(x.url!))] : []), ...share.shown],
+    acts: x.url ? [action(`${k}-github`, `Open in GitHub: ${x.title}`, 'Open in GitHub', undefined, () => act.openLink(x.url!))] : [],
     asked: { on: 'coffeehouse', line: handledLines(x).join(' ') },
     tick: action(`${k}-done`, `Mark “${x.title}” as done on your list. Nothing is sent`, 'Mark as done', 'tick', () => act.readHandled(key, x)),
     rest: [...share.row, action(`${k}-thread`, `Open the thread with ${x.who}`, 'Open the thread', undefined, () => act.openMove(handledMove(x)))],
@@ -1277,14 +1277,15 @@ const tickedAsks = (c: Ctx, act: Actions): DoneAsk[] => askedAll(c).flatMap(x =>
   return x.ask && at && c.d.decHidden?.includes(id) ? [{ key: askTodoKey(x), title: askedTitle(x), who: x.from ?? x.who, at, back: () => act.untickAsk(id) }] : []
 })
 export const askTodoKey = (x: Move) => `ask:${placeOf(x)}`
-// Share, on every todo: its session with one press, open or not. Beside what
-// comes next (`shown`) once it has one, then the link to copy again; until
-// then in its menu, grey, saying what to do first. Stop sharing is in the menu.
+// Share, on every todo: its session with one press, open or not, then the link
+// to copy again. It is in the todo's menu, grey while there is no session,
+// saying what to do first, and a button only beside Open the session
+// (`withShare`). Stop sharing is in the menu.
 // `acts`: the todo's own presses, for the name of the one that starts a session.
 type Shareable = { app: string; name: string }
 const APP_CHAT = /^local_/
-function shareOf(c: Ctx, act: Actions, k: string, title: string, sessions: Shareable[], acts: (Action | null)[], now: number, none = 'It has no session to share.'): { readers: string | null; session: boolean; row: Action[]; shown: Action[] } {
-  if (!c.d.sharing) return { readers: null, session: false, row: [], shown: [] }
+function shareOf(c: Ctx, act: Actions, k: string, title: string, sessions: Shareable[], acts: (Action | null)[], now: number, none = 'It has no session to share.'): { readers: string | null; session: boolean; row: Action[] } {
+  if (!c.d.sharing) return { readers: null, session: false, row: [] }
   const { busy, copied } = c.d.sharing
   const chats = Object.fromEntries(Object.entries(c.d.sharing.chats).filter(([, x]) => x.expiresAt > now))
   const its = sessions.filter(s => APP_CHAT.test(s.app))
@@ -1297,8 +1298,11 @@ function shareOf(c: Ctx, act: Actions, k: string, title: string, sessions: Share
     : live
       ? [action(`${k}-link`, `Copy the link to the session “${one.name}”`, copied === one.app ? 'Link copied' : 'Copy link', copied === one.app ? 'done' : undefined, press => act.copyShare(one.app, live.link, press)), action(`${k}-unshare`, `Stop sharing the session “${one.name}”`, 'Stop sharing', undefined, () => act.stopSharing(live.room, one.app))]
       : [action(`${k}-share`, `Share the session “${one.name}”: copies a link to it`, busy === one.app ? 'Sharing…' : 'Share', undefined, press => (busy ? undefined : act.shareSession(one.app, press)))]
-  return { readers: live ? whoReads(live.audience) : null, session: Boolean(one), row, shown: one ? row.slice(0, 1) : [] }
+  return { readers: live ? whoReads(live.audience) : null, session: Boolean(one), row }
 }
+// Alone, or beside an answer to someone, Share reads as sharing that. Next to
+// Open the session it is plain what is shared.
+const withShare = (acts: Action[], s: { session: boolean; row: Action[] }): Action[] => (s.session && acts.some(a => a.name === 'Open the session') ? [...acts, ...s.row.slice(0, 1)] : acts)
 // The same in words, for a line that has no picture of it.
 const saysOf = (s: { readers: string | null; session: boolean }, agent: TodoRow['agent'], by = ' · ') => (s.readers ? `${by}session shared` : s.session && !agent ? `${by}has a session` : '')
 const sharedAs = (s: { readers: string | null; session: boolean }) => ({ ...(s.session ? { session: true as const } : {}), ...(s.readers ? { live: `Session shared. ${s.readers}` } : {}) })
@@ -1399,7 +1403,7 @@ function askRow(c: Ctx, act: Actions, x: Move, now: number): TodoRow {
     own: open && answers ? { ask: id, placeholder: `Reply to ${from}`, send: typed => act.decSendTyped(id, x, typed) } : null,
     drafted: open && draft !== '' && d.decDrawn === draft,
     useDraft: open && draft && !d.decHas ? action(`${k}-draft`, `Put your Claude’s draft in the box: “${draft}”`, 'Use your Claude’s draft', undefined, () => act.decEditDraft(draft)) : null,
-    acts: [...acts, ...share.shown],
+    acts: withShare(acts, share),
     asked: { on: github ? 'github' : 'coffeehouse', line: about },
     tick: github
       ? action(`${k}-done`, `Mark “${title}” as done on your list. Nobody is told`, 'Mark as done', 'tick', () => act.askDone(id, x))
@@ -1463,7 +1467,6 @@ function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
     select: action(`${k}-q`, `${i.ask}, ${who}, ${i.where}, ${ago}`, open ? 'Close' : 'Open', undefined, () => act.openTodo(key)),
     take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
     asking,
-    acts: share.shown,
     rest: share.row,
     ...sharedAs(share),
     tick: action(`${k}-hide`, 'Mark as done: off your list until that session asks again', 'Mark as done', 'tick', () => act.decHide(i)),
@@ -1661,7 +1664,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       agents: open ? agents : [],
       asks: open && groupOf(t) === 'review' && !back ? (xs.map(x => x.title).find(x => x !== t.title && !subs.some(s => s.title === x)) ?? t.note ?? null) : null,
       subBox: has('sub') ? { key: `${k}-sub-title`, placeholder: 'What’s the subtask?', submit: title => (title.trim() ? act.saveTodo({ kind: 'sub-add', title: t.title, key: t.key, sub: title.trim(), text: `Add the subtask “${title.trim()}” to ${it} in ${at}, after its other subtasks` }) : act.toggleTodoPart('sub', t.key)) } : null,
-      acts: [...acts, ...share.shown],
+      acts: withShare(acts, share),
       moves,
       moveTo: give.length ? (from?.shared ? 'It’s for' : 'Give it to') : 'Move to',
       ...(from?.shared ? { shared: true as const } : {}),

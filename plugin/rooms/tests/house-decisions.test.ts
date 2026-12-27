@@ -743,7 +743,7 @@ test('a session at work shows on its todo or subtask, the most pressing first, a
   expect(mine.agent?.words).toBe('Claude working')
 })
 
-test('every todo has one Share, for its own session, open or not, and never asks which: beside what comes next once it has one, until then grey in the menu, saying what to do first', () => {
+test('every todo has one Share, for its own session, open or not, and never asks which: a button only beside Open the session, else in the menu, grey where it has none, saying what to do first', () => {
   const { did, act } = recorder()
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship', status: 'doing', mine: true }
   const none = { chats: {}, busy: null, copied: null }
@@ -751,7 +751,7 @@ test('every todo has one Share, for its own session, open or not, and never asks
   // What is next on it, then its menu.
   type Has = { acts: Action[]; menu: Action[] }
   const names = (r: Has) => [...r.acts, ...r.menu].map(a => a.name)
-  const shared = (r: Has) => (r.acts.find(a => a.name === 'Share')!.run(), did.at(-1))
+  const shared = (r: Has) => ([...r.acts, ...r.menu].find(a => a.name === 'Share')!.run(), did.at(-1))
   const split = (r: Has) => [r.acts.map(a => a.name), r.menu.map(a => a.name).filter(n => /shar|link/i.test(n))]
   const [A, B] = [{ id: 'local_a', title: 'Ship' }, { id: 'local_b', title: 'Docs' }]
   expect(names(row([A])).slice(0, 3)).toEqual(['Open the session', 'Share', 'Add subtask'])
@@ -776,7 +776,7 @@ test('every todo has one Share, for its own session, open or not, and never asks
   expect(shared(row([A, B]))).toEqual(['shareSession', 'local_b', undefined])
   // One the app doesn't list (archived) can't be opened from here, and can be shared.
   const archived = row([{ ...A, status: 'idle' }], { sessions: {}, sessionInfo: { names: {}, gone: ['local_a'] } })
-  expect(names(archived).slice(0, 2)).toEqual(['Work on it', 'Share'])
+  expect(split(archived)).toEqual([['Work on it'], ['Share']])
   expect(shared(archived)).toEqual(['shareSession', 'local_a', undefined])
   // With none it is in the menu, and says what comes first.
   const FIRST = 'Press Work on it first. Then you can share it.'
@@ -786,7 +786,9 @@ test('every todo has one Share, for its own session, open or not, and never asks
   expect(did.at(-1)).toEqual(['tell', FIRST])
   // One just started is its session, and one on a step of it counts too.
   const begun = row([], { workStarted: [{ key: 'td|board:9', chat: 'local_new', at: NOW }] })
-  expect([shared(begun), split(begun)[1]]).toEqual([['shareSession', 'local_new', undefined], []])
+  expect(shared(begun)).toEqual(['shareSession', 'local_new', undefined])
+  // Wherever it is, a button only ever comes with Open the session.
+  for (const r of [row([A]), row([B]), row([A, B]), archived, bare, begun]) expect(r.acts.some(a => a.name === 'Share')).toBe(r.session === true && r.acts.some(a => a.name === 'Open the session'))
   // The line says it has one, open or closed, unless it says more.
   const marks = (r: { session?: true; live?: string; sub: string; agent: { words: string } | null }) => [r.session, r.sub.includes('has a session'), r.agent?.words]
   expect(marks(row([A], { todoOpen: null }))).toEqual([true, true, undefined])
@@ -1132,15 +1134,15 @@ test('a review waits under Needs your review, and Work on it asks for a session 
   expect(w.text).not.toContain('README')
 })
 
-test('a review has Share too: grey in its menu until it is started, then a button for its session', () => {
+test('a review has Share too: in its menu, grey until it is started, and never alone as a button', () => {
   const sharing = { chats: {}, busy: null, copied: null }
   const look = (row: { acts: Action[]; menu: Action[]; session?: true }) => [[...row.acts, ...row.menu].slice(0, 3).map(a => a.name), row.menu.find(a => a.name === 'Share')?.off, row.session]
   expect(look(onReview(null, { sharing }).row)).toEqual([['Work on it', 'Share', 'Open the thread'], 'Press Work on it first. Then you can share it.', undefined])
   const on = onReview(null, { ...STARTED_AT(0), sharing })
-  // Nothing is next while it is under way, and Share isn’t made to look so.
+  // Nothing is next while it is under way, so there is no button at all.
   expect(look(on.row)).toEqual([['Share', 'Open the thread', 'Open in GitHub'], undefined, true])
-  expect([on.row.acts.map(a => a.name), on.row.main]).toEqual([['Share'], ''])
-  on.row.acts[0]!.run()
+  expect(on.row.acts).toEqual([])
+  on.row.menu[0]!.run()
   expect(on.did.at(-1)).toEqual(['shareSession', 'local_r', undefined])
   // Written, and to be posted first.
   expect(look(onReview(TAKE, { ...STARTED_AT(9), sessions: { local_r: 'needs' }, sharing }).row)).toEqual([['Post the review', 'Share', 'Open the thread'], undefined, true])
@@ -1415,6 +1417,21 @@ test('a question has what your Claude can say to it, then the box, and ours only
   const none = one({}).r
   expect([none.choices, none.acts.map(a => a.name), none.main, none.own!.placeholder]).toEqual([[], ['Work on it'], '', 'Reply to Prats'])
   expect(one({}, { decHas: true }).r.main).toBe('')
+})
+
+test('a question your Claude is on has only the box to reply in: Share is in its menu, where it reads as the session’s', () => {
+  const { did, act } = recorder()
+  const over = (state: 'working' | 'idle') => ({ workStarted: [{ key: `mv||general|${ASKED.key}`, chat: 'local_a', at: Date.now() }], sessions: { local_a: state }, sharing: { chats: {}, busy: null, copied: null } })
+  const r = one({}, over('working'), act).r
+  expect([r.agent!.words, r.acts, r.own!.placeholder]).toEqual(['Claude working', [], 'Reply to Prats'])
+  const share = r.menu.find(a => a.name === 'Share')!
+  expect(share.off).toBe(undefined)
+  share.run()
+  expect(did.at(-1)).toEqual(['shareSession', 'local_a', undefined])
+  // Beside answers to send, it isn’t one of them.
+  expect(one({ choices: ['Blue', 'Green'] }, over('idle')).r.acts).toEqual([])
+  // Once its session is what comes next, Share is next to that.
+  expect(one({}, over('idle')).r.acts.map(a => a.name)).toEqual(['Open the session', 'Share'])
 })
 
 test('a question to the whole room is nobody’s in particular, so it is no todo, taken or not', () => {

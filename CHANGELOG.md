@@ -28,10 +28,10 @@
   until tomorrow or until Monday, and out of Decisions too. It is back sooner
   if they write about it again, or once you start or move it. The menu has the
   rest: Open the thread, Move to, Delete and more.
-- **Share is beside the next step once a todo has a session.** Shared, it is
-  Copy link, and Stop sharing is in the menu. Until Claude has worked on the
-  todo, Share is grey in the menu and says what to do first. A shared session
-  has its green mark on the todo's line.
+- **Share is beside Open the session.** Where a todo doesn't show that button,
+  Share is in its menu. Shared, it is Copy link, and Stop sharing is in the
+  menu. Until Claude has worked on the todo, Share is grey and says what to do
+  first. A shared session has its green mark on the todo's line.
 - **A reply you began is kept.** Open another todo, or tick one off, and your
   words are in the box when you come back.
 
