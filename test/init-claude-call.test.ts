@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { callClaude, whyLine } from "../src/init/claude-call.js";
+import { callClaude, failureOf, whyLine } from "../src/init/claude-call.js";
 
 const ASK = { system: "find things", schema: { type: "object" } };
 
@@ -93,4 +93,20 @@ test("merge pass (b6 open item): every retry points at trail init --look-back, a
     assert.match(line, /\. To try again: trail init --look-back$/);
   }
   for (const why of ["not_signed_in", "not_installed", "timed_out", "refused", "failed"] as const) assert.doesNotMatch(whyLine({ why }, "x"), /trail init again/);
+});
+
+test("stop_reason refusal is reported as 'refused' even when is_error is true or result text doesn't match", () => {
+  assert.deepEqual(failureOf(JSON.stringify({ is_error: true, stop_reason: "refusal", result: "" }), ""), { why: "refused" });
+  assert.deepEqual(
+    failureOf(JSON.stringify({ is_error: true, stop_reason: "refusal", result: "Unable to process this digest" }), ""),
+    { why: "refused", said: "Unable to process this digest" },
+  );
+  assert.deepEqual(
+    failureOf(JSON.stringify({ is_error: true, stop_reason: "end_turn", result: "Something broke" }), ""),
+    { why: "failed", said: "Something broke" },
+  );
+  assert.deepEqual(
+    failureOf(JSON.stringify({ is_error: true, api_error_status: 401, stop_reason: "refusal", result: "Unauthorized" }), ""),
+    { why: "not_signed_in" },
+  );
 });

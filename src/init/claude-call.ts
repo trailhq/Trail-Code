@@ -77,14 +77,15 @@ function saidOf(text: string): string | undefined {
 }
 
 /** Why a finished call gave no findings, from its JSON result or its plain output. */
-function failureOf(out: string, err: string): { why: ClaudeFailure; said?: string } {
+export function failureOf(out: string, err: string): { why: ClaudeFailure; said?: string } {
   let result = "";
   try {
-    const r = JSON.parse(out) as { is_error?: boolean; result?: unknown; errors?: unknown; api_error_status?: unknown };
+    const r = JSON.parse(out) as { is_error?: boolean; stop_reason?: unknown; result?: unknown; errors?: unknown; api_error_status?: unknown };
     // A run that broke mid-way lists its errors instead of a result.
     const errors = Array.isArray(r.errors) ? r.errors.filter((e): e is string => typeof e === "string") : [];
     result = typeof r.result === "string" && r.result ? r.result : errors.join("; ");
     if (r.api_error_status === 401) return { why: "not_signed_in" };
+    if (r.stop_reason === "refusal") return { why: "refused", ...(saidOf(result) ? { said: saidOf(result) } : {}) };
     if (!r.is_error && !NOT_SIGNED_IN.test(result)) return { why: "refused", ...(saidOf(result) ? { said: saidOf(result) } : {}) };
   } catch {
     result = `${out}\n${err}`;
