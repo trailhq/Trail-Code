@@ -6,6 +6,13 @@ on:
   # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
     branches: [main, claude/trail-rooms]
+  # The Release workflow runs all of this on the commit it is about to publish.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -29,6 +36,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -65,6 +74,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -88,6 +99,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -113,6 +126,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
