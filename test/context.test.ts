@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
 import { buildContext } from "../src/context/build.js";
 import { checkContext, indexFreshness, staleBanner } from "../src/context/check.js";
-import { contextDirFor, ensureGitignored, ensureSearchable } from "../src/context/node-file.js";
+import { contextDirFor, ensureGitignored, ensureSearchable, gitignoreFooter } from "../src/context/node-file.js";
 import { buildGraph } from "../src/graph/build.js";
 import { writeBuildConfig } from "../src/util/state.js";
 import { fakeProviders, PassthroughSummarizer } from "./helpers.js";
@@ -691,6 +691,35 @@ test("ensureGitignored: still writes the entry in a git repo that does not ignor
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("ensureGitignored: returns what it did, and a failed write is not reported as ignored (#772)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "ctxgi-"));
+  const blocked = mkdtempSync(join(tmpdir(), "ctxgi-"));
+  try {
+    assert.equal(ensureGitignored(dir, contextDirFor(dir)), "added");
+    assert.equal(ensureGitignored(dir, contextDirFor(dir)), "ignored");
+    assert.equal(ensureGitignored(dir, join(tmpdir(), "somewhere-else-graft")), "outside");
+    process.env.GRAFT_NO_GITIGNORE = "1";
+    assert.equal(ensureGitignored(dir, contextDirFor(dir)), "opted-out");
+    delete process.env.GRAFT_NO_GITIGNORE;
+
+    // A directory in the file's place fails the write on every OS, also when the tests run as root.
+    mkdirSync(join(blocked, ".gitignore"));
+    assert.equal(ensureGitignored(blocked, contextDirFor(blocked)), "write-failed");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(blocked, { recursive: true, force: true });
+  }
+});
+
+test("gitignoreFooter: only an ignored dir is called git-ignored, and a failed write is a warning (#772)", () => {
+  const line = (o: Parameters<typeof gitignoreFooter>[0]) => gitignoreFooter(o, "graft", "graft build");
+  assert.match(line("added").text, /graft\/ is git-ignored \(added automatically\)/);
+  assert.match(line("ignored").text, /graft\/ is git-ignored, /);
+  for (const o of ["opted-out", "outside", "write-failed"] as const) assert.doesNotMatch(line(o).text, /is git-ignored/);
+  assert.match(line("write-failed").text, /is NOT git-ignored/);
+  assert.deepEqual((["added", "ignored", "opted-out", "outside", "write-failed"] as const).filter((o) => line(o).warn), ["write-failed"]);
 });
 
 test("ensureGitignored: an inherited GIT_DIR does not make git answer for another repo", () => {
