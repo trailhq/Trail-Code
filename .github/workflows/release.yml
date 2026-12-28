@@ -1,0 +1,204 @@
+# Release: one button. Someone with write access clicks Run workflow (Actions,
+# Release) on main and picks patch, minor, major or an exact version, and this
+# run does the rest:
+#
+#   set the version (scripts/set-version.mjs), committed on release/v<version>
+#   → every CI job, on that commit
+#   → both npm packages built, packed and tried (scripts/pack-release.mjs)
+#   → the version commit onto main, tagged, with a GitHub Release
+#   → @trailhq/trail-code and then @nanonets/graft published to npm
+#
+# Main changes only once everything before it has passed, and only by a
+# fast-forward: if main moved during the run, nothing is published and the
+# button is pressed again. "current" releases main's version as it is, for a
+# bump merged by hand. A tagged version is never released again; if a job
+# fails, "Re-run failed jobs" picks up from there.
+#
+# npm trusts this file, in the "release" environment, to publish both packages
+# (npm trusted publishing), so no npm token is stored. Setup: docs/releasing.md.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "patch, minor, major, an exact version (x.y.z), or current to release main's version as it is"
+        required: true
+        default: patch
+
+permissions:
+  contents: read
+
+# One release at a time, and none cut short by the next.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    name: Set the version
+    runs-on: ubuntu-latest
+    permissions:
+      # To push release/v<version>. Main is pushed later, by the release job.
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha: ${{ steps.commit.outputs.sha }}
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run Release on main, not ${GITHUB_REF}."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Set the version
+        id: version
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ "$BUMP" = current ]; then
+            version=$(node -p 'require("./package.json").version')
+          else
+            version=$(node scripts/set-version.mjs "$BUMP")
+          fi
+          if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
+            echo "::error::${version} is already released (tag v${version})."
+            exit 1
+          fi
+          echo "Releasing ${version}."
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Commit on release/v${{ steps.version.outputs.version }}
+        id: commit
+        env:
+          BUMP: ${{ inputs.bump }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          if [ "$BUMP" != current ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json server.json CHANGELOG.md
+            git commit -q -m "Release ${VERSION}" -m "Sets the version and names the changelog's section (Release workflow)."
+            # The commit the rest of the run tests and publishes; a rerun
+            # replaces it.
+            git push -q --force origin "HEAD:refs/heads/release/v${VERSION}"
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+  test:
+    name: Test
+    needs: prepare
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+
+  pack:
+    name: Build and pack
+    needs: prepare
+    runs-on: ubuntu-latest
+    # For the telemetry key. This job runs the dependencies' install scripts,
+    # so it is not the one that can publish.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+      # No npm cache: what is published is built from the registry alone.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+      - name: Install and build
+        # `prepare` builds and stamps the key.
+        env:
+          GRAFT_POSTHOG_KEY: ${{ secrets.GRAFT_POSTHOG_KEY }}
+        run: |
+          if [ -z "$GRAFT_POSTHOG_KEY" ]; then
+            echo "::error::The release environment has no GRAFT_POSTHOG_KEY secret, so both packages would ship without telemetry (docs/releasing.md)."
+            exit 1
+          fi
+          npm ci
+      - name: Pack both and try them
+        run: node scripts/pack-release.mjs release-packs
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-packs
+          path: release-packs/*.tgz
+          if-no-files-found: error
+
+  release:
+    name: Onto main, tag and GitHub Release
+    needs: [prepare, test, pack]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHA: ${{ needs.prepare.outputs.sha }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          fetch-depth: 0
+      - name: Onto main
+        if: inputs.bump != 'current'
+        run: |
+          # A plain push is a fast-forward: if main moved during the run, it's
+          # refused and nothing is published.
+          git push origin "${SHA}:refs/heads/main" || {
+            echo "::error::main moved while this release ran, so ${VERSION} wasn't published. Run Release again."
+            exit 1
+          }
+          git push -q origin --delete "release/v${VERSION}" || true
+      - name: Tag and GitHub Release
+        run: |
+          # A rerun after it was made makes no other.
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then exit 0; fi
+          node scripts/set-version.mjs --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v${VERSION}" --target "$SHA" --title "Trail ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
+
+  npm:
+    name: Publish to npm
+    needs: [prepare, release]
+    runs-on: ubuntu-latest
+    # npm checks this job's identity: this repository, this file and this
+    # environment, which only main can deploy to. So a copy of this file edited
+    # on another branch can't publish. Nothing here runs a package's code.
+    environment: release
+    permissions:
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: An npm that can publish as this workflow
+        # Trusted publishing needs npm 11.5.1 or later.
+        run: npm install -g npm@^11.5.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packs
+          path: release-packs
+      - name: Publish
+        run: |
+          publish() {
+            # A rerun after it went up publishes nothing.
+            if npm view "$1@${VERSION}" version > /dev/null 2>&1; then
+              echo "$1@${VERSION} is already on npm."
+            else
+              npm publish "./release-packs/$2" --access public --ignore-scripts
+            fi
+          }
+          # trail first: this version's `graft upgrade` installs trail beside
+          # graft, so it has to be there.
+          publish @trailhq/trail-code trail-code.tgz
+          publish @nanonets/graft graft.tgz
