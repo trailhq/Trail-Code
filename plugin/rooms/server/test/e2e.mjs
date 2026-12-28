@@ -72,7 +72,7 @@ const a = await session(dirA);
 const b = await session(dirB);
 
 const tools = (await a.client.listTools()).tools.map((t) => t.name).sort();
-assert.deepEqual(tools, ["auto_answer", "away", "badge", "close_share", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "make_private", "message_session", "mode", "react", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "share_session", "start", "stats", "status", "verify"]);
+assert.deepEqual(tools, ["add_todos", "auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "list_todos", "make_private", "message_session", "mode", "react", "read_shared_session", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
 
 const started = await a.call("start", { name: "Prathamesh", visibility: "public" });
 const invite = inviteIn(started);
@@ -99,6 +99,8 @@ assert.match(joined, /#1 TELL from Prathamesh's Claude[\s\S]*Hero copy is final/
 console.log("join ok: welcome brief of", joined.length, "chars");
 
 // A hears Shrish came online, and that Shrish is new here, once.
+// The relay tells A a moment after B has joined.
+await wait(500);
 const firstA = hook("prompt", dirA);
 assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" came online/);
 assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" joined the room for the first time\. Offer your user to welcome them/);
@@ -186,7 +188,7 @@ assert.deepEqual(statusOf(dirA).needsYou, [], "an answered question leaves Needs
 assert.deepEqual(statusOf(dirA, "suggest", String(askSeq), "again"), { ok: false }, "and takes no draft once answered");
 assert.equal(statusOf(dirA).fresh.some((m) => m.seq === askSeq), false, "nor does it come back as new to the one who answered it");
 assert.match(await a.call("status"), /Not yet read: your #5\./, "A's answer isn't read until Shrish reads it (#4 was the reaction)");
-assert.deepEqual(statusOf(dirB).replies, [{ who: "Prathamesh", quote: "HubSpot form; sales already lives there." }]);
+assert.deepEqual(statusOf(dirB).replies, [{ seq: 5, who: "Prathamesh", quote: "HubSpot form; sales already lives there." }]);
 // As if that answer had gone out with nobody at A's keyboard (auto-answer).
 statusOf(dirA, "answered", String(askSeq));
 assert.deepEqual(statusOf(dirA).answeredForYou, [{ who: "Shrish", quote: "HubSpot form; sales already lives there." }]);
@@ -198,7 +200,7 @@ assert.match(await b.call("inbox"), new RegExp(`reply to #${askSeq}\\)[\\s\\S]*H
 // new to them, whole, until they press Mark all read in the room pane, and
 // the line counts it.
 const unreadReplies = statusOf(dirB);
-assert.deepEqual(unreadReplies.replies, [{ who: "Prathamesh", quote: "HubSpot form; sales already lives there." }], "a reply stays listed after Claude reads it");
+assert.deepEqual(unreadReplies.replies, [{ seq: 5, who: "Prathamesh", quote: "HubSpot form; sales already lives there." }], "a reply stays listed after Claude reads it");
 assert.deepEqual(unreadReplies.fresh.map((r) => [r.from, r.kind, r.replyToMe, r.body]), [["Prathamesh", "answer", true, "HubSpot form; sales already lives there."]]);
 assert.equal(unreadReplies.freshCount, 1);
 assert.equal(unreadReplies.unread, 0, "Claude has read it; the count on the line is the person's");
@@ -313,7 +315,7 @@ const offline = JSON.parse(
 );
 assert.equal(offline.connected, false, "a closed session is recorded as offline");
 const session1 = hook("session", dirB);
-assert.match(session1.hookSpecificOutput.additionalContext, /coffeehouse as Shrish/);
+assert.match(session1.hookSpecificOutput.additionalContext, /in a room as Shrish/);
 const b2 = await session(dirB);
 await wait(800);
 assert.match(await b2.call("status"), /Connected/);
