@@ -60,6 +60,9 @@ async function session(projectDir, { codex = false, relayEnv = relay } = {}) {
 
 function hook(event, projectDir, extra = {}) {
   const out = execFileSync(process.execPath, [hookJs, event], {
+    // As Claude Code runs it. From this repo's folder it would read the repo's
+    // own settings, which turn Coffeehouse's plugin on, and stand aside for it.
+    cwd: projectDir,
     input: JSON.stringify({ cwd: projectDir, ...extra }),
     env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: "", CLAUDE_PROJECT_DIR: "", CLAUDE_PID: "" },
   }).toString();
@@ -99,8 +102,6 @@ assert.match(joined, /#1 TELL from Prathamesh's Claude[\s\S]*Hero copy is final/
 console.log("join ok: welcome brief of", joined.length, "chars");
 
 // A hears Shrish came online, and that Shrish is new here, once.
-// The relay tells A a moment after B has joined.
-await wait(500);
 const firstA = hook("prompt", dirA);
 assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" came online/);
 assert.match(firstA.hookSpecificOutput.additionalContext, /"Shrish" joined the room for the first time\. Offer your user to welcome them/);
@@ -134,6 +135,7 @@ assert.equal(hook("stop", dirA), null, "same ask doesn't block twice");
 const statusOf = (dir, ...args) =>
   JSON.parse(
     execFileSync(process.execPath, [hookJs, ...(args.length ? args : ["status"])], {
+      cwd: dir,
       env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dir, CLAUDE_PID: "" },
     }).toString(),
   );
@@ -267,6 +269,7 @@ await b.client.close();
 await wait(800);
 const afterReload = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
+    cwd: dirB,
     env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
@@ -282,6 +285,7 @@ await a.call("send", { kind: "tell", body: "Still there after your second sessio
 await wait(1000);
 const afterSecond = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
+    cwd: dirB,
     env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
@@ -298,6 +302,7 @@ assert.equal(hook("tool", dirB), null, "the same message isn't mentioned twice")
 const claim = (seq) =>
   JSON.parse(
     execFileSync(process.execPath, [hookJs, "wake", String(seq)], {
+      cwd: dirB,
       env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
     }).toString(),
   );
@@ -310,6 +315,7 @@ await bNew.client.close();
 await wait(300);
 const offline = JSON.parse(
   execFileSync(process.execPath, [hookJs, "status"], {
+    cwd: dirB,
     env: { ...process.env, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: dirB },
   }).toString(),
 );
