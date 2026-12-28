@@ -515,3 +515,73 @@ test("swift: an ambiguous implicit-self widening drops rather than guesses", asy
     "ambiguous bare name resolves to nothing, never a guess",
   );
 });
+
+test("swift: `Self.` and a static-property receiver resolve to the owning type", () => {
+  const { rawEdges } = extract(`
+final class Engine {
+    static let shared = Engine()
+
+    func target() {}
+    static func staticTarget() {}
+
+    func selfPrefix() { Self.staticTarget() }
+}
+
+final class Caller {
+    let engine = Engine()
+
+    func staticProperty() { Engine.shared.target() }
+    func storedProperty() { engine.target() }
+}
+`);
+  const calls = rawEdges.filter((e) => e.relation === "calls");
+  // `Self` names the enclosing type, like `self` with the type's own members — it read as a
+  // receiver type literally called "Self" before, which no repo declares.
+  const selfPrefixed = calls.find((e) => e.name === "staticTarget");
+  assert.equal(selfPrefixed?.viaMember, true);
+  assert.equal(selfPrefixed?.recvType, "Engine", "`Self.` resolves to the enclosing type");
+  // `Engine.shared.target()` — the ordinary way to reach a singleton. The receiver is the
+  // static property's own type, resolved field-first like Go's `pkgVar.field.Method()`.
+  const toTarget = calls.filter((e) => e.name === "target");
+  const viaStatic = toTarget.find((e) => e.source.endsWith("Caller.staticProperty"));
+  assert.equal(viaStatic?.viaMember, true);
+  assert.equal(viaStatic?.recvType, "Engine", "a static-property receiver resolves to its type");
+  // The single-level stored-property receiver keeps resolving as it did.
+  assert.equal(toTarget.find((e) => e.source.endsWith("Caller.storedProperty"))?.recvType, "Engine");
+});
+
+test("swift: callers reaches a `Self.` call and a call through a static property", async () => {
+  // The two receiver forms of #440, end to end: `Self.` is cross-file (the enclosing type is
+  // always local), while the static-property hop needs the property's own file, the same reach
+  // Go's dotted receiver has.
+  const graph = await buildSwift({
+    "Engine.swift": `
+final class Engine {
+    static let shared = Engine()
+
+    func target() {}
+    static func staticTarget() {}
+}
+
+final class Caller {
+    func reachSingleton() { Engine.shared.target() }
+}
+`,
+    "Worker.swift": `
+final class Worker {
+    static func build() {}
+
+    func start() { Self.build() }
+}
+`,
+  });
+  const calls = callEdges(graph);
+  assert.ok(
+    calls.some((c) => c.from === "start" && c.to === "build"),
+    "`Self.` reaches the enclosing type's own method",
+  );
+  assert.ok(
+    calls.some((c) => c.from === "reachSingleton" && c.to === "target"),
+    "a call through a static property reaches the method on that property's type",
+  );
+});

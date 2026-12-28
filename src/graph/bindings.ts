@@ -212,7 +212,7 @@ export function resolveRecvType(
   if (!receiver) return undefined;
   if (receiver === "self" || receiver === "cls" || receiver === "this") return ctx.enclosingClass ?? undefined;
   if (receiver === "super") return ctx.rSuperClass ?? undefined;
-  if (ctx.lang === "go" && receiver.includes(".")) return goFieldType(receiver, ctx);
+  if (ctx.lang === "go" && receiver.includes(".")) return fieldType(receiver, ctx);
   if (receiver.startsWith("self.") || receiver.startsWith("this.")) {
     return (
       ctx.bindings.lookup(ctx.scope, receiver) ??
@@ -220,6 +220,9 @@ export function resolveRecvType(
       undefined
     );
   }
+  // Swift `Engine.shared.target()` / `logger.sink.write()`: one hop off a nameable head, read
+  // as a field access the way Go's dotted receiver is. `self.x` was handled just above.
+  if (ctx.lang === "swift" && receiver.includes(".")) return fieldType(receiver, ctx);
   // PHP static call `Foo::bar()`: the scope operand is a class name, so it *is*
   // the receiver type. (Member calls pass a `$var` receiver, filtered by the `$`.)
   if (ctx.lang === "php" && !receiver.startsWith("$")) return receiver;
@@ -252,7 +255,9 @@ export function resolveRecvType(
   );
 }
 
-function goFieldType(receiver: string, ctx: RecvCtx): string | undefined {
+/** `head.field` — the type of a field on whatever `head` resolves to: Go's `pkgVar.field.Method()`
+ * and Swift's `Engine.shared.target()`. Both hops must resolve, or the receiver stays unknown. */
+function fieldType(receiver: string, ctx: RecvCtx): string | undefined {
   const [head, field] = receiver.split(".");
   const owner = resolveRecvType(head, ctx);
   return owner ? (ctx.bindings.lookup([owner], `self.${field}`) ?? undefined) : undefined;
