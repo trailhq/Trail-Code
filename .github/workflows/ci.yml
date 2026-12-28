@@ -117,6 +117,34 @@ jobs:
         run: npm test
         working-directory: plugin/rooms/server
 
+  # The relay (relay/) is a package of its own. Node 22, since its tests need
+  # node:sqlite and skip without it.
+  relay:
+    name: Relay
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: relay
+
+      - name: Test
+        run: npm test
+        working-directory: relay
+
   # Claude Code runs a mod's tests itself. They need no sign-in, no terminal
   # and nothing installed but Claude Code.
   rooms-pane:

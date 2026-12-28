@@ -1,0 +1,18 @@
+{
+  "name": "unpair-relay",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy",
+    "deploy:trailhq": "wrangler deploy --config wrangler.trailhq.jsonc",
+    "deploy:trailhq:staging": "wrangler deploy --config wrangler.trailhq.jsonc --env staging"
+  },
+  "devDependencies": {
+    "wrangler": "^4.173.1"
+  },
+  "overrides": {
+    "ws": "^8.23.0"
+  }
+}
