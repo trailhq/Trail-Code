@@ -49,5 +49,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     copyFileSync(join(pkg, "LICENSE"), join(outDir, `${module}.LICENSE`));
   }
-  console.log(`vendored grammars → ${outDir} (${GRAMMARS.flatMap((g) => g.files).length} wasm)`);
+  // The breadth bundle lacks Lean. Rebuild the checked-in grammar from
+  // https://github.com/Julian/tree-sitter-lean at c7642ea8d749a4b03c836afeb339601426c9ab0b
+  // with `npx --yes tree-sitter-cli@0.27.1 build --wasm -o tree-sitter-lean.wasm .`.
+  for (const file of ["tree-sitter-lean.wasm", "tree-sitter-lean.LICENSE"]) {
+    copyFileSync(join(root, "src", "graph", "grammars", file), join(outDir, file));
+  }
+  console.log(`vendored grammars → ${outDir} (${GRAMMARS.flatMap((g) => g.files).length} depth grammars + Lean)`);
 }

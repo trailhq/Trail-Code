@@ -91,6 +91,8 @@ export interface RawEdge {
    * match (#330). */
   specifier?: string;
   name?: string; // symbol name to resolve (extends/implements/calls)
+  /** Namespaces opened at the use site of a Lean identifier. */
+  leanOpen?: string[];
   viaMember?: boolean; // calls: was it `obj.foo()` (→ prefer method targets)?
   /** calls with viaMember: the receiver's resolved type name (from bindings /
    * self / this / Go receiver), when a confident local clue exists. */
@@ -150,7 +152,7 @@ function searchBody(text: string, max = MAX_BODY_CHARS): string {
  * making a file findable by a term that lives outside every function/class.
  * `symbols` are the file's emitted nodes (with `Lx-Ly` spans); `source` is the
  * whole file. Far leaner than storing full-file bodies (no symbol duplication). */
-function fileResidual(source: string, symbols: NodeV1[]): string {
+export function fileResidual(source: string, symbols: NodeV1[]): string {
   const lines = source.split("\n");
   const covered = new Uint8Array(lines.length + 2);
   for (const s of symbols) {
