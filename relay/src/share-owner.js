@@ -33,6 +33,7 @@
 // make changes means, and whether a browser may ask it at all, is up to the
 // maker's computer.
 
+import { noteOut, setFullAccess, toMaker } from "./access.js";
 import { allowed } from "./limits.js";
 import { nameSkeleton, validateName } from "./protocol.js";
 
@@ -97,7 +98,7 @@ export function nameRefusal(room, name) {
 // to what it asks, and nothing that is said.
 export async function welcomeOwner(room, ws, { asked, who, tokenHash }) {
   const name = room.metaJson("host_name");
-  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, secretHash: who.person, tokenHash, passEnds: who.endsAt, owner: true, ...(tokenHash === null && { apart: true }) });
+  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, secretHash: who.person, tokenHash, passEnds: who.endsAt, rev: who.rev, owner: true, ...(tokenHash === null && { apart: true }) });
   if (tokenHash !== null) ws.send(JSON.stringify(await room.roomFrame(who.person, tokenHash)));
   await room.scheduleSweep();
   room.broadcastPresence();
@@ -179,6 +180,11 @@ export async function ownerFrames(room, ws, raw) {
     else setMayChange(room, ws, frame.names);
     return true;
   }
+  if (frame?.type === "full_access") {
+    if (!room.isCreator(a.secretHash)) say(ws, { type: "error", error: "only whoever made this share can say whether full access is on" });
+    else if (!setFullAccess(room, frame.state)) say(ws, { type: "error", error: "full_access needs a state: allowed, waiting or refused" });
+    return true;
+  }
   if (frame?.type === "owner") {
     if (a.owner !== true) say(ws, { type: "error", error: "only this share's owner can ask that, with an owner's pass" });
     else await ask(room, ws, frame);
@@ -239,7 +245,10 @@ async function ask(room, ws, { id, action, name: typed }) {
     if (action === "remove") people[person] = shown;
     else delete people[person];
     keep(room, "removed_people", people);
-    if (action === "remove") dropMayChange(room, person);
+    if (action === "remove") {
+      dropMayChange(room, person);
+      noteOut(room, person);
+    }
   } else if (out && action === "allow_changes") {
     return refuse("removed");
   }
@@ -255,17 +264,4 @@ async function ask(room, ws, { id, action, name: typed }) {
 }
 
 // Sends it to the maker's own connections. Whether any was there.
-function tellMaker(room, asked) {
-  const wire = JSON.stringify({ type: "owner", ...asked, at: Date.now() });
-  let told = false;
-  for (const ws of room.live()) {
-    if (!room.isCreator(ws.deserializeAttachment().secretHash)) continue;
-    try {
-      ws.send(wire);
-      told = true;
-    } catch {
-      // Closing.
-    }
-  }
-  return told;
-}
+const tellMaker = (room, asked) => toMaker(room, { type: "owner", ...asked, at: Date.now() });

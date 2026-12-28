@@ -31,7 +31,7 @@ test("asking in a way the relay can't keep is refused, never made open", opts, a
 });
 
 test("/config lists passes and how long one may last", opts, async () => {
-  assert.deepEqual((await (await ask(relay(), "/config")).json()).rooms.passes, { maxSeconds: 900 });
+  assert.deepEqual((await (await ask(relay(), "/config")).json()).rooms.passes, { maxSeconds: 900, can: true });
 });
 
 // ---- Reading ----

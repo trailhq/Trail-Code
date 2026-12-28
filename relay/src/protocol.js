@@ -62,6 +62,9 @@
 //                                   (share-owner.js)
 //   { type: "may_change", names }   from whoever made such a share: who may
 //                                   make changes now, for presence to show
+//   { type: "full_access", state }  from whoever made such a share: whether full
+//                                   access is on there, for presence to show
+//                                   (access.js)
 //
 // Relay -> client frames:
 //   { type: "msg", seq, from, ts, id, payload, login? }
@@ -94,7 +97,13 @@
 //                                   In a share that can have one, presence also
 //                                   carries owner: { name, web }, mayChange: [names]
 //                                   once the maker has said, and a msg from
-//                                   their browser owner: true
+//                                   their browser owner: true. Where passes say
+//                                   what people may do, a msg also carries the
+//                                   sender's can and rev, and presence
+//                                   fullAccess once the maker has said
+//   { type: "access", rev, can?, people: [{ name, can?, until }] }
+//                                   to whoever made such a share alone: who is
+//                                   in under the current settings (access.js)
 //   { type: "keys", name, keys: [{ kid, pub }], member }
 //                                   the answer to "keys": that member's
 //                                   devices' sealed public keys (none when

@@ -78,6 +78,17 @@ test("a pass missing a field, or with one of the wrong kind, is refused", async 
   for (const bad of [undefined, null, 7, "", "a.b.c", "a.b", "x".repeat(10_000), `${b64("[]")}.${b64("[]")}.${b64("x")}`, `${b64("null")}.${b64("null")}.${b64("x")}`]) await refused(bad);
 });
 
+test("a pass may say what its holder can do, and under which version of the settings", async () => {
+  const said = async (more) => { const who = await check(signPass(app, claims(more))); return who && [who.can, who.rev]; };
+  assert.deepEqual(await said({}), [null, null]);
+  assert.deepEqual(await said({ rev: 1 }), [null, 1]);
+  assert.deepEqual(await said({ rev: 3, can: "suggest" }), ["suggest", 3]);
+  assert.deepEqual(await said({ rev: 3, can: "full", owner: true }), ["full", 3]);
+  for (const bad of [{ can: "full" }, { rev: 1, can: "all" }, { rev: 1, can: true }, { rev: 1, can: null }, { rev: 0 }, { rev: -1 }, { rev: 1.5 }, { rev: "1" }, { rev: null }, { rev: 2 ** 53 }]) {
+    assert.equal(await said(bad), null, JSON.stringify(bad));
+  }
+});
+
 test("two keys are both trusted, so one can take over from the other; a removed one stops at once", async () => {
   const next = issuer("k2");
   const both = { SHARE_PASS_KEYS: ` ${app.setting}, ${next.setting} ` };
@@ -89,10 +100,10 @@ test("two keys are both trusted, so one can take over from the other; a removed 
 
 test("/config lists passes only with a usable key, and an unusable one is left out", async (t) => {
   t.mock.method(console, "error", () => {});
-  assert.deepEqual(passesConfig(env), { passes: { maxSeconds: MAX_PASS_SECONDS } });
+  assert.deepEqual(passesConfig(env), { passes: { maxSeconds: MAX_PASS_SECONDS, can: true } });
   for (const value of [undefined, "", " , ", "k1", "k1:short", `bad id:${app.x}`, `:${app.x}`, 7]) assert.deepEqual(passesConfig({ SHARE_PASS_KEYS: value }), {});
   // Two keys under one id: neither can be meant for sure.
   const twice = { SHARE_PASS_KEYS: `${app.setting},${issuer().setting}` };
   assert.deepEqual(passesConfig(twice), {});
-  assert.deepEqual(passesConfig({ SHARE_PASS_KEYS: `broken,${app.setting}` }), { passes: { maxSeconds: MAX_PASS_SECONDS } });
+  assert.deepEqual(passesConfig({ SHARE_PASS_KEYS: `broken,${app.setting}` }), { passes: { maxSeconds: MAX_PASS_SECONDS, can: true } });
 });

@@ -31,6 +31,7 @@ import { BADGE_HEADERS, badgeJson, badgeKey, badgeSvg, isBadgeKey } from "./badg
 import { ARTIFACT_PATH, artifacts, createArtifactTables, dropArtifacts } from "./artifacts.js";
 import { allowed, clientKey, tooMany } from "./limits.js";
 import { Metrics, installFrom, metricsResponse, prResponse } from "./metrics.js";
+import { fullAccess, tellAccess } from "./access.js";
 import { SignInError, admit, checkGitHubUser, claim, githubConfig, isOwner, publicConfig } from "./github.js";
 import { leave } from "./members.js";
 import { PASS_HEADER, dropForPass, guard, isIn, passDue, passFrame, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
@@ -472,6 +473,12 @@ export class Room extends DurableObject {
     // the same way.
     const hasByOwner = this.sql.exec(`PRAGMA table_info(messages)`).toArray().some((c) => c.name === "by_owner");
     if (!hasByOwner) this.sql.exec(`ALTER TABLE messages ADD COLUMN by_owner INTEGER`);
+    // What the sender's pass let them do, and under which settings (access.js).
+    const hasCan = this.sql.exec(`PRAGMA table_info(messages)`).toArray().some((c) => c.name === "can");
+    if (!hasCan) {
+      this.sql.exec(`ALTER TABLE messages ADD COLUMN can TEXT`);
+      this.sql.exec(`ALTER TABLE messages ADD COLUMN rev INTEGER`);
+    }
   }
 
   // ---- Rooms inside this coffeehouse ----
@@ -880,7 +887,7 @@ export class Room extends DurableObject {
       dropArtifacts(this.sql);
       this.sql.exec(`DELETE FROM messages`);
       this.sql.exec(`DELETE FROM room_messages`);
-      this.sql.exec(`DELETE FROM meta WHERE key = 'may_change'`);
+      this.sql.exec(`DELETE FROM meta WHERE key IN ('may_change', 'access', 'full_access')`);
     }
     const why = this.closedReason();
     for (const ws of this.open()) this.drop(ws, 4003, why);
@@ -1660,14 +1667,16 @@ export class Room extends DurableObject {
   }
 
   // Lets a connection in, under a name that is kept for it; claim: since now.
-  // passEnds: when its pass does, in a share that needs them.
-  async welcome(server, { name, login = null, githubId = null, secretHash, tokenHash, claim, room, counted, inner, install, passEnds }) {
+  // passEnds: when its pass does, in a share that needs them; rev, can: what
+  // that pass says (access.js).
+  async welcome(server, { name, login = null, githubId = null, secretHash, tokenHash, claim, room, counted, inner, install, passEnds, rev, can }) {
     const skeleton = nameSkeleton(name);
     // connectedAt: for the sweep, until the first ping. activeAt: when this
     // session last had a turn; none yet, so a new connection starts idle.
-    server.serializeAttachment({ name, login, githubId, room, counted, ...(install && { install }), connectedAt: Date.now(), activeAt: 0, secretHash, tokenHash, ...(inner && { rooms: true }), ...(passEnds && { passEnds }) });
+    server.serializeAttachment({ name, login, githubId, room, counted, ...(install && { install }), connectedAt: Date.now(), activeAt: 0, secretHash, tokenHash, ...(inner && { rooms: true }), ...(passEnds && { passEnds, rev, can }) });
     server.send(JSON.stringify(await this.roomFrame(secretHash, tokenHash, { name, githubId, login })));
     if (inner) server.send(JSON.stringify(this.roomsFrame(skeleton, secretHash)));
+    if (hasOwner(this)) tellAccess(this, [server]);
     if (room && counted) void record(this.metrics.seatActive(room, skeleton));
     if (install) void record(this.noteInstall(skeleton, install.id));
     if (install) {
@@ -1736,7 +1745,7 @@ export class Room extends DurableObject {
 
     if (frame.type === "sync") {
       const rows = this.sql
-        .exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner FROM messages WHERE seq > ? ORDER BY seq`, frame.since)
+        .exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE seq > ? ORDER BY seq`, frame.since)
         .toArray();
       for (const row of rows) ws.send(JSON.stringify(toWire(row)));
       for (const r of this.sql.exec(`SELECT name, seq FROM reads`).toArray()) {
@@ -1952,7 +1961,7 @@ export class Room extends DurableObject {
     }
 
     // frame.type === "send"
-    const dup = this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner FROM messages WHERE cid = ?`, frame.id).toArray();
+    const dup = this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE cid = ?`, frame.id).toArray();
     if (dup.length > 0) {
       // A resend after a reconnect: echo the stored copy so the sender learns its seq.
       ws.send(JSON.stringify(toWire(dup[0])));
@@ -1972,15 +1981,19 @@ export class Room extends DurableObject {
       ws.send(JSON.stringify({ type: "error", error: "room is full; start a new room", id: frame.id }));
       return;
     }
+    // Read now, not when the frame came: the pass may have been renewed since.
+    const { can = null, rev = null } = owner === true ? {} : ws.deserializeAttachment();
     const row = this.sql
       .exec(
-        `INSERT INTO messages (sender, sender_login, ts, cid, payload, by_owner) VALUES (?, ?, ?, ?, ?, ?) RETURNING seq, sender, sender_login, ts, cid, payload, by_owner`,
+        `INSERT INTO messages (sender, sender_login, ts, cid, payload, by_owner, can, rev) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING seq, sender, sender_login, ts, cid, payload, by_owner, can, rev`,
         name,
         login ?? null,
         Date.now(),
         frame.id,
         frame.payload,
         owner === true ? 1 : null,
+        can,
+        rev,
       )
       .one();
     const wire = JSON.stringify(toWire(row));
@@ -2111,7 +2124,7 @@ export class Room extends DurableObject {
       const look = this.memberRow(nameSkeleton(m))?.look;
       if (look) looks[m] = look;
     }
-    const wire = JSON.stringify({ type: "presence", members, signedIn, requireSignIn: this.requireSignIn(), active, ...(Object.keys(looks).length && { looks }), ...ownerHere(this, sockets.map((s) => s.deserializeAttachment())), ...mayChange(this) });
+    const wire = JSON.stringify({ type: "presence", members, signedIn, requireSignIn: this.requireSignIn(), active, ...(Object.keys(looks).length && { looks }), ...ownerHere(this, sockets.map((s) => s.deserializeAttachment())), ...mayChange(this), ...fullAccess(this) });
     for (const s of sockets) {
       try {
         s.send(wire);
@@ -2143,5 +2156,8 @@ function toWire(row) {
   if (row.sender_login) wire.login = row.sender_login;
   // From the owner's browser, which goes by the maker's name.
   if (row.by_owner) wire.owner = true;
+  // What the pass it was sent with says, never the sender (access.js).
+  if (row.can) wire.can = row.can;
+  if (row.rev) wire.rev = row.rev;
   return wire;
 }
