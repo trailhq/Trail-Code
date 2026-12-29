@@ -65,6 +65,11 @@
   Work on it.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next
   week. It is kept on this computer, and Bring back returns it at once.
+- **Builds hold less in memory on big repos.** `trail build` kept the text of
+  every file it read until it finished, though only `--deep` uses it, and
+  the names and signatures cut out of a file kept its text alive too. A fresh
+  build of Godot peaked at 1.8 GB instead of 2.9 GB. Some repos see little
+  change. The map is the same.
 
 ## 0.33.0
 

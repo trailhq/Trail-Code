@@ -10,12 +10,14 @@ import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { buildGraph } from "../src/graph/build.js";
 import { extractCachePath, extractorStamp, readExtractCache, stampDir, writeExtractCache } from "../src/graph/extract-cache.js";
 import { fingerprintPath, isClean, probeDrift, readFingerprint } from "../src/graph/fingerprint.js";
-import { readAskIndex } from "../src/ask/index-file.js";
+import { askIndexPath, readAskIndex } from "../src/ask/index-file.js";
 import { readGraph, wiringPath } from "../src/graph/write.js";
-import type { GraphV1 } from "../src/graph/types.js";
+import type { GraphV1, NodeV1 } from "../src/graph/types.js";
 import { chmodDenialUnavailable } from "./helpers.js";
 import { writeBuildConfig } from "../src/util/state.js";
 
@@ -80,6 +82,95 @@ test("A3: an incremental rebuild is still byte-identical to a cold one on a dupl
     ids.includes("src/dup.ts#helper") && ids.includes("src/dup.ts#helper~2"),
     "sanity: the dup actually minted an ordinal id",
   );
+});
+
+test("cold and incremental builds write the same graph and search index in every kind of parser", async () => {
+  const d = repo();
+  // One file per way of parsing: depth tier (repo()), breadth tier, script container.
+  writeFileSync(join(d, "src", "tool.rb"), "class Tool\n  def run\n    helper\n  end\n\n  def helper\n    \"é 中文\"\n  end\nend\n");
+  writeFileSync(join(d, "src", "View.vue"), "<template><p/></template>\n<script>\nexport function show() { return 1; }\n</script>\n");
+  const index = () => readFileSync(askIndexPath(outOf(d)), "utf8");
+  await buildGraph(d, { reuse: false });
+  const cold = { wiring: wiringOf(d), index: index() };
+  for (const path of ["src/math.ts", "src/tool.rb", "src/View.vue"])
+    assert.ok(JSON.parse(cold.wiring).nodes.some((n: NodeV1) => n.path === path && n.kind !== "file"), `${path} was parsed`);
+  const again = await buildGraph(d);
+  assert.equal(again.parsed, 0, "everything is replayed");
+  assert.equal(wiringOf(d), cold.wiring);
+  assert.equal(index(), cold.index);
+});
+
+test("the meaning pass gets each file's text, whether the file was parsed or replayed", async () => {
+  for (const replayed of [false, true]) {
+    const d = repo();
+    if (replayed) await buildGraph(d);
+    const seen = new Map<string, string>();
+    const result = await buildGraph(d, {
+      summarizer: {
+        async describeFile(input) {
+          seen.set(input.path, input.source);
+          return input.nodes.map((n) => ({ id: n.id, summary: "s", crux_start: 0, crux_end: 0 }));
+        },
+      },
+    });
+    assert.equal(result.parsed, replayed ? 0 : 2);
+    assert.deepEqual([...seen].sort(), [["src/app.ts", APP], ["src/math.ts", MATH]]);
+  }
+});
+
+/** Build `d` and measure how much the live heap grew from its first file to its last. */
+async function heapGrowth(d: string): Promise<{ grew: number; parsed: number }> {
+  setFlagsFromString("--expose-gc");
+  const gc = runInNewContext("gc") as () => void;
+  const heap: number[] = [];
+  const { parsed } = await buildGraph(d, {
+    onProgress: ({ phase, index, total }) => {
+      if (phase !== "parse" || (index !== 0 && index !== total - 1)) return;
+      gc();
+      heap.push(process.memoryUsage().heapUsed);
+    },
+  });
+  return { grew: heap[1] - heap[0], parsed };
+}
+
+test("a build without a summarizer doesn't hold the text of the files it has read", async () => {
+  const FILES = 20;
+  // Small definitions in big files, with names long enough for V8 to store as views
+  // into the source: 8 MB of text per language, almost none of it in the parse results.
+  for (const [ext, code, comment] of [
+    ["ts", "export function aLongEnoughName(value: number) { return value; }\n", "// "],
+    ["rb", "def a_long_enough_name(value)\n  value\nend\n", "# "],
+  ]) {
+    const d = mkdtempSync(join(tmpdir(), "graft-incr-"));
+    const text = code + `${comment}${"x".repeat(997)}\n`.repeat(400);
+    for (let i = 0; i < FILES; i++) writeFileSync(join(d, `f${i}.${ext}`), text);
+    for (const expected of [FILES, 0]) {
+      const { grew, parsed } = await heapGrowth(d);
+      assert.equal(parsed, expected);
+      assert.ok(grew < (text.length * FILES) / 2, `${ext}, ${parsed} parsed: heap grew ${grew} bytes`);
+    }
+  }
+});
+
+test("the calls out of one symbol share its id in memory instead of each holding a copy", async () => {
+  const FILES = 6;
+  const CALLS = 1000;
+  // Every call is an edge whose `source` is the caller's id, so a long name makes a
+  // copy per edge (`CALLS` times the name, per file) dwarf everything else that is kept.
+  const name = "f".repeat(4000);
+  const calls = Array.from({ length: CALLS }, (_, i) => `  g${i}()\n`).join("");
+  for (const [ext, code] of [
+    ["ts", `export function ${name}() {\n${calls}}\n`],
+    ["rb", `def ${name}\n${calls}end\n`],
+  ]) {
+    const d = mkdtempSync(join(tmpdir(), "graft-incr-"));
+    for (let i = 0; i < FILES; i++) writeFileSync(join(d, `f${i}.${ext}`), code);
+    const { grew, parsed } = await heapGrowth(d);
+    assert.equal(parsed, FILES);
+    const entry = readExtractCache(outOf(d)).files[`f0.${ext}`];
+    assert.ok(entry.rawEdges.filter((e) => e.source.endsWith(name)).length >= CALLS, `${ext}: one edge per call`);
+    assert.ok(grew < (name.length * CALLS * FILES) / 4, `${ext}: heap grew ${grew} bytes`);
+  }
 });
 
 test("unchanged files are replayed, not re-parsed", async () => {
