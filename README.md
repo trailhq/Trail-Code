@@ -29,8 +29,6 @@ Trail-code is a decision inbox for Claude Code and Codex. Type `/inbox` to see w
 
 </div>
 
----
-
 ## Why Trail-code?
 
 We asked engineers how many Claude Code sessions they run at once. The most common answer was 2 to 5. When we asked why not ten times as many, they said, in one way or another:
