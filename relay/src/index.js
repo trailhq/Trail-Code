@@ -1,6 +1,6 @@
 // Coffeehouse relay: one Durable Object per room.
 //
-//   POST /rooms                                 -> { room, token } (a share's: passes, see passes.js; ownerKey, see share-owner.js)
+//   POST /rooms                                 -> { room, token } (a share's: passes, see passes.js; ownerKey, see share-owner.js; keepDays, see end())
 //   GET  /rooms/:room/ws                        -> WebSocket (see protocol.js), credentials in headers (credentials.js)
 //   GET  /config                                -> { github, credentials, rooms } (sign-in settings, see credentials.js; room policy, see rooms-policy.js)
 //   POST /rooms/:room/sign-in                   -> { login } (see github.js)
@@ -20,21 +20,22 @@
 //   GET  /rooms/:room/artifacts                 -> { data } (as the snapshot)
 //   POST /rooms/:room/artifacts/pieces/:file/:n -> 204 (the creator puts a sealed piece of a file)
 //   GET  /rooms/:room/artifacts/pieces/:file/:n -> the piece (as the snapshot)
+//   GET  /rooms/:room/messages                  -> { messages } (of a share kept after its end, with a pass; CORS *)
 //   POST /rooms/:room/close                     -> 204 (its creator, or a pass of its owner's, closes a shared session's; 410 from then on)
 //
 // The room token is checked on every connection; only its SHA-256 is stored.
 
 import { DurableObject } from "cloudflare:workers";
 import { Directory, MAX_REPO_ROOMS, validateLookup, validateRepoKey, validateSealed } from "./directory.js";
-import { MAX_SHARE_HOURS, effectiveVisibility, policyOf, roomsConfig } from "./rooms-policy.js";
+import { MAX_KEEP_DAYS, MAX_SHARE_HOURS, effectiveVisibility, policyOf, roomsConfig } from "./rooms-policy.js";
 import { BADGE_HEADERS, badgeJson, badgeKey, badgeSvg, isBadgeKey } from "./badge.js";
-import { ARTIFACT_PATH, artifacts, createArtifactTables, dropArtifacts } from "./artifacts.js";
+import { ARTIFACT_PATH, artifacts, createArtifactTables, dropArtifacts, dropReplaced } from "./artifacts.js";
 import { allowed, clientKey, tooMany } from "./limits.js";
 import { Metrics, installFrom, metricsResponse, prResponse } from "./metrics.js";
 import { fullAccess, tellAccess } from "./access.js";
 import { SignInError, admit, checkGitHubUser, claim, githubConfig, isOwner, publicConfig } from "./github.js";
 import { leave } from "./members.js";
-import { PASS_HEADER, closeRefusal, dropForPass, guard, isIn, passDue, passFrame, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
+import { PASS_HEADER, closeRefusal, dropForPass, guard, isIn, passDue, passFrame, passRefusal, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
 import { hasOwner, mayChange, nameRefusal, noteHost, ownerFrames, ownerHere, removedNames } from "./share-owner.js";
 import { createKeyTables, dropDevice, dropFromRoom, dropName, hasKey, keysOf, publishKey, storeWrapped, wrappedFor } from "./room-keys.js";
 import { SILENT_CLOSE, SWEEP_MS, isActive, isSilent, presenceOf, turnTime } from "./presence.js";
@@ -101,6 +102,8 @@ export default {
       // How many hours a share stays open; one made without it, as older
       // clients make them, stays open until its creator closes it.
       let hours;
+      // How many days it can still be read after that.
+      let keepDays;
       // Whether nobody may open it without a pass (passes.js).
       let passes;
       // The key its owner's passes are signed with (share-owner.js).
@@ -111,6 +114,7 @@ export default {
         if (body?.visibility === "public" || body?.visibility === "private") visibility = body.visibility;
         if (body?.kind === "share") kind = "share";
         if (kind === "share") hours = body.hours;
+        keepDays = body?.keep_days;
         passes = body?.passes ?? false;
         ownerKey = body?.ownerKey ?? null;
       } catch {
@@ -125,6 +129,10 @@ export default {
         if (kind !== "share" || !creator) return new Response("only a shared session with a creator can need passes", { status: 400 });
         if (!passesOn(env)) return new Response("this relay takes no passes", { status: 400 });
       }
+      if (keepDays !== undefined) {
+        if (!Number.isInteger(keepDays) || keepDays < 1 || keepDays > MAX_KEEP_DAYS) return new Response(`keep_days must be a whole number from 1 to ${MAX_KEEP_DAYS}`, { status: 400 });
+        if (!passes || hours === undefined) return new Response("only a shared session that needs passes and has hours can be kept", { status: 400 });
+      }
       if (ownerKey !== null) {
         if (kind !== "share" || !creator) return new Response("only a shared session with a creator can have an owner's key", { status: 400 });
         if (!trustsKey(env, ownerKey)) return new Response("this relay doesn't trust that key", { status: 400 });
@@ -132,9 +140,9 @@ export default {
       const expiresAt = hours === undefined ? null : Date.now() + hours * 60 * 60 * 1000;
       const policy = policyOf(env);
       if (policy.privateOnly && visibility === "public") return new Response("this relay allows private rooms only", { status: 400 });
-      await stub.init(await sha256(token), creator, policy.privateOnly ? "private" : visibility, kind, expiresAt, passes === true, ownerKey);
+      await stub.init(await sha256(token), creator, policy.privateOnly ? "private" : visibility, kind, expiresAt, passes === true, ownerKey, keepDays);
       ctx.waitUntil(record(new Metrics(env.METRICS).roomCreated(room)));
-      return Response.json({ room, token, ...(expiresAt && { expiresAt }), ...(passes && { passes: true }), ...(ownerKey !== null && { ownerKey }) });
+      return Response.json({ room, token, ...(expiresAt && { expiresAt }), ...(passes && { passes: true }), ...(ownerKey !== null && { ownerKey }), ...(keepDays && { keepDays }) });
     }
 
     if (request.method === "GET" && url.pathname === "/metrics") {
@@ -165,8 +173,10 @@ export default {
     // A shared session's sealed snapshot, kept by the coffeehouse it was
     // shared in: its creator puts it, any page may read it (ciphertext; the
     // key is only in the link's #).
-    // What it published (artifacts.js) is put and read the same way.
-    const snapshot = url.pathname.match(/^\/rooms\/([^/]+)\/snapshot$/) ?? url.pathname.match(ARTIFACT_PATH);
+    // What it published (artifacts.js) is put and read the same way, and what
+    // was said in one kept after its end is read so.
+    const messages = url.pathname.match(MESSAGES_PATH);
+    const snapshot = url.pathname.match(/^\/rooms\/([^/]+)\/snapshot$/) ?? url.pathname.match(ARTIFACT_PATH) ?? messages;
     // A page asks first whether it may send a pass's header (any page may:
     // it is the pass that counts).
     if (snapshot && request.method === "OPTIONS") {
@@ -175,7 +185,7 @@ export default {
         headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET", "Access-Control-Allow-Headers": PASS_HEADER, "Access-Control-Max-Age": "86400" },
       });
     }
-    if (snapshot && (request.method === "GET" || request.method === "POST")) {
+    if (snapshot && (request.method === "GET" || (request.method === "POST" && !messages))) {
       if (request.method === "POST" && !(await allowed(env.LIMIT_CONNECTS, clientKey(request)))) return tooMany("uploads");
       try {
         validateRoomId(snapshot[1]);
@@ -284,6 +294,13 @@ const MAX_SNAPSHOT = 1_900_000;
 const CLOSED = "this coffeehouse was closed";
 // The same, when a shared session's time was up.
 const EXPIRED = "this shared session expired";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const MESSAGES_PATH = /^\/rooms\/([^/]+)\/messages$/;
+// How many messages of an ended share are read at a time: all of them can be
+// more than a Durable Object's memory holds.
+const MESSAGES_AT_ONCE = 100;
+// Who was in a kept share, and what else of theirs goes when it is deleted.
+const PEOPLE_TABLES = ["members", "devices", "admitted", "tickets", "reads", "rooms", "room_members", "room_reads", "member_installs", "member_keys", "room_keys"];
 // A private room's invites that are neither used nor expired.
 const MAX_OPEN_TICKETS = 100;
 // How long an offer to hand a coffeehouse over stands. Long enough for
@@ -884,8 +901,8 @@ export class Room extends DurableObject {
     return new Response(null, { status: 204 });
   }
 
-  // Closes it for good, saying why: its creator closed it, or its time was
-  // up. The first reason stands.
+  // Closes it for good, saying why: its creator or owner closed it, or its
+  // time was up. The first reason stands.
   async shut(reason = CLOSED) {
     if (!this.meta("closed_at")) {
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('closed_at', ?)`, String(Date.now()));
@@ -895,6 +912,10 @@ export class Room extends DurableObject {
       this.sql.exec(`DELETE FROM messages`);
       this.sql.exec(`DELETE FROM room_messages`);
       this.sql.exec(`DELETE FROM meta WHERE key IN ('may_change', 'access', 'full_access')`);
+      if (this.keptUntil() !== null) {
+        for (const table of PEOPLE_TABLES) this.sql.exec(`DELETE FROM ${table}`);
+        this.sql.exec(`DELETE FROM meta WHERE key IN ('host_name', 'host_names', 'removed_people', 'owner_ids', 'active_shown')`);
+      }
     }
     const why = this.closedReason();
     for (const ws of this.open()) this.drop(ws, 4003, why);
@@ -903,10 +924,47 @@ export class Room extends DurableObject {
     await this.ctx.storage.deleteAlarm();
   }
 
+  // The end of a share that is kept for some days more (POST /rooms,
+  // keep_days): everyone is out and nothing more is written, and what it holds
+  // can be read with a pass until keptUntil(). Its codes still open, so its
+  // link does. Every connection still open is dropped each time: one may have
+  // been let in as it ended.
+  async end() {
+    if (!this.meta("ended_at")) {
+      this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('ended_at', ?)`, String(Date.now()));
+      // What no read after the end shows.
+      dropReplaced(this.sql);
+      this.sql.exec(`DELETE FROM room_messages`);
+    }
+    for (const ws of this.open()) this.drop(ws, 4003, EXPIRED);
+    await this.setNextAlarm();
+  }
+
+  // What is due once it is stopped(): a kept share ends, and is deleted when
+  // its days are up; any other is deleted at once.
+  async finish() {
+    const until = this.keptUntil();
+    if (until === null || this.meta("closed_at") || Date.now() >= until) return this.shut(EXPIRED);
+    return this.end();
+  }
+
   // Why it is closed; one closed before reasons were kept was closed by its
   // creator.
   closedReason() {
-    return this.meta("closed_reason") ?? CLOSED;
+    return this.meta("closed_reason") ?? (this.isOver() ? EXPIRED : CLOSED);
+  }
+
+  // What anyone is told who comes to one that is closed or ended. A connection
+  // is taken and closed with 4003, which every plugin stops on; an older one
+  // retries a 410 for ever.
+  turnAway(request) {
+    if (request.headers.get("Upgrade")?.toLowerCase() === "websocket" && new URL(request.url).pathname.endsWith("/ws")) {
+      const [client, server] = Object.values(new WebSocketPair());
+      server.accept();
+      server.close(4003, this.closedReason());
+      return new Response(null, { status: 101, webSocket: client });
+    }
+    return new Response(this.closedReason(), { status: 410 });
   }
 
   // When a shared session ends by itself, or null.
@@ -914,11 +972,83 @@ export class Room extends DurableObject {
     return Number(this.meta("expires_at")) || null;
   }
 
-  // Whether its time is up and nothing closed it yet. The alarm does that;
-  // asked on each request too, so a late alarm never keeps it open.
+  // When one that is kept after its end is deleted, or null for one that isn't
+  // kept. Counted from when it was to end, not from when the alarm ran.
+  keptUntil() {
+    const days = Number(this.meta("keep_days"));
+    return days ? this.expiresAt() + days * DAY_MS : null;
+  }
+
+  // Whether its time is up and nothing closed it yet: finish() is due, and for
+  // a kept one stays true until it is deleted. The alarm does that; asked on
+  // each request too, so a late alarm never keeps it open.
   isOver(now = Date.now()) {
     const end = this.expiresAt();
-    return end != null && now >= end && !this.meta("closed_at");
+    return end != null && (now >= end || this.meta("ended_at") !== null) && !this.meta("closed_at");
+  }
+
+  // Whether nobody may be in it or write to it any more.
+  stopped() {
+    return this.meta("closed_at") !== null || this.isOver();
+  }
+
+  // A share can close or end while a write is still coming in, and what is
+  // written then would stay. Why it isn't taken, or null: asked after the
+  // write's last wait.
+  tooLate() {
+    return this.stopped() ? new Response(this.closedReason(), { status: 410 }) : null;
+  }
+
+  // ---- A shared session kept after its end ----
+
+  // All it answers: reads, with a pass.
+  async readEnded(request) {
+    const path = new URL(request.url).pathname;
+    const page = path.endsWith("/snapshot");
+    const messages = MESSAGES_PATH.test(path);
+    if (request.method !== "GET" || !(page || messages || ARTIFACT_PATH.test(path))) return this.turnAway(request);
+    const refused = await passRefusal(this, request);
+    if (refused) return refused;
+    // Deleted while the pass was checked.
+    if (this.isDeleted()) return this.turnAway(request);
+    return uncached(messages ? this.getMessages() : page ? this.getSnapshot() : await artifacts(this, request));
+  }
+
+  // Whether there is nothing left to read, though the alarm may be late.
+  isDeleted() {
+    const until = this.keptUntil();
+    return this.meta("closed_at") !== null || (until !== null && Date.now() >= until);
+  }
+
+  // What was said, each as a connection's sync would have got it. Deleted part
+  // way, the answer breaks off, so it is never taken for all of it.
+  getMessages() {
+    const encoder = new TextEncoder();
+    let after = 0;
+    const body = new ReadableStream({
+      pull: (out) => {
+        if (this.isDeleted()) return out.error(new Error(this.closedReason()));
+        const rows = this.messagesAfter(after, MESSAGES_AT_ONCE);
+        const wires = rows.map((row) => JSON.stringify(toWire(row))).join(",");
+        const start = after === 0 ? `{"messages":[` : rows.length ? "," : "";
+        if (rows.length) after = rows.at(-1).seq;
+        const last = rows.length < MESSAGES_AT_ONCE;
+        out.enqueue(encoder.encode(`${start}${wires}${last ? "]}" : ""}`));
+        if (last) out.close();
+      },
+    });
+    return new Response(body, { headers: { "Content-Type": "application/json" } });
+  }
+
+  // The main room's messages past one, in order. With no limit, all of them.
+  messagesAfter(seq, limit = -1) {
+    return this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray();
+  }
+
+  // Asked of one that is open: they come over a connection then.
+  async messagesWhileOpen(request) {
+    if (this.keptUntil() === null) return new Response("no messages are read here", { status: 404 });
+    return (await this.readRefusal(request)) ?? new Response("this shared session is still open; connect to it for its messages", { status: 409 });
   }
 
   // ---- A shared session's snapshot ----
@@ -941,6 +1071,8 @@ export class Room extends DurableObject {
     if (!this.isCreator(secretHash)) return new Response("only the coffeehouse's creator can share a snapshot in it", { status: 403 });
     if (this.meta("kind") !== "share") return new Response("only a shared session's coffeehouse keeps a snapshot", { status: 403 });
     if (body.data.length > MAX_SNAPSHOT) return new Response("the snapshot is too big", { status: 413 });
+    const late = this.tooLate();
+    if (late) return late;
     this.sql.exec(`INSERT OR REPLACE INTO snapshot (id, data, at) VALUES (1, ?, ?)`, body.data, Date.now());
     return new Response(null, { status: 204 });
   }
@@ -963,7 +1095,8 @@ export class Room extends DurableObject {
     // With this relay's own clock, so the page's countdown doesn't depend on
     // the reader's.
     const expiresAt = this.expiresAt();
-    return Response.json({ data: row.data, ...(expiresAt && { expiresAt, now: Date.now() }) });
+    const keptUntil = this.keptUntil();
+    return Response.json({ data: row.data, ...(expiresAt && { expiresAt, now: Date.now() }), ...(keptUntil !== null && this.isOver() && { ended: true, keptUntil }) });
   }
 
   isCreator(secretHash) {
@@ -1107,10 +1240,10 @@ export class Room extends DurableObject {
     }
   }
 
-  // Whether someone was removed from a share, or their pass ended, while
-  // something they sent was still being taken in.
+  // Whether someone was removed from a share, their pass ended, or the share
+  // did, while something they sent was still being taken in.
   shutOut(ws) {
-    return hasOwner(this) && !this.live().includes(ws);
+    return hasOwner(this) && (this.stopped() || !this.live().includes(ws));
   }
 
   // Closes every connection of the members matching `which`, with a reason
@@ -1125,7 +1258,7 @@ export class Room extends DurableObject {
   // alarm, so it costs nothing, unless it is a share with an end to keep.
   // A room has one alarm, so it is always the next thing due.
   nextAlarm(leaving) {
-    const end = this.meta("closed_at") ? null : this.expiresAt();
+    const end = this.meta("closed_at") ? null : this.meta("ended_at") ? this.keptUntil() : this.expiresAt();
     const sweep = this.live(leaving).length ? Date.now() + SWEEP_MS : null;
     const passes = this.open(leaving).map((ws) => passDue(ws.deserializeAttachment()));
     const due = [end, sweep, ...passes].filter((at) => at != null);
@@ -1150,7 +1283,7 @@ export class Room extends DurableObject {
   // drop every connection silent for SILENT_MS, and tell the room when that,
   // or time passing since someone's last turn, changed who is here or active.
   async alarm() {
-    if (this.isOver()) return this.shut(EXPIRED);
+    if (this.isOver()) return this.finish();
     try {
       const now = Date.now();
       let dropped = 0;
@@ -1204,6 +1337,8 @@ export class Room extends DurableObject {
     }
     const refused = await this.tokenRefusal(await sha256(String(body?.token ?? "")), secretHash);
     if (refused) return new Response(refused.reason, { status: refused.status });
+    const late = this.tooLate();
+    if (late) return late;
 
     const skeleton = nameSkeleton(name);
     const row = this.memberRow(skeleton);
@@ -1265,6 +1400,8 @@ export class Room extends DurableObject {
       if (err instanceof SignInError) return new Response(err.message, { status: err.status });
       throw err;
     }
+    const late = this.tooLate();
+    if (late) return late;
     const removed = this.sql.exec(`SELECT by_login FROM removed WHERE github_id = ?`, who.id).toArray();
     if (removed.length) {
       return new Response(`${who.login} was removed from this room by ${removed[0].by_login}`, { status: 403 });
@@ -1365,6 +1502,8 @@ export class Room extends DurableObject {
     const refused = await this.tokenRefusal(codeToken, secretHash);
     if (refused) return new Response(refused.reason, { status: refused.status });
     if (!this.isMemberSecret(secretHash)) return new Response("not a member of this room", { status: 403 });
+    const late = this.tooLate();
+    if (late) return late;
     // A code seals the invite its maker has: with a rotated-away token, it
     // would let nobody in.
     if (!safeEqual(codeToken, this.meta("token_hash"))) return new Response("this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite", { status: 409 });
@@ -1416,8 +1555,14 @@ export class Room extends DurableObject {
       return new Response(`you have made ${MAX_CODES_PER_MEMBER} invite codes for this room; use one you have, or ask its creator to rotate it`, { status: 409 });
     }
     // Claimed in the directory first, so a code taken by another room is
-    // never recorded here.
-    if (!(await this.env.DIRECTORY.getByName(`code:${lookup}`).put({ room, sealed }))) return new Response("that code is taken; make a new one", { status: 409 });
+    // never recorded here. One of a kept share stops by itself on its last day.
+    const entry = this.env.DIRECTORY.getByName(`code:${lookup}`);
+    if (!(await entry.put({ room, sealed, expiresAt: this.keptUntil() }))) return new Response("that code is taken; make a new one", { status: 409 });
+    const ended = this.tooLate();
+    if (ended) {
+      await entry.retire(this.closedReason());
+      return ended;
+    }
     this.sql.exec(`INSERT OR REPLACE INTO codes (lookup, created_at, member) VALUES (?, ?, ?)`, lookup, Date.now(), secretHash);
     return Response.json({ ok: true });
   }
@@ -1502,7 +1647,10 @@ export class Room extends DurableObject {
     if (typeof body?.ticket !== "string" || body.ticket.length < 32 || body.ticket.length > 128) {
       return new Response("not an invite to this room", { status: 403 });
     }
-    const row = this.sql.exec(`SELECT * FROM tickets WHERE hash = ?`, await sha256(body.ticket)).toArray()[0];
+    const ticketHash = await sha256(body.ticket);
+    const late = this.tooLate();
+    if (late) return late;
+    const row = this.sql.exec(`SELECT * FROM tickets WHERE hash = ?`, ticketHash).toArray()[0];
     if (!row) return new Response("not an invite to this room", { status: 403 });
     if (row.redeemed_by && !safeEqual(row.redeemed_by, secretHash)) {
       return new Response("this invite was already used; ask for a new one", { status: 410 });
@@ -1526,7 +1674,7 @@ export class Room extends DurableObject {
     return this.sql.exec(`SELECT 1 FROM devices WHERE secret_hash = ?`, secretHash).toArray().length > 0;
   }
 
-  async init(tokenHash, creatorHash = null, visibility = null, kind = null, expiresAt = null, needsPass = false, ownerKey = null) {
+  async init(tokenHash, creatorHash = null, visibility = null, kind = null, expiresAt = null, needsPass = false, ownerKey = null, keepDays = null) {
     const existing = this.sql.exec(`SELECT value FROM meta WHERE key = 'token_hash'`).toArray();
     if (existing.length > 0) throw new Error("room already exists");
     this.sql.exec(`INSERT INTO meta (key, value) VALUES ('token_hash', ?)`, tokenHash);
@@ -1535,6 +1683,7 @@ export class Room extends DurableObject {
     if (kind === "share") this.sql.exec(`INSERT INTO meta (key, value) VALUES ('kind', 'share')`);
     if (needsPass) this.sql.exec(`INSERT INTO meta (key, value) VALUES ('needs_pass', '1')`);
     if (ownerKey) this.sql.exec(`INSERT INTO meta (key, value) VALUES ('owner_key', ?)`, ownerKey);
+    if (keepDays) this.sql.exec(`INSERT INTO meta (key, value) VALUES ('keep_days', ?)`, String(keepDays));
     if (expiresAt) {
       this.sql.exec(`INSERT INTO meta (key, value) VALUES ('expires_at', ?)`, String(expiresAt));
       await this.setNextAlarm();
@@ -1546,19 +1695,12 @@ export class Room extends DurableObject {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.method === "POST" && url.pathname.endsWith("/close")) return this.close(request);
-    if (this.isOver()) await this.shut(EXPIRED);
-    // A closed coffeehouse lets nobody in and keeps nothing to read. A
-    // connection is taken and closed with 4003, which every plugin stops on;
-    // an older one retries a 410 for ever.
-    if (this.meta("closed_at")) {
-      if (request.headers.get("Upgrade")?.toLowerCase() === "websocket" && url.pathname.endsWith("/ws")) {
-        const [client, server] = Object.values(new WebSocketPair());
-        server.accept();
-        server.close(4003, this.closedReason());
-        return new Response(null, { status: 101, webSocket: client });
-      }
-      return new Response(this.closedReason(), { status: 410 });
-    }
+    if (this.isOver()) await this.finish();
+    // A closed coffeehouse lets nobody in and keeps nothing to read. One kept
+    // after its end lets nobody in either.
+    if (this.meta("closed_at")) return this.turnAway(request);
+    if (this.isOver()) return this.readEnded(request);
+    if (MESSAGES_PATH.test(url.pathname)) return this.messagesWhileOpen(request);
     if (hasOwner(this)) {
       const stopped = await guard(this, request);
       if (stopped) return stopped;
@@ -1625,6 +1767,7 @@ export class Room extends DurableObject {
           : verdict.reason;
       return new Response(reason, { status: verdict.status });
     }
+    if (this.stopped()) return this.turnAway(request);
     this.keepName(name, secretHash, row);
     // Every name whoever made a share that can have an owner has used in it
     // stays theirs (share-owner.js).
@@ -1720,9 +1863,11 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
-    if (this.isOver()) return this.shut(EXPIRED);
+    if (this.stopped()) return this.finish();
     if (passDue(ws.deserializeAttachment()) != null && !(await passFrame(this, ws, raw))) return;
+    if (this.stopped()) return this.finish();
     if (hasOwner(this) && (await ownerFrames(this, ws, raw))) return;
+    if (this.stopped()) return this.finish();
     const { name, login, githubId, room, counted, install, owner } = ws.deserializeAttachment();
     let frame;
     try {
@@ -1751,10 +1896,7 @@ export class Room extends DurableObject {
     }
 
     if (frame.type === "sync") {
-      const rows = this.sql
-        .exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE seq > ? ORDER BY seq`, frame.since)
-        .toArray();
-      for (const row of rows) ws.send(JSON.stringify(toWire(row)));
+      for (const row of this.messagesAfter(frame.since)) ws.send(JSON.stringify(toWire(row)));
       for (const r of this.sql.exec(`SELECT name, seq FROM reads`).toArray()) {
         ws.send(JSON.stringify({ type: "read", name: r.name, seq: r.seq }));
       }

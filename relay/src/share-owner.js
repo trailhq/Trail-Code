@@ -227,7 +227,7 @@ async function ask(room, ws, { id, action, name: typed }) {
   }
   if (!(await allowed(room.env.LIMIT_SENDS, `owner:${ws.deserializeAttachment().room}`))) return refuse("too_fast");
   // Waiting for that, their connection may have ended. Nothing waits from here on.
-  if (!room.live().includes(ws)) return;
+  if (room.shutOut(ws)) return;
 
   const skeleton = nameSkeleton(name);
   const row = hostNames(room).includes(skeleton) ? null : room.memberRow(skeleton);

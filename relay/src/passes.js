@@ -155,6 +155,11 @@ async function isMaker(room, member) {
 // Why this request may not read a marked share, or null.
 export async function readRefusal(room, request) {
   if (await isMaker(room, request.headers.get(CREDENTIAL_HEADERS.member))) return null;
+  return passRefusal(room, request);
+}
+
+// The same for one kept after its end, which only a pass still opens.
+export async function passRefusal(room, request) {
   const id = new URL(request.url).pathname.split("/")[2];
   const who = await passFor(room, request.headers.get(PASS_HEADER), id);
   if (!who) return refusal();
@@ -218,6 +223,7 @@ async function connecting(room, request) {
     server.accept();
     server.close(CLOSE_FOR_GOOD, PASS_NEEDED);
   } else {
+    if (room.stopped()) return room.turnAway(request);
     room.ctx.acceptWebSocket(server);
     server.serializeAttachment({ waiting: true, connectedAt: Date.now(), asked: room.askedFor(request) });
     await room.scheduleSweep();
@@ -277,9 +283,10 @@ async function enter(room, ws, frame) {
   // An owner may come without the room's token, to manage the share only.
   const tokenHash = who.owner && frame.token == null ? null : await sha256(String(frame.token ?? ""));
   const wrongToken = tokenHash === null ? null : await room.tokenRefusal(tokenHash, who.person);
-  // Waiting for those, the share may have closed, the wait run out, or its
-  // settings changed.
+  // Waiting for those, the share may have closed or ended, the wait run out, or
+  // its settings changed.
   if (ws.deserializeAttachment().gone) return;
+  if (room.stopped()) return room.finish();
   if (isStale(room, who)) return dropForPass(room, ws);
   if (wrongToken) return room.drop(ws, CLOSE_TOKEN, wrongToken.reason);
 
@@ -307,6 +314,7 @@ async function renew(room, ws, frame) {
   const who = await passFor(room, frame.pass, ws.deserializeAttachment().room);
   const a = ws.deserializeAttachment();
   if (a.gone) return;
+  if (room.stopped()) return room.finish();
   if (!who || !isIn(a) || who.person !== a.secretHash || (!who.owner && who.name !== a.name)) return dropForPass(room, ws);
   ws.serializeAttachment({ ...a, passEnds: who.endsAt, rev: who.rev, can: who.can });
   noteRev(room, who);
