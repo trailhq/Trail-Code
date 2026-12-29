@@ -522,7 +522,7 @@ test("the module loaded again in the middle of a visitor's turn still holds it",
   await again.prompt("and mine", { kind: "composer" }, { turnId: "t" });
   denied(await again.call("Bash"), /still a visitor's turn/);
   fs.writeFileSync(path.join(again.home, "links.json"), "{");
-  denied(await again.call("Bash"), TALKS);
+  denied(await again.call("Bash"), /still a visitor's turn/);
   const third = claudeCode();
   fs.mkdirSync(third.home, { recursive: true });
   fs.writeFileSync(path.join(third.home, "links.json"), "{");

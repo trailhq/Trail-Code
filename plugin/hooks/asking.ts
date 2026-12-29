@@ -1,9 +1,10 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Item } from './asks'
+import { answerFull, takeBack } from './consent'
 import { engine } from './engine'
 import { showShareWaits } from './inbox'
-import { shownWords, type Look } from './visitor'
+import { isWhole, shownWords, type Look } from './visitor'
 import { openInBrowser } from '../rooms/hooks/room'
 
 // What a share with permissions asks the person: a change someone there wants,
@@ -18,8 +19,8 @@ import { openInBrowser } from '../rooms/hooks/room'
 type Share = Look['shares'][number]
 type Which = NonNullable<Item['share']>
 
-// The questions this plugin has up now.
-const asking = new Set<string>()
+// The questions this plugin has up now, and whether Claude Code raised each.
+const asking = new Map<string, { raised: boolean }>()
 let waitsHere = false
 let put = new Set<string>()
 export const freshAsking = (): void => {
@@ -27,34 +28,48 @@ export const freshAsking = (): void => {
   waitsHere = false
   put = new Set()
 }
-/** Whether this is a question this plugin has up: Claude Code raises it as a tool call. */
-export const isOurQuestion = (e: object): boolean => {
+/**
+ * Whether this is a question this plugin has up: Claude Code raises it as a
+ * tool call, and says whose it is (`by`). Where it doesn't say, only the first
+ * with those words is, and none in a visitor's turn.
+ */
+export const isOurQuestion = (e: { tool: string; agentId?: string }, by: string | undefined, visitors: boolean): boolean => {
   const all = (e as { questions?: { question?: unknown }[] }).questions
-  return Array.isArray(all) && all.length === 1 && asking.has(String(all[0]?.question))
+  const up = e.tool === 'AskUserQuestion' && e.agentId === undefined && Array.isArray(all) && all.length === 1 ? asking.get(String(all[0]?.question)) : undefined
+  if (!up || (by === undefined ? visitors || up.raised : by !== 'trail')) return false
+  up.raised = true
+  return true
 }
 
 const DO = 'Do it'
 const DONT = "Don't"
 const ALLOW = 'Allow'
 const REFUSE = "Don't allow"
+const STOP = 'Stop allowing it'
 const FULL = 'People you let in from the web page can run things on this computer. Allow it?'
 
 type Suggestion = NonNullable<Share['waits']>['suggestions'][number]
 const who = (x: Suggestion) => (x.owner ? 'You asked, on the web page' : `${x.from} asks`)
 const changeWords = (topic: string, x: Suggestion) =>
-  `${who(x)}, in your shared session "${topic}":\n${shownWords(x.text)}\n\nClaude would do this, and nothing else:\n${shownWords(x.plan, Infinity)}\n\nDo it?`
+  `${who(x)}, in your shared session "${topic}":\n${shownWords(x.text, Infinity)}\n\nClaude would do this, and nothing else:\n${shownWords(x.plan, Infinity)}\n\nDo it?`
+
+// A yes is for what the person read, so there is none to what they can't read whole.
+const canShow = (x: Suggestion) => isWhole(x.text) && isWhole(x.plan)
+const NOT_WHOLE = "What was asked, or what Claude would do, can't be shown whole here, so there is no yes to it. Ask for it again in fewer words."
 
 const keyOf = (w: Which) => `${w.what} ${w.room} ${w.id}`
 
 /** Everything that waits, as the pane shows it. */
 function itemsOf(session: string, shares: Share[], now: number): Item[] {
   return shares.flatMap(s => {
-    const { suggestions, asksFull, requests } = s.waits ?? { suggestions: [], asksFull: false, requests: [] }
-    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[]): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: true, here: true, open: true, session, share: { room: s.room, id, what } })
+    const { suggestions, asksFull, full, requests } = s.waits ?? { suggestions: [], asksFull: false, full: 'waiting', requests: [] }
+    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[]): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: what !== 'allowed', here: true, open: true, session, share: { room: s.room, id, what } })
     return [
       ...(asksFull ? [item('full', 'full', now, FULL, `You gave someone full access to your shared session “${s.topic}”. Until you allow it, what they ask for waits for your yes, one change at a time. Your answer holds for this computer.`, [ALLOW, REFUSE])] : []),
-      ...suggestions.map(x => item('change', x.id, x.at, `${who(x)}: ${shownWords(x.text, 300, '')}`, `Claude would do this, and nothing else: ${shownWords(x.plan, Infinity, '')}`, [DO, DONT])),
+      ...suggestions.map(x => item('change', x.id, x.at, `${who(x)}: ${shownWords(x.text, canShow(x) ? Infinity : 300, '')}`, canShow(x) ? `Claude would do this, and nothing else: ${shownWords(x.plan, Infinity, '')}` : NOT_WHOLE, canShow(x) ? [DO, DONT] : [DONT])),
       ...requests.map(r => item('request', r.email, r.at, `${r.email} asks to be let in to your shared session “${s.topic}”`, 'You let people in on its page, and only there.', ['Open the page'])),
+      // Nothing waits for it, so it stands with what to come back to.
+      ...(full === 'allowed' ? [item('allowed', 'full', now, 'People you gave full access can run things on this computer', 'You allowed that here, for every session you share. Stop it, and what runs for them now stops too. After that, what they ask for waits for your yes, one change at a time.', [STOP])] : []),
     ]
   })
 }
@@ -64,11 +79,17 @@ let shares: Share[] = []
 export function shareWaits($: EngineInterface, session: string, now: Share[]): void {
   shares = now
   showShareWaits($, itemsOf(session, now, Date.now()))
+  for (const s of now) for (const x of s.waits?.suggestions ?? []) {
+    const key = keyOf({ room: s.room, id: x.id, what: 'change' })
+    if (canShow(x) || put.has(key)) continue
+    put.add(key)
+    $.ui.log(`${x.owner ? 'You asked' : `${x.from} asked`} for a change in your shared session "${s.topic}" that can't be shown whole here. It waits in the pane, under Decisions, where you can say no.`)
+  }
 }
 
 /** Asks the person, whatever was read here before: the answer is theirs alone. Null when they put it away. */
 export async function askPerson($: EngineInterface, question: string, options: string[], header: string): Promise<string | null> {
-  asking.add(question)
+  asking.set(question, { raised: false })
   try {
     return await $.ui.ask(question, { options, header }).catch(() => null)
   } finally {
@@ -83,7 +104,7 @@ async function ask($: EngineInterface, question: string, yes: string, no: string
 }
 
 async function answer($: EngineInterface, session: string, { room, id, what }: Which, yes: boolean): Promise<void> {
-  if (what === 'full') await engine($, 'answerFullAccess', [{ room, yes }])
+  if (what === 'full') await answerFull($, room, yes)
   else if (!(await engine<boolean>($, 'decide', [{ session, room, id, yes }])) && yes) $.ui.toast("That can't be done any more: whoever asked isn't let in now, or it was answered already.", { timeoutMs: 8_000 })
 }
 
@@ -118,9 +139,15 @@ export async function answerShare($: EngineInterface, i: Item, n: number): Promi
     if (link) await openShare($, link)
     return
   }
+  if (share.what === 'allowed') {
+    await takeBack($)
+    shares = shares.map(s => (s.waits ? { ...s, waits: { ...s.waits, full: 'refused' } } : s))
+    return shareWaits($, i.session, shares)
+  }
+  const picked = options?.[n]
+  if (picked === undefined) return
   put.add(keyOf(share))
-  const yes = options?.[n] === DO || options?.[n] === ALLOW
-  await answer($, i.session, share, yes)
+  await answer($, i.session, share, picked === DO || picked === ALLOW)
   shares = shares.map(s => (s.room !== share.room || !s.waits ? s : { ...s, waits: { ...s.waits, ...(share.what === 'full' ? { asksFull: false } : { suggestions: s.waits.suggestions.filter(x => x.id !== share.id) }) } }))
   shareWaits($, i.session, shares)
 }
@@ -128,7 +155,7 @@ export async function answerShare($: EngineInterface, i: Item, n: number): Promi
 /** Someone who said no to that and shares again is asked again. */
 export async function askFullAgain($: EngineInterface, room: string): Promise<void> {
   const said = await ask($, FULL, ALLOW, REFUSE, 'Access')
-  if (said !== null) await engine($, 'answerFullAccess', [{ room, yes: said }])
+  if (said !== null) await answerFull($, room, said)
 }
 
 // A browser opened by a session that runs elsewhere would open there.

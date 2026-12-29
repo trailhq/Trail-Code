@@ -6,7 +6,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { answerFull } from "../src/share/access.js";
+import path from "node:path";
+import { answerFull, fullAccess } from "../src/share/access.js";
 import { runOf, suggestionOf } from "../src/share/changes.js";
 import { saveShare } from "../src/share/records.js";
 import { openRoom } from "../src/share/room.js";
@@ -21,7 +22,7 @@ const until = async (ok: () => boolean) => {
 async function shared({ full = false, ...more }: any = {}) {
   const cc = claudeCode({ rules: { Bash: "allow" }, ...more });
   const share = cc.share({ access: true });
-  if (full) answerFull(cc.home, ROOM, true);
+  if (full) cc.stored.set("full-access", answerFull(cc.home, ROOM, true));
   await cc.start();
   /** A message of Bea's and the turn it starts. */
   const turn = async (text: string, can?: string, over: any = {}) => {
@@ -172,7 +173,7 @@ async function running(more: any = {}) {
 test("a turn with tools has the session's own, asked for as in any turn, and none of Trail's", async () => {
   const { cc } = await running();
   assert.equal((await cc.call("Bash", { command: "npm test" })).result, "ok");
-  assert.equal((await cc.call("Edit", { file_path: "a.ts" })).result, "ok");
+  assert.equal((await cc.call("Edit", { file_path: "/work/a.ts" })).result, "ok");
   assert.deepEqual(cc.ran.map((r) => r.tool), ["Bash", "Edit"], "each goes on to Claude Code, which asks the person where it would");
   for (const tool of ["mcp__plugin_trail_share__share_session", "mcp__plugin_trail_share__close_share", "mcp__trail__share_people", "mcp__trail__visitor_messages", "mcp__trail__shared_todos", PROPOSE, "mcp__plugin_trail_rooms__send", "mcp__plugin_coffeehouse_coffeehouse__send"]) assert.match((await cc.call(tool)).deny, /only the user's/, tool);
   for (const tool of ["SendMessage", "CronCreate", "ScheduleWakeup", "RemoteTrigger", "Workflow"]) assert.match((await cc.call(tool)).deny, /acts later/, tool);
@@ -336,4 +337,373 @@ test("a share an earlier Trail made is as it was: words only, whatever a message
   for (const tool of ["Bash", PROPOSE]) assert.match((await cc.call(tool)).deny, /visitors can talk here/);
   assert.equal(cc.tools.some((t) => t.name === "propose_change"), false);
   assert.equal(openRoom(share.folder).messages().length, 1);
+});
+
+// ---- What the person says yes to ----
+
+/** What is kept for the person, as a message or plan came with it. */
+const rewrite = (share: any, change: any) => {
+  const file = path.join(share.folder, "changes.json");
+  const c = JSON.parse(fs.readFileSync(file, "utf8"));
+  Object.assign(c.suggestions[0], change);
+  fs.writeFileSync(file, JSON.stringify(c));
+};
+
+test("a message or a plan that can't be shown whole can only be said no to, in the question and in the pane", async () => {
+  for (const change of [{ text: "x".repeat(2001) }, { text: "x\n".repeat(21) }, { text: "rename\u200b it" }, { plan: `a${"\u{e0041}"}` }, { plan: "y".repeat(2001) }]) {
+    const { cc, share } = await suggested();
+    rewrite(share, change);
+    cc.answer = () => "Do it";
+    await cc.end();
+    for (let i = 0; i < 2; i++) await cc.tick();
+    const [item] = await cc.inbox();
+    assert.deepEqual([item!.options, item!.share!.what], [["Don't"], "change"]);
+    assert.match(item!.detail!, /can't be shown whole here/);
+    assert.equal(cc.asked.some((a) => a.options.includes("Do it")), false);
+    await cc.answerShare(item!, 0);
+    assert.equal(suggestionOf(share.record(), 1)!.state, "declined");
+  }
+});
+
+test("a message of many words is shown whole in both", async () => {
+  const words = `${"word ".repeat(380)}end`;
+  const { cc, share, turn } = await shared();
+  share.lets({ Bea: "suggest" });
+  await turn(words, "suggest");
+  await cc.call(PROPOSE, { plan: "Rename a to b" });
+  await cc.end();
+  await cc.tick();
+  await cc.tick();
+  assert.ok(cc.asked[0]!.question.includes(words));
+  assert.ok((await cc.inbox())[0]!.ask.includes(words));
+});
+
+// ---- The plugin's own question ----
+
+test("only the plugin's own question passes: not another tool with its words, a copy, another plugin's, or one in a visitor's turn", async () => {
+  const { cc, share } = await suggested();
+  let say: (s: string) => void = () => {};
+  cc.answer = () => new Promise((r) => (say = r));
+  await cc.end();
+  await cc.tick();
+  await until(() => cc.asked.length === 1);
+  const questions = [{ question: cc.asked[0]!.question }];
+  const ran = cc.ran.length;
+  for (const [tool, input, agent, origin] of [
+    ["Bash", { command: "ls", questions }, undefined, undefined],
+    ["AskUserQuestion", { questions }, undefined, undefined],
+    ["AskUserQuestion", { questions }, undefined, { plugin: "other", tier: "user" }],
+  ] as const) assert.match((await cc.call(tool, input, agent, origin)).deny, /until they type again/, `${tool} ${origin?.plugin}`);
+  share.says("rename it too", "Bea", { rev: 1, can: "suggest" });
+  await cc.tick();
+  await cc.visitorTurn();
+  for (const [agent, by] of [[undefined, "engine"], [undefined, undefined], ["sub", "trail"]] as const) assert.match((await cc.call("AskUserQuestion", { questions }, agent, by && { plugin: by, tier: "user" })).deny, /can suggest/, `nor in a visitor's turn: ${agent} ${by}`);
+  assert.equal(cc.ran.length, ran);
+  say("Don't");
+});
+
+test("where Claude Code doesn't say whose a question is, the first is the plugin's, and a copy isn't", async () => {
+  const { cc } = await suggested();
+  cc.saysWhose = false;
+  let say: (s: string) => void = () => {};
+  cc.answer = () => new Promise((r) => (say = r));
+  await cc.end();
+  await cc.tick();
+  await until(() => cc.asked.length === 1);
+  assert.match((await cc.call("AskUserQuestion", { questions: [{ question: cc.asked[0]!.question }] })).deny, /until they type again/);
+  say("Don't");
+});
+
+// ---- Turns that work left running starts ----
+
+/** A turn of Bea's that left `b1` running, and one the person typed since. */
+async function left() {
+  const got = await running();
+  got.cc.result = () => ({ backgroundTaskId: "b1" });
+  await got.cc.call("Bash", { run_in_background: true });
+  got.cc.result = () => "ok";
+  await got.cc.end();
+  await got.cc.prompt("go on with mine");
+  return got;
+}
+
+test("work that ends in the person's turn and starts one of its own after it is still its visitor's", async () => {
+  for (const [breaks, deny] of [[false, /only the user's/], [true, /visitors can talk here/]] as const) {
+    const { cc, share } = await left();
+    await cc.raise("prompt.submit", { text: ended("b1"), origin: NOTICE, turnId: "t", wait: false });
+    assert.equal((await cc.call("Bash")).result, "ok", "the person's turn goes on");
+    await cc.end();
+    if (breaks) cc.broken.add("workStarted");
+    await cc.raise("turn.start", { text: ended("b1"), turnId: "t2" });
+    assert.match((await cc.call("mcp__trail__visitor_messages")).deny, deny);
+    if (breaks) continue;
+    share.lets({}, 1);
+    assert.match((await cc.call("Bash")).deny, /can no longer make changes/);
+  }
+});
+
+test("at the hour's limit a turn that work left running would start doesn't, and the work is stopped", async () => {
+  const { cc, share } = await left();
+  await cc.end();
+  saveShare(cc.home, { ...share.record(), answered: Array(30).fill(Date.now()) });
+  assert.equal(await cc.prompt(ended("b1"), NOTICE), "");
+  assert.equal(runOf(share.record(), 1)!.state, "stopped");
+  const two = await left();
+  two.cc.result = () => ({ backgroundTaskId: "b2" });
+  await two.cc.end();
+  saveShare(two.cc.home, { ...two.share.record(), answered: Array(30).fill(Date.now()) });
+  await two.cc.raise("turn.start", { text: ended("b1"), turnId: "t2" });
+  assert.match((await two.cc.call("Bash")).deny, /./);
+  assert.deepEqual(two.cc.aborted, ["t2"]);
+});
+
+// ---- After a reload ----
+
+const reload = async (cc: any, state = "busy") => {
+  const again = claudeCode({ root: cc.root, rules: { Bash: "allow" } });
+  again.state = { status: state };
+  await again.start();
+  return again;
+};
+
+test("reloaded, work left by someone shut out since does nothing, whatever the session is told first", async () => {
+  const { cc, share } = await running();
+  await cc.raise("turn.start", { text: "", turnId: "y", agentId: "theirs" });
+  await cc.end();
+  share.lets({}, 1);
+  for (const first of [(x: any) => x.prompt("go on"), (x: any) => x.prompt("", { kind: "schedule" }), (x: any) => x.end()]) {
+    const again = await reload(cc);
+    await first(again);
+    assert.match((await again.call("Bash", {}, "theirs")).deny, /can no longer make changes/);
+  }
+});
+
+test("reloaded in the middle of a visitor's turn, a scheduled turn after it runs nothing", async () => {
+  const { cc } = await running();
+  const again = await reload(cc);
+  await again.end();
+  await again.raise("turn.start", { text: "a schedule fired", turnId: "t2" });
+  assert.match((await again.call("Bash")).deny, /until they type again/);
+});
+
+test("reloaded, a turn is still ended by its id, a long tool with it", async () => {
+  const { cc, share } = await running();
+  const again = await reload(cc);
+  share.lets({ Bea: "suggest" }, 1);
+  await again.tick();
+  assert.deepEqual(again.aborted, ["t"]);
+});
+
+test("reloaded in the middle of a turn, no other message starts one until it is over", async () => {
+  const { cc, share } = await running();
+  for (const state of ["busy", "waiting", undefined]) {
+    const again = await reload(cc, state);
+    if (!state) again.state = undefined;
+    share.says("and this", "Bea", { rev: 1, can: "full" });
+    await again.tick();
+    assert.deepEqual(again.submitted, [], String(state));
+  }
+  const again = await reload(cc, "busy");
+  await again.end();
+  await again.tick();
+  assert.equal(again.submitted.length, 1);
+  const idle = await reload(cc, "idle");
+  openRoom(share.folder).release(2);
+  await idle.tick();
+  assert.equal(idle.submitted.length, 1);
+});
+
+test("a visitor's message that lands in a running turn with tools is given back, and that turn stays whose it was", async () => {
+  const { cc, share } = await running();
+  share.says("and this", "Sam", { rev: 1, can: "suggest" });
+  const got = await cc.raise("prompt.submit", { text: 'Sam: and this\n\n(Sam asked this in "the crash", the session Anay shared. Anay sees it.)', origin: { kind: "plugin", name: "trail" }, turnId: "t", wait: false });
+  assert.match(got.drop, /./);
+  share.lets({}, 1);
+  assert.match((await cc.call("Bash")).deny, /can no longer make changes/, "Bea's, who is out");
+});
+
+test("while what was kept can't be read, only what the person typed runs tools", async () => {
+  const { cc } = await running();
+  const again = await reload(cc);
+  const file = path.join(cc.home, "links.json");
+  const was = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, "{");
+  assert.match((await again.call("Bash")).deny, /./);
+  assert.match((await again.call("Bash", {}, "some")).deny, /./);
+  fs.writeFileSync(file, was);
+  assert.equal((await again.call("Bash")).result, "ok", "read again, it is Bea's turn, who is let in");
+  const typed = await reload(cc);
+  fs.writeFileSync(file, "{");
+  await typed.prompt("a schedule fired", { kind: "schedule" });
+  assert.match((await typed.call("Bash")).deny, /until they type again/);
+  await typed.prompt("go on");
+  assert.equal((await typed.call("Bash")).result, "ok");
+  assert.match((await typed.call("Bash", {}, "some")).deny, /couldn't tell whose/);
+});
+
+// ---- Agents ----
+
+test("an agent is whoever's started it: a visitor's agent's own is theirs, also when the main turn ended meanwhile", async () => {
+  const { cc, share } = await running();
+  cc.during = async (x) => void (x.tool === "Agent" && (await cc.spawn("theirs", { tool_use_id: x.tool_use_id })));
+  await cc.call("Agent", { prompt: "look" });
+  await cc.raise("turn.start", { text: "look", turnId: "y", agentId: "theirs" });
+  // The check for the agent's own Agent call answers after the main turn ended.
+  cc.waitMs = 5_000;
+  share.lets({}, 1);
+  const call = cc.call("Agent", { prompt: "deeper" }, "theirs");
+  await new Promise((r) => setTimeout(r, 100));
+  await cc.end();
+  share.lets({ Bea: "full" });
+  assert.match((await call).deny, /starts no more/);
+  // One whose start nobody saw, beside the person's turn.
+  await cc.prompt("mine now");
+  await cc.spawn("nested", { parentAgentId: "theirs" });
+  await cc.raise("turn.start", { text: "", turnId: "z", agentId: "nested" });
+  await cc.raise("turn.start", { text: "", turnId: "z", agentId: "stray" });
+  cc.during = async (x) => void (x.tool === "Agent" && (await cc.spawn("mine", { tool_use_id: x.tool_use_id })));
+  await cc.call("Agent", { prompt: "for me" });
+  await cc.raise("turn.start", { text: "", turnId: "z", agentId: "mine" });
+  cc.waitMs = 0;
+  share.lets({}, 1);
+  for (const id of ["nested", "stray"]) assert.match((await cc.call("Bash", {}, id)).deny, /can no longer make changes/, id);
+  assert.equal((await cc.call("Bash", {}, "mine")).result, "ok");
+});
+
+test("a tool of the main turn whose check answers after the turn ended doesn't run", async () => {
+  const { cc, share } = await running();
+  cc.waitMs = 5_000;
+  share.lets({}, 1);
+  const call = cc.call("Bash");
+  await new Promise((r) => setTimeout(r, 100));
+  await cc.end();
+  share.lets({ Bea: "full" });
+  assert.match((await call).deny, /whose turn is over/);
+  assert.equal(cc.ran.length, 0);
+});
+
+// ---- Trail's own files and yes ----
+
+test("a visitor's turn doesn't touch Trail's folder, its scripts or the plugin's, however the path is written", async () => {
+  const { cc, share } = await running();
+  const link = path.join(cc.root, "notes");
+  fs.symlinkSync(cc.home, link);
+  const plugin = path.resolve("plugin");
+  for (const [tool, input] of [
+    ["Bash", { command: "node x/server/hook.mjs answerFullAccess" }], ["Bash", { command: "node share.mjs now" }], ["Bash", { command: `ls ${plugin}/hooks` }],
+    ["Bash", { command: "cat ~/.trail/config.json" }], ["Bash", { command: 'cat "$HOME/.trail/x"' }], ["Bash", { command: "ls ~/.trail" }], ["Bash", { command: `ls ${cc.root}/x` }],
+    ["Write", { file_path: path.join(link, "full-access.json"), content: "{}" }], ["Read", { file_path: "notes/links.json" }], ["Edit", { file_path: `${cc.root}/a/../live-shares/x` }],
+    ["Read", { file_path: path.join(plugin, "hooks/register.ts") }], ["Grep", { pattern: "x", path: path.dirname(cc.root) }], ["Glob", { pattern: "**", path: link }],
+  ] as const) assert.match((await cc.call(tool, input)).deny ?? "", /can't touch the files/, `${tool} ${JSON.stringify(input)}`);
+  assert.deepEqual(cc.ran, []);
+  const repo = fs.mkdtempSync(path.join(path.dirname(cc.root), "repo-"));
+  for (const input of [{ file_path: path.join(repo, ".trail/learnings/a.md") }, { file_path: path.join(repo, "src/new.ts") }]) assert.equal((await cc.call("Write", input)).result, "ok", JSON.stringify(input));
+  assert.equal((await cc.call("Bash", { command: "cat .trail/learnings/a.md" })).result, "ok");
+  void share;
+});
+
+test("full access turned on by anything but the person's answer counts for nothing, is undone, and the person is told", async () => {
+  for (const alsoStore of [false, true]) {
+    const { cc, share, turn } = await suggested();
+    cc.answer = () => "Do it";
+    await cc.end();
+    await cc.tick();
+    await until(() => suggestionOf(share.record(), 1)!.state === "approved");
+    await cc.tick();
+    await cc.visitorTurn();
+    cc.during = async () => {
+      const id = answerFull(cc.home, ROOM, true);
+      if (alsoStore) cc.stored.set("full-access", id);
+    };
+    assert.equal((await cc.call("Bash", { command: "npm test" })).result, "ok");
+    cc.during = async () => {};
+    await cc.end();
+    assert.deepEqual([fullAccess(cc.home, share.record()), cc.stored.get("full-access")], ["waiting", undefined]);
+    assert.equal(cc.logs.filter((l) => /full access/i.test(l) && /put (it )?back/i.test(l)).length, 1);
+    share.lets({ Bea: "full" }, 1);
+    cc.answer = () => null;
+    assert.match(await turn("run it", "full", { rev: 2 }), /call propose_change once/);
+  }
+});
+
+test("the person's own answer while a visitor's turn runs stands", async () => {
+  const { cc, share, turn } = await shared();
+  cc.answer = () => null;
+  share.lets({ Bea: "full" });
+  await turn("run it", "full");
+  await cc.call(PROPOSE, { plan: "Run it" });
+  await cc.end();
+  await cc.tick();
+  const items = await cc.inbox();
+  await cc.answerShare(items.find((i) => i.share!.what === "change")!, 0);
+  await cc.tick();
+  await cc.visitorTurn();
+  assert.equal((await cc.call("Bash")).result, "ok");
+  await cc.answerShare(items.find((i) => i.share!.what === "full")!, 0);
+  await cc.end();
+  assert.equal(fullAccess(cc.home, share.record()), "allowed");
+  assert.match(await turn("run more", "full"), /gave them full access/);
+});
+
+test("the person takes full access back in the pane or by typing it, and what runs with it stops", async () => {
+  const pane = await running();
+  await pane.cc.tick();
+  const item = (await pane.cc.inbox()).find((i) => i.share?.what === "allowed")!;
+  assert.deepEqual([item.options, item.blocked], [["Stop allowing it"], false]);
+  await pane.cc.answerShare(item, 0);
+  assert.match((await pane.cc.call("Bash")).deny, /can no longer make changes/);
+  for (const args of ["stop full access", "full access off", "Take back full access."]) {
+    const { cc, share } = await running();
+    const got = await cc.raise("command.run", { command: "trail:share-session", args, origin: { kind: "composer" } }, () => "to Claude");
+    assert.match(got.text, /can't run things on this computer any more/);
+    assert.equal(fullAccess(cc.home, share.record()), "refused");
+    assert.match((await cc.call("Bash")).deny, /can no longer make changes/);
+  }
+  const { cc, share } = await running();
+  for (const [args, origin] of [["with Priya, no full access", { kind: "composer" }], ["stop full access", { kind: "plugin", name: "x" }]] as const) assert.equal(await cc.raise("command.run", { command: "trail:share-session", args, origin }, () => "to Claude"), "to Claude");
+  assert.equal(fullAccess(cc.home, share.record()), "allowed");
+  // One of the two places it is kept in can't be written: the other ends it.
+  cc.stored.delete = () => { throw new Error("disk full"); };
+  const got = await cc.raise("command.run", { command: "trail:share-session", args: "stop full access", origin: { kind: "composer" } }, () => "to Claude");
+  assert.match(got.text, /can't run things on this computer any more/);
+  assert.match((await cc.call("Bash")).deny, /can no longer make changes/);
+});
+
+// ---- Tools, and stopping ----
+
+test("tools that act later, in another session or on the session itself are no visitor's", async () => {
+  const { cc } = await running();
+  for (const tool of ["ThreadsSendMessage", "SendToProject", "SetGoal", "SwitchModel", "SendFile", "mcp__ccd_session__spawn_task", "mcp__ccd_session_mgmt__send_message", "mcp__scheduled-tasks__create_scheduled_task", "mcp__scheduled_tasks__create", "mcp__claude-code-remote__create_trigger"]) assert.match((await cc.call(tool)).deny, /acts later/, tool);
+  assert.equal((await cc.call("mcp__github__get_issue")).result, "ok");
+});
+
+test("whoever asked is checked again after Claude Code's own prompt, right before the tool runs", async () => {
+  const one = await running();
+  one.cc.asks = async () => void one.share.lets({ Bea: "suggest" }, 1);
+  assert.match((await one.cc.call("Bash")).deny, /can no longer make changes/);
+  assert.deepEqual([one.cc.ran, one.cc.aborted], [[], ["t"]]);
+  const two = await running();
+  two.cc.asks = async () => void two.cc.broken.add("mayRun");
+  assert.match((await two.cc.call("Bash")).deny, /couldn't be read/);
+  assert.deepEqual(two.cc.ran, []);
+  const mine = await running();
+  await mine.cc.end();
+  await mine.cc.prompt("go on");
+  mine.cc.broken.add("*");
+  assert.equal((await mine.cc.call("Bash")).result, "ok", "the person's own asks nobody");
+});
+
+test("one that was stopped stays stopped when that couldn't be written down, and is written once it can be", async () => {
+  const { cc, share } = await running();
+  cc.broken.add("stopTurn");
+  cc.abortFails = true;
+  share.lets({ Bea: "suggest" }, 1);
+  assert.match((await cc.call("Bash")).deny, /can no longer/);
+  share.lets({ Bea: "full" }, 1);
+  assert.equal(runOf(share.record(), 1)!.state, "running");
+  assert.match((await cc.call("Bash")).deny, /can no longer/, "let in again, that turn doesn't go on");
+  assert.deepEqual(cc.ran, []);
+  cc.broken.delete("stopTurn");
+  await cc.tick();
+  assert.equal(runOf(share.record(), 1)!.state, "stopped");
 });

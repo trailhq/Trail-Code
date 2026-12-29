@@ -18,6 +18,9 @@ function engine(on: any, o: Options = {}) {
   const shown = { sent: [] as string[], asked: [] as any[], held: 0, steps: [] as string[][] }
   on('session.cwd', () => ({ value: '/work/app' }))
   on('session.id', () => ({ value: 's1' }))
+  // Nothing is shared here: there is no file of the share engine's.
+  on('env.get', () => ({ value: undefined }))
+  on('fs.exists', () => ({ value: false }))
   on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
   on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
   on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))

@@ -1345,7 +1345,7 @@ function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
     addSub: null,
     subBox: null,
     main: '',
-    said: open ? (i.here ? 'Claude asked you this in the chat beside the pane.' : `Your Claude asked you this in ${i.where}.`) : null,
+    said: open && !i.share ? (i.here ? 'Claude asked you this in the chat beside the pane.' : `Your Claude asked you this in ${i.where}.`) : null,
     take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
     asking,
     acts,

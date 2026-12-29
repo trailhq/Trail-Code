@@ -22,7 +22,7 @@ export type Grant = { room: string; seq: number }
 
 // `text`: what it says, unless it is for someone else there.
 export type Waiting = { seq: number; from: string; text?: string; owner?: true }
-export type Turn = { from: string; rules: string; mode?: 'suggest' | 'full' | 'approved'; room?: string | null; seq?: number | null }
+export type Turn = { from: string; rules: string; mode?: 'suggest' | 'full' | 'approved'; room?: string | null; seq?: number | null; /** It isn't started: the hour has had its turns. */ limit?: true }
 // What waits on the person in a share with permissions (src/share/plugin.ts).
 export type Waits = {
   suggestions: { id: string; seq: number; from: string; text: string; plan: string; at: number; owner?: true }[]
@@ -140,13 +140,20 @@ export const PROPOSE_SPEC = {
 // Trail's own tools, and the rooms': never a visitor's, whatever they may do.
 const OWN_TOOLS = /(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos|propose_change)$|(?:^|__)plugin_(?:trail|coffeehouse)_|(?:^|__)(?:trail_)?coffeehouse__/
 export const isOwnTool = (tool: string): boolean => OWN_TOOLS.test(tool)
-// What would act later, or through another of the person's sessions or agents,
-// where nothing holds it to whoever asked.
-const OUTLASTS = /^(?:SendMessage|Cron\w+|ScheduleWakeup|RemoteTrigger|Workflow|TeamCreate|TeamDelete)$/
+// What would act later, on the session itself, or through another of the
+// person's sessions or agents, where nothing holds it to whoever asked. The
+// servers' are known by the start of their names: the Claude app's own for
+// sessions, and any that schedules.
+const OUTLASTS = /^(?:SendMessage|ThreadsSendMessage|SendToProject|SendFile|SetGoal|PauseGoal|SwitchModel|SavePlugin|PublishPlugin|Cron\w+|ScheduleWakeup|RemoteTrigger|Workflow|TeamCreate|TeamDelete)$|^mcp__(?:ccd_session|claude[-_]code[-_]remote)|^mcp__(?:(?!__).)*(?:schedul|cron)/i
 export const outlasts = (tool: string): boolean => OUTLASTS.test(tool)
-// Where Trail keeps who is let in, its sign-in and what the person answered.
-const TRAIL_FILES = /live-shares|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b/i
-export const namesShares = (input: object): boolean => TRAIL_FILES.test(JSON.stringify(input)) || namesFeed(input)
+// Where Trail keeps who is let in, its sign-in and what the person answered:
+// its folder in the person's home, never a repo's own .trail. And its scripts.
+const TRAIL_FILES = /live-shares|full-access\.json|TRAIL_HOME|\b(?:hook|share)\.mjs\b|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b|(?:~[\w.-]*|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|\/(?:Users|home)\/[^/"'\s]+|\/root)["']?\/+["']?\.(?:trail|coffeehouse)\b/i
+/** Whether a call's words name any of that, or one of `places`. Its slashes are read as one kind, and a quote's own backslash with them. */
+export function namesShares(input: object, places: string[] = []): boolean {
+  const text = JSON.stringify(input).replace(/\\+/g, '/').toLowerCase()
+  return TRAIL_FILES.test(text) || places.some(p => text.includes(p.toLowerCase())) || namesFeed(input)
+}
 
 /** The background work a tool's result says it left, by the ids Claude Code gives it. */
 export function workIn(tool: string, result: unknown): string[] {
@@ -183,7 +190,7 @@ export const SAYS = {
   proposed: "Kept. The user is asked for their yes in Claude Code, and nothing is changed before that. End the turn now: say in a line that it waits for their yes.",
   notProposed: "trail: nothing recorded. This is only for a visitor's turn that can suggest a change. In the user's own turn, do what they ask or ask them.",
   own: "trail: not run: sharing, who is let in, visitors' messages and rooms are only the user's, not a visitor's. Tell the visitor so in plain words.",
-  outlasts: "trail: not run: in a visitor's turn nothing is started that acts later or through the user's other sessions and agents. Do it in this turn, or say it can't be done.",
+  outlasts: "trail: not run: in a visitor's turn nothing runs that acts later, changes the session itself, or goes through the user's other sessions and agents. Do it in this turn, or say it can't be done.",
   agents: "trail: not run: work a visitor's turn left running starts no more of it.",
   files: "trail: not run: visitors can't touch the files Trail keeps its shares and sign-in in. Tell the visitor so in plain words.",
   stopped: "trail: not run: whoever asked for this can no longer make changes here. End the turn.",
@@ -213,6 +220,20 @@ const ROWS_MAX = 12
 // the cursor or turns the text around, and no row holds a line break, which
 // Claude Code draws as a broken character.
 const linesOf = (text: string): string[] => text.split(/\r\n?|[\n\u2028\u2029]/).map(l => l.replace(/\t/g, '  ').replace(/(?!\u200d)[\p{Cf}\p{Cc}]/gu, '').trimEnd()).filter(Boolean)
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu
+/** The same as in src/share/clean.ts, which this folder can't import once it is installed; a test holds them equal. */
+export const plainWords = (text: string): string =>
+  text.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(UNSEEN, (c, at: number, all: string) => {
+    if (c === '\n' || c === '\t') return c
+    const before = all.slice(Math.max(0, at - 4), at)
+    if (c === '\ufe0f' || c === '\ufe0e') return /\p{Emoji}$/u.test(before) ? c : ''
+    return c === '\u200d' && /\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]?$/u.test(before) && /^\p{Extended_Pictographic}/u.test(all.slice(at + 1, at + 3)) ? c : ''
+  })
+// What a question and the pane can show to its end.
+const WHOLE_CHARS = 2_000
+const WHOLE_LINES = 20
+/** Whether the person can be shown all of it, as it is: only then can they say yes to it. */
+export const isWhole = (text: string): boolean => text.length <= WHOLE_CHARS && text.trim().split('\n').length <= WHOLE_LINES && plainWords(text) === text
 /** Someone's words inside a question: none of it can pass for Trail's own, as each line has a bar before it. */
 export function shownWords(text: string, max = ROW_MAX, bar = '│ '): string {
   const all = linesOf(text)
