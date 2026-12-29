@@ -465,6 +465,28 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   // so nothing moves, is covered or gives way to it. Opened, the line reaches back over the card's own padding.
   // The app pads a Box with a frame unless it is given a padding, so a closed
   // row says none: else each is twice as tall as its line.
+  // Its pull request's number is a press of its own, which opens it on GitHub;
+  // the words either side open the row.
+  const titled = (r: ItemRow, line: RenderNode) => {
+    const at = r.pull ? r.title.indexOf(r.pull.name) : -1
+    if (!r.pull || at < 0) return line
+    const words = (n: number, text: string, grows = false) => (
+      <Box key={`${r.k}-w${n}`} flexDirection="column" flexShrink={grows ? 1 : 0} flexGrow={grows ? 1 : 0} minWidth={0}>
+        <Button key={n && at ? `${pressedKey(r.select.id)}~2` : pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
+          <Box paddingY={TODO_Y} minWidth={0}><Text wrap="truncate-end">{text}</Text></Box>
+        </Button>
+      </Box>
+    )
+    return (
+      <Box key={`${r.k}-titled`} flexDirection="row" alignItems="center" minWidth={0} paddingLeft={TODO_X}>
+        {at ? words(0, r.title.slice(0, at).replace(/ $/, '\u00a0')) : null}
+        <Button key={pressedKey(r.pull.id)} label={r.pull.label} plain onPress={pressing(r.pull.id, r.pull.run)}>
+          <Box><Text underline hover={{ color: 'claude' }}>{r.pull.name}</Text></Box>
+        </Button>
+        {words(1, r.title.slice(at + r.pull.name.length).replace(/^ /, '\u00a0'), true)}
+      </Box>
+    )
+  }
   const row = (r: ItemRow) => {
     if (r.undo) {
       return (
@@ -488,11 +510,11 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
       const q = r.quick
       return (
         <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} {...round} paddingX={0} paddingY={0} hover={{ scope, backgroundColor: CARD }}>
-          <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
+          <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{titled(r, line)}</Box>
           {q ? (
             <Box key={`${q.id}-at`} flexShrink={0}>
               <Button key={pressedKey(q.id)} label={q.label} plain onPress={pressing(q.id, q.run)}>
-                <Text size="footnote" weight="medium" color={CLEAR} hover={{ scope, color: 'text' }}>{q.name}</Text>
+                <Box><Text size="footnote" weight="medium" color={CLEAR} hover={{ scope, color: 'text' }}>{q.name}</Text></Box>
               </Button>
             </Box>
           ) : null}

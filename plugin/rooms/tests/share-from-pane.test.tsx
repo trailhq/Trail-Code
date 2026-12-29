@@ -198,7 +198,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a todo Claude hasn’t started has Share all the same, and it says what to do first (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
     const x = await open($, on, surface, { status: { ...ROOM, feed: feed(TODO) }, app: true, chats: { local_z: 'idle' } })
     await opened(x)
-    const FIRST = 'Press Work on it first. Then you can share it.'
+    const FIRST = `Press ${surface === 'desktop' ? 'Start session' : 'Work on it'} first. Then you can share it.`
     if (surface === 'desktop') {
       // Grey, and why is in its place, clear until the pointer is on the button.
       type Drawn = { type?: string; props?: { color?: string; dimColor?: boolean }; hover?: { scope?: string; color?: string }; children?: unknown[] }

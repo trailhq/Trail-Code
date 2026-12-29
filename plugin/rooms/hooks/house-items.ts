@@ -15,7 +15,7 @@
 // Needs your answer. What a press does is theirs; nothing here decides it.
 
 import { action, keyOf, type Action, type Actions, type Ctx, type Later } from './house-model'
-import { WORK, askTodoKey, askedAll, collect, decisionsModel, hiddenAsked, isReviewAsk, reviewId, todosModel, type Card, type Decision, type DecisionsModel, type TodoRow, type TodosModel } from './house-decisions'
+import { isStart, askTodoKey, askedAll, collect, decisionsModel, hiddenAsked, isReviewAsk, reviewId, todosModel, type Card, type Decision, type DecisionsModel, type TodoRow, type TodosModel } from './house-decisions'
 import type { DoneModel } from './house-done'
 
 // How a closed row ends: the one short thing worth knowing about it.
@@ -96,7 +96,7 @@ function rowOf(c: Ctx, act: Actions, r: TodoRow, review: Decision | undefined, n
   const { k, key } = r
   const main = r.acts.find(a => a.id === r.main && /-(work|again|post)$/.test(a.id))
   // A review is read before it is posted: its press opens it.
-  const quick = r.open || r.undo || !main || main.off ? null : main.id === `${k}-post` ? { ...r.select, id: `${k}-quick`, name: 'Read review' } : { ...main, id: `${k}-quick`, name: r.review && main.name === WORK ? 'Review' : main.name }
+  const quick = r.open || r.undo || !main || main.off ? null : main.id === `${k}-post` ? { ...r.select, id: `${k}-quick`, name: 'Read review' } : { ...main, id: `${k}-quick`, name: r.review && isStart(main.name) ? 'Review' : main.name }
   const closed = { ...r, detail: detailOf(r), quick }
   // One still on its way to its list can only be deleted.
   if (!r.open || r.undo || key.startsWith('added:')) return closed
@@ -110,6 +110,7 @@ function rowOf(c: Ctx, act: Actions, r: TodoRow, review: Decision | undefined, n
   const acts = [
     ...(first ? done : []),
     ...r.acts.filter(a => !rare.includes(a) && a.id !== `${k}-done`),
+    ...(r.pull && !r.acts.some(a => /-(github|open)$/.test(a.id)) ? [{ ...r.pull, id: `${k}-github`, name: 'Open in GitHub' }] : []),
     ...said,
     ...(first ? [] : done),
     action(`${k}-later`, `Remind me later of “${r.title}”`, 'Later', 'later', () => act.toggleTodoPart('later', key)),
@@ -154,7 +155,7 @@ export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
   const cards = (['pr', 'work', 'other'] as const).flatMap((id): CardModel[] => {
     const its = here.filter(r => r.card === id)
     if (!its.length) return []
-    const start = id === 'pr' ? its.flatMap(r => r.acts.filter(a => r.review && a.id === r.main && a.name === WORK)) : []
+    const start = id === 'pr' ? its.flatMap(r => r.acts.filter(a => r.review && a.id === r.main && isStart(a.name))) : []
     return [{ k: `card-${id}`, title: CARDS[id], rows: its.map(shut), all: start.length > 1 ? action('review-all', `Review all: a new session for each of ${start.length} pull requests. Nothing is posted without you`, 'Review all', undefined, () => start.forEach(a => a.run())) : null }]
   })
   const waits = made.filter(r => r.state === 'waiting')

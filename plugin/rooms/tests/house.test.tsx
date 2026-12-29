@@ -2743,7 +2743,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(calls.filter(c => c.tool === 'send').at(-1)).toMatchObject({ args: { kind: 'answer', reply_to: 150, body: 'Billing first' } })
     // Rushabh's review: work on it with your Claude, or say you're on it.
     await pressKeyed(ui, 'dc-github_com_acme_app_37_Rushabh-q')
-    expect(await texts(ui)).toContain('Work on it')
+    expect(await texts(ui)).toContain(surface === 'desktop' ? 'Start session' : 'Work on it')
     await pressKeyed(ui, 'dec-o2')
     expect(calls.filter(c => c.tool === 'react').at(-1)).toMatchObject({ args: { seq: 194, what: 'seen' } })
     await ui.unmount()
@@ -3265,7 +3265,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'dc-fd-board_ask-1-q')
     await pressKeyed(ui, 'dec-o1')
     expect(ran).toHaveLength(1)
-    expect(await texts(ui)).toContain('Work on it')
+    expect(await texts(ui)).toContain(surface === 'desktop' ? 'Start session' : 'Work on it')
     await ui.unmount()
   })
 
@@ -3391,7 +3391,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Mark “Ship the decisions pane” done', 'Move “Ship the decisions pane”', 'Delete “Ship the decisions pane”'] : ['Done', 'Move to', 'Delete'])
     const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
     for (const icon of ['work', 'move', 'done', 'delete', 'later', 'more'] as const) expect(pics.includes(toolSvg(icon))).toBe(app)
-    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Done', 'Later', 'More', 'Move to', 'Delete'].map(w => expect.stringContaining(w))))
+    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Start session', 'Done', 'Later', 'More', 'Move to', 'Delete'].map(w => expect.stringContaining(w))))
     // The app draws a box like this as a large card, and presses on what it
     // named never arrived.
     const boxes = (await ui.findAll({ type: 'Box' })).map(b => (b as { props?: { position?: string; display?: string } }).props)

@@ -37,6 +37,11 @@
   open at a time.
 - **Review all** starts a review for every pull request you were asked about,
   each in a session of its own. Nothing is posted until you say so.
+- **A pull request's number opens it on GitHub,** from its line in Decisions;
+  Open in GitHub is in the opened item too.
+- **Work on it is Start session in the Claude desktop app,** which is what it
+  does. In a terminal, where Claude works in the chat you are in, it is still
+  Work on it.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next
   week. It is kept on this computer, and Bring back returns it at once.
 

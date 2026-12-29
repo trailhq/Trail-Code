@@ -268,7 +268,7 @@ function askedDecision(c: Ctx, act: Actions, x: Move): Decision {
   const again = review?.step === 'again'
   const chat = review?.chat && !c.d.sessionInfo?.gone.includes(review.chat) ? review.chat : null
   if (review?.step === 'ready') choices.push({ id: 'post', label: 'Post the review', reason: `It goes on the pull request as a comment, under your account, and ${from} is told.`, run: () => act.postReview(reviewPost(x, askedTitle(x))) })
-  if (again) choices.push({ id: 'work', label: AGAIN, reason: 'A new session reviews it, and asks before it posts.', run: () => act.startWork({ ...workOn(c, x), again: true }) })
+  if (again) choices.push({ id: 'work', label: againWord(c), reason: 'A new session reviews it, and asks before it posts.', run: () => act.startWork({ ...workOn(c, x), again: true }) })
   if (review && chat) choices.push({ id: 'chat', label: 'Open the session', reason: review.step === 'needs' ? 'That is where it is answered.' : null, run: () => act.openChat(chat) })
   if (review) {
     // Its steps are above.
@@ -621,13 +621,20 @@ const isGitHub = (link: string) => /^https:\/\/github\.com\//.test(link)
 export const WORK_FOR_MS = 24 * 3600_000
 export const workOf = (list: WorkStarted[] | undefined, key: string, now = Date.now()) => list?.find(w => w.key === key && now - w.at < WORK_FOR_MS)
 // Starting a session on something is called the same everywhere, a review too.
-export const WORK = 'Work on it'
-const AGAIN = 'Work on it again'
+// Only the app starts a session; elsewhere the same press runs in this chat.
+const START = 'Start session'
+const WORK = 'Work on it'
+const START_AGAIN = 'Start new session'
+const WORK_AGAIN = 'Work on it again'
+const startWord = (c: Ctx) => (c.d.can.linksOpen ? START : WORK)
+const againWord = (c: Ctx) => (c.d.can.linksOpen ? START_AGAIN : WORK_AGAIN)
+export const isStart = (name: string) => name === START || name === WORK
+const isAgain = (name: string) => name === START_AGAIN || name === WORK_AGAIN
 // A review nothing starts but the person, and that they haven't yet.
 const waitsToStart = (c: Ctx, x: Move) => x.toStart === true && !x.looksDone && !askIsDoing(c, x)
 export const isReviewAsk = (x: Move) => x.kind === 'review' && !x.merge && Boolean(x.pr)
-const startWords = (c: Ctx, x: Move) => (waitsToStart(c, x) ? WORK : workWords(c, workKey(x)))
-const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? 'Open the session' : WORK)
+const startWords = (c: Ctx, x: Move) => (waitsToStart(c, x) ? startWord(c) : workWords(c, workKey(x)))
+const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? 'Open the session' : startWord(c))
 
 // What the person changed here that the feed doesn't show yet, for a day once
 // it is saved: by then its source has it. One not saved is kept until it is,
@@ -948,6 +955,8 @@ export function ringAfter(keys: DecKeys | null, key: string): string[] {
 export type Card = 'pr' | 'work' | 'other'
 export type TodoRow = {
   card: Card
+  // The pull request it is about, opened on GitHub.
+  pull?: Action
   // Working on it is a review of a pull request, in a session of its own.
   review?: true
   k: string
@@ -1039,6 +1048,11 @@ export const todoWork = (t: FeedTodo) => `td|${t.key}`
 const waiting = (n: number) => (n === 1 ? 'waiting on you' : `${n} waiting on you`)
 
 // What opening a link does, by where it goes, so the button says it.
+// "PR 43", which opens it, for a link to a pull request on GitHub.
+const pullPress = (act: Actions, k: string, link: string): { pull?: Action } => {
+  const n = /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/(\d+)/.exec(link)?.[1]
+  return n ? { pull: action(`${k}-pr`, `Open PR ${n} on GitHub`, `PR ${n}`, undefined, () => act.openLink(link)) } : {}
+}
 export function openWords(link: string): string {
   let url: URL
   try {
@@ -1186,7 +1200,7 @@ function shareOf(c: Ctx, act: Actions, k: string, title: string, sessions: Share
   const its = sessions.filter(s => APP_CHAT.test(s.app))
   const one = its.find(s => chats[s.app]) ?? its[0]
   const live = one && chats[one.app]
-  const start = acts.find(a => a.name === WORK || a.name === AGAIN)
+  const start = acts.find(a => isStart(a.name) || isAgain(a.name))
   const why = start ? `Press ${start.name} first. Then you can share it.` : none
   const row: Action[] = !one
     ? [{ ...action(`${k}-share`, `Share “${title}”. ${why}`, 'Share', undefined, () => act.tell(why)), off: why }]
@@ -1223,7 +1237,7 @@ function askRow(c: Ctx, act: Actions, x: Move, now: number): TodoRow {
   // Asking a teammate about it is one more act here, once it is built.
   const acts = [
     review?.step === 'ready' ? action(`${k}-post`, `Post your Claude’s review of “${title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(x, title))) : null,
-    review?.step === 'again' ? action(`${k}-again`, `Work on “${title}” again, in a new session`, AGAIN, undefined, () => act.startWork({ ...work, again: true })) : null,
+    review?.step === 'again' ? action(`${k}-again`, `Work on “${title}” again, in a new session`, againWord(c), undefined, () => act.startWork({ ...work, again: true })) : null,
     session ?? (review ? null : action(`${k}-work`, `Work on “${title}” with your Claude`, startWords(c, x), workOf(d.workStarted, workKey(x)) ? 'chat' : 'work', () => act.startWork(work))),
     review?.take && x.pr && review.step !== 'reviewing' ? action(`${k}-github`, `Open in GitHub: ${title}`, 'Open in GitHub', undefined, () => act.openLink(x.pr!.url)) : null,
     action(`${k}-thread`, `Open the thread with ${from}`, 'Open the thread', undefined, () => act.openMove(x)),
@@ -1240,6 +1254,7 @@ function askRow(c: Ctx, act: Actions, x: Move, now: number): TodoRow {
     k,
     key,
     card: x.kind === 'review' ? 'pr' : 'other',
+    ...(x.pr ? pullPress(act, k, x.pr.url) : {}),
     ...(isReviewAsk(x) ? { review: true as const } : {}),
     num: null,
     title,
@@ -1449,7 +1464,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     else if (v.now?.take && v.now.step !== 'reviewing' && t.link) acts.unshift(action(`${k}-github`, `Open in GitHub: “${t.title}”`, 'Open in GitHub', undefined, () => act.openLink(t.link!)))
     if (goTo) acts.unshift(action(`${k}-work`, goTo.open!.label, 'Open the session', 'chat', goTo.open!.run))
     else if (!v.now) acts.unshift(action(`${k}-work`, `Work on “${t.title}” with your Claude`, workWords(c, key), workOf(d.workStarted, key, now) ? 'chat' : 'work', () => act.startWork(work)))
-    if (v.now?.step === 'again') acts.unshift(action(`${k}-again`, `Work on “${t.title}” again, in a new session`, AGAIN, undefined, () => act.startWork({ ...work, again: true })))
+    if (v.now?.step === 'again') acts.unshift(action(`${k}-again`, `Work on “${t.title}” again, in a new session`, againWord(c), undefined, () => act.startWork({ ...work, again: true })))
     if (v.now?.step === 'ready') acts.unshift(action(`${k}-post`, `Post your Claude’s review of “${t.title}” on the pull request, as a comment under your account`, 'Post the review', undefined, () => act.postReview(reviewPost(v.ask!, t.title, t.mine && t.status !== 'waiting' ? moveOf(c, t, 'waiting') : undefined))))
     // Its session, or one on a step of it. Of several, the one that Open the
     // session opens. On someone else's todo, only one that is on this computer.
@@ -1504,6 +1519,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       k,
       key: t.key,
       card: cardOf(t, { pull: Boolean(review || v.did || back || plainReview), shared: Boolean(from?.shared), session: its.length > 0 }),
+      ...(t.link ? pullPress(act, k, t.link) : {}),
       ...(review || plainReview ? { review: true as const } : {}),
       num: t.num ?? null,
       title: t.title,

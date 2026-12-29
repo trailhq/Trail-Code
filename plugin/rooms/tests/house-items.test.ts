@@ -173,3 +173,21 @@ test('with nothing at all it says so, and how to add one', () => {
   expect([m.count, m.empty?.title, m.create?.name]).toEqual([0, 'Nothing is waiting on you.', 'New item'])
   expect(m.empty?.line).toContain('Press New item')
 })
+
+test('a pull request asked about opens on GitHub by its number, and from the opened row', () => {
+  const { act, did } = recorder()
+  const s = status([review(12)])
+  const [closed] = see(s, {}, act).cards[0]!.rows
+  expect(closed!.pull!.name).toBe('PR 12')
+  expect(closed!.title).toContain('PR 12')
+  closed!.pull!.run()
+  const [open] = see(s, { todoOpen: closed!.key }, act).cards[0]!.rows
+  open!.acts.find(a => a.name === 'Open in GitHub')!.run()
+  expect(did).toEqual([['openLink', pr(12).url], ['openLink', pr(12).url]])
+})
+
+test('starting on an item says Start session where the app starts one, and Work on it elsewhere', () => {
+  const s = status([], [todo(1, 'Header cleanup')])
+  const can = abilitiesOf({ surface: 'desktop', props: { bodyColumns: 48, scroll: { bodyRows: 60 } } } as any, EL)
+  expect([see(s, { can }).cards[0]!.rows[0]!.quick!.name, see(s).cards[0]!.rows[0]!.quick!.name]).toEqual(['Start session', 'Work on it'])
+})
