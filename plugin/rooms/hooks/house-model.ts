@@ -370,6 +370,16 @@ export type Ctx = {
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
 
+// A name for what shows together under the pointer. The app refuses the whole
+// pane over one of more than 64 characters, so a long key ends in its hash
+// (FNV-1a): two keys alike to the last character still differ.
+export function hoverName(key: string): string {
+  if (key.length <= 60) return `${key}-h`
+  let h = 2166136261
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
+  return `${key.slice(0, 48)}-${(h >>> 0).toString(36)}-h`
+}
+
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d
   const screen = d.nav[d.nav.length - 1] ?? HOME

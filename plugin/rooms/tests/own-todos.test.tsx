@@ -3,7 +3,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { firstTo } from './folded'
 import type { FeedTodo } from '../types'
 import type { Actions, HouseData } from '../hooks/house-model'
-import { contextOf } from '../hooks/house-model'
+import { contextOf, hoverName } from '../hooks/house-model'
 import { feedOf, roomView, type Status } from '../hooks/room-scene'
 import type { InRoom } from '../hooks/house-scene'
 import { peopleOf } from '../hooks/house-scene'
@@ -467,6 +467,22 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
+// The app refuses a whole pane over one hover name of more than 64 characters,
+// and an item's key has the room, the repo and the person in it when it's from another room.
+test('items with long names, alike to the end, still draw in the app', async ($, on) => {
+  const ask = (n: number) => ({ key: `github.com/a-long-organization-name/a-repository-with-a-long-name#465${n}|Someone With A Long Name`, seq: n, who: 'Maya', from: 'Maya', kind: 'review', line: `Review PR 465${n}`, ago: '2h', body: 'Can you review?', ask: true, room: 'general', house: 'Developer/a-repository-with-a-long-name', pr: { url: `https://github.com/a-long-organization-name/a-repository-with-a-long-name/pull/465${n}`, number: 4650 + n, repo: 'a-repository-with-a-long-name', title: 'Rewrite', state: 'open' } })
+  const status = { ...ROOM, moves: { yours: [], waiting: [], closed: [], elsewhere: [ask(1), ask(2)], github: 'on' } } as unknown as Status
+  await open($, on, 'desktop', empty(), {}, { status })
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as any
+  await press(ui, 'tab-decisions')
+  expect(await words(ui)).toContain('PR 4651')
+  expect(await words(ui)).toContain('PR 4652')
+  const long = 'td-ask_mv_Developer_a-repository-with-a-long-name_github_com_465'
+  expect(hoverName('td-1')).toBe('td-1-h')
+  expect(hoverName(`${long}1`)).not.toBe(hoverName(`${long}2`))
+  expect([1, 40, 60, 61, 300].every(n => hoverName('k'.repeat(n)).length <= 64)).toBe(true)
+  await ui.unmount()
+})
 test("a row's action keeps its place, so pointing at the row moves nothing, and has no picture", async ($, on) => {
   const disk = empty()
   bring(disk, [{ title: 'Push to main', due: '2020-12-18' }])

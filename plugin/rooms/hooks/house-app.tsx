@@ -10,7 +10,7 @@
 
 import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
-import { keyOf } from './house-model'
+import { hoverName, keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecRow, SubRow } from './house-decisions'
 import { decRowKey } from './house-decisions'
@@ -496,7 +496,7 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
         </Box>
       )
     }
-    const scope = `${r.k}-h`
+    const scope = hoverName(r.k)
     const detail = r.detail ? <Box key={`${r.k}-detail`} flexShrink={0}><Text size="footnote" {...TONE[r.detail.tone]}>{r.detail.text}</Text></Box> : null
     const line = (
       <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>

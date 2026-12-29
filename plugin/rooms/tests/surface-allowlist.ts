@@ -29,6 +29,11 @@ export default {
   "desktopOnlyTests": [
     {
       "file": "own-todos.test.tsx",
+      "test": "items with long names, alike to the end, still draw in the app",
+      "reason": "Hover names are drawn only in the app; the terminal's rows have none."
+    },
+    {
+      "file": "own-todos.test.tsx",
       "test": "in the app a closed item is as tall as its one line: its frame has no padding of its own",
       "reason": "A row's frame is drawn only in the app; the terminal's rows have none."
     },
