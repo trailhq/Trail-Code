@@ -28,6 +28,9 @@
 //   { type: "pass", pass }          later: a newer pass for the same person
 // Each one taken is answered { type: "pass", expiresAt, now }, with owner: true
 // and the name they go by when it is the owner's.
+//
+// The owner's also closes the share, in the same header, so the app can do it
+// with nobody connected (POST /rooms/:room/close).
 
 import { accessClaims, isStale, noteIn, noteRev } from "./access.js";
 import { ARTIFACT_PATH } from "./artifacts.js";
@@ -157,6 +160,14 @@ export async function readRefusal(room, request) {
   if (!who) return refusal();
   noteRev(room, who);
   return isRemoved(room, who.person) ? refusal() : null;
+}
+
+// Why this request, which brings a pass, may not close the share, or null:
+// only its owner's pass does. One that closed already is no different.
+export async function closeRefusal(room, request) {
+  const id = new URL(request.url).pathname.split("/")[2];
+  const who = await passFor(room, request.headers.get(PASS_HEADER), id);
+  return who?.owner ? null : refusal();
 }
 
 // Everything a marked share is asked, before the room answers: a response

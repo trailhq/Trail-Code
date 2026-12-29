@@ -20,7 +20,7 @@
 //   GET  /rooms/:room/artifacts                 -> { data } (as the snapshot)
 //   POST /rooms/:room/artifacts/pieces/:file/:n -> 204 (the creator puts a sealed piece of a file)
 //   GET  /rooms/:room/artifacts/pieces/:file/:n -> the piece (as the snapshot)
-//   POST /rooms/:room/close                     -> 204 (the creator closes the coffeehouse; 410 from then on)
+//   POST /rooms/:room/close                     -> 204 (its creator, or a pass of its owner's, closes a shared session's; 410 from then on)
 //
 // The room token is checked on every connection; only its SHA-256 is stored.
 
@@ -34,7 +34,7 @@ import { Metrics, installFrom, metricsResponse, prResponse } from "./metrics.js"
 import { fullAccess, tellAccess } from "./access.js";
 import { SignInError, admit, checkGitHubUser, claim, githubConfig, isOwner, publicConfig } from "./github.js";
 import { leave } from "./members.js";
-import { PASS_HEADER, dropForPass, guard, isIn, passDue, passFrame, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
+import { PASS_HEADER, closeRefusal, dropForPass, guard, isIn, passDue, passFrame, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
 import { hasOwner, mayChange, nameRefusal, noteHost, ownerFrames, ownerHere, removedNames } from "./share-owner.js";
 import { createKeyTables, dropDevice, dropFromRoom, dropName, hasKey, keysOf, publishKey, storeWrapped, wrappedFor } from "./room-keys.js";
 import { SILENT_CLOSE, SWEEP_MS, isActive, isSilent, presenceOf, turnTime } from "./presence.js";
@@ -186,7 +186,8 @@ export default {
       return request.method === "GET" ? withCors(res) : res;
     }
 
-    // The creator closes a whole coffeehouse (a shared session's).
+    // The creator, or its owner with a pass, closes a whole coffeehouse (a
+    // shared session's).
     const closing = url.pathname.match(/^\/rooms\/([^/]+)\/close$/);
     if (closing && request.method === "POST") {
       if (!(await allowed(env.LIMIT_CONNECTS, clientKey(request)))) return tooMany("requests");
@@ -860,11 +861,17 @@ export class Room extends DurableObject {
 
   // ---- Closing the whole coffeehouse ----
 
-  // Its creator's choice, for a coffeehouse made to be thrown away (a
-  // shared session's). Its snapshot and messages go, everyone connected is
+  // Its creator's choice, or its owner's at an app that signs passes, for a
+  // coffeehouse made to be thrown away (a shared session's). Its snapshot and messages go, everyone connected is
   // told, and from then on nobody connects, joins or reads (410).
   async close(request) {
     if (!this.meta("token_hash")) return new Response("no such room", { status: 404 });
+    if (request.headers.has(PASS_HEADER)) {
+      const refused = await closeRefusal(this, request);
+      if (refused) return refused;
+      await this.shut(CLOSED);
+      return new Response(null, { status: 204 });
+    }
     let secretHash;
     try {
       secretHash = await sha256(validateMemberSecret((await request.json())?.member));
