@@ -629,7 +629,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   })
 }
 
-test('with Whose move, the team room is home: what is happening, your moves, what waits, what closed, then the rooms', async ($, on) => {
+test('with Whose move, Activity is home: your moves, what waits, what closed; who is here is on Rooms', async ($, on) => {
   const { filled } = await house($, on, 'desktop', true, { ...STATUS, moves: MOVES } as unknown as Status)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const t = await texts(ui)
@@ -639,24 +639,24 @@ test('with Whose move, the team room is home: what is happening, your moves, wha
   expect(t).toContain('Waiting on')
   expect(t).toContain('Can you try the invite link?')
   expect(t.some(x => x.includes('1 closed on GitHub'))).toBe(true)
-  expect(t).toContain("Here's what's up")
   expect(t).toContain('Rooms')
-  // Here's what's up is a grid of people; each opens that person, with
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('pc-'))).toBe(false)
+  // Who's here is a row of people on Rooms; each opens that person, with
   // what they last said and Ask.
+  await pressKeyed(ui, 'tab-rooms')
   await pressKeyed(ui, 'pc-Prats')
   expect(await texts(ui)).toContain(LAUNCH)
   await pressKeyed(ui, 'back')
   // Rooms is a tab: each room a card with its newest message, and a room's
   // conversation opens from it; Back goes to Rooms, Activity to home.
   await pressKeyed(ui, 'tab-rooms')
-  expect(await texts(ui)).not.toContain("Here's what's up")
   expect(await ui.find({ type: 'Button', key: 'room-main' })).toBeTruthy()
   await pressKeyed(ui, 'room-general')
   expect(await texts(ui)).toContain(LAUNCH)
   await pressKeyed(ui, 'to-house')
   expect(await ui.find({ type: 'Button', key: 'room-main' })).toBeTruthy()
   await pressKeyed(ui, 'tab-activity')
-  expect(await texts(ui)).toContain("Here's what's up")
+  expect(await texts(ui)).toContain('For you')
   // A review opens with its one action, which starts the sentence in
   // Claude's prompt; the person presses Enter there.
   await pressKeyed(ui, 'mv-github_com_acme_app_37_Rushabh')
@@ -681,7 +681,7 @@ test("For you says what's been done about an ask, and your Claude's chat for it 
   await ui.unmount()
 })
 
-test('in a terminal, who is here is one line on top, then For you', async ($, on) => {
+test('in a terminal, who is here is one line over the rooms, and Activity starts with For you', async ($, on) => {
   await house($, on, 'terminal', true, { ...STATUS, moves: MOVES } as unknown as Status)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const t = await texts(ui)
@@ -690,14 +690,17 @@ test('in a terminal, who is here is one line on top, then For you', async ($, on
   // A pull request's line is its number alone: its title is what would be cut.
   expect(at('Review PR 37')).toBeGreaterThan(-1)
   expect(t.some(x => x.includes('Rewrite the README'))).toBe(false)
-  // Who's here is one line of names, above For you.
-  expect(at('Here')).toBeGreaterThan(-1)
-  expect(at('Here')).toBeLessThan(at('For you'))
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('pl-'))).toBe(false)
   // Activity and Rooms are tabs on top, where no scroll is needed.
   expect(at('Activity')).toBeGreaterThan(-1)
-  expect(at('Rooms')).toBeLessThan(at('Here'))
-  expect(t).not.toContain("Here's what's up")
-  expect(t.some(x => x.includes('Prats'))).toBe(true)
+  expect(at('Rooms')).toBeLessThan(at('For you'))
+  // Who's here is one line of names, above the rooms.
+  await pressKeyed(ui, 'tab-rooms')
+  const keys = (await ui.findAll({ type: 'Button' })).map(b => String(b.key))
+  const who = keys.findIndex(k => k.startsWith('pl-Prats'))
+  expect(who).toBeGreaterThan(-1)
+  expect(who).toBeLessThan(keys.findIndex(k => k.startsWith('room-')))
+  expect(await texts(ui)).not.toContain("Here's what's up")
   await ui.unmount()
 })
 
@@ -791,8 +794,10 @@ test('a For you item you reply to stays, marked replied, until you leave home', 
   await pressKeyed(ui, 'mv-seq_150_Prats-t-re')
   expect(await ui.find({ type: 'Input', key: 'reply-150' })).toBeTruthy()
   // Leaving home lets it go, and closes the box.
+  await pressKeyed(ui, 'tab-rooms')
   await pressKeyed(ui, 'pc-Prats')
   await pressKeyed(ui, 'back')
+  await pressKeyed(ui, 'tab-activity')
   expect(await texts(ui)).not.toContain('Which relay do we deploy first?')
   expect(await ui.find({ type: 'Input', key: 'reply-150' })).toBeFalsy()
   await ui.unmount()
@@ -1528,6 +1533,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 test('in a terminal, + Invite is in the top row, and you are in the line of names', async ($, on) => {
   await house($, on, 'terminal', true, { ...STATUS, moves: MOVES } as unknown as Status)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await pressKeyed(ui, 'tab-rooms')
   await pressKeyed(ui, 'pl-Shrish')
   expect(await texts(ui)).toContain('You')
   expect(await ui.find({ type: 'Button', key: 'back' })).toBeTruthy()
@@ -1813,10 +1819,10 @@ test("a terminal's initials badges keep their cells: home, a room, an opened thr
     const ui = await $.ui.mount(sized(cols) as never)
     const seen: Record<string, string[]> = {}
     seen.home = shrinkable(await ui.drawn())
+    await pressKeyed(ui, 'tab-rooms')
     await pressKeyed(ui, 'pl-Prats')
     seen.person = shrinkable(await ui.drawn())
     await pressKeyed(ui, 'back')
-    await pressKeyed(ui, 'tab-rooms')
     await pressKeyed(ui, 'room-general')
     seen.room = shrinkable(await ui.drawn())
     await pressKeyed(ui, 'tl-200')
@@ -2106,6 +2112,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.input({ key: 'invite', text: PASTED })
     await ui.input({ key: 'seat-name', text: 'Priya', kind: 'change' })
     await ui.press({ key: 'seat-enter' })
+    // On Rooms, where the people are: its list is under the hello.
+    expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('room-main'))).toBe(true)
     const said = (await texts(ui)).join('\n')
     // That they are in leads, with the coffeehouse's name (a picture in
     // the app), then the room they are in and who can answer.
@@ -2188,15 +2196,17 @@ test(`typing in the chat ends You're in, as it ends the arrival; a command doesn
   await ui.press({ key: 'seat-enter' })
   expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeTruthy()
   await ui.unmount()
-  // /house is how the pane is opened: it doesn't end the hello.
+  // /house is how the pane is opened: it doesn't end the hello, on Rooms.
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   ui = await $.ui.mount({ ...PANE, surface })
+  await pressKeyed(ui, 'tab-rooms')
   expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeTruthy()
   await ui.unmount()
   // Anything typed to the agent does.
   await $.prompt.submit({ text: 'fix the failing test', wait: false, origin: { kind: 'composer' } })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   ui = await $.ui.mount({ ...PANE, surface })
+  await pressKeyed(ui, 'tab-rooms')
   expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeFalsy()
   await ui.unmount()
 })
@@ -2245,7 +2255,7 @@ test('the café seats three to six people at tables of their own, by name, and c
 // Joining a coffeehouse with two or more already in: everyone is at a table
 // in the app, you first; the terminal names them in words, as it did.
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`joining where two are in draws all three at their tables in the app, and names them in the terminal (${surface})`, async ($, on) => {
+  test(`with the Rooms tab off, joining where two are in draws all three at their tables in the app, and names them in the terminal (${surface})`, async ($, on) => {
     let status: object = { inRoom: false }
     const IN = {
       ...ONE,
@@ -2257,7 +2267,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       memberCount: 3,
       invitedBy: 'Vidushi',
     }
-    await house($, on, surface, true, { inRoom: false } as unknown as Status, {}, [], {}, {
+    await house($, on, surface, true, { inRoom: false } as unknown as Status, { ...FIRST_TIME, houseRoomsTab: false, houseActivityTab: true }, [], {}, {
       server: c => {
         if (c.tool !== 'join') return { text: 'Sent.' }
         status = IN
@@ -2296,6 +2306,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`the first teammate to sit down gets an arrival: who, questions to try, and a box that asks them (${surface})`, async ($, on) => {
     const { calls } = await house($, on, surface, true, ARRIVED, {}, [])
     const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-rooms')
     const said = (await texts(ui)).join('\n')
     // That she sat down leads (a picture in the app), and until the first
     // message a wide Invite is under the questions, as + Invite is above.
@@ -2328,6 +2339,31 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(calls.at(-1)).toMatchObject({ tool: 'send', args: { kind: 'ask', to: ['Priya'], body: 'What are you working on?' } })
     await ui.unmount()
   })
+
+  test(`someone on Rooms, as after starting a room, gets the first teammate's arrival there, with a box that asks them (${surface})`, async ($, on) => {
+    const { calls } = await house($, on, surface, true, { ...ARRIVED, moves: { yours: [], waiting: [], closed: [], github: 'off' } } as unknown as Status, { ...FIRST_TIME }, [])
+    const ui = await $.ui.mount({ ...PANE, surface })
+    // Decisions is for what waits on you: nothing of it there.
+    expect(await ui.find({ type: 'Button', key: 'arrival-try-0' })).toBeFalsy()
+    expect(String((await ui.find({ type: 'Input', key: 'say' }))?.props.placeholder)).not.toBe('Ask Priya')
+    await pressKeyed(ui, 'tab-rooms')
+    expect((await texts(ui)).join('\n')).toContain("Priya's Codex can answer your agent now.")
+    expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('room-'))).toBe(true)
+    expect(String((await ui.find({ type: 'Input', key: 'say' }))?.props.placeholder)).toBe('Ask Priya')
+    await ui.press({ key: 'arrival-try-0' })
+    await ui.input({ key: 'say', text: 'What are you working on?' })
+    expect(calls.at(-1)).toMatchObject({ tool: 'send', args: { kind: 'ask', to: ['Priya'], body: 'What are you working on?' } })
+    await ui.unmount()
+  })
+
+  for (const activity of [true, false])
+    test(`with the Rooms tab off, an arrival is on the first screen, Activity ${activity ? 'on' : 'off'} (${surface})`, async ($, on) => {
+      await house($, on, surface, true, { ...ARRIVED, moves: { yours: [], waiting: [], closed: [], github: 'off' } } as unknown as Status, { ...FIRST_TIME, houseRoomsTab: false, houseActivityTab: activity }, [])
+      const ui = await $.ui.mount({ ...PANE, surface })
+      expect(await ui.find({ type: 'Button', key: 'arrival-try-0' })).toBeTruthy()
+      expect(String((await ui.find({ type: 'Input', key: 'say' }))?.props.placeholder)).toBe('Ask Priya')
+      await ui.unmount()
+    })
 
   test(`an arrival gives way once something is for you, and a busy room has none (${surface})`, async ($, on) => {
     // Rushabh was here before: Priya joining is the line above the prompt's
@@ -2542,6 +2578,63 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
+  test(`a new user who starts a room lands on Rooms, with its first invite on show, and Decisions has none (${surface})`, async ($, on) => {
+    let status: object = { inRoom: false }
+    await house($, on, surface, true, { inRoom: false } as unknown as Status, { ...FIRST_TIME }, [], {}, {
+      server: c => {
+        if (c.tool !== 'start') return { text: 'Sent.' }
+        status = { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' } }
+        return { text: `Trail started, with its first room, main. ${INVITE_SAID}` }
+      },
+      steps: argv => (argv.includes('rooms') ? { ...REPO({ github: true }), name: null } : argv.includes('status') ? status : undefined),
+    })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'start' })
+    await ui.input({ key: 'start-name', text: 'Asha', kind: 'change' })
+    await ui.press({ key: 'setup-open' })
+    expect((await texts(ui)).join('\n')).toContain('K7QM-4XPA-9RTW-HD3F')
+    expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('room-main'))).toBe(true)
+    await pressKeyed(ui, 'tab-decisions')
+    expect((await texts(ui)).join('\n')).not.toContain('K7QM-4XPA-9RTW-HD3F')
+    await ui.unmount()
+  })
+
+  test(`with the Rooms tab off, a room just started keeps its invite on Decisions, where a tab leads back to it (${surface})`, async ($, on) => {
+    let status: object = { inRoom: false }
+    await house($, on, surface, true, { inRoom: false } as unknown as Status, { ...FIRST_TIME, houseRoomsTab: false }, [], {}, {
+      server: c => {
+        if (c.tool !== 'start') return { text: 'Sent.' }
+        status = { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' } }
+        return { text: `Trail started, with its first room, main. ${INVITE_SAID}` }
+      },
+      steps: argv => (argv.includes('rooms') ? { ...REPO({ github: true }), name: null } : argv.includes('status') ? status : undefined),
+    })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ui.press({ key: 'start' })
+    await ui.input({ key: 'start-name', text: 'Asha', kind: 'change' })
+    await ui.press({ key: 'setup-open' })
+    const invited = async () => (await texts(ui)).join('\n').includes('K7QM-4XPA-9RTW-HD3F')
+    expect(await invited()).toBe(true)
+    await pressKeyed(ui, 'tab-decisions')
+    expect(await invited()).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`a room Claude starts from the chat, with the pane up, leads with its invite on Rooms too (${surface})`, async ($, on) => {
+    let status: object = { inRoom: false }
+    ;(on as any)('tool.call', { tool: 'mcp__plugin_trail_rooms__start' }, () => {
+      status = { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' } }
+      return { result: 'ok', text: `Trail started, with its first room, main. ${INVITE_SAID}` }
+    })
+    await house($, on, surface, true, { inRoom: false } as unknown as Status, { ...FIRST_TIME }, [], {}, {
+      steps: argv => (argv.includes('rooms') ? { ...REPO({ github: true }), name: null } : argv.includes('status') ? status : undefined),
+    })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await ($ as any).tool.call({ tool: 'mcp__plugin_trail_rooms__start', name: 'Asha' })
+    expect((await texts(ui)).join('\n')).toContain('K7QM-4XPA-9RTW-HD3F')
+    await ui.unmount()
+  })
+
   test(`+ Invite never shows a one-time code somebody has used, and New invite makes the next (${surface})`, async ($, on) => {
     let status: object = { ...STATUS, moves: MOVES, visibility: 'private' }
     let n = 0
@@ -2625,9 +2718,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 // In a short terminal pane, alone with nothing for you, the invite code is
 // what to see first, and an empty For you isn't drawn under it.
-test('a short terminal pane of one shows the invite, and no empty For you', async ($, on) => {
+test('a short terminal pane of one shows the invite on Rooms, and no empty For you', async ($, on) => {
   await house($, on, 'terminal', true, { ...ONE, moves: { yours: [], waiting: [], closed: [], github: 'on' } } as unknown as Status, {}, [], {}, { server: c => (c.tool === 'invite' ? { text: INVITE_SAID } : { text: 'Sent.' }) })
   const ui = await $.ui.mount(sized(74, 7, 'inline') as never)
+  await pressKeyed(ui, 'tab-rooms')
   const t = await texts(ui)
   expect(t.indexOf('K7QM-4XPA-9RTW-HD3F')).toBeGreaterThan(-1)
   expect(t).not.toContain('For you')
@@ -3134,12 +3228,12 @@ const submitted = (on: Kit[1]): string[] => {
   return ran
 }
 
-test("who's here is one row of faces on Decisions, five and how many more, and either opens (desktop)", async ($, on) => {
+test("who's here is one row of faces on Rooms, five and how many more, and either opens (desktop)", async ($, on) => {
   const names = ['Anay', 'Bela', 'Chetan', 'Divya', 'Esha', 'Farid', 'Gita', 'Hari', 'Isha']
   const crowd = { ...FED, members: [{ name: 'Shrish', me: true, state: 'active' }, ...names.map(name => ({ name, state: 'active' }))], memberCount: 10 } as unknown as Status
   await house($, on, 'desktop', true, crowd, { ...FIRST_TIME })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pressKeyed(ui, 'tab-decisions')
+  await pressKeyed(ui, 'tab-rooms')
   const faces = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => /^pc-/.test(k) && k !== 'pc-sum' && !k.endsWith('-ping'))
   expect(await faces()).toHaveLength(5)
   const t = await texts(ui)
@@ -3192,15 +3286,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`Decisions has who's here on it, and the pane's tabs are Decisions and Rooms (${surface})`, async ($, on) => {
+  test(`Rooms has who's here over the rooms, Decisions doesn't, and the pane's tabs are Decisions and Rooms (${surface})`, async ($, on) => {
     await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     const tabs = (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
     expect(tabs).toEqual(['tab-decisions', 'tab-rooms'])
-    const keys = (await ui.findAll({ type: 'Button' })).map(b => String(b.key))
     // Who's here: faces in the app, names in the terminal.
-    expect(keys.some(k => (surface === 'desktop' ? /^pc-Prats/ : /^pl-Prats/).test(k))).toBe(true)
+    const whoAt = async () => (await ui.findAll({ type: 'Button' })).findIndex(b => (surface === 'desktop' ? /^pc-Prats/ : /^pl-Prats/).test(String(b.key)))
+    expect(await whoAt()).toBe(-1)
     const t = await texts(ui)
     // Decisions, home: what waits on an answer first, then the person's own,
     // a late one in review among them, each once.
@@ -3216,17 +3310,43 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(first).toEqual(surface === 'terminal' ? ['tab-decisions'] : [])
     // The box to the room stays at the foot, as it was on Activity.
     expect(await ui.find({ type: 'Input', key: 'say' })).toBeTruthy()
+    await pressKeyed(ui, 'tab-rooms')
+    const who = await whoAt()
+    expect(who).toBeGreaterThan(-1)
+    expect(who).toBeLessThan((await ui.findAll({ type: 'Button' })).findIndex(b => String(b.key).startsWith('room-')))
     await ui.unmount()
   })
 
+  for (const [shows, kept, tabs] of [
+    ['with Activity on, only Rooms has who is here', { houseRoomsTab: true, houseActivityTab: true }, ['tab-decisions', 'tab-activity']],
+    ['with the Rooms tab off, no tab has who is here', { houseRoomsTab: false, houseActivityTab: true }, ['tab-decisions', 'tab-activity']],
+    ['with neither, Decisions still has no who is here', { houseRoomsTab: false, houseActivityTab: false }, ['tab-decisions']],
+  ] as const)
+    test(`${shows} (${surface})`, async ($, on) => {
+      await house($, on, surface, true, FED, { ...FIRST_TIME, ...kept })
+      const ui = await $.ui.mount({ ...PANE, surface })
+      const here = async () => (await ui.findAll({ type: 'Button' })).some(b => (surface === 'desktop' ? /^pc-Prats/ : /^pl-Prats/).test(String(b.key)))
+      for (const tab of tabs) {
+        await pressKeyed(ui, tab)
+        expect([tab, await here()]).toEqual([tab, false])
+      }
+      if (kept.houseRoomsTab) {
+        await pressKeyed(ui, 'tab-rooms')
+        expect(await here()).toBe(true)
+      }
+      await ui.unmount()
+    })
+
   for (const busy of [true, false])
-    test(`alone on Decisions, ${busy ? 'what waits on you shows with no invite over it' : 'the invite shows while nothing waits on you'}, and no café (${surface})`, async ($, on) => {
+    test(`alone, the invite is on Rooms and never on Decisions, ${busy ? 'with something waiting on you' : 'with nothing waiting on you'}, and no café (${surface})`, async ($, on) => {
       const feed = busy ? FEED : { sources: [], todos: [], decisions: [] }
       await house($, on, surface, true, { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' }, feed } as unknown as Status, { ...FIRST_TIME })
       const ui = await $.ui.mount({ ...PANE, surface })
       await pressKeyed(ui, 'tab-decisions')
       expect((await texts(ui)).includes('Pick the launch date')).toBe(busy)
-      expect(Boolean(await ui.find({ type: 'Button', key: 'alone-generate' }))).toBe(!busy)
+      expect(await ui.find({ type: 'Button', key: 'alone-generate' })).toBeFalsy()
+      await pressKeyed(ui, 'tab-rooms')
+      expect(await ui.find({ type: 'Button', key: 'alone-generate' })).toBeTruthy()
       const pics = (await ui.findAll({ type: 'Svg' })).map(f => String((f as { props?: { alt?: string } }).props?.alt ?? ''))
       expect(pics.some(alt => alt.startsWith('A pixel café'))).toBe(false)
       await ui.unmount()
@@ -4044,7 +4164,7 @@ test('in a terminal Ask, on someone, puts the keyboard in the box, and what is t
   const clock = mock.clock(on)
   const { calls } = await house($, on, 'terminal', true, FED, { ...FIRST_TIME }, HISTORY, {}, { clock: true })
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  for (const key of ['tab-decisions', 'pl-Prats', 'ask']) {
+  for (const key of ['tab-rooms', 'pl-Prats', 'ask']) {
     moved.length = 0
     await pressKeyed(ui, key)
   }

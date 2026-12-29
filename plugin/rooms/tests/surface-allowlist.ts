@@ -54,7 +54,7 @@ export default {
     },
     {
       "file": "house.test.tsx",
-      "test": "with Whose move, the team room is home: what is happening, your moves, what waits, what closed, then the rooms",
+      "test": "with Whose move, Activity is home: your moves, what waits, what closed; who is here is on Rooms",
       "reason": "not yet covered on terminal"
     },
     {
@@ -164,7 +164,7 @@ export default {
     },
     {
       "file": "house.test.tsx",
-      "test": "who's here is one row of faces on Decisions, five and how many more, and either opens (desktop)",
+      "test": "who's here is one row of faces on Rooms, five and how many more, and either opens (desktop)",
       "reason": "The row of faces is pictures, which only the app draws; the terminal's line of names is checked in the test of the pane's two tabs."
     },
     {

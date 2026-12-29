@@ -189,7 +189,7 @@ const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Todos and Decisions: Rooms unless the person turns it off in
 // Settings, and Activity only once they turn it on, each kept in the plugin's
-// store. With no Activity, Decisions is home, with who's here on it. One
+// store. With no Activity, Decisions is home. Who's here is on Rooms. One
 // switch had both before (BOTH_TABS_KEY): what it was left on still counts.
 const roomsTab = atom({ plugin: 'trail', key: 'houseRoomsTab' } as const, true)
 const activityTab = atom({ plugin: 'trail', key: 'houseActivityTab' } as const, false)
@@ -2305,15 +2305,28 @@ async function nameOk($: EngineInterface, name: string): Promise<boolean> {
   return false
 }
 
-// In a coffeehouse now: the pane starts at its first screen, with the
-// keyboard there, and the setup's name and choices go.
+// In a coffeehouse now: the pane starts where the hello or the first invite
+// is (toHello), with the keyboard there, and the setup's name and choices go.
 async function inNow($: EngineInterface): Promise<void> {
   await update($, joining, () => null)
   await update($, setupName, () => null)
   await startOver($)
   await update($, nav, () => [HOME])
+  // The read that finds the folder in a room starts the pane over at home, so
+  // the move to Rooms comes after it.
   await poll($)
-  void focusIn($, await firstStop($, HOME))
+  await toHello($)
+  void focusIn($, (await read($, nav)).at(-1)?.kind === 'rooms' ? 'tab-rooms' : await firstStop($, HOME))
+}
+
+// A room just started or joined opens on Rooms, where its invite and who is in
+// it are; on home with that tab off (Settings), and from a check-inbox without
+// Whose move, where home is the room.
+async function toHello($: EngineInterface): Promise<void> {
+  const v = await read($, view)
+  if (v?.kind !== 'room' || !v.moves || v.visit || !(await read($, roomsTab))) return
+  await update($, roomOpen, () => false)
+  await update($, nav, () => [HOME, { kind: 'rooms' }])
 }
 
 // The start screen's steps go back to the first: Set up closed, nothing
@@ -2690,12 +2703,16 @@ async function changed($: EngineInterface, said: string, entered = false, joined
   // closed before opens too.
   if (entered && !open && (await inApp($))) {
     await poll($)
-    if ((await read($, view))?.kind === 'room') await openHouse($)
+    if ((await read($, view))?.kind === 'room') {
+      await openHouse($)
+      await toHello($)
+    }
     return
   }
   if (!open) return
   await refreshSetup($)
   await poll($)
+  if (entered) await toHello($)
 }
 
 // This folder's repo, for the offer to share its coffeehouse with it: a

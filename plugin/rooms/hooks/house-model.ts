@@ -729,9 +729,9 @@ export function homeModel(c: Ctx, act: Actions): HomeModel {
   }
   return {
     reconnecting: !d.view.connected,
-    alone: d.people.others.length === 0 && d.people.offline.length === 0,
-    arriving: arrivalOf(d.view.arrived, d.people, mv, d.view.arrivedAt, d.heard) !== null,
-    joined: (joinedOf(d.joinedAt, d.view.invitedBy, d.people, mv, Date.now(), d.heard)?.length ?? 0) > 0,
+    alone: !d.roomsTab && d.people.others.length === 0 && d.people.offline.length === 0,
+    arriving: !d.roomsTab && arrivalOf(d.view.arrived, d.people, mv, d.view.arrivedAt, d.heard) !== null,
+    joined: !d.roomsTab && (joinedOf(d.joinedAt, d.view.invitedBy, d.people, mv, Date.now(), d.heard)?.length ?? 0) > 0,
     yours: mv.yours.map((x, i) => moveItem(c, act, x, false, i === 0)),
     waiting: mv.waiting.map(x => moveItem(c, act, x, true)),
     // In auto, what went out today without asking first: who it went to

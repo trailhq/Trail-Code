@@ -20,11 +20,10 @@ import type { AgentOn, SubRow } from './house-decisions'
 import type { ItemRow, ItemsModel } from './house-items'
 import type { Abilities } from './surface'
 
-// Activity: For you, then who's here (For you first in a short pane, so
-// its first item shows in the rows a hand-over leaves), what you wait on,
-// what went out for you, and what closed. `happening`: who's here, drawn by
-// house-screens.tsx.
-export function terminalHome(el: El, kit: Kit, can: Abilities, m: HomeModel, happening: () => RenderNode): RenderNode {
+// Activity: For you, what you wait on, what went out for you, and what
+// closed. `hello`: with the Rooms tab off, who just came or the invite of
+// someone alone, drawn by house-screens.tsx.
+export function terminalHome(el: El, kit: Kit, can: Abilities, m: HomeModel, hello: () => RenderNode | null): RenderNode {
   const { Box, Text, Button } = el
   const { me, face, toolWords, rowPress, draftBlock, replyBox, moveHead } = kit
   const { narrow, short } = can
@@ -130,11 +129,11 @@ export function terminalHome(el: El, kit: Kit, can: Abilities, m: HomeModel, hap
     // terminal shows its foot and cuts the top, For you included.
     <Box key="moves" flexDirection="column" gap={short ? 'sm' : 'md'} overflowY="scroll" paddingRight={3}>
       {kit.reconnecting(m.reconnecting)}
-      {youFirst ? null : happening()}
+      {youFirst ? null : hello()}
       {/* Nobody else here and nothing for you: the open screen says it all,
           as the arrival does when the first teammate has just sat down. */}
       {m.arriving || m.joined || (m.alone && !m.yours.length) ? null : kit.forYouSection(m, moveRow)}
-      {youFirst ? happening() : null}
+      {youFirst ? hello() : null}
       {kit.waitingSection(m, moveRow)}
       {kit.sentFor(m)}
       {kit.closedFoot(m)}

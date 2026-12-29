@@ -30,7 +30,7 @@ const SAME_ACTION: { desktop: RegExp; terminal: string[]; why: string }[] = [
   { desktop: /^(.+)-send$/, terminal: ['input:$1'], why: "the round send icon beside a field; the terminal's field sends on Enter, under its own Send label" },
   { desktop: /^pc-(.+)$/, terminal: ['pl-$1', 'p-$1', 'me-$1'], why: "a face in Here's what's up opens that person; the terminal's names do" },
   // The one entry whose terminal way is a press further: the name opens the
-  // person, whose page has Ask (held to parity on "person, from activity"),
+  // person, whose page has Ask (held to parity on "person, from rooms"),
   // as the rows of Who's here do. An Ask beside every name would be noise in
   // a line of names.
   { desktop: /^pc-(.+)-ping$/, terminal: ['pl-$1'], why: "Ask from a face: the terminal's name opens the person, and Ask is on their page" },
@@ -246,7 +246,7 @@ const PANES: Pane[] = [
       { screen: 'for you, opened (a review)', status: ACTIVITY, path: ['mv-github_com_acme_app_37_Rushabh'] },
       { screen: 'for you, opened (an ask)', status: ACTIVITY, path: ['mv-seq_207_Prats'] },
       { screen: 'waiting on, opened', status: ACTIVITY, path: ['mv-seq_190_Prats'] },
-      { screen: 'person, from activity', status: ACTIVITY, path: ['pc-Prats'], terminalPath: ['pl-Prats'] },
+      { screen: 'person, from rooms', status: ACTIVITY, path: ['tab-rooms', 'pc-Prats'], terminalPath: ['tab-rooms', 'pl-Prats'] },
       { screen: 'rooms', status: ACTIVITY, path: ['tab-rooms'] },
       { screen: 'room timeline', status: ACTIVITY, path: ['tab-rooms', 'room-general'] },
       { screen: 'message for you, opened', status: ACTIVITY, path: ['tab-rooms', 'room-general', 'tl-194'] },
@@ -296,7 +296,8 @@ const PANES: Pane[] = [
       { screen: 'decisions, changing the draft', status: DECIDING, path: ['tab-decisions', 'dc-seq_207_Prats-q', 'dec-o2'] },
       { screen: 'rules', status: DECIDING, path: ['tab-decisions', 'dec-rules'] },
       { screen: 'answered today', status: DECIDING, path: ['tab-decisions', 'dec-answered'] },
-      // With no Activity: Decisions is home, with who's here on it.
+      // With no Activity: Decisions is home, and who's here is on Rooms.
+      { screen: 'rooms, with who is here', status: AS_IT_OPENS, path: ['tab-rooms'] },
       { screen: 'decisions home', status: AS_IT_OPENS, path: ['tab-decisions'] },
       { screen: 'decisions home, one from the feed open', status: AS_IT_OPENS, path: ['tab-decisions', 'dc-fd-board_ask-1-q'] },
       { screen: 'decisions home, one on a todo open', status: MANY, path: ['tab-decisions', 'dc-fd-x_1-q'] },

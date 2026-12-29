@@ -296,9 +296,12 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // The person just joined: who is in with them (none when nobody is).
   const joined = joinedOf(d.joinedAt, view.invitedBy, people, moves, Date.now(), heard)
   const TRY_ASKING = ['What are you working on?', 'Has anyone tried this before?']
-  // Home without Activity is Decisions under who's here: no café
-  // there, so the list sits higher.
-  const plain = moves && !d.roomOpen && !d.activityTab && screen.kind === 'room'
+  // Who is in the room, and the hello to someone who just came, are on Rooms
+  // alone. With that tab off (Settings) the hellos and the invite of someone
+  // alone are on the first screen, and who's here is nowhere.
+  const onRooms = Boolean(moves && d.roomsTab)
+  // Over a list, no café, so the list sits higher.
+  const plain = moves && (screen.kind === 'rooms' || (screen.kind === 'room' && !d.roomOpen && !d.activityTab))
   // Three or more in: the fuller café, a table each. You first, then the
   // names as given (whoever invited you leads them), six tables in all and
   // the rest counted on a tag. Each dot says whether they are here now.
@@ -644,8 +647,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       </Box>
     ))
   // The tabs under the coffeehouse's name: Decisions (what waits on their
-  // answer and what is theirs to do, with who's here) and Rooms (every room with a glimpse of it), unless Settings turns
-  // that off; and Activity (what needs you) where Settings turns it on.
+  // answer and what is theirs to do) and Rooms (who's here, then every room
+  // with a glimpse of it), unless Settings turns that off; and Activity (what needs you) where Settings turns it on.
   // Without Activity, Decisions is home.
   // `inline`: drawn in the name's row (a short terminal pane).
   const topTabs = (inline = false) => {
@@ -829,7 +832,6 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // Everyone online, most relevant first: you, then whoever has something
   // open with you (your moves and what you wait on), then whoever you've
   // heard from lately, then the active, then the idle.
-  const SHOWN = 8
   const ranked = () => {
     const here = people.others.filter(s => !s.ghost && s.state !== 'offline')
     const open = new Set([...(moves?.yours ?? []), ...(moves?.waiting ?? [])].map(x => x.who))
@@ -843,47 +845,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     people.offline.length
       ? press(k, d.offlineOpen ? 'Hide who is offline' : 'Show who is offline', act.toggleOffline, <Box paddingY="xs" {...edge}>{small(`${k}-t`, `${d.offlineOpen ? '▾' : '▸'} Offline · ${people.offline.length}`)}</Box>)
       : null
-  // Two rows at most, so the home screen is the same size for ten people or
-  // a thousand; the rest are a press away.
-  // The last spot in the grid: how many more are online and how many are
-  // offline, opening the page with everyone.
-  const summaryCard = (hidden: Seat[], off: number) => {
-    const more = hidden.length
-    return (
-    <Box key="pc-sum-cell" width="25%" flexShrink={0} minWidth={0} flexDirection="column" paddingRight={2}>
-      <Button key={pressedKey('pc-sum')} label={`Everyone: ${more ? `${more} more online, ` : ''}${off} offline`} plain onPress={pressing('pc-sum', () => act.go({ kind: 'people' }))} hover={{ color: 'text' }}>
-        <Box flexDirection="column" alignItems="flex-start" gap="xs" minWidth={0} padding="sm" {...(graphic ? { borderStyle: 'round', borderColor: CLEAR } : {})}>
-          {/* The same shape as a person's card, so the rows line up: the
-              people it hides at one table. */}
-          <Box flexDirection="column" alignItems="flex-start">
-            <Box flexDirection="row" alignItems="flex-end" gap="xs" paddingX="xs">
-              {hidden.slice(0, 3).map(p => face(`pc-sum-${keyOf(p.name)}`, p, 32, p.state, 'characters'))}
-            </Box>
-            {Pic ? <Pic source={tableSvg(Math.min(3, Math.max(1, hidden.length)) * 36 + 8, false)} alt="" width={Math.min(3, Math.max(1, hidden.length)) * 36 + 8} height={14} /> : null}
-          </Box>
-          <Text weight="semibold" color="text" wrap="truncate-end">{more ? `+${more} more online` : `${off} offline`}</Text>
-          <Text size="footnote" dimColor wrap="truncate-end">{more ? `${off} offline · See all ›` : 'See all ›'}</Text>
-        </Box>
-      </Button>
-    </Box>
-    )
-  }
-  // Two rows at most, so the home screen is the same size for ten people or
-  // a thousand: seven people, then the summary, when there is more to see.
-  const peopleGrid = () => {
-    const order = ranked()
-    const off = people.offline.length
-    const fits = order.length <= SHOWN && !off
-    const shown = fits ? order : order.slice(0, SHOWN - 1)
-    return (
-      <Box key="happening" flexDirection="column" gap="xs">
-        {sectionHead('happening-h', "Here's what's up", 0, false)}
-        {grid('pc-grid', shown, fits ? undefined : summaryCard(order.slice(shown.length), off))}
-      </Box>
-    )
-  }
-  // The same people on Decisions, where what waits on you comes first: one
-  // row of faces with a name beside each, then how many more there are. A
+  // Everyone online on Rooms, over the list: one row of faces with a name beside each, then how many more there are. A
   // press opens that person, with Ask on their page.
   const STRIP = 6
   const stripCell = (k: string, label: string, run: () => void, top: RenderNode, beside: string) => (
@@ -960,23 +922,21 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       </Box>
     )
   }
-  const happening = () => joined?.length ? joinedBlock(joined) : arriving ? arrivalBlock(arriving) : !graphic && !alone ? peopleLine() : Pic && !alone ? (d.activityTab ? peopleGrid() : peopleStrip()) : (
+  // The hello to who just came, or the invite of someone alone; else null.
+  const hello = () => (joined?.length ? joinedBlock(joined) : arriving ? arrivalBlock(arriving) : alone ? <Box key="happening" flexDirection="column" gap="xs">{aloneBlock()}</Box> : null)
+  const happening = () => hello() ?? (!graphic ? peopleLine() : Pic ? peopleStrip() : (
     <Box key="happening" flexDirection="column" gap="xs">
-      {alone ? null : sectionHead('happening-h', "Here's what's up", 0, false)}
-      {alone ? (
-        aloneBlock()
-      ) : (
-        <Box key="happening-list" flexDirection="column">
-          {people.others.flatMap(s => withAgents('h', s))}
-          {people.me ? withAgents('hme', people.me) : null}
-          {people.offline.length
-            ? press('h-offline', d.offlineOpen ? 'Hide who is offline' : 'Show who is offline', act.toggleOffline, <Box paddingY="xs" {...edge}>{small('h-offline-t', `${d.offlineOpen ? '▾' : '▸'} Offline · ${people.offline.length}`)}</Box>)
-            : null}
-          {d.offlineOpen ? people.offline.flatMap(s => withAgents('ho', s)) : null}
-        </Box>
-      )}
+      {sectionHead('happening-h', "Here's what's up", 0, false)}
+      <Box key="happening-list" flexDirection="column">
+        {people.others.flatMap(s => withAgents('h', s))}
+        {people.me ? withAgents('hme', people.me) : null}
+        {people.offline.length
+          ? press('h-offline', d.offlineOpen ? 'Hide who is offline' : 'Show who is offline', act.toggleOffline, <Box paddingY="xs" {...edge}>{small('h-offline-t', `${d.offlineOpen ? '▾' : '▸'} Offline · ${people.offline.length}`)}</Box>)
+          : null}
+        {d.offlineOpen ? people.offline.flatMap(s => withAgents('ho', s)) : null}
+      </Box>
     </Box>
-  )
+  ))
 
   // Decisions, as a model drawn for the surface's look.
   const decisionsScreen = () => {
@@ -984,13 +944,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     return graphic ? appItems(el, kit, can, m) : terminalItems(el, kit, can, m)
   }
   const roomScreen = () => {
-    // Without Activity (Settings), home is who's here, then
-    // Decisions under them. Alone there, the way to invite someone shows only
-    // while nothing waits on you: + Invite at the top is always there.
+    // Without Activity (Settings), home is Decisions: only what waits on
+    // you. With the Rooms tab off too, the invite of someone alone shows
+    // while nothing waits on them: + Invite at the top is always there.
     if (moves && !d.roomOpen && !d.activityTab)
       return (
         <Box key="dec-home" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexGrow={1} minHeight={0}>
-          {alone && itemsModel(c, act).count > 0 ? null : happening()}
+          {onRooms || (alone && !joined?.length && itemsModel(c, act).count > 0) ? null : hello()}
           {decisionsScreen()}
         </Box>
       )
@@ -998,7 +958,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // the surface's look (house-terminal.tsx, house-app.tsx).
     if (moves && !d.roomOpen) {
       const m = homeModel(c, act)
-      return graphic ? appHome(el, kit, can, m, happening) : terminalHome(el, kit, can, m, happening)
+      const top = () => (onRooms ? null : hello())
+      return graphic ? appHome(el, kit, can, m, top) : terminalHome(el, kit, can, m, top)
     }
     // A room's timeline: a model, drawn for the surface's look.
     const m = roomModel(c, act)
@@ -1660,7 +1621,15 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         return personScreen(s.name)
       case 'rooms': {
         const m = roomsModel(c, act)
-        return graphic ? appRooms(el, kit, m) : terminalRooms(el, kit, can, m)
+        const rooms = graphic ? appRooms(el, kit, m) : terminalRooms(el, kit, can, m)
+        // Who's here, or the hello, over the rooms.
+        if (!onRooms) return rooms
+        return (
+          <Box key="rooms-home" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexGrow={1} minHeight={0}>
+            {happening()}
+            {rooms}
+          </Box>
+        )
       }
       case 'decisions':
         // What waits on your answer.
@@ -1687,15 +1656,16 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // open" and the invite: no message box, as there is nobody to read one.
   // A room, under Rooms, keeps its box.
   const justYou = alone && !joined?.length && moves && fs.kind === 'room' && !d.roomOpen
-  // While one teammate's arrival shows, the box on Activity asks them,
+  // While one teammate's arrival shows, the box under it asks them,
   // unless the person picked someone or is replying.
   const welcomed = joined?.length ? joined : arriving
-  // The joined screen or the arrival is on show: Activity, with someone
-  // else in. Both have the note under the box, and the box right under the
+  // The joined screen or the arrival is on show: Rooms, or the first screen
+  // with that tab off, with someone else in. Both have the note under the box, and the box right under the
   // questions, not at the pane's end.
   // `base`, not `fs`: with the invite open over either, they are still on show.
-  const joinedHome = Boolean(welcomed?.length) && base.kind === 'room' && !d.roomOpen
-  const greeting = welcomed?.length === 1 && base.kind === 'room' && !d.roomOpen && !target.to && !target.reply ? welcomed[0]! : null
+  const greets = onRooms ? base.kind === 'rooms' : base.kind === 'room' && !d.roomOpen
+  const joinedHome = Boolean(welcomed?.length) && greets
+  const greeting = welcomed?.length === 1 && greets && !target.to && !target.reply ? welcomed[0]! : null
   // The box and, under it, that asking works from the chat too.
   const welcomeFoot = () => (
     <Box key="joined-foot" flexDirection="column" gap="sm" flexShrink={0}>
@@ -1719,7 +1689,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           : fs.kind === 'peek'
           ? peekBar(fs.name)
           : fs.kind === 'rooms'
-            ? null
+            ? (joinedHome ? welcomeFoot() : null)
             : justYou ? null : joinedHome ? welcomeFoot() : composer(greeting ? { to: greeting } : target)
 
   // In a terminal, one dim line at the foot: how the keyboard gets in and

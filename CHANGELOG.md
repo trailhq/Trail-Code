@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Who's here is on Rooms**, over the list, and no longer on Decisions or
+  Activity. A teammate's arrival, the first invite and You're in are there
+  too, and starting or joining a room opens Rooms.
+
 ## 0.34.0
 
 - **A shared session is private until you say who can open it.**

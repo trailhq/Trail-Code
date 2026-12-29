@@ -18,10 +18,10 @@ import type { ItemRow, ItemsModel } from './house-items'
 import { CARD, CHIP, CLEAR, ICON, ROW_IN, RULE, TL_COL, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
-// Activity: who's here as a grid of faces, then For you, what you wait on,
-// what went out for you, and what closed. `happening`: who's here, drawn by
-// house-screens.tsx.
-export function appHome(el: El, kit: Kit, can: Abilities, m: HomeModel, happening: () => RenderNode): RenderNode {
+// Activity: For you, what you wait on, what went out for you, and what
+// closed. `hello`: with the Rooms tab off, who just came or the invite of
+// someone alone, drawn by house-screens.tsx.
+export function appHome(el: El, kit: Kit, can: Abilities, m: HomeModel, hello: () => RenderNode | null): RenderNode {
   const { Box, Text, Button } = el
   const { me, Pic, face, toolBar, rowPress, draftBlock, replyBox, moveHead, pressedKey } = kit
 
@@ -128,7 +128,7 @@ export function appHome(el: El, kit: Kit, can: Abilities, m: HomeModel, happenin
   return (
     <Box key="moves" flexDirection="column" gap="md" flexGrow={1}>
       {kit.reconnecting(m.reconnecting)}
-      {happening()}
+      {hello()}
       {/* Nobody else here and nothing for you: the open screen says it all,
           as the arrival does when the first teammate has just sat down. */}
       {m.arriving || m.joined || (m.alone && !m.yours.length) ? null : kit.forYouSection(m, moveRow)}
