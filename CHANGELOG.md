@@ -29,6 +29,21 @@
 - **Shares made by an earlier version stay as they are.** Share the same
   session again and it asks whether to keep that share, or to close it and
   make a private one.
+- **One Decisions tab in the room pane, in place of Todos and Decisions.**
+  Each thing is there once. What needs your answer is on top, with the first
+  one's answers ready to press. Under it are PR reviews, Bugs and features,
+  and Other, one line an item; point at a row for its action, or open it for
+  the rest. Waiting on others, Later and Done fold into a line at the foot, one
+  open at a time.
+- **Review all** starts a review for every pull request you were asked about,
+  each in a session of its own. Nothing is posted until you say so.
+- **A pull request's number opens it on GitHub,** from its line in Decisions;
+  Open in GitHub is in the opened item too.
+- **Work on it is Start session in the Claude desktop app,** which is what it
+  does. In a terminal, where Claude works in the chat you are in, it is still
+  Work on it.
+- **Later on an item** puts it away for 3 hours, until tomorrow or until next
+  week. It is kept on this computer, and Bring back returns it at once.
 
 ## 0.33.0
 
