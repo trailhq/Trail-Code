@@ -377,6 +377,19 @@ test("with one open, that one is closed unless another is named, and the ended o
   assert.deepEqual([...trail.links.keys()], ["c2"]);
 });
 
+test("two of the same name are told apart by an id, which closes the one", async () => {
+  const c = computer();
+  for (let i = 0; i < 2; i++) {
+    await c.share();
+    dropEnded(c.home, later(25 * 3_600_000));
+  }
+  const said = await closeShare(c.desk, { share: TALK.topic });
+  const ids = [...said.text.matchAll(/, id ([0-9a-f]{24})$/gm)].map((m) => m[1]!);
+  assert.equal(ids.length, 2, said.text);
+  assert.match((await closeShare(c.desk, { share: ids[1] })).text, /^Closed for everyone/);
+  assert.deepEqual([...trail.links.keys()], ["c1"]);
+});
+
 test("an ended one that couldn't be reached stays to be closed, one closed on its page meanwhile is said to be closed, and its 30 days take it away", async () => {
   const c = computer();
   await c.share();

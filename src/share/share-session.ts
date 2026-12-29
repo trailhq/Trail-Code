@@ -265,7 +265,9 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
       const past = want ? ended.filter(named) : open.length ? [] : ended;
       const hits = [...live, ...past];
       if (hits.length !== 1) {
-        const list = [...open.map((s) => `- "${s.topic}", shared ${when(s.createdAt)}, open now`), ...ended.map((e) => `- "${e.topic}", shared ${when(e.createdAt)}, ended, and may still be read until ${when(e.keptUntil).slice(0, 10)}`)].join('\n');
+        const twice = (topic: string) => [...open, ...ended].filter((s) => s.topic.toLowerCase() === topic.toLowerCase()).length > 1;
+        const id = (s: { topic: string; room: string }) => (twice(s.topic) ? `, id ${s.room}` : '');
+        const list = [...open.map((s) => `- "${s.topic}", shared ${when(s.createdAt)}, open now${id(s)}`), ...ended.map((e) => `- "${e.topic}", shared ${when(e.createdAt)}, ended, and may still be read until ${when(e.keptUntil).slice(0, 10)}${id(e)}`)].join('\n');
         return refuse(`${want ? `No single share is called "${String(args.share)}".` : open.length ? 'More than one session is shared.' : 'No shared session is open, and more than one that ended may still be read.'} Ask the user which to close, then call again with share set to its topic, or to its id where two have the same one:\n${list}`);
       }
       at = hits[0]!.relayUrl;

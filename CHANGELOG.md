@@ -31,8 +31,10 @@
   that, Trail now stores the key to a session you share, encrypted, and gives
   it only to someone you've let in. The key is saved before you get the link:
   if that fails, nothing is shared. `/trail:close-share`, or Stop sharing on
-  the page, closes it for everyone at once and deletes it. Encrypted recovery
-  copies can take up to 30 more days to clear.
+  the page, closes it for everyone at once and deletes it, also after it
+  ended. Encrypted recovery copies can take up to 30 more days to clear. If
+  Trail or the relay can't be reached, it says what is left to delete and
+  what finishes it.
 - **Go on from a session shared with you in your own Claude Code.** The prompt
   on its page has a code that works once, within 15 minutes, and joins under
   the name Trail knows you by. Your Claude reads a long session a part at a
