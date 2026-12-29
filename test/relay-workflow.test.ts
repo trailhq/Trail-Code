@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import matter from "gray-matter";
 
@@ -110,6 +113,34 @@ test("npm waits for the relay: a failed deploy stops the release, an unchanged r
   assert.equal(goes(jobs.npm, { prepare: "success", release: "success" }), true);
   assert.equal(goes(jobs.npm, { prepare: "success", release: "skipped" }), false);
   assert.equal(goes(jobs.npm, { prepare: "success", release: "failure" }), false);
+});
+
+test("nothing is deployed once main has moved past the commit", { skip: process.platform === "win32" && "the step runs in bash, on Linux" }, () => {
+  const { jobs } = workflow("relay.yml");
+  const steps = [jobs.staging, jobs.production].map((job) => {
+    const i = at(job, /merge-base --is-ancestor/);
+    assert.ok(i >= 0 && i < at(job, /wrangler d1/), "before the first thing it deploys");
+    assert.equal(job.steps.find((s) => s.uses?.startsWith("actions/checkout"))?.with?.["fetch-depth"], 0, "with the history the check reads");
+    return runs(job)[i];
+  });
+  assert.equal(steps[0], steps[1]);
+
+  const at0 = mkdtempSync(join(tmpdir(), "trail-relay-moved-"));
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const main = join(at0, "main");
+  const run = join(at0, "run");
+  git(at0, "init", "-q", "-b", "main", main);
+  git(main, "commit", "-q", "--allow-empty", "-m", "one");
+  git(at0, "clone", "-q", main, run);
+  const passes = () => spawnSync("bash", ["-e", "-c", steps[0]], { cwd: run, encoding: "utf8" }).status === 0;
+  assert.equal(passes(), true, "main itself, from the Relay button");
+  git(run, "commit", "-q", "--allow-empty", "-m", "Release 1.0.0");
+  assert.equal(passes(), true, "a release's commit, not on main yet");
+  git(main, "commit", "-q", "--allow-empty", "-m", "an urgent relay fix");
+  assert.equal(passes(), false);
 });
 
 test("CI runs the rooms' end-to-end test against this repo's relay", () => {

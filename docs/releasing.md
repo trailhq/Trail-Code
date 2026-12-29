@@ -12,7 +12,7 @@ The run (`.github/workflows/release.yml`):
 6. publishes `@trailhq/trail-code` to npm, then `@nanonets/graft`.
 
 - **A job failed:** press "Re-run failed jobs". Nothing already done is done twice.
-- **`main` moved during the run:** nothing was published. Press the button again. If the relay was deployed, it stays live, which older plugins are fine with.
+- **`main` moved during the run:** nothing was published. Press the button again. The relay is not deployed once `main` has moved, so an older one can't replace a fix put live meanwhile. If it was deployed before that, it stays live, which older plugins are fine with.
 - **The relay's part failed:** nothing was published. If it stopped at staging or its tests, the live relay is as it was.
 - **The version is already on `main`** (bumped in a pull request): pick `current`, which releases it as it is.
 
@@ -45,6 +45,7 @@ A release deploys the relay (`relay/`) when its code, migrations, dependencies o
 For a relay fix that shouldn't wait for a release, open **Actions → Relay → Run workflow** on `main`. Either way the run (`.github/workflows/relay.yml`) tests the relay, puts it on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests.
 
 - **A change needs a new relay and a new release:** the release does both, the relay first. Older plugins keep working with a newer relay.
+- **A relay change that was deployed is reverted before the next release:** press the Relay button after the revert. A release compares with the last release's tag, not with what is live, so it sees no change and leaves the reverted code live.
 - **Something is wrong once it's live:** from `relay/`, `npx wrangler rollback --config wrangler.trailhq.jsonc` puts the version before back. It needs a login to our Cloudflare account. It doesn't undo database migrations, so a migration must also work with the code before it.
 
 Setting it up, once, by an admin of the repository:

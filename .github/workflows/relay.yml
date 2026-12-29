@@ -84,6 +84,7 @@ jobs:
         with:
           # Empty but for a release: the commit that started the run.
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -91,6 +92,15 @@ jobs:
       - name: Install wrangler
         run: npm ci --ignore-scripts
         working-directory: relay
+      # CI and the tests on staging take a while. If a relay fix was merged and
+      # put live meanwhile, this would put an older relay over it.
+      - name: Main hasn't moved past this commit
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD || {
+            echo "::error::main moved on since this run started, so it stopped before deploying. Start it again."
+            exit 1
+          }
       # Migrations already applied are skipped.
       - name: Apply database migrations
         run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc --env staging
@@ -149,6 +159,7 @@ jobs:
         with:
           # Empty but for a release: the commit that started the run.
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -156,6 +167,15 @@ jobs:
       - name: Install wrangler
         run: npm ci --ignore-scripts
         working-directory: relay
+      # CI and the tests on staging take a while. If a relay fix was merged and
+      # put live meanwhile, this would put an older relay over it.
+      - name: Main hasn't moved past this commit
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD || {
+            echo "::error::main moved on since this run started, so it stopped before deploying. Start it again."
+            exit 1
+          }
       - name: Apply database migrations
         run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc
         working-directory: relay
