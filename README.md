@@ -139,7 +139,7 @@ Before an agent asks you something, it checks your rules, the notes from past de
 | Can this migration lock `refunds`? | No. Use `CREATE INDEX CONCURRENTLY` | Your note, Oct 2 |
 | Raise `MAX_RETRIES` to 5? | Keep 4. Five would wait 31 seconds, and checkout gives up at 30 | Maya's note, Oct 9 |
 
-A note is a markdown file in your repo. This is all of Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
+A note is a markdown file in your repo. This is Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
 
 ```markdown
 ---
