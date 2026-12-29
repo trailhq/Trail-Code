@@ -144,8 +144,8 @@ test("a question with your Claude's draft: Send it is recommended, with why, and
   expect(x.title).toBe('Which relay do we deploy first?')
   expect(x.draft).toBe('Staging first, then production.')
   expect(x.options.map(o => [o.act.id, o.act.name, o.recommended])).toEqual([
-    ['dec-o1', 'Send your Claude’s draft', true],
-    ['dec-o2', 'Change the draft first', false],
+    ['dec-o1', 'Send draft', true],
+    ['dec-o2', 'Edit draft', false],
     ['dec-o3', 'On it', false],
     ['dec-o4', 'Done', false],
   ])

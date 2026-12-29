@@ -2676,7 +2676,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const order = [QUESTION, 'Review PR 37 · Rewrite the README', 'Claude needs your permission to use Bash'].map(x => t.indexOf(x))
     expect(order.every(x => x >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    expect(t.some(x => x.includes('waiting 2h'))).toBe(true)
+    expect(t.some(x => x.includes(surface === 'desktop' ? ' · 2h' : 'waiting 2h'))).toBe(true)
     expect(t).not.toContain(HELD)
     // The first in line has its answers there already.
     expect((await keysOf(ui)).filter(k => k.startsWith('lead-'))).toEqual([1, 2, 3, 4].map(n => `lead-dc-seq_150_Prats_150-${n}`))
@@ -2685,7 +2685,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
     t = await texts(ui)
     expect(t).toContain(HELD)
-    expect(t).toContain('Send your Claude’s draft')
+    expect(t).toContain('Send draft')
     expect(t).toContain('Your Claude drafted it from what it knows. These exact words go to Prats.')
     for (const k of ['dec-o1', 'dec-o2', 'dec-o3', 'dec-o4']) expect(await ui.find({ type: 'Button', key: k })).toBeTruthy()
     expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeTruthy()

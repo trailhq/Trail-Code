@@ -275,8 +275,8 @@ function askedDecision(c: Ctx, act: Actions, x: Move): Decision {
   } else if (mainActOf(x)) {
     choices.push(work)
   } else if (question && draft) {
-    choices.push({ id: 'send', label: 'Send your Claude’s draft', reason: `Your Claude drafted it from what it knows. These exact words go to ${from}.`, run: () => act.decAnswer(hiddenAsked(x), x, 'draft', draft) })
-    choices.push({ id: 'edit', label: 'Change the draft first', reason: null, run: () => act.decEditDraft(draft) })
+    choices.push({ id: 'send', label: 'Send draft', reason: `Your Claude drafted it from what it knows. These exact words go to ${from}.`, run: () => act.decAnswer(hiddenAsked(x), x, 'draft', draft) })
+    choices.push({ id: 'edit', label: 'Edit draft', reason: null, run: () => act.decEditDraft(draft) })
   } else if (question) {
     choices.push(work)
     if (!x.house) choices.push({ id: 'draft', label: 'Draft a reply with your Claude', reason: null, run: () => act.draft({ seq: x.seq, from, kind: 'ask' }) })

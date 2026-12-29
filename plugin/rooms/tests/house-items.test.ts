@@ -142,7 +142,7 @@ test('what waits on others is folded and not counted, and one opened from elsewh
 
 test('the first in line has its answers without opening it, until one is opened', () => {
   const s = status([QUESTION])
-  expect(names(see(s).lead)[0]).toBe('Send your Claude’s draft')
+  expect(names(see(s).lead)[0]).toBe('Send draft')
   expect(see(s, { decFocus: 'dc-seq_150_Maya-general#150' }).lead).toEqual([])
 })
 

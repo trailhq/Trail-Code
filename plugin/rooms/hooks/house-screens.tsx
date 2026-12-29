@@ -883,15 +883,15 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     )
   }
   // The same people on Decisions, where what waits on you comes first: one
-  // row of faces with a name under each, then how many more there are. A
+  // row of faces with a name beside each, then how many more there are. A
   // press opens that person, with Ask on their page.
   const STRIP = 6
-  const stripCell = (k: string, label: string, run: () => void, top: RenderNode, under: string) => (
+  const stripCell = (k: string, label: string, run: () => void, top: RenderNode, beside: string) => (
     <Box key={`${k}-cell`} width="16%" flexShrink={0} minWidth={0} flexDirection="column">
       <Button key={pressedKey(k)} label={label} plain onPress={pressing(k, run)} hover={{ color: 'text' }}>
-        <Box flexDirection="column" alignItems="center" gap="xs" minWidth={0} paddingY="xs" borderStyle="round" borderColor={CLEAR}>
+        <Box flexDirection="row" alignItems="center" gap={0.6} minWidth={0}>
           {top}
-          <Box minWidth={0} width="100%" justifyContent="center"><Text size="caption" dimColor wrap="truncate-end">{under}</Text></Box>
+          <Box minWidth={0} flexShrink={1}><Text size="footnote" dimColor wrap="truncate-end">{beside}</Text></Box>
         </Box>
       </Button>
     </Box>
@@ -906,9 +906,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       <Box key="happening" flexDirection="row" alignItems="flex-start" {...edge}>
         {shown.map(s => {
           const k = `pc-${keyOf(s.name)}`
-          return stripCell(k, `Open ${s.me ? 'you' : s.name}${s.state === 'idle' ? ', idle' : ''}`, () => act.go({ kind: 'person', name: s.name }), face(`${k}-face`, s, 32, s.state, 'characters'), s.me ? 'You' : s.name)
+          return stripCell(k, `Open ${s.me ? 'you' : s.name}${s.state === 'idle' ? ', idle' : ''}`, () => act.go({ kind: 'person', name: s.name }), face(`${k}-face`, s, 22, s.state, 'characters'), s.me ? 'You' : s.name)
         })}
-        {fits ? null : stripCell('pc-sum', `Everyone: ${more ? `${more} more online, ` : ''}${off} offline`, () => act.go({ kind: 'people' }), <Box height={2} alignItems="center" justifyContent="center"><Text weight="semibold">{more ? `+${more}` : String(off)}</Text></Box>, more ? 'more' : 'offline')}
+        {fits ? null : stripCell('pc-sum', `Everyone: ${more ? `${more} more online, ` : ''}${off} offline`, () => act.go({ kind: 'people' }), <Text size="footnote" weight="semibold">{more ? `+${more}` : String(off)}</Text>, more ? 'more' : 'offline')}
       </Box>
     )
   }

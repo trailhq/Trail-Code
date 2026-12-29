@@ -425,3 +425,17 @@ test('a damaged file is said under the list', () => {
   expect(see(OWN).refresh).toBe(null)
   expect(feedOf({ feed: OWN } as never)?.sources[0]).toMatchObject({ own: true, file: FILE })
 })
+
+test('in the app a closed item is as tall as its one line: its frame has no padding of its own', async ($, on) => {
+  const disk = empty()
+  bring(disk, [{ title: 'Push to main', due: '2020-12-18' }, { title: 'Expenses' }])
+  await open($, on, 'desktop', disk)
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as any
+  await press(ui, 'tab-decisions')
+  // The app pads a framed Box that sets no padding, and each row was twice
+  // the height of its line.
+  const framed = (await ui.findAll({ type: 'Box' })).filter((b: any) => String(b.key).endsWith('-row') && b.props?.borderStyle)
+  expect(framed.length).toBe(2)
+  for (const b of framed) expect([b.props?.paddingX, b.props?.paddingY]).toEqual([0, 0])
+  await ui.unmount()
+})

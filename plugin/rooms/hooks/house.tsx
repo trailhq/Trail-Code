@@ -1800,7 +1800,7 @@ async function decSendTyped($: EngineInterface, key: string, x: Move, typed?: st
   await decAnswer($, key, x, 'words', text)
 }
 
-// Change the draft first: it goes in the box for your own words.
+// Edit draft: it goes in the box for your own words.
 async function decEditDraft($: EngineInterface, text: string): Promise<void> {
   await setDec($, text)
   void focusIn($, 'dec-own')

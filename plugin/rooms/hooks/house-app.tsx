@@ -12,7 +12,8 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
-import type { AgentOn, SubRow } from './house-decisions'
+import type { AgentOn, DecRow, SubRow } from './house-decisions'
+import { decRowKey } from './house-decisions'
 import type { ItemRow, ItemsModel } from './house-items'
 import { CARD, CHIP, CLEAR, ICON, ROW_IN, RULE, TL_COL, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
@@ -335,7 +336,10 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 // all start at one edge.
 const TODO_X = 0.8
 const TODO_Y = 0.35
-const CARD_X = 1
+const CARD_X = 1.5
+// Between cards, and between small buttons side by side.
+const CARD_GAP = 1.1
+const CHIP_GAP = 0.7
 // What needs an answer, faintly in Claude's orange: it reads on light and dark.
 const NEEDS = 'rgba(217,119,87,0.12)'
 // A grey button and why it is grey light together: one todo is open at a time.
@@ -346,7 +350,7 @@ export const newItem = ({ Text }: El, { press }: Kit, m: Pick<ItemsModel, 'creat
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, small, press, pressedKey, pressing, toolWords, takeView, decRow, decisionBody } = kit
+  const { Pic, edge, round, small, press, pressedKey, pressing, toolWords, takeView, rowPress, decisionBody } = kit
   // A small outlined press, lit under the pointer. Always with its name in it:
   // the desktop app draws a name box that shows on hover as a large card of its
   // own, and presses on a picture that had one never arrived.
@@ -410,7 +414,7 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   // else is on it: what the line above had no room for.
   const about = (r: ItemRow) => (r.asked || r.asking ? [] : [r.num && `#${r.num}`, r.priority && `P${r.priority}`, r.due, r.from, r.others.map(o => o.name).join(', ')]).filter(x => x && x !== r.detail?.text).join(' · ')
   const opened = (r: ItemRow) => (
-    <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingBottom="xs" minWidth={0}>
+    <Box key={`${r.k}-opened`} flexDirection="column" gap={0.9} paddingBottom="xs" minWidth={0}>
       {about(r) ? <Text key={`${r.k}-about`} size="footnote" dimColor wrap="wrap">{about(r)}</Text> : null}
       {r.agents.flatMap((a, i) => {
         const key = a.open?.id ?? `${r.k}-past-${i}`
@@ -425,7 +429,7 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
       })}
       {r.said ? <Text key={`${r.k}-said`} size="footnote" wrap="wrap">{r.said}</Text> : null}
       {takeView(`${r.k}-take`, r.take)}
-      {r.asking?.choices.length ? <Box key={`${r.k}-choices`} flexDirection="row" flexWrap="wrap" gap="sm" minWidth={0}>{r.asking.choices.map(choice)}</Box> : null}
+      {r.asking?.choices.length ? <Box key={`${r.k}-choices`} flexDirection="row" flexWrap="wrap" gap={CHIP_GAP} minWidth={0}>{r.asking.choices.map(choice)}</Box> : null}
       {r.asking?.box && Input ? <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} /> : null}
       {awayOf(r) ? <Text key={`${r.k}-away`} size="footnote" dimColor wrap="wrap">{awayOf(r)!.line}</Text> : null}
       {r.asks ? <Text key={`${r.k}-asks`} size="footnote" wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
@@ -439,7 +443,7 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
       </Box>}
       {r.live ? <Text key={`${r.k}-live-said`} size="footnote" dimColor wrap="wrap">{r.live}</Text> : null}
       <Box key={`${r.k}-does`} flexDirection="column" gap="xs" minWidth={0}>
-        <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
+        <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap={CHIP_GAP}>
           {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
         </Box>
         {r.acts.filter(a => a.off).map(why)}
@@ -459,6 +463,8 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   // The line is one press, and its action another beside it, drawn while the
   // pointer is on the row: named, and in the line itself, so it covers
   // nothing. Opened, the line reaches back over the card's own padding.
+  // The app pads a Box with a frame unless it is given a padding, so a closed
+  // row says none: else each is twice as tall as its line.
   const row = (r: ItemRow) => {
     if (r.undo) {
       return (
@@ -480,7 +486,7 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
     if (!r.open) {
       const q = r.quick
       return (
-        <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} {...round} hover={{ scope, backgroundColor: CARD }}>
+        <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} {...round} paddingX={0} paddingY={0} hover={{ scope, backgroundColor: CARD }}>
           <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
           {q ? (
             <Box key={`${q.id}-at`} flexShrink={0} paddingRight={TODO_X} display="none" hover={{ scope, display: 'flex' }}>
@@ -517,26 +523,46 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   const x = m.focused
   const chat = x?.chat && can.linksOpen ? x.chat : null
   const answering = x ? (
-    <Box key="dec-opened" flexDirection="column" gap="sm" minWidth={0}>
+    <Box key="dec-opened" flexDirection="column" gap={0.8} paddingBottom={1} minWidth={0}>
       {decisionBody(x)}
       {x.links.length || chat ? (
-        <Box key="dec-more" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
+        <Box key="dec-more" flexDirection="row" alignItems="center" gap={2} flexWrap="wrap">
           {chat ? (
             <Button key={pressedKey(chat.id)} label={chat.label} variant="secondary" onPress={pressing(chat.id, chat.run)}>
               <Box flexDirection="row" gap="xs"><Text dimColor size="footnote">{'>_'}</Text><Text size="footnote">{chat.name}</Text></Box>
             </Button>
           ) : null}
-          {toolWords('dec-links', x.links)}
+          {x.links.map(a => quiet(a, a.name))}
         </Box>
       ) : null}
     </Box>
   ) : null
   const lead = m.lead.length ? (
-    <Box key="dec-lead" flexDirection="row" flexWrap="wrap" gap="sm" minWidth={0} paddingTop="xs">{m.lead.map((a, i) => chip(a, a.name, i === 0))}</Box>
+    <Box key="dec-lead" flexDirection="row" flexWrap="wrap" gap={CHIP_GAP} minWidth={0}>{m.lead.map((a, i) => chip(a, a.name, i === 0))}</Box>
   ) : null
+  // A question: on one line with who asked and how long it has waited, as an
+  // item is. The first in line keeps its whole title, with its answers under
+  // it; opened, one says where it came from too.
+  const question = (r: DecRow, first: boolean) => (
+    <Box key={decRowKey(r)} flexDirection="column" gap={CHIP_GAP} minWidth={0} flexShrink={0}>
+      {rowPress(r.select.id, r.select.label, r.select.run, (
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Box flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(first || r.open ? { weight: 'medium' as const } : {})} wrap={first || r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
+            <Box flexShrink={0} flexDirection="row">
+              <Text size="footnote" dimColor>{r.sub.split(' · ')[0]!.replace(/^from /, '')}</Text>
+              {r.wait ? <Text size="footnote" {...(r.hot ? { color: 'error' } : { dimColor: true })}>{` · ${r.wait.replace(/^waiting /, '')}`}</Text> : null}
+            </Box>
+          </Box>
+          {r.open ? <Text size="footnote" dimColor wrap="wrap">{r.sub}</Text> : null}
+        </Box>
+      ))}
+      {r.open ? answering : first ? lead : null}
+    </Box>
+  )
   const folds = [fold(m.waiting, 'Waiting on others'), fold(m.later, 'Later'), fold(m.done, 'Done')].filter(f => f !== null)
   return (
-    <Box key="items" flexDirection="column" gap="md" paddingTop="xs" flexGrow={1} {...edge}>
+    <Box key="items" flexDirection="column" gap={CARD_GAP} flexGrow={1} {...edge}>
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
         <Box key="items-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -546,13 +572,13 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
         </Box>
       ) : null}
       {m.rows.length ? (
-        <Box key="needs" flexDirection="column" gap="sm" flexShrink={0} minWidth={0} {...round} backgroundColor={NEEDS} paddingX={CARD_X} paddingY="sm">
+        <Box key="needs" flexDirection="column" gap={0.8} flexShrink={0} minWidth={0} {...round} backgroundColor={NEEDS} paddingX={CARD_X} paddingY={1.2}>
           <Text key="needs-h" size="footnote" weight="medium">Needs your answer</Text>
-          {m.rows.map((r, i) => decRow(r, r.open ? answering : null, !r.open && i === 0 ? lead : null))}
+          {m.rows.map((r, i) => question(r, i === 0))}
         </Box>
       ) : null}
       {m.cards.map(g => (
-        <Box key={g.k} flexDirection="column" gap="xs" flexShrink={0} minWidth={0} borderStyle="round" borderColor={RULE} paddingX={CARD_X} paddingY="xs">
+        <Box key={g.k} flexDirection="column" gap={0.3} flexShrink={0} minWidth={0} borderStyle="round" borderColor={RULE} paddingX={CARD_X} paddingY={0.9}>
           <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" justifyContent="space-between" minWidth={0}>
             <Text size="footnote" weight="medium" dimColor>{g.title}</Text>
             {g.all ? press(g.all.id, g.all.label, g.all.run, <Text size="footnote" weight="medium">{g.all.name}</Text>) : null}
@@ -560,7 +586,10 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
           <Box key={`${g.k}-rows`} flexDirection="column" marginX={-TODO_X}>{g.rows.map(row)}</Box>
         </Box>
       ))}
-      {folds.length ? <Box key="folds" flexDirection="row" flexWrap="wrap" alignItems="center" gap={2} flexShrink={0}>{folds}</Box> : null}
+      <Box key="foot-line" flexDirection="row" flexWrap="wrap" alignItems="center" justifyContent="space-between" gap={CARD_GAP} flexShrink={0}>
+        <Box key="folds" flexDirection="row" flexWrap="wrap" alignItems="center" gap={2}>{folds}</Box>
+        <Box key="dec-pages" flexDirection="row" flexWrap="wrap" alignItems="center" gap={2}>{[m.rules, m.answered].map(a => quiet(a, a.name))}</Box>
+      </Box>
       {m.waiting?.rows.length ? <Box key="waiting-rows" flexDirection="column">{m.waiting.rows.map(row)}</Box> : null}
       {m.later?.rows.length ? <Box key="later-rows" flexDirection="column">{m.later.rows.map(back)}</Box> : null}
       {m.done?.rows.length ? <Box key="done-rows" flexDirection="column">{m.done.rows.map(back)}</Box> : null}
@@ -572,7 +601,6 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
           </Box>
         ) : null}
         {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}
-        {toolWords('dec-pages', [m.rules, m.answered])}
       </Box>
     </Box>
   )
