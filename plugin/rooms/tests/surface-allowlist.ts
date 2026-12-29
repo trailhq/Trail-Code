@@ -28,6 +28,16 @@ export default {
   },
   "desktopOnlyTests": [
     {
+      "file": "own-todos.test.tsx",
+      "test": "in the app a closed item is as tall as its one line: its frame has no padding of its own",
+      "reason": "A row's frame is drawn only in the app; the terminal's rows have none."
+    },
+    {
+      "file": "own-todos.test.tsx",
+      "test": "a row's action keeps its place, so pointing at the row moves nothing, and has no picture",
+      "reason": "What shows under the pointer is the app's; the terminal has no pointer, and has the action in the opened row."
+    },
+    {
       "file": "house.test.tsx",
       "test": "/house opens this pane, the only command that does, and the app opens it by itself in a room",
       "reason": "The app opens the pane by itself; the terminal's side, opened with /house, is its own test."
