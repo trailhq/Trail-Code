@@ -21,7 +21,7 @@ import { appSession, openSessions, type AppSession } from './open-sessions.js';
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
 import { namer } from './visitor-name.js';
-import { answerFull, fullAccess, wantsFull, type FullAccess } from './access.js';
+import { answerFull, fullAccess, fullNow, keepFull, takeBackFull, wantsFull, type FullAccess, type FullKept } from './access.js';
 import { changeSharePeople, sharePeople, shareReady, type Ready } from './audience.js';
 import { decide, propose, runMay, stopRun, waitingSuggestions } from './changes.js';
 import { requestsOf, type AccessRequest } from './requests.js';
@@ -133,14 +133,14 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
   const home = shareHome(env);
   const of = (rooms: string[]) => rooms.flatMap((room) => shareOf(home, room) ?? []);
   /** Whether a turn, or work it left, may go on: for a share of this session's alone. */
-  const may = (session: string, { room, seq }: Grant): 'yes' | 'wait' | 'no' => {
+  const may = (session: string, { room, seq }: Grant, given: string | null): 'yes' | 'wait' | 'no' => {
     const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
-    return share?.access ? runMay(home, share, seq) : 'no';
+    return share?.access ? runMay(home, share, seq, Date.now(), given) : 'no';
   };
-  const waits = (s: Share): Waits => ({
+  const waits = (s: Share, given: string | null): Waits => ({
     suggestions: waitingSuggestions(s).map(({ id, seq, from, text, plan, at, owner }) => ({ id, seq, from, text, plan, at, ...(owner && { owner }) })),
-    asksFull: fullAccess(home, s) === 'waiting' && wantsFull(s),
-    full: fullAccess(home, s),
+    asksFull: fullAccess(home, s, given) === 'waiting' && wantsFull(s),
+    full: fullAccess(home, s, given),
     requests: requestsOf(s),
   });
   return {
@@ -159,20 +159,21 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
      * pid is the Claude Code process, the one that started the share server: by it
      * close_share knows a visitor's turn, and other sessions whether this one is open.
      * grants: the visitors' turns and work with tools that go on in it.
+     * given, here and below: the id of the person's yes to full access (access.ts), as the plugin keeps it.
      */
-    look({ session, pid, grants = [] }: { session: string; pid: number | null; grants?: Grant[] }): Look {
+    look({ session, pid, grants = [], given = null }: { session: string; pid: number | null; grants?: Grant[]; given?: string | null }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s) }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s, given) }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
-        may: grants.map((g) => ({ ...g, may: may(session, g) })),
+        may: grants.map((g) => ({ ...g, may: may(session, g, given) })),
       };
     },
 
     /** Takes the next message for a turn of this session, whose prompt it is. Null when there is none, or another process took it. */
-    claimNext: ({ session, room }: { session: string; room: string }): Claimed | null => claimNext(home, session, room),
+    claimNext: ({ session, room, given = null }: { session: string; room: string; given?: string | null }): Claimed | null => claimNext(home, session, room, Date.now(), given),
     /** That turn couldn't be started. */
     giveBack: ({ session, room, seq, refused }: { session: string; room: string; seq: number; refused?: boolean }): void => giveBack(home, session, room, seq, refused === true),
 
@@ -220,16 +221,22 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
       return share !== null && decide(share, id, yes === true);
     },
-    /** The person's answer to whether people they let in can run things on this computer. */
-    answerFullAccess: ({ room, yes }: { room: string; yes: boolean }): void => answerFull(home, room, yes === true),
+    /** The person's answer to whether people they let in can run things on this computer: a yes's id, for the plugin to keep. */
+    answerFullAccess: ({ room, yes }: { room: string; yes: boolean }): string | null => answerFull(home, room, yes === true),
+    /** They took that yes back. */
+    takeBackFullAccess: (): void => takeBackFull(home),
+    /** What the person has said about it: read before a visitor's turn runs its first tool. */
+    fullAccessNow: (): FullKept => fullNow(home),
+    /** After such a turn: what was changed toward more since, with no answer of the person's, is put back. Whether anything was. */
+    keepFullAccess: (was: FullKept): boolean => keepFull(home, was),
     /**
      * Before every tool of a visitor's turn that has them, and of what it left
      * running. After a change to the share's settings whoever asked has to come
      * in again, which is waited for.
      */
-    async mayRun({ session, room, seq }: Grant & { session: string }): Promise<boolean> {
+    async mayRun({ session, room, seq, given = null }: Grant & { session: string; given?: string | null }): Promise<boolean> {
       for (const until = Date.now() + waitMs; ; ) {
-        const now = may(session, { room, seq });
+        const now = may(session, { room, seq }, given);
         if (now !== 'wait') return now === 'yes';
         if (Date.now() >= until) return false;
         await new Promise((r) => setTimeout(r, LOOK_MS));
@@ -244,8 +251,8 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
       }
       return worksOf(home, session, room, seq);
     },
-    /** A turn with tools, or work of one (`of`), left something running. */
-    noteWork: ({ session, id, of }: { session: string; id: string; of?: string }): boolean => noteWork(home, session, id, of),
+    /** A turn with tools, or work of one (`of`), left something running: that of `grant`. */
+    noteWork: ({ session, id, of, grant }: { session: string; id: string; of?: string; grant?: Grant }): boolean => noteWork(home, session, id, of, Date.now(), grant),
     /** A turn begins because such work ended. */
     workStarted: ({ session, ids }: { session: string; ids: string[] }): Turn | null => startWorkTurn(home, session, ids, workRules),
     /** The person typed. */

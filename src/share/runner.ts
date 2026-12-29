@@ -67,8 +67,8 @@ export class ShareRunner {
     for (const room of [...this.live.keys()]) this.leave(room);
   }
 
-  /** Connects to a room, before its share is on record too: making one needs its first message sent. */
-  join(folder: string, seat: Seat): ShareConnection {
+  /** Connects to a room, before its share is on record too: making one needs its first message sent. `access`: it is one with permissions. */
+  join(folder: string, seat: Seat, access = false): ShareConnection {
     const known = this.live.get(seat.room);
     if (known) return known.conn;
     const room = openRoom(folder);
@@ -76,6 +76,7 @@ export class ShareRunner {
     const conn: ShareConnection = new ShareConnection({
       seat,
       room,
+      plain: access,
       log: this.log,
       onOwner: (frame) => {
         const answer = ownerAsked(this.home, seat.room, frame);
@@ -104,7 +105,7 @@ export class ShareRunner {
       const seat = this.live.get(s.room)?.seat ?? room.seat();
       if (!seat || !room.listen(this.pid, Date.now(), s.access)) continue;
       mine.add(s.room);
-      this.join(s.folder, seat);
+      this.join(s.folder, seat, s.access === true);
     }
     // One that another server listens to is that server's to end.
     dropEnded(this.home, Date.now(), (room) => (mine.has(room) ? this.live.get(room)?.conn : { open: true }));

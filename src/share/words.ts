@@ -1,6 +1,6 @@
 /** What the share tools tell the agent to tell its person: what goes out before a yes, and what went out after it. */
 import type { Snapshot } from './snapshot.js';
-import { ANSWERS_AN_HOUR } from './visitors.js';
+import { ANSWERS_AN_HOUR } from './limit.js';
 
 export const firstMessage = ({ name, topic }: { name: string; topic: string }): string => `${name} invited you to collaborate on ${topic}.`;
 

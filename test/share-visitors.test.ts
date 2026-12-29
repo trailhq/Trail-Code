@@ -14,7 +14,8 @@ import { saveShare, shareOf, shares } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { endTurn, linkSession, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf } from "../src/share/turns.js";
 import { firstHeard, queueReply, sendReplies, waitingMessages } from "../src/share/replies.js";
-import { claimNext, CLOSED_LINE, giveBack, leftToPerson, LIMIT_LINE, linesDue, lineUnsent, nextMessage, overLimit, timeLeft, waitsOf } from "../src/share/visitors.js";
+import { claimNext, CLOSED_LINE, giveBack, leftToPerson, LIMIT_LINE, linesDue, lineUnsent, nextMessage, timeLeft, waitsOf } from "../src/share/visitors.js";
+import { overLimit } from "../src/share/limit.js";
 import { driveLine, talkLine } from "../src/share/visitor-turn.js";
 
 const T = 1_800_000_000_000;

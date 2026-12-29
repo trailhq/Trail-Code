@@ -18,7 +18,8 @@
  */
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { runEnded, runOf, runStarted, type Mode } from './changes.js';
+import { runEnded, runOf, runStarted, stopRun, type Mode } from './changes.js';
+import { countTurn, overLimit } from './limit.js';
 import { locked, shareOf } from './records.js';
 import { driveOf, talkRules, unwrapPluginPrompt } from './visitor-turn.js';
 
@@ -49,6 +50,8 @@ export interface Turn {
   rules: string;
   /** `suggest`: it can say what it would change. `full`, `approved`: the session's tools run in it, each only while whoever asked is let in. Absent: words only. */
   mode?: 'suggest' | Mode;
+  /** Not started: the hour has had its turns. What would have started it was stopped. */
+  limit?: true;
 }
 /** Something a visitor's turn left running. */
 interface Work {
@@ -177,10 +180,12 @@ function settle(home: string, session: string, now: number): void {
 
 // ---- What a visitor's turn left running ----
 
-/** Notes work by its id, for the message whose turn started it. False when the session is in no such turn, nor is `of` such work. */
-export function noteWork(home: string, session: string, id: string, of?: string, now = Date.now()): boolean {
+/** Notes work by its id, for the message whose turn started it: the one the session is in, that of other work (`of`), or, that turn being over by now, the one said (`grant`). False when it is none that had tools. */
+export function noteWork(home: string, session: string, id: string, of?: string, now = Date.now(), grant?: { room: string; seq: number }): boolean {
   const turn = turnOf(home, session);
-  const known = of !== undefined ? workOf(home, session, of) : turn && withTools(turn) ? { room: turn.room!, seq: turn.seq! } : null;
+  const share = grant && roomsOf(home, session).includes(grant.room) ? shareOf(home, grant.room) : null;
+  const said = share && runOf(share, grant!.seq) ? { room: grant!.room, seq: grant!.seq } : null;
+  const known = said ?? (of !== undefined ? workOf(home, session, of) : turn && withTools(turn) ? { room: turn.room!, seq: turn.seq! } : null);
   if (!known) return false;
   change(home, (all) => {
     const kept = Object.entries(all.works ?? {}).filter(([, w]) => now - w.at < ENDED_MS);
@@ -197,7 +202,7 @@ export function workOf(home: string, session: string, id: string): { room: strin
 export const worksOf = (home: string, session: string, room: string, seq: number): string[] =>
   Object.entries(read(home).works ?? {}).flatMap(([id, w]) => (w.session === session && w.room === room && w.seq === seq ? [id] : []));
 
-/** A turn begins because such work ended or spoke up: it is that visitor's, as the turn that left it was. Words only once the share is over, or when it is about anything else too. Null when none of it is such work. */
+/** A turn begins because such work ended or spoke up: it is that visitor's, as the turn that left it was. Words only once the share is over, or when it is about anything else too. It counts toward the hour as any other; past that the work is stopped and nothing starts. Null when none of it is such work. */
 export function startWorkTurn(home: string, session: string, ids: string[], rules: (from: string) => string, now = Date.now()): Turn | null {
   const works = ids.map((id) => workOf(home, session, id));
   const work = works.find((w) => w !== null);
@@ -207,6 +212,14 @@ export function startWorkTurn(home: string, session: string, ids: string[], rule
   const run = share && alone ? runOf(share, work.seq) : null;
   const from = run?.from ?? 'a visitor';
   settle(home, session, now);
+  if (share && overLimit(share, now)) {
+    stopRun(share, work.seq, now);
+    change(home, (all) => {
+      all.turns[session] = (all.turns[session] ?? []).filter((t) => !t.running);
+    });
+    return { room: work.room, seq: work.seq, from, rules: rules(from), limit: true };
+  }
+  if (share) countTurn(home, share.room, now);
   change(home, (all) => {
     all.turns[session] = [...(all.turns[session] ?? []).filter((t) => !t.running), { room: work.room, seq: work.seq, from, ...(run && { mode: run.mode }), rules: rules(from), prompt: '', at: now, running: true }];
   });

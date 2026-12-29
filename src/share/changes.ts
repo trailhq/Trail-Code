@@ -14,14 +14,16 @@
  * change is made under a lock.
  */
 import { randomUUID } from 'node:crypto';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { accessKnown, mayDo, standing } from './access.js';
-import { blank } from './clean.js';
+import { blank, plainWords } from './clean.js';
 import type { Outgoing } from './connection.js';
 import { withoutEmails } from './page.js';
 import { locked, type Share } from './records.js';
 import { openRoom, type Message } from './room.js';
+import { asShown } from './snapshot.js';
 
 export type Status = 'waiting' | 'running' | 'done' | 'declined' | 'held' | 'stopped';
 export type Mode = 'full' | 'approved';
@@ -37,6 +39,8 @@ export interface Suggestion {
   at: number;
   state: 'waiting' | 'approved' | 'declined' | 'run';
   approvedAt?: number;
+  /** Since when whoever asked is out, while a yes waits for its turn. */
+  outAt?: number;
 }
 export interface Run {
   seq: number;
@@ -64,7 +68,11 @@ interface Changes {
 
 /** A yes that no turn took up by then is asked for again. */
 const APPROVAL_MS = 10 * 60_000;
+/** After any change to the settings everyone has to come in again. Out for longer than this, a yes to them is over. */
+const OUT_MS = 30_000;
+/** What the person can be shown whole (plugin/hooks/visitor.ts). */
 export const MAX_PLAN_CHARS = 2000;
+const MAX_PLAN_LINES = 20;
 
 const file = (share: Share) => path.join(share.folder, 'changes.json');
 const read = (share: Share): Changes => ({ suggestions: [], runs: [], said: {}, out: [], ...readJsonSafe<Partial<Changes>>(file(share)) });
@@ -89,8 +97,9 @@ export const runOf = (share: Share, seq: number): Run | null => read(share).runs
 
 /** What Claude would do for a message, in its own turn. Why it can't be kept, or null. */
 export function propose(share: Share, m: Message, plan: string, now = Date.now()): string | null {
-  const words = withoutEmails(blank(plan).text.trim(), share.folder).slice(0, MAX_PLAN_CHARS);
+  const words = withoutEmails(blank(plainWords(plan)).text.trim(), share.folder);
   if (!words) return 'it has to say what you would do';
+  if (words.length > MAX_PLAN_CHARS || words.split('\n').length > MAX_PLAN_LINES) return `it can have at most ${MAX_PLAN_CHARS.toLocaleString('en-US')} characters and ${MAX_PLAN_LINES} lines, so the user can read all of it. Say it shorter`;
   const kept = change(share, (c) => {
     const was = c.suggestions.find((s) => s.seq === m.seq);
     if ((was && was.state !== 'waiting') || c.runs.some((r) => r.seq === m.seq)) return false;
@@ -115,16 +124,22 @@ export const decide = (share: Share, id: string, yes: boolean, now = Date.now())
   change(share, (c) => {
     const s = c.suggestions.find((x) => x.id === id);
     if (!s || s.state !== 'waiting' || (yes && !canStillAsk(share, s, now))) return false;
-    if (yes) Object.assign(s, { state: 'approved', approvedAt: now });
+    if (yes) Object.assign(s, { state: 'approved', approvedAt: now, outAt: undefined });
     else {
       s.state = 'declined';
       say(c, s, 'declined');
     }
   });
 
-/** The next change with a yes that still holds. */
+/** Whether a yes is over: not used in time, whoever asked was out for too long, or is back, or removed, and may no longer ask for it. */
+function lapsed(share: Share, s: Suggestion, now: number): boolean {
+  if (now - (s.approvedAt ?? 0) >= APPROVAL_MS || (s.outAt !== undefined && now - s.outAt >= OUT_MS)) return true;
+  const is = s.owner ? null : standing(share, s.from, now);
+  return share.removed?.includes(s.from) === true || (is?.known === true && is.in && is.can === undefined);
+}
+/** The next change with a yes that still holds. While whoever asked is out it waits. */
 export const approved = (share: Share, now = Date.now()): Suggestion | null =>
-  read(share).suggestions.find((s) => s.state === 'approved' && now - (s.approvedAt ?? 0) < APPROVAL_MS && canStillAsk(share, s, now)) ?? null;
+  read(share).suggestions.find((s) => s.state === 'approved' && !lapsed(share, s, now) && canStillAsk(share, s, now)) ?? null;
 
 // ---- The turn that makes it ----
 
@@ -179,7 +194,7 @@ export const stopRun = (share: Share, seq: number, now = Date.now()): boolean =>
   });
 
 /** Whether the next tool of a message's turn may run: yes, not (`no`), or not yet known. */
-export function runMay(home: string, share: Share, seq: number, now = Date.now()): 'yes' | 'wait' | 'no' {
+export function runMay(home: string, share: Share, seq: number, now = Date.now(), given: string | null = null): 'yes' | 'wait' | 'no' {
   const run = runOf(share, seq);
   const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
   if (!run || run.state === 'stopped' || !m || now >= share.expiresAt || openRoom(share.folder).outdated(true)) return 'no';
@@ -188,7 +203,7 @@ export function runMay(home: string, share: Share, seq: number, now = Date.now()
   const is = standing(share, m.from, now);
   // After any change to the settings everyone has to come in again, which takes a moment.
   if (!is.known || !is.in) return 'wait';
-  return (run.mode === 'full' ? mayDo(home, share, m, now) === 'full' : is.can !== undefined) ? 'yes' : 'no';
+  return (run.mode === 'full' ? mayDo(home, share, m, now, given) === 'full' : is.can !== undefined) ? 'yes' : 'no';
 }
 
 /** The approved turns whose words haven't gone to whoever asked. Whether one has ended, its transcript says. */
@@ -204,22 +219,24 @@ export const runAnswered = (share: Share, seq: number): boolean =>
 
 /**
  * Brings what the page says of waiting messages up to date with who is let in:
- * someone who isn't has theirs held, and a yes not yet used is asked for again.
+ * someone who isn't has theirs held, and a yes that is over is asked for again.
  * `open`: messages with no answer that no turn was started for.
  */
 export function noteHeld(home: string, share: Share, open: Message[], now = Date.now()): void {
   if (!accessKnown(share, now)) return;
   const held = open.filter((m) => mayDo(home, share, m, now) === 'held');
   const was = read(share);
-  const lapsed = (s: Suggestion) => s.state === 'approved' && (now - (s.approvedAt ?? 0) >= APPROVAL_MS || !canStillAsk(share, s, now));
+  const over = (s: Suggestion) => s.state === 'approved' && lapsed(share, s, now);
+  const moved = (s: Suggestion) => s.state === 'approved' && (s.outAt !== undefined) === canStillAsk(share, s, now);
   const due =
     held.some((m) => was.said[m.seq] !== 'held') ||
-    was.suggestions.some((s) => lapsed(s) || (s.state === 'waiting' && (was.said[s.seq] === 'held') === canStillAsk(share, s, now)));
+    was.suggestions.some((s) => over(s) || moved(s) || (s.state === 'waiting' && (was.said[s.seq] === 'held') === canStillAsk(share, s, now)));
   if (!due) return;
   change(share, (c) => {
     for (const m of held) say(c, m, 'held');
     for (const s of c.suggestions) {
-      if (lapsed(s)) s.state = 'waiting';
+      if (over(s)) s.state = 'waiting';
+      else if (moved(s)) s.outAt = s.outAt === undefined ? now : undefined;
       if (s.state !== 'waiting') continue;
       if (!canStillAsk(share, s, now)) say(c, s, 'held');
       else if (c.said[s.seq] !== 'waiting') say(c, s, 'waiting', s.plan);
@@ -227,10 +244,11 @@ export function noteHeld(home: string, share: Share, open: Message[], now = Date
   });
 }
 
-/** Sends what is on its way, in order. One that fails goes again under the same id, so the relay keeps it once. */
+/** Sends what is on its way, in order, a plan as the page shows this session's own words: with no path of this computer. One that fails goes again under the same id, so the relay keeps it once. */
 export async function sendStatuses(share: Share, send: (m: Outgoing) => Promise<unknown>): Promise<void> {
+  const where = { repoDir: share.stream?.repoDir ?? null, home: homedir() };
   for (const { id, seq, to, state, plan } of read(share).out) {
-    await send({ kind: 'status', body: JSON.stringify({ state, ...(plan && { plan }) }), replyTo: seq, to: [to], id });
+    await send({ kind: 'status', body: JSON.stringify({ state, ...(plan && { plan: asShown(plan, where) }) }), replyTo: seq, to: [to], id });
     change(share, (c) => void (c.out = c.out.filter((o) => o.id !== id)));
   }
 }

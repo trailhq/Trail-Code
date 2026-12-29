@@ -11,11 +11,15 @@
  * nobody keeping it, nobody is known to be let in, and nothing of theirs runs.
  *
  * Whether full access is on at all is this computer's: one yes for all shares
- * (full-access.json), and a no for the share it was asked about.
+ * (full-access.json), and a no for the share it was asked about, which wins.
+ * The yes has an id, which the plugin that asked keeps too (plugin/hooks/
+ * consent.ts) and gives with every call: the file alone gives nobody anything.
  */
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { shareOf, updateShare, type Share } from './records.js';
+import { shareOf, shares, updateShare, type Share } from './records.js';
 import type { Message } from './room.js';
 
 /** What someone may ask for: changes the person says yes to, or changes made at once. */
@@ -117,30 +121,60 @@ export function isIn(share: Share, m: Pick<Message, 'from' | 'owner'>, now = Dat
  * What a message may start now: the lower of what its sender could ask for
  * when they sent it and can ask for now, both by the relay's word, and only
  * while they are let in. The person's own from the web page can suggest.
+ * `given`: the id of the person's yes to full access, as the plugin has it.
  */
-export function mayDo(home: string, share: Share, m: Message, now = Date.now()): Does {
+export function mayDo(home: string, share: Share, m: Message, now = Date.now(), given: string | null = null): Does {
   if (m.owner) return accessKnown(share, now) ? 'suggest' : 'held';
   const is = standing(share, m.from, now);
   if (!is.known || !is.in) return 'held';
   if (!m.can || !m.rev || !is.can) return 'words';
-  return m.can === 'full' && is.can === 'full' && fullAccess(home, share) === 'allowed' ? 'full' : 'suggest';
+  return m.can === 'full' && is.can === 'full' && fullAccess(home, share, given) === 'allowed' ? 'full' : 'suggest';
 }
 
 // ---- Full access on this computer ----
 
 const consentFile = (home: string) => path.join(home, 'full-access.json');
-export function fullAccess(home: string, share: Pick<Share, 'fullRefused'>): FullAccess {
-  if (readJsonSafe<{ allowed?: unknown }>(consentFile(home))?.allowed === true) return 'allowed';
-  return share.fullRefused ? 'refused' : 'waiting';
+/** The id of the yes on this computer; null without one. */
+function yesOf(home: string): string | null {
+  const f = readJsonSafe<{ allowed?: unknown; id?: unknown }>(consentFile(home));
+  return f?.allowed === true && typeof f.id === 'string' && f.id ? f.id : null;
+}
+/** `given`: the id the plugin has for it. Left out, only what is kept here is told, which lets nothing run. */
+export function fullAccess(home: string, share: Pick<Share, 'fullRefused'>, given: string | null = yesOf(home)): FullAccess {
+  if (share.fullRefused) return 'refused';
+  return given !== null && given === yesOf(home) ? 'allowed' : 'waiting';
 }
 /** Whether anyone was given full access, as far as is known now. */
 export function wantsFull(share: Share, now = Date.now()): boolean {
   const a = accessOf(share, now);
   return a !== null && (a.can === 'full' || a.people.some((p) => p.can === 'full'));
 }
-/** The person's own answer to the question about it. */
-export function answerFull(home: string, room: string, yes: boolean, now = Date.now()): void {
-  if (!shareOf(home, room)) return;
-  if (yes) writePrivate(consentFile(home), JSON.stringify({ allowed: true, at: now }));
+/** The person's own answer to the question about it. A yes's id, for the plugin to keep. */
+export function answerFull(home: string, room: string, yes: boolean, now = Date.now()): string | null {
+  if (!shareOf(home, room)) return null;
+  const id = yes ? randomUUID() : null;
+  if (id) writePrivate(consentFile(home), JSON.stringify({ allowed: true, id, at: now }));
   updateShare(home, room, ({ fullRefused: _, ...s }) => (yes ? s : { ...s, fullRefused: true }));
+  return id;
+}
+/** They took it back: off in every share there is, and asked about in one made after. */
+export function takeBackFull(home: string): void {
+  rmSync(consentFile(home), { force: true });
+  for (const s of shares(home)) if (s.access) updateShare(home, s.room, (x) => ({ ...x, fullRefused: true }));
+}
+
+/** What the person has said about it, as it is kept now. */
+export interface FullKept {
+  yes: string | null;
+  refused: string[];
+}
+export const fullNow = (home: string): FullKept => ({ yes: yesOf(home), refused: shares(home).flatMap((s) => (s.fullRefused ? [s.room] : [])) });
+/** Puts back what gives more than `was` did, which nobody here answered. Whether there was any. */
+export function keepFull(home: string, was: FullKept): boolean {
+  const now = fullNow(home);
+  const more = now.yes !== null && now.yes !== was.yes;
+  const lost = was.refused.filter((room) => shareOf(home, room) && !now.refused.includes(room));
+  if (more) rmSync(consentFile(home), { force: true });
+  for (const room of lost) updateShare(home, room, (s) => ({ ...s, fullRefused: true }));
+  return more || lost.length > 0;
 }

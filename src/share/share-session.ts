@@ -199,7 +199,7 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: Call, n
     if (put !== 'ok') throw new Refusal(`The relay refused the page (${put}).`);
     openRoom(folder).saveSeat(seat);
     savePage(folder, { ...shown, by: name, summary });
-    const conn = runner.join(folder, seat);
+    const conn = runner.join(folder, seat, true);
     await conn.ready();
     await conn.send({ kind: 'tell', body: firstMessage({ name, topic }) });
     const code = newCode();

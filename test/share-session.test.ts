@@ -574,12 +574,12 @@ test("with full access the turn runs at once, and is stopped when they are shut 
     const { room } = shares(c.home)[0]!;
     const next = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
     await until("the question", () => next().waits!.asksFull);
-    c.plugin.answerFullAccess({ room, yes: true });
+    const given = c.plugin.answerFullAccess({ room, yes: true });
     await until("the relay to be told", () => relay.rooms.get(room)!.full.at(-1) === "allowed");
     const run = async (text: string) => {
       const q = await bea.say(text);
       await until("the turn", () => next().next);
-      const { prompt } = c.plugin.claimNext({ session: "s1", room })!;
+      const { prompt } = c.plugin.claimNext({ session: "s1", room, given })!;
       assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt })!.mode, "full");
       return { q, prompt };
     };
@@ -589,7 +589,7 @@ test("with full access the turn runs at once, and is stopped when they are shut 
     assert.deepEqual(await until("the answer", () => bea.got.filter((m) => m.kind === "answer")[0]).then((m) => [m.reply_to, m.body]), [one.q, "They pass."]);
     const two = await run("Now the docs");
     relay.access(relay.rooms.get(room)!, { rev: 2, people: [{ name: "Bea", until: Date.now() + 60_000 }] });
-    await until("it to end", async () => !(await c.plugin.mayRun({ session: "s1", room, seq: two.q })));
+    await until("it to end", async () => !(await c.plugin.mayRun({ session: "s1", room, seq: two.q, given })));
     c.plugin.stopTurn({ session: "s1", room, seq: two.q });
     c.plugin.turnEnded("s1");
     await until("the page to hear it", () => states(bea).length === 4);

@@ -4,6 +4,7 @@
  * tool. What no turn could answer waits for the person (replies.ts). And what
  * visitors are told by itself, and how long a share is open.
  */
+import { countTurn, overLimit } from './limit.js';
 import { approved, claimRun, runOf, suggestionOf, unclaimRun } from './changes.js';
 import { isIn, mayDo } from './access.js';
 import { roomsOf, forgetTurn, noteTurn, sessionOpen, turnOf, type Turn } from './turns.js';
@@ -16,14 +17,6 @@ const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
 export const DEFAULT_HOURS = 3;
 export const MAX_HOURS = 24;
-/** Anyone with the link can write, and each turn is on the person's plan, whether or not it comes to an answer. */
-export const ANSWERS_AN_HOUR = 30;
-
-// ---- The hour's limit ----
-
-const lately = (share: Share, now: number) => (share.answered ?? []).filter((at) => now - at < HOUR_MS);
-export const overLimit = (share: Share, now = Date.now()): boolean => lately(share, now).length >= ANSWERS_AN_HOUR;
-const count = (home: string, room: string, now: number): void => updateShare(home, room, (s) => ({ ...s, answered: [...lately(s, now), now] }));
 
 // ---- Which message is next ----
 
@@ -91,15 +84,15 @@ export interface Claimed {
   mode?: Turn['mode'];
 }
 
-/** Takes the next message for a turn of this session, or null when there is none, or another process has it. */
-export function claimNext(home: string, session: string, room: string, now = Date.now()): Claimed | null {
+/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `given`: the person's yes to full access (access.ts). */
+export function claimNext(home: string, session: string, room: string, now = Date.now(), given: string | null = null): Claimed | null {
   const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
   const m = share && nextMessage(home, share, session, now);
   if (!share || !m) return null;
   const store = openRoom(share.folder);
   const said = { from: m.from, text: m.body, topic: share.topic, host: share.name };
   const starts = (turn: Pick<Turn, 'mode' | 'rules'>, prompt = talkLine(said)): Claimed => {
-    count(home, room, now);
+    countTurn(home, room, now);
     noteTurn(home, session, { room, seq: m.seq, from: m.from, prompt, ...turn }, now);
     return { seq: m.seq, from: m.from, prompt, ...(turn.mode && { mode: turn.mode }) };
   };
@@ -108,7 +101,7 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   if (store.claimOf(m.seq)?.at) store.release(m.seq);
   if (!store.claim(m.seq, now)) return null;
   if (share.access) {
-    const does = mayDo(home, share, m, now);
+    const does = mayDo(home, share, m, now, given);
     if (does === 'suggest') return starts({ mode: 'suggest', rules: suggestRules(said, m.owner) });
     if (does === 'full' && claimRun(share, m, 'full', now)) return starts({ mode: 'full', rules: fullRules(said) }, driveLine(said));
     if (does !== 'words') return void store.release(m.seq), null;

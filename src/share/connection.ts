@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { changeIn } from '../../plugin/rooms/server/src/shared-todos.mjs';
 import { canOf, revOf, type FullAccess } from './access.js';
+import { plainWords } from './clean.js';
 import { isAside, isPlainName } from './names.js';
 import { relayConfig } from './relay.js';
 import type { LogLine, Message, Room, Seat } from './room.js';
@@ -53,6 +54,8 @@ export interface ConnectionOptions {
   onRemoved?: (names: unknown) => void;
   /** On every connect and change, in a share with permissions: who is let in, and what each may ask for. Null when it isn't known any more. */
   onAccess?: (frame: unknown) => void;
+  /** A share with permissions: messages are kept as the person will see them, with nothing in them that doesn't show. */
+  plain?: boolean;
   heartbeatMs?: number;
   retryMs?: number;
 }
@@ -74,7 +77,7 @@ export class ShareConnection {
   private readonly opts: Required<ConnectionOptions>;
 
   constructor(opts: ConnectionOptions) {
-    this.opts = { log: () => {}, onOwner: () => {}, onRemoved: () => {}, onAccess: () => {}, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
+    this.opts = { log: () => {}, onOwner: () => {}, onRemoved: () => {}, onAccess: () => {}, plain: false, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
     this.retry = this.opts.retryMs;
   }
 
@@ -273,6 +276,6 @@ export class ShareConnection {
     if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from)) return null;
     if (b.kind === 'work' && frame.owner !== true && changeIn(b.body)) return { todo: { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), body: b.body } };
     if (!KINDS.includes(b.kind)) return null;
-    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isAside(seat.name, b.to, String(b.body ?? '')) && { aside: true as const }), ...(frame.owner === true ? { owner: true as const } : { ...(canOf(frame.can) && { can: canOf(frame.can) }), ...(revOf(frame.rev) && { rev: revOf(frame.rev) }) }) };
+    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: this.opts.plain ? plainWords(String(b.body ?? '')) : String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isAside(seat.name, b.to, String(b.body ?? '')) && { aside: true as const }), ...(frame.owner === true ? { owner: true as const } : { ...(canOf(frame.can) && { can: canOf(frame.can) }), ...(revOf(frame.rev) && { rev: revOf(frame.rev) }) }) };
   }
 }
