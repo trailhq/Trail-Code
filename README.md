@@ -158,7 +158,7 @@ touches:
 - Refunds use this number too.
 ```
 
-Trail-code saves answers, yours or a teammate's, to write notes. Your team reviews them in the pull request, with the code it's about. A note that looks like it holds a key is refused, and notes about you rather than the code stay on your computer. [More on notes](docs/code-map.md#part-2-learnings)
+Trail-code saves answers, yours or a teammate's, to write notes. Your team reviews them in the pull request, with the code they're about. A note that holds a key is refused, and notes about you rather than the code stay on your computer. [More on notes](docs/code-map.md#part-2-learnings)
 
 Two kinds of question always come to you and never get auto-answered:
 
