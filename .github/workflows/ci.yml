@@ -117,6 +117,64 @@ jobs:
         run: npm test
         working-directory: plugin/rooms/server
 
+  # The relay (relay/) is a package of its own. Node 22, since its tests need
+  # node:sqlite and skip without it.
+  relay:
+    name: Relay
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: relay
+
+      - name: Test
+        run: npm test
+        working-directory: relay
+
+  # Two teammates' rooms servers, through this commit's relay. The Relay
+  # workflow runs the same test on staging before it goes live.
+  rooms-e2e:
+    name: Rooms end to end
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix relay
+
+      - name: Test
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          (cd relay && exec npx --no-install wrangler dev --port 8787) > "$RUNNER_TEMP/relay.log" 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8787/config || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
+          node plugin/rooms/server/test/e2e.mjs http://localhost:8787 || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
+
   # Claude Code runs a mod's tests itself. They need no sign-in, no terminal
   # and nothing installed but Claude Code.
   rooms-pane:

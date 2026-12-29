@@ -35,3 +35,32 @@ The MCP Registry listing (`server.json`) is still published by hand, with `mcp-p
 4. **After the first release from the button**, set each package's publishing access to require two-factor authentication and disallow tokens. Then only this workflow, or an owner at their keyboard, can publish.
 
 The workflow pushes the version commit to `main` itself. If `main` starts taking changes only through pull requests, that push is refused: let a GitHub App past the rule and push as it, as [coffeehouse](https://github.com/trailhq/coffeehouse/blob/main/docs/guide.md#releasing) does, or bump in a pull request and release with `current`.
+
+## The relay
+
+The relay (`relay/`) is deployed on its own, not by a release, and merging deploys nothing. Open **Actions → Relay → Run workflow** on `main`. The run (`.github/workflows/relay.yml`) tests the relay, puts it on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests.
+
+- **A change needs a new relay and a new release:** deploy the relay first. Older plugins keep working with a newer relay.
+- **Something is wrong once it's live:** from `relay/`, `npx wrangler rollback --config wrangler.trailhq.jsonc` puts the version before back. It needs a login to our Cloudflare account. It doesn't undo database migrations, so a migration must also work with the code before it.
+
+Setting it up, once, by an admin of the repository:
+
+1. **The `relay` environment**, which only `main` can deploy to:
+
+   ```bash
+   gh api -X PUT repos/trailhq/Trail-Code/environments/relay --input - <<< '{"deployment_branch_policy":{"protected_branches":false,"custom_branch_policies":true}}'
+   gh api -X POST repos/trailhq/Trail-Code/environments/relay/deployment-branch-policies -f name=main
+   ```
+
+2. **A Cloudflare API token**, from the "Edit Cloudflare Workers" template and limited to the relay's account. Check that it can also edit D1, which the migrations need. Each command asks for its value:
+
+   ```bash
+   gh secret set CLOUDFLARE_API_TOKEN --repo trailhq/Trail-Code --env relay
+   gh secret set CLOUDFLARE_ACCOUNT_ID --repo trailhq/Trail-Code --env relay
+   ```
+
+3. **Coffeehouse no longer deploys the relay.** Its Release workflow does for as long as this variable is set, and would put its older copy back:
+
+   ```bash
+   gh variable delete RELAY_WRANGLER_CONFIG --repo trailhq/coffeehouse
+   ```

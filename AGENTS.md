@@ -24,6 +24,7 @@ Node `^20.16.0 || >=22.3.0`. CI runs `npm test` on Node 20, so don't use APIs ne
 - `src/notes/`, `src/learn/`: learnings.
 - `src/init/`: `trail init`.
 - `viewer/`: the browser viewer for the map.
+- `relay/`: the Cloudflare Worker that rooms and shared sessions go through, with its own `package.json` and tests ([relay/README.md](relay/README.md)).
 - `test/`: `node:test` tests, one `*.test.ts` per area, with fixtures beside them.
 
 ## Before you start
