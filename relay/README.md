@@ -14,7 +14,7 @@ With it running, from the root of the repo after `npm ci`: `node plugin/rooms/se
 
 Teams outside ours run older plugins and relays of their own, so a change must keep working with both: add to the protocol rather than change it, and never edit a migration that has been deployed.
 
-Our own relay is deployed by hand, from `main`, with the Relay workflow: [docs/releasing.md](../docs/releasing.md#the-relay).
+Our own relay is deployed from `main`: by a release when it changed, or by hand with the Relay workflow. See [docs/releasing.md](../docs/releasing.md#the-relay).
 
 ## Run your own relay
 

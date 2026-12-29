@@ -1,5 +1,7 @@
-# Relay: puts relay/ live, by hand. Someone with write access clicks Run
-# workflow (Actions, Relay) on main, and this run does the rest:
+# Relay: puts relay/ live. The Release workflow runs this when the relay
+# changed since the last release. For a relay fix that shouldn't wait for one,
+# someone with write access clicks Run workflow (Actions, Relay) on main. Either
+# way, this does the rest:
 #
 #   the relay's tests
 #   → its database migrations and its code to the staging Worker
@@ -7,9 +9,8 @@
 #     release: people run both plugins on this relay
 #   → the same to the live Worker, which is then asked for its /config
 #
-# Merging to main deploys nothing. When a change needs both a new relay and a
-# new Trail release, run this first: older plugins keep working with a newer
-# relay. Setup, and going back a version: docs/releasing.md.
+# Merging to main deploys nothing. Setup, and going back a version:
+# docs/releasing.md.
 
 name: Relay
 
@@ -20,6 +21,20 @@ on:
         description: Stop after staging and its tests
         type: boolean
         default: false
+  # The Release workflow, with the commit it is about to publish.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to deploy
+        type: string
+        required: true
+    # The relay environment's own. A caller has to name them, and passes nothing
+    # it can read itself.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
 
 permissions:
   contents: read
@@ -47,6 +62,8 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -65,6 +82,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -94,6 +113,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -126,6 +147,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

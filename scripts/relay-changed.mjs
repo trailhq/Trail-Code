@@ -1,0 +1,34 @@
+// Whether a release has to deploy the relay: prints "true" when anything that
+// goes into it changed between the last release and a commit, else "false".
+//
+//   node scripts/relay-changed.mjs <commit>
+//
+// The last release is the newest v* tag behind the commit. A release tags its
+// commit only after the relay is live, so what that tag holds has been
+// deployed. The relay's README, licence and tests aren't part of what runs.
+// With no such tag there is nothing to compare with, and the answer is true.
+import { spawnSync } from "node:child_process";
+
+const DEPLOYED = ["relay/src", "relay/migrations", "relay/wrangler.trailhq.jsonc", "relay/package.json", "relay/package-lock.json"];
+
+const git = (...args) => spawnSync("git", args, { encoding: "utf8" });
+const fail = (why) => {
+  console.error(why);
+  process.exit(1);
+};
+
+const commit = process.argv[2];
+if (!commit || git("rev-parse", "-q", "--verify", `${commit}^{commit}`).status !== 0) fail(`Not a commit: ${commit ?? "(none given)"}`);
+
+const tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit);
+if (tag.status !== 0) {
+  console.error("No release before this one: deploying the relay.");
+  console.log("true");
+} else {
+  const last = tag.stdout.trim();
+  const diff = git("diff", "--name-only", last, commit, "--", ...DEPLOYED);
+  if (diff.status !== 0) fail(diff.stderr);
+  const files = diff.stdout.trim();
+  console.error(files ? `The relay changed since ${last}:\n${files}` : `The relay hasn't changed since ${last}.`);
+  console.log(files ? "true" : "false");
+}
