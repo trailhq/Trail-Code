@@ -74,7 +74,20 @@ export function backWhen(until: number, now: number): string {
 }
 export const stillLater = (list: Later[] | undefined, now: number): Later[] => (list ?? []).filter(x => x.until > now)
 
+// It never shrinks, so that the title gives way to it: a session's whole name
+// would leave the title no room. The opened row says it in full.
+const DETAIL_MAX = 28
+export function shortDetail(text: string): string {
+  if (text.length <= DETAIL_MAX) return text
+  return `${text.slice(0, DETAIL_MAX).replace(/\s\S*$/, '').replace(/[\s·,:–-]+$/, '')}…`
+}
+
 function detailOf(r: TodoRow): Detail | null {
+  const d = wholeDetail(r)
+  return d && { ...d, text: shortDetail(d.text) }
+}
+
+function wholeDetail(r: TodoRow): Detail | null {
   if (r.saving) return { text: 'Still saving…', tone: 'quiet' }
   // Stopped until the person answers it, or asked by this very chat: that
   // says more than how late it is.

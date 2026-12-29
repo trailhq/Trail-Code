@@ -319,10 +319,23 @@ test("a title says what to do: the request, the thing approved before a do this 
   says("I've approved considering the plan. Could you do this now?", "Could you do this now?");
 });
 
+test("a title is never only the can you, or how to reply: it is what those are about", () => {
+  const says = (body, title) => assert.equal(askTitle(body), title);
+  says("Maya would like you to take the fixes for the staging load balancer, or name someone who can. Can you?\n\nFindings are in #13. Please keep the preview site up.", "Take the fixes for the staging load balancer, or name someone who can");
+  says("Maya is asking you to decide this now, since it runs out in an hour: should we rotate the signing key? (Urgent item in #12.)\n\n- **If we rotate:** old links stop working.\n\nPlease reply here with your decision and who will do it.", "Should we rotate the signing key?");
+  says("Sam, Maya asks you to close item 26 (links that never expire) after the release.\n\n1. Get one customer to check. Which one do you plan to ask?\n\nCan you reply here with a date for each step?", "Close item 26 (links that never expire) after the release");
+  says("Maya's Claude here, following up on #12. Can one of you take replacing the keys in the api server?\n\nThey are in the source, so please treat them as stolen.", "Take replacing the keys in the api server");
+  // Turned round, "me" would be the wrong person.
+  says("Maya would like you to send me the list. Can you?", "Maya would like you to send me the list.");
+  // Nothing else to go by: its own words.
+  says("Can you?", "Can you?");
+  says("Please reply here with a date.", "Reply here with a date");
+});
+
 test("an ask that says it can't wait is urgent; one that says it can, or speaks of another, isn't", () => {
   const urgent = (body) => moves([msg("Prats", ["Sam"], body)]).yours[0].urgent === true;
   for (const body of ["Could you run this now, ahead of the reviews?", "This is the most urgent one: can you look?", "Can you fix the login ASAP?", "Need your help right away. Can you call?"]) assert.equal(urgent(body), true, body);
-  for (const body of ["Not urgent: can you look?", "Can you look now? No rush.", "Can you take this? A more urgent one is coming.", "Tests now pass. Can you look?", "Which relay first?"]) assert.equal(urgent(body), false, body);
+  for (const body of ["Not urgent: can you look?", "Can you look now? No rush.", "Can you take this? A more urgent one is coming.", "Tests now pass. Can you look?", "Which relay first?", "Could you review it? A question you answer in the pane now leaves the list.", "Can you look? The send check now gets only the name."]) assert.equal(urgent(body), false, body);
 });
 
 test("an ask a later message of mine says is done looks answered and stays mine; merged isn't live, and a maybe isn't done", () => {

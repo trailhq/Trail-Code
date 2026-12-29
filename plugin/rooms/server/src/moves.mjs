@@ -59,7 +59,17 @@ const PRIVATE = [
 ];
 
 // The sentence of an ask that says what to do, or puts the question.
-const REQUEST = /\b(?:please|(?:could|can|would|will) you)\b/i;
+const REQUEST = /\b(?:please|(?:could|can|would|will) (?:you|(?:one|any|either) of you))\b/i;
+// A request that names nothing to do: "Can you?" after what it is about, or
+// how to answer ("please reply here with your decision").
+const BARE = /^(?:(?:could|can|would|will) you(?: please)?|please)[?.!]*$/i;
+const HOW_TO_REPLY = /\b(?:please|(?:could|can|would|will) you)\s+(?:please\s+|just\s+)?(?:reply|respond|answer)\s+(?:here|back|below|in (?:this|the) (?:room|thread)|to this|with)\b/i;
+const says = (x) => REQUEST.test(x) && !BARE.test(x) && !HOW_TO_REPLY.test(x);
+// "Sam would like you to turn off the account", and what a question is put as
+// after "decide this now:".
+const WANTS = /\b(?:asks|is asking|would like|wants|needs) you to\s+(?!(?:decide|choose|say|answer|reply|confirm)\b)(.+)$/i;
+const PUT = /^[^?]*?:\s+(?=(?:should|shall|do|does|did|is|are|can|could|will|would|what|which|who|when|where|why|how)\b)/i;
+const THEIRS = /\b(?:I|me|my|us|our)\b/;
 // "I've approved turning off ...", said before a "could you do this now?":
 // the thing to do is the one approved.
 const APPROVED = /\b(?:approved|agreed to|decided on|signed off on)\s+([a-z]+)ing\s+(.+)$/i;
@@ -83,12 +93,28 @@ export function askTitle(body, max = 90) {
   s = s.replace(/^(?:hi|hey|hello)\b[^,.!:]{0,40}[,.!:]\s*/i, "").replace(/^[A-Z][\w'’ -]{0,40}? here(?:,[^.:]{0,60})?[.:,]\s*/, "").replace(ITS_AGENT, "").replace(THEY_ASK, "");
   const all = s.split(/(?<=[.?!])\s+/);
   const thanks = /^(?:thanks|thank you)\b/i;
-  const at = all.findIndex((x) => REQUEST.test(x));
-  s = at >= 0 ? doing(all[at], all.slice(0, at)) : (all.find((x) => !thanks.test(x)) ?? all[0]);
+  // A "Can you?" is about what was just said, whatever is asked after it.
+  const bare = all.findIndex((x, i) => i > 0 && BARE.test(x));
+  const first = all.findIndex(says);
+  const at = bare >= 0 && (first < 0 || bare < first) ? -1 : first;
+  const empty = at >= 0 ? -1 : bare >= 0 ? bare : all.findIndex((x) => REQUEST.test(x));
+  s = at >= 0 ? doing(all[at], all.slice(0, at)) : empty >= 0 ? pointedAt(all[empty], all.slice(0, empty)) : (all.find((x) => !thanks.test(x)) ?? all[0]);
   for (const re of PRIVATE) s = s.replace(re, "…");
   s = firstLine(s, 400).replace(/\s*\(\s*…\s*\)/g, "").replace(/(?:…\s*){2,}/g, "… ").trim();
   if (s.length > max) s = `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…`;
   return /[A-Za-z]{2}/.test(s) ? s[0].toUpperCase() + s.slice(1) : "";
+}
+
+// What a request that names nothing is about, from the sentences before it:
+// what they are said to want, else the question put, else the last thing said.
+function pointedAt(sentence, before) {
+  for (const x of before) {
+    const want = WANTS.exec(x)?.[1];
+    if (want) return THEIRS.test(want) ? x : want.replace(/[.?!]+$/, "");
+  }
+  const put = before.find((x) => /\?$/.test(x));
+  if (put) return put.replace(PUT, "");
+  return before.at(-1) ?? (BARE.test(sentence) ? sentence : doing(sentence, before));
 }
 
 // A request as the thing to do, from the sentence that asks and the ones
@@ -96,7 +122,7 @@ export function askTitle(body, max = 90) {
 // asker's "me" or "us" in the person's mouth.
 function doing(sentence, before) {
   const own = sentence.replace(/^[^:?!]{0,40}:\s+(?=(?:please|could|can|would|will)\b)/i, "");
-  let s = own.replace(/^.*?\b(?:please|(?:could|can|would|will) you)\s+/i, "").replace(/^(?:please|also|kindly|be able to)\s+/i, "");
+  let s = own.replace(/^.*?\b(?:please|(?:could|can|would|will) (?:you|(?:one|any|either) of you))\s+/i, "").replace(/^(?:please|also|kindly|be able to)\s+/i, "");
   if (POINTS.test(s)) {
     for (const x of [...before].reverse()) {
       const m = APPROVED.exec(x);
@@ -106,14 +132,16 @@ function doing(sentence, before) {
     return own;
   }
   s = s.replace(/,?\s+(?:and|then)\s+(?:please\s+)?(?:tell|let|ping|message) (?:me|us)\b.*$/i, "").replace(/[.?!]+$/, "");
-  if (/\b(?:I|me|my|us|our)\b/.test(s) || !/\s/.test(s)) return own;
+  if (THEIRS.test(s) || !/\s/.test(s)) return own;
   // "it's live", of the one thing named just before.
   const refs = new Set(before.join(" ").match(/#\d+\b/g) ?? []);
   return refs.size === 1 ? s.replace(/\bit(?:['’]s| is)\b/, `${[...refs][0]} is`) : s;
 }
 
-// Whether an ask says it can't wait.
-const URGENT = /\b(?:urgent(?:ly)?|asap|as soon as possible|right (?:away|now)|immediately|emergency|top priority|drop everything|live (?:security )?incident|ahead of)\b|\b(?:do|run|send|merge|review|fix|take|answer|look at)\b[^.?!]{0,40}\bnow\b/i;
+// Whether an ask says it can't wait. "Now" counts where it ends what is asked
+// ("run this now, ahead of the reviews"), not in what something does now
+// ("a question you answer in the pane now leaves the list").
+const URGENT = /\b(?:urgent(?:ly)?|asap|as soon as possible|right (?:away|now)|immediately|emergency|top priority|drop everything|live (?:security )?incident|ahead of)\b|\b(?:do|run|send|merge|review|fix|take|answer|look at)\b[^.?!]{0,40}\bnow\b(?=\s*(?:[^\w\s]|$|(?:and|so|because|before|since|as|if|please)\b))/i;
 const NOT_URGENT = /(?<!\bthis is )\bmore urgent\b|\b(?:not|isn['’]t|nothing|no longer|less|never)\s+(?:\w+\s+){0,2}urgent|\bno (?:rush|hurry)\b|\bwhen(?:ever)? you (?:can|have|get)\b/i;
 const urgent = (m) => String(m.body).replace(/\s+/g, " ").split(/(?<=[.?!])\s+/).some((x) => URGENT.test(x) && !NOT_URGENT.test(x)) && !/\bno (?:rush|hurry)\b/i.test(m.body);
 

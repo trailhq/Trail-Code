@@ -39,6 +39,11 @@ export default {
     },
     {
       "file": "own-todos.test.tsx",
+      "test": "a pull request's number stays on one line, and what ends a row stays on the card, in the app",
+      "reason": "Only the app shrinks a press that sits in a row, and only its rows have the number as a press of its own."
+    },
+    {
+      "file": "own-todos.test.tsx",
       "test": "a row's action keeps its place, so pointing at the row moves nothing, and has no picture",
       "reason": "What shows under the pointer is the app's; the terminal has no pointer, and has the action in the opened row."
     },

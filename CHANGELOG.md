@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Decisions reads right with long names and long messages.** In the desktop
+  app a pull request's number stays on one line and what ends a row no longer
+  runs off the card. A question is named by what it asks, never "Can you" or
+  "Reply here with your decision", and one that only says what something does
+  "now" is no longer marked urgent.
+
 ## 0.34.0
 
 - **A shared session is private until you say who can open it.**

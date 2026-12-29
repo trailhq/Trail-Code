@@ -8,6 +8,7 @@ import { feedOf, roomView, type Status } from '../hooks/room-scene'
 import type { InRoom } from '../hooks/house-scene'
 import { peopleOf } from '../hooks/house-scene'
 import { todosModel } from '../hooks/house-decisions'
+import { shortDetail } from '../hooks/house-items'
 import { abilitiesOf } from '../hooks/surface'
 import { change, type OwnList } from '../server/src/own-list.mjs'
 
@@ -481,6 +482,30 @@ test('items with long names, alike to the end, still draw in the app', async ($,
   expect(hoverName('td-1')).toBe('td-1-h')
   expect(hoverName(`${long}1`)).not.toBe(hoverName(`${long}2`))
   expect([1, 40, 60, 61, 300].every(n => hoverName('k'.repeat(n)).length <= 64)).toBe(true)
+  await ui.unmount()
+})
+// The app shrinks a Button that sits straight in a row of boxes, whatever is in
+// it: the number wrapped onto two lines, and a long name ran off the card.
+test("a pull request's number stays on one line, and what ends a row stays on the card, in the app", async ($, on) => {
+  const from = 'Merging Todos and Decisions tabs into one list'
+  const ask = { key: 'github.com/acme/app#1044|Maya', seq: 7, who: 'Maya', from: 'Maya', kind: 'review', line: 'Review PR 1044 · A question you answer in the pane leaves your list and its count', ago: '2h', body: 'Can you review?', ask: true, room: 'general', pr: { url: 'https://github.com/acme/app/pull/1044', number: 1044, repo: 'app', title: 'A question', state: 'open' } }
+  await open($, on, 'desktop', empty(), {}, { status: { ...ROOM, moves: { ...ROOM.moves, yours: [ask] } } })
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as any
+  await press(ui, 'tab-decisions')
+  const bare: string[] = []
+  const number: unknown[] = []
+  const walk = (n: any, parent: any) => {
+    if (!n || typeof n !== 'object') return
+    if (n.type === 'Button' && parent?.type === 'Box' && parent.props?.flexDirection === 'row' && /^td-/.test(String(n.props?.key ?? n.key))) bare.push(String(n.props?.key ?? n.key))
+    if (n.type === 'Text' && n.props?.underline) number.push(n.props.wrap)
+    for (const c of n.children ?? []) walk(c, n)
+  }
+  walk(await ui.drawn(), null)
+  expect(number).toEqual(['truncate-end'])
+  expect(bare).toEqual([])
+  expect(shortDetail(from)).toBe('Merging Todos and Decisions…')
+  expect(shortDetail('Stop sharing · trail-code-share-plugin')).toBe('Stop sharing…')
+  expect(shortDetail('Rohan - assign')).toBe('Rohan - assign')
   await ui.unmount()
 })
 test("a row's action keeps its place, so pointing at the row moves nothing, and has no picture", async ($, on) => {

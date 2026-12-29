@@ -465,6 +465,8 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   // so nothing moves, is covered or gives way to it. Opened, the line reaches back over the card's own padding.
   // The app pads a Box with a frame unless it is given a padding, so a closed
   // row says none: else each is twice as tall as its line.
+  // The app shrinks a Button that sits straight in a row, whatever its words:
+  // each beside the title is in a Box that keeps its width.
   // Its pull request's number is a press of its own, which opens it on GitHub;
   // the words either side open the row.
   const titled = (r: ItemRow, line: RenderNode) => {
@@ -480,9 +482,11 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
     return (
       <Box key={`${r.k}-titled`} flexDirection="row" alignItems="center" minWidth={0} paddingLeft={TODO_X}>
         {at ? words(0, r.title.slice(0, at).replace(/ $/, '\u00a0')) : null}
-        <Button key={pressedKey(r.pull.id)} label={r.pull.label} plain onPress={pressing(r.pull.id, r.pull.run)}>
-          <Box><Text underline hover={{ color: 'claude' }}>{r.pull.name}</Text></Box>
-        </Button>
+        <Box key={`${r.k}-pull`} flexShrink={0}>
+          <Button key={pressedKey(r.pull.id)} label={r.pull.label} plain onPress={pressing(r.pull.id, r.pull.run)}>
+            <Box><Text underline wrap="truncate-end" hover={{ color: 'claude' }}>{r.pull.name}</Text></Box>
+          </Button>
+        </Box>
         {words(1, r.title.slice(at + r.pull.name.length).replace(/^ /, '\u00a0'), true)}
       </Box>
     )
@@ -519,9 +523,11 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
             </Box>
           ) : null}
           {detail ? (
-            <Button key={`${pressedKey(r.select.id)}~1`} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
-              <Box paddingX={TODO_X} paddingY={TODO_Y}>{detail}</Box>
-            </Button>
+            <Box key={`${r.k}-end`} flexShrink={0}>
+              <Button key={`${pressedKey(r.select.id)}~1`} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
+                <Box paddingX={TODO_X} paddingY={TODO_Y}>{detail}</Box>
+              </Button>
+            </Box>
           ) : <Box width={TODO_X} flexShrink={0} />}
         </Box>
       )
