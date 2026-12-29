@@ -108,12 +108,14 @@ export interface Look {
   /** How many turns the session has ended, and how many entries there were at each one's end. */
   turns: number;
   turnEnds?: number[];
+  /** The last entry is a visitor's message whose turn was stopped: no line of the transcript ends that one. */
+  stoppedLast?: boolean;
   /** The room's latest message number. */
   roomSeq: number;
 }
 
 /** What to send now. `upload`: a turn ended, so the page is due. Pure. */
-export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }: Look): { bodies: string[]; stream: Stream; upload: boolean } {
+export function nextWork({ entries, stream, now, turns, turnEnds = [], stoppedLast = false, roomSeq }: Look): { bodies: string[]; stream: Stream; upload: boolean } {
   let s = stream;
   const none = { bodies: [], stream: s, upload: false };
   if (s.stopped) return none;
@@ -136,7 +138,7 @@ export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }
   }
   if (!ended && (!ready.length || now - s.sentAt < WORK_EVERY_MS)) return none;
   const parts = chunk(ready.flatMap(pieces));
-  const bodies = parts.map((p, i) => JSON.stringify({ entries: p, ...(ended && i === parts.length - 1 && { end: true }) }));
+  const bodies = parts.map((p, i) => JSON.stringify({ entries: p, ...((ended || stoppedLast) && i === parts.length - 1 && { end: true }) }));
   return { bodies, stream: { ...s, sent: s.sent + ready.length, sentAt: now, turns }, upload: ended };
 }
 
@@ -190,7 +192,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   // A visitor's turn goes to the page as its answer goes to them.
   const clean = emailsOut(share.folder);
   const entries = snapshot.entries.slice(0, snapshot.settled).map((e, i) => (snapshot.theirs.has(i) ? deep(e, clean) : e));
-  const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, roomSeq: openRoom(share.folder).state().lastSeq });
+  const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, stoppedLast: snapshot.stopped.has(entries.length - 1), roomSeq: openRoom(share.folder).state().lastSeq });
   // Kept before it is sent, so that what fails half way goes on from there.
   const pageDue = out.upload || stream.pageDue === true;
   fillOutbox(share, out.bodies);
