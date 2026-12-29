@@ -126,3 +126,18 @@ test("cross-language: a typed member call cannot cross either", () => {
 
   assert.deepEqual(calls(edges), [], "a TS receiver does not bind to a Python class's method");
 });
+
+test("cross-file: a name resolves only when exactly one reachable candidate has it, wherever that one is listed", () => {
+  const caller = [n("web/app.ts", "file"), n("web/app.ts#boot", "function")];
+  const ts = ["web/a.ts#render", "web/b.ts#render"].map((id) => n(id, "function"));
+  const others = ["api/a.py#render", "api/b.py#render"].map((id) => n(id, "function"));
+  const wrongKind = n("web/c.ts#render", "class");
+  const targets = (candidates: NodeV1[]) =>
+    calls(resolveEdges([...caller, ...candidates], [{ source: "web/app.ts#boot", relation: "calls", name: "render", file: "web/app.ts" }]));
+
+  assert.deepEqual(targets([ts[0], ...others, wrongKind]), ["web/a.ts#render"], "listed first");
+  assert.deepEqual(targets([...others, wrongKind, ts[0]]), ["web/a.ts#render"], "listed last");
+  assert.deepEqual(targets(ts), [], "two reachable candidates are ambiguous");
+  assert.deepEqual(targets([ts[0], ...others, wrongKind, ts[1]]), [], "ambiguous with unreachable ones between them");
+  assert.deepEqual(targets(others), [], "none reachable");
+});

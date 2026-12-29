@@ -91,11 +91,27 @@ const FAMILIES: ReadonlyArray<readonly string[]> = [
 const FAMILY_OF = new Map<string, string>();
 for (const group of FAMILIES) for (const lang of group) FAMILY_OF.set(lang, group[0]);
 
+/** `familyOf`'s answers by path. Cleared as each `resolveEdges` starts, so a
+ * long-lived MCP server doesn't collect every path it has ever seen. */
+const familyByPath = new Map<string, string | null>();
+
 /**
  * The language family a path belongs to, or null when no tier claims the file.
  * A language of its own is its own family, so the common case needs no entry above.
+ *
+ * Remembered per path: it is asked for every candidate of every cross-file name,
+ * and working it out scans the extension tables.
  */
 function familyOf(path: string): string | null {
+  let family = familyByPath.get(path);
+  if (family === undefined) {
+    family = computeFamily(path);
+    familyByPath.set(path, family);
+  }
+  return family;
+}
+
+function computeFamily(path: string): string | null {
   const lang = languageOf(path) ?? genericLangOf(path)?.name ?? null;
   if (!lang) return null;
   return FAMILY_OF.get(lang) ?? lang;
@@ -137,6 +153,7 @@ export function resolveEdges(
   rawEdges: RawEdge[],
   opts: ResolveOptions = {},
 ): EdgeV1[] {
+  familyByPath.clear();
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const globalName = new Map<string, NodeV1[]>();
   const perFileName = new Map<string, Map<string, NodeV1[]>>();
@@ -505,14 +522,16 @@ function resolveName(
   // Cross-file: also require a language that could actually reach this one.
   // Without it a unique name match ANYWHERE in the repo wins, which is how a Go
   // builtin ended up resolving into a TypeScript test — see FAMILIES above.
-  const global = (globalName.get(name) ?? []).filter(
-    (n) =>
-      kinds.includes(n.kind) &&
-      reachable(file, n.path) &&
-      (!file.endsWith(".go") || sameGoPackage(file, n.path)),
-  );
-  if (global.length === 1) return { id: global[0].id, confidence: "inferred" };
-  return null;
+  // Only a unique match resolves, so stop at the second: a common name (`Get`,
+  // `ToString`) can have thousands of candidates in a large repo.
+  let only: NodeV1 | null = null;
+  for (const n of globalName.get(name) ?? []) {
+    if (!kinds.includes(n.kind) || !reachable(file, n.path)) continue;
+    if (file.endsWith(".go") && !sameGoPackage(file, n.path)) continue;
+    if (only) return null;
+    only = n;
+  }
+  return only ? { id: only.id, confidence: "inferred" } : null;
 }
 
 function sameGoPackage(file: string, candidatePath: string): boolean {
