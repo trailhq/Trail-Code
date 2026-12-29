@@ -39,7 +39,7 @@ const trail = {
   ...pkg,
   name: '@trailhq/trail-code',
   description:
-    "Your team's shared memory for coding agents: a code map on your machine, and the learnings, decisions and skills your whole team shares. Formerly graft.",
+    "Run 10x more Claude Code/Codex sessions without losing track. Answer them all from one place. Share a live session with a teammate when you need help. Team memory saves past decisions, so agents don't ask twice.",
   // The official MCP Registry accepts server.json only when the npm package it
   // names carries this, and it belongs to @trailhq/trail-code alone.
   mcpName: 'io.github.trailhq/trail-code',
