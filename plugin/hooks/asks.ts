@@ -68,6 +68,8 @@ export type Item = {
   /** Set for a question the person may put away: the session isn't held up by it. */
   dismiss?: { session: string; id: string }
   before?: boolean
+  /** Asked by a share of this session's (asking.ts), and answered there: `id` is the change's own, or whose request it is. */
+  share?: { room: string; id: string; what: 'change' | 'full' | 'request' }
 }
 
 /**

@@ -10,6 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { runHook } from "../src/share/hook.js";
+import { noteAccess } from "../src/share/access.js";
 import { saveShare, shareOf } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { linkSession } from "../src/share/turns.js";
@@ -26,9 +27,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } = await import(pathToFileURL(built).href);
+const { register, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare } = await import(pathToFileURL(built).href);
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
@@ -41,11 +42,13 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     root, home, mode: mode as string | undefined, id, box: "", rules,
     ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], sleep: async (_ms: number): Promise<void> => {}, logs: [] as string[],
     /** Script calls that fail, and what else fails. */
-    broken: new Set<string>(), checkFails: false, drop: null as string | null,
+    broken: new Set<string>(), /** Script calls answered here instead. */ says: {} as Record<string, unknown>, checkFails: false, drop: null as string | null,
     /** What the person was asked, and what they answer: a label, or null to put the question away. */
     asked: [] as { question: string; options: string[] }[], state: undefined as { status: string } | undefined, opened: [] as string[][], copied: [] as string[], panes: [] as string[], commands: [] as string[],
     /** The connectors' tools by full name, what a call to one answers, and the calls; what the pane's agents were asked; what it keeps. */
     mcpTools: [] as string[], mcp: (_tool: string, _args: any): string => "", called: [] as { tool: string; args: any }[], spawned: [] as string[], stored: new Map<string, unknown>(),
+    /** How long a tool of a visitor's turn waits for them to come in again; the turns ended, and what Claude Code answers a tool with. */
+    waitMs: 0, aborted: [] as string[], result: (_: string): any => "ok",
     answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], env: { ...env } as Record<string, string>, checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
@@ -76,12 +79,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         cc.scripts.push(call);
         cc.onScript(call);
         if (cc.broken.has(call) || cc.broken.has("*")) return { exitCode: 1, stdout: "", stderr: "broken" };
-        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root, ...cc.env }), stderr: "" };
+        if (call in cc.says) return { exitCode: 0, stdout: JSON.stringify(cc.says[call]), stderr: "" };
+        return { exitCode: 0, stdout: await runHook(call, init.stdin, { TRAIL_HOME: root, ...cc.env }, { waitMs: cc.waitMs, startWait: () => void cc.scripts.push("waits for a sign-in") }), stderr: "" };
       },
     },
     state: { get: async () => ({ value: cc.mode, version: 1 }) },
     tool: {
       list: async () => cc.mcpTools.map((name) => ({ name })),
+      call: async ({ tool, ...input }: any) => api.call(tool, input),
       register: async (spec: any) => (cc.tools.push(spec), { tool: `mcp__trail__${spec.name}` }),
       check: async ({ tool }: any) => {
         cc.checked.push(tool);
@@ -94,6 +99,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       fill: async ({ text }: any) => void (cc.box = text),
       submit: async ({ text }: any) => (cc.drop ? { drop: cc.drop } : (cc.submitted.push(text), { text })),
     },
+    turn: { abort: async ({ turnId }: any) => void cc.aborted.push(turnId) },
     command: { register: async ({ name }: any) => (cc.commands.push(name), { command: name }) },
     ui: {
       invalidate: () => {},
@@ -147,6 +153,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       await lookAgain($);
       return waiting();
     },
+    /** Presses choice `n` of what a share asks. */
+    answerShare: (i: Item, n: number): Promise<void> => answerShare($, i, n),
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
     /** Presses choice `n` of another session's question, as its pane does. */
@@ -160,7 +168,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };
-      return raise("tool.call", e, (x) => (cc.ran.push(x), { result: "ok" }));
+      return raise("tool.call", e, (x) => (cc.ran.push(x), { result: cc.result(tool) }));
     },
     /** What the timers do, once each. */
     async tick() {
@@ -168,11 +176,13 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     /** A share of this session, with a visitor who can write. */
     share({ session = SESSION, topic = "the crash", ...more }: any = {}) {
+      if (more.access) more = { ownerKey: "k", ...more };
       const folder = path.join(home, "share-the-crash-abc123");
       const now = Date.now();
       saveShare(home, { room: ROOM, relayUrl: "https://relay.example", member: "m", folder, session, name: "Anay", topic, link: "https://team.trailhq.com/s#K7QM", createdAt: now, expiresAt: now + 3 * 3_600_000, pageKey: "k", stream: {} as any, ...more });
       linkSession(home, { session, room: ROOM, pid: PID });
       const room = openRoom(folder);
+      if (more.access) room.listen(1, now, true);
       let seq = 0;
       const says = (body: string, from = "Bea", over: Partial<Message> = {}) => room.append({ seq: ++seq, from, ts: Date.now(), id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, ...over } as Message);
       /** One whose turns all came to nothing, which is the person's to answer. */
@@ -180,7 +190,10 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         says(body, from, over);
         for (let i = 0; i < 3; i++) room.release(seq), room.claim(seq, now - 3_600_000);
       };
-      return { says, leaves, todo: (change: any, from = "Bea") => room.appendTodo({ seq: ++seq, from, ts: Date.now(), body: bodyOf(change) }), record: () => shareOf(home, ROOM)! };
+      /** The relay says who is let in, with what each may ask for. */
+      let rev = 1;
+      const lets = (people: Record<string, string | undefined>, up = 0) => noteAccess(folder, { rev: (rev += up), people: Object.entries(people).map(([name, can]) => ({ name, until: Date.now() + 600_000, ...(can && { can }) })) });
+      return { folder, lets, says, leaves, todo: (change: any, from = "Bea") => room.appendTodo({ seq: ++seq, from, ts: Date.now(), body: bodyOf(change) }), record: () => shareOf(home, ROOM)! };
     },
   });
   return api;

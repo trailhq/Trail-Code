@@ -11,30 +11,30 @@ type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as any
 const ROOM = { inRoom: true, name: 'Maya', connected: true, room: 'general', rooms: [{ name: 'general', joined: true, here: true }], elsewhere: [], members: [{ name: 'Maya', me: true, state: 'active' }], people: [], needsYou: [], needsYouCount: 0, fresh: [], freshSeqs: [], freshCount: 0, moves: { yours: [], waiting: [], closed: [], github: 'on' } }
 const LINK = 'https://team.trailhq.com/s#ABCD-EFGH-JKMN-PQRS'
-const LINK_ONLY = { state: 'link', why: 'signed-out' }
-const CHOOSE = { state: 'choose', audiences: ['team', 'private', 'link'], first: 'team', workspace: 'Acme', repo: 'acme/shop', noTeam: null }
+const READY = { state: 'ready', account: 'maya@acme.test' }
 
-type Opts = { status?: object; found?: Record<string, object>; app?: boolean; chats?: Record<string, string>; choices?: object; refuse?: string; answers?: string[] }
+type Opts = { status?: object; found?: Record<string, object>; app?: boolean; chats?: Record<string, string>; ready?: object; before?: object[]; refuse?: string; answers?: string[] }
 async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts: Opts = {}) {
-  const seen = { engine: [] as { call: string; args: any }[], shared: [] as any[], copied: [] as string[], toasts: [] as string[], turns: [] as string[], asked: [] as string[] }
-  let shares: object[] = []
+  const seen = { engine: [] as { call: string; args: any }[], shared: [] as any[], copied: [] as string[], toasts: [] as string[], turns: [] as string[], asked: [] as string[], pages: [] as string[] }
+  let shares: object[] = opts.before ?? []
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const clock = mock.clock(on, { now: Date.now() })
   on('process.run', (_, e) => {
     const call = e.argv.at(-1)!
+    if (call.startsWith('https://')) seen.pages.push(call)
     if (e.argv.some(a => a.endsWith('/server/share.mjs')) && call === 'now') {
       const ask = JSON.parse(e.init?.stdin ?? '{}')
       seen.shared.push(ask)
       if (opts.refuse) return ran({ text: opts.refuse, isError: true })
       const n = seen.shared.length
-      shares = [...shares, { room: `r${n}`, session: ask.session, app: ask.app, topic: ask.topic, link: `${LINK}${n > 1 ? n : ''}`, audience: ask.audience, createdAt: n, expiresAt: Date.now() + 3 * 60 * 60_000 }]
+      shares = [...shares, { room: `r${n}`, session: ask.session, app: ask.app, topic: ask.topic, link: `${LINK}${n > 1 ? n : ''}`, access: true, account: 'maya@acme.test', createdAt: n, expiresAt: Date.now() + 3 * 60 * 60_000 }]
       return ran({ text: 'Shared.' })
     }
     if (e.argv.some(a => a.endsWith('/server/hook.mjs')) && !e.argv.some(a => a.includes('/rooms/'))) {
       const args = JSON.parse(e.init?.stdin ?? '[]')
       seen.engine.push({ call, args })
-      if (call === 'shareChoices') return ran(opts.choices ?? LINK_ONLY)
-      if (call === 'members') return ran({ people: [{ id: 'p1', name: 'Priya Shah', email: 'priya@acme.test', can_open_repo: true }, { id: 'p2', name: 'Lei', email: 'lei@acme.test', can_open_repo: true }] })
+      if (call === 'shareReady') return ran(opts.ready ?? READY)
+      if (call === 'signIn') return ran({ url: 'https://team.trailhq.com/connect?state=x' })
       if (call === 'listShares') return ran(shares)
       if (call === 'appSession') return ran(opts.found?.[args[0]] ?? null)
       if (call === 'appShares') return ran(shares.filter(x => (x as any).app))
@@ -99,30 +99,48 @@ const OTHER = { session: 's2', cwd: '/other', name: 'Parser work', transcript: '
 
 const typed = ($: Kit[0], args = '') => $.command.run({ command: 'trail:share-session', args, origin: { kind: 'composer' } } as any) as Promise<{ text?: string }>
 
-test('/share-session shares this chat with no turn, copies the link and says who can read it; typed again it is the same link', { timeoutMs: 25000 }, async ($, on) => {
+test('/share-session shares this chat with no turn, privately, and opens its page; typed again it is the same page', { timeoutMs: 25000 }, async ($, on) => {
   const { ui, seen, keys } = await open($, on, 'desktop', { app: true })
   const { text } = await typed($)
-  expect(seen.shared[0]).toEqual({ session: 's1', app: 'local_me', transcript: '/home/.claude/projects/-work/s1.jsonl', cwd: '/work', topic: 'work', audience: 'link' })
-  expect(text).toBe(`This chat is shared, and the link is copied: ${LINK}\nAnyone with the link can read this chat and what comes next. /trail:close-share stops it.`)
-  expect([seen.copied, seen.turns, seen.asked]).toEqual([[LINK], [], []])
-  expect((await typed($)).text).toContain(LINK)
+  expect(seen.shared[0]).toEqual({ session: 's1', app: 'local_me', transcript: '/home/.claude/projects/-work/s1.jsonl', cwd: '/work', topic: 'work', private: true })
+  expect(text).toBe(`This chat is shared, and private: only you can open it until you say on its page who else can, and save. Its page is open in your browser: ${LINK}\nSign in there as maya@acme.test. /trail:close-share stops it.`)
+  expect([seen.pages, seen.copied, seen.turns, seen.asked]).toEqual([[LINK], [], [], []])
+  expect((await typed($)).text).toContain(`This chat is shared already. Who can open it, and what they may do, is set on its page. Its page is open in your browser: ${LINK}`)
   expect(seen.shared.length).toBe(1)
   // The panel is the person's todos: nothing in it shares the chat beside it.
   expect((await keys()).filter(k => /share/.test(k))).toEqual([])
   await ui.unmount()
 })
 
-test('signed in, /share-session is for the team; one that fails says why', { timeoutMs: 25000 }, async ($, on) => {
-  const { ui, seen } = await open($, on, 'desktop', { choices: CHOOSE })
-  expect((await typed($)).text).toContain('Your team can read this chat')
-  expect(seen.shared[0]).toMatchObject({ audience: 'team' })
+test('signed out, /share-session opens the page that signs in, and shares nothing', { timeoutMs: 25000 }, async ($, on) => {
+  const { ui, seen } = await open($, on, 'desktop', { ready: { state: 'out' } })
+  expect((await typed($)).text).toBe('Couldn’t share it: sign in to Trail first, on the page that just opened. Then share it again.')
+  expect([seen.pages, seen.shared]).toEqual([['https://team.trailhq.com/connect?state=x'], []])
   await ui.unmount()
 })
 
-test('/share-session that fails says why and copies nothing', { timeoutMs: 25000 }, async ($, on) => {
+test('where a share can’t be private, /share-session makes none and says why', { timeoutMs: 25000 }, async ($, on) => {
+  const { ui, seen } = await open($, on, 'desktop', { ready: { state: 'no', why: "The relay that carries shares can't keep one private yet." } })
+  expect((await typed($)).text).toBe("Couldn’t share it: The relay that carries shares can't keep one private yet.")
+  expect([seen.pages, seen.shared, seen.asked]).toEqual([[], [], []])
+  await ui.unmount()
+})
+
+const OLDER = { room: 'r0', session: 's1', topic: 'work', link: `${LINK}0`, audience: 'link', createdAt: 0, expiresAt: Date.now() + 3 * 60 * 60_000 }
+test('one shared by an earlier Trail is kept, or closed for a private one, as the person says', { timeoutMs: 25000 }, async ($, on) => {
+  const { ui, seen } = await open($, on, 'desktop', { before: [OLDER], answers: ['Keep it as it is', 'Close it and share privately'] })
+  expect((await typed($)).text).toBe(`This chat is still shared as it was, and the link is copied: ${LINK}0\nAnyone with the link can read this chat and what comes next. /trail:close-share stops it.`)
+  expect([seen.shared, seen.pages]).toEqual([[], []])
+  expect((await typed($)).text).toContain('This chat is shared, and private')
+  expect(seen.engine.findLast(e => e.call === 'closeShare')!.args).toEqual(['r0'])
+  expect([seen.shared.length, seen.asked.length]).toEqual([1, 2])
+  await ui.unmount()
+})
+
+test('/share-session that fails says why and opens nothing', { timeoutMs: 25000 }, async ($, on) => {
   const { ui, seen } = await open($, on, 'desktop', { refuse: "Couldn't reach the relay. Nothing was shared." })
   expect((await typed($)).text).toBe("Couldn’t share it: Couldn't reach the relay.")
-  expect(seen.copied).toEqual([])
+  expect([seen.copied, seen.pages]).toEqual([[], []])
   await ui.unmount()
 })
 
@@ -140,7 +158,7 @@ const opened = async (x: Awaited<ReturnType<typeof open>>) => {
 }
 const button = async (x: Awaited<ReturnType<typeof open>>, end: string) => (await x.keys()).find(k => k.startsWith('td-') && k.endsWith(end))
 
-const READ = 'Session shared. Anyone with the link can read this chat and what comes next.'
+const READ = 'Session shared. Only the people you let in on its page can read this chat and what comes next.'
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`the session on a todo is shared from it: that one, never this one, and the todo shows it is shared (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
     const x = await open($, on, surface, { status: { ...ROOM, feed: feed({ ...TODO, sessions: [{ id: 'local_b', title: 'Parser work' }] }) }, found: { local_b: OTHER }, app: true, chats: { local_b: 'idle' } })
@@ -149,12 +167,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await opened(x)
     expect([await live(), Boolean(await button(x, '-share')), await marked()]).toEqual([false, true, true])
     await x.press((await button(x, '-share'))!)
-    expect(x.seen.shared).toEqual([{ session: 's2', app: 'local_b', transcript: OTHER.transcript, cwd: '/other', topic: 'Parser work', audience: 'link' }])
-    expect([(await x.words()).includes('Link copied'), x.seen.copied, x.seen.toasts, await live(), (await x.words()).includes(READ)]).toEqual([true, [LINK], [], true, true])
-    await x.clock.advance(4000)
-    expect([(await x.words()).includes('Link copied'), (await x.words()).includes('Copy link')]).toEqual([false, true])
+    expect(x.seen.shared).toEqual([{ session: 's2', app: 'local_b', transcript: OTHER.transcript, cwd: '/other', topic: 'Parser work', private: true }])
+    expect([x.seen.pages, x.seen.copied, x.seen.toasts, await live(), (await x.words()).includes(READ), (await x.words()).includes('Copy link')]).toEqual([[LINK], [], [], true, true, true])
     await x.press((await button(x, '-link'))!)
-    expect([(await x.words()).includes('Link copied'), x.seen.copied]).toEqual([true, [LINK, LINK]])
+    expect([(await x.words()).includes('Link copied'), x.seen.copied]).toEqual([true, [LINK]])
+    await x.clock.advance(4000)
+    expect((await x.words()).includes('Link copied')).toBe(false)
     // It still says so with the todo closed.
     const line = (await x.keys()).find(k => /^td-.*-q$/.test(k))!
     await x.press(line)
@@ -195,7 +213,7 @@ test('one that is archived is shared as well, in one press', { timeoutMs: 25000 
   await opened(x)
   await x.press((await button(x, '-share'))!)
   expect(await button(x, '-unshare')).toBeTruthy()
-  expect([x.seen.copied, x.seen.toasts]).toEqual([[LINK], ['That session isn’t running, so visitors get answers once you open it.']])
+  expect([x.seen.pages, x.seen.toasts]).toEqual([[LINK], ['That session isn’t running, so visitors get answers once you open it.']])
   await x.ui.unmount()
 })
 
