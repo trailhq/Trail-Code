@@ -113,3 +113,69 @@ test("a query from the workspace parent still federates across children", () => 
   assert.doesNotMatch(r.stderr, /no graft\/ here/, "the parent IS a root — no walk");
   assert.match(r.stdout, /assign\//, "federated output labels each child");
 });
+
+/** A parent whose repos sit two levels down: `<project>/<repo>`. */
+function projects(tag: string): string {
+  const parent = tmpRepo(tag);
+  for (const repo of ["projA/api", "projB/svc"]) {
+    mkdirSync(join(parent, repo, ".git"), { recursive: true });
+    writeFileSync(join(parent, repo, "main.ts"), `export function ${repo.split("/")[1]}Main(): number {\n  return 1;\n}\n`);
+  }
+  return parent;
+}
+
+const childrenOf = (parent: string): string[] =>
+  JSON.parse(readFileSync(join(parent, "graft", "workspace.json"), "utf8")).children;
+
+test("build --workspace-depth finds repos in project folders, and later builds remember it", () => {
+  const parent = projects("depth-flag");
+  const env = { ...homeEnv(tmpRepo("depth-flag-home")), GRAFT_WORKSPACE_DEPTH: undefined };
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--import", TSX, CLI, ...args], { cwd: parent, encoding: "utf8", timeout: 120_000, env });
+
+  for (const bad of ["0", "two", ""]) {
+    const refused = run("build", "--workspace-depth", bad);
+    assert.equal(refused.status, 1, `"${bad}" must be refused`);
+    assert.match(refused.stderr, /--workspace-depth must be a whole number/);
+  }
+  assert.ok(!existsSync(join(parent, ".graft")), "a refused depth is not saved");
+
+  const built = run("build", "--workspace-depth", "2");
+  assert.equal(built.status, 0, built.stderr);
+  assert.deepEqual(childrenOf(parent), ["projA/api", "projB/svc"]);
+  assert.ok(existsSync(join(parent, "projA", "api", "graft", ".graph", "wiring.json")), "each repo has its own graph");
+
+  const again = run("build");
+  assert.equal(again.status, 0, again.stderr);
+  assert.deepEqual(childrenOf(parent), ["projA/api", "projB/svc"], "a build with no flag finds the same repos");
+
+  const asked = run("ask", "svcMain");
+  assert.match(asked.stdout, /projB\/svc\/main\.ts/, asked.stderr);
+});
+
+test("GRAFT_WORKSPACE_DEPTH works like the flag, is saved, and loses to the flag", () => {
+  const parent = projects("depth-env");
+  const home = homeEnv(tmpRepo("depth-env-home"));
+  const run = (depth: string | undefined, ...args: string[]) =>
+    spawnSync(process.execPath, ["--import", TSX, CLI, ...args], {
+      cwd: parent, encoding: "utf8", timeout: 120_000, env: { ...home, GRAFT_WORKSPACE_DEPTH: depth },
+    });
+
+  const refused = run("nope", "build");
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /GRAFT_WORKSPACE_DEPTH must be a whole number/);
+
+  // The flag wins: at depth 1 there is no workspace here, so one graph is built.
+  assert.equal(run("2", "build", "--workspace-depth", "1").status, 0);
+  assert.ok(!existsSync(join(parent, "graft", "workspace.json")));
+
+  assert.equal(run("2", "build").status, 0);
+  assert.deepEqual(childrenOf(parent), ["projA/api", "projB/svc"]);
+  assert.equal(run(undefined, "build").status, 0);
+  assert.deepEqual(childrenOf(parent), ["projA/api", "projB/svc"], "the depth outlives the variable");
+
+  // An ordinary repo built with the variable set gets no config file.
+  const repo = join(parent, "projA", "api");
+  assert.equal(run("2", "build", repo).status, 0);
+  assert.ok(!existsSync(join(repo, ".graft")));
+});

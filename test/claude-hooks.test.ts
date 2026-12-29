@@ -8,7 +8,8 @@ import { readStats, readSession } from '../src/claude/state.js';
 import { runSync } from '../src/claude/sync-run.js';
 import { buildGraph } from '../src/graph/build.js';
 import { fingerprintPath } from '../src/graph/fingerprint.js';
-import { writeWorkspace } from '../src/graph/workspace.js';
+import { readWorkspace, writeWorkspace } from '../src/graph/workspace.js';
+import { patchBuildConfig } from '../src/util/state.js';
 import { runStaleCount } from '../src/claude/stale-count-run.js';
 import { savingsLine } from '../src/context/savings.js';
 import { CI_ENV_VARS } from '../src/telemetry/gate.js';
@@ -203,6 +204,26 @@ test('runSync clears dirty after a workspace sync writes workspace.json', () => 
     assert.equal(acquireLock(d), true, 'lock released');
   } finally {
     delete process.env.GRAFT_TEST_CLI;
+  }
+});
+
+test('runSync keeps the repos of a deeper workspace, from the saved depth alone', () => {
+  const d = mkdtempSync(join(tmpdir(), 'graft-sync-depth-'));
+  const children = ['projA/api', 'projB/svc'];
+  for (const child of children) mkdirSync(join(d, child, '.git'), { recursive: true });
+  patchBuildConfig(d, { workspaceDepth: 2 });
+  writeWorkspace(d, { version: 1, children }, resolveContextDir(d));
+  const stub = join(d, 'build-stub.cjs');
+  writeFileSync(stub, '');
+  const envBefore = process.env.GRAFT_WORKSPACE_DEPTH;
+  delete process.env.GRAFT_WORKSPACE_DEPTH;
+  process.env.GRAFT_TEST_CLI = stub;
+  try {
+    runSync(d);
+    assert.deepEqual(readWorkspace(d, resolveContextDir(d))?.children, children);
+  } finally {
+    delete process.env.GRAFT_TEST_CLI;
+    if (envBefore !== undefined) process.env.GRAFT_WORKSPACE_DEPTH = envBefore;
   }
 });
 
