@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.0
 
 - **A shared session is private until you say who can open it.**
   `/share-session` and a todo's Share now open the share's page in your
