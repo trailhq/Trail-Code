@@ -19,7 +19,7 @@ import { shareHome, shares } from "../src/share/records.js";
 import { shareAtOnce } from "../src/share/server.js";
 import { codeLookup, openInvite, type Invite } from "../src/share/codes.js";
 import { decrypt, encrypt, openList, openPiece, openSnapshot } from "../src/share/seal.js";
-import { OLD_RELAY, startRelay, startTrail } from "./share-stand-in.js";
+import { EXPIRED, OLD_RELAY, startRelay, startTrail } from "./share-stand-in.js";
 
 const main = fileURLToPath(new URL("../src/share/main.ts", import.meta.url));
 /** A file:// address, not a path: Node takes `C:\\…` after --import for an address with the scheme "c:". */
@@ -30,7 +30,7 @@ const TALK = { topic: "the parser crash on empty input", summary: "It indexes an
 let relay: Awaited<ReturnType<typeof startRelay>>;
 let trail: Awaited<ReturnType<typeof startTrail>>;
 const relays: string[] = [];
-const KEPT = { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 }, passes: { maxSeconds: 900, can: true } };
+const KEPT = { visibilities: ["public"], shareHours: 24, keepDays: 30, artifacts: { pieceBytes: 1 }, passes: { maxSeconds: 900, can: true } };
 /** A relay Trail signs passes for. */
 async function known(config: any = KEPT) {
   const one = await startRelay({ keys: ["k1"], config });
@@ -258,6 +258,11 @@ for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] a
     assert.equal(now.streamed, bea.work().filter((e: any) => !e.cont).length, "the page says how much of the stream it holds");
     assert.doesNotMatch(JSON.stringify([bea.work(), now]), /swordfish|site\.test/);
 
+    // Named anew, the page is, and so is what Trail lists it as.
+    c.add({ type: "custom-title", customTitle: "Guard the parser" }, c.says("user", "ok"), c.says("assistant", "done"), c.end);
+    await until("the new title", async () => (await bea.page()).title === "Guard the parser");
+    await until("Trail to have it", () => [...trail.links.values()].some((l) => l.title === "Guard the parser" && l.code === link.split("/").at(-1)));
+
     // What it publishes is on the page, but not what was published before the yes.
     const video = Buffer.alloc(4_000_000, 7);
     c.publish("K1", 2, "The plan", { "index.html": "<h1>two</h1>", "v.mp4": video });
@@ -272,7 +277,8 @@ for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] a
 
     // Closed: the page is gone, the visitor is told, and nothing of it is left here.
     const closed = await server.call("close_share", {});
-    assert.match(closed.text, /^Closed\./);
+    assert.match(closed.text, /^Closed for everyone, and deleted/);
+    assert.match(closed.text, /recovery copies can take up to 30 more days/);
     assert.equal((await bea.at("/snapshot")).status, 410);
     assert.match(await until("the visitor to be told", () => bea.ended()), /closed/);
     assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
@@ -487,15 +493,35 @@ test("a share that fails half way is undone: its room closed, nothing kept", asy
   }
 });
 
+test("a share that ends while its code is being stored is never shown, and nothing of it stays", async () => {
+  const own = await known();
+  own.onCall = (url) => void (/codes$/.test(url) && own.end([...own.rooms.values()][0]!, EXPIRED));
+  const c = computer(own.url);
+  const server = await c.serve();
+  try {
+    const r = await sharing(c, server);
+    assert.ok(r.isError);
+    assert.match(r.text, /Nothing was shared/);
+    assert.doesNotMatch(r.text, /\/s#/);
+    assert.deepEqual([[...own.rooms.values()].map((x) => x.over), [...trail.shares.values()].at(-1).closed, shares(c.home)], [["this coffeehouse was closed"], "now", []]);
+  } finally {
+    await server.stop();
+    await own.stop();
+    c.done();
+  }
+});
+
 test("a share whose time is up is forgotten here, and its session hears why", async () => {
   const c = computer();
   const server = await c.serve();
   try {
     await sharing(c, server);
-    const { room } = shares(c.home)[0]!;
-    relay.end(relay.rooms.get(room)!, "this shared session expired");
+    const { room, keptUntil, cloud } = shares(c.home)[0]!;
+    relay.end(relay.rooms.get(room)!, EXPIRED);
     await until("it to be forgotten", () => shares(c.home).length === 0);
-    assert.deepEqual(c.plugin.look({ session: "s1", pid: process.pid }).ended, [{ topic: TALK.topic, why: "expired" }]);
+    const look = () => c.plugin.look({ session: "s1", pid: process.pid }).ended;
+    assert.deepEqual(look(), [{ topic: TALK.topic, why: "expired", until: keptUntil, page: `https://site.test/s/?id=${cloud!.id}` }]);
+    assert.deepEqual(look(), [], "once");
   } finally {
     await server.stop();
     c.done();

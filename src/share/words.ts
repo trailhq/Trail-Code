@@ -24,6 +24,11 @@ function countOf({ entries, removed, outside }: Shown) {
 /** What visitors get, in the words both texts use. */
 const ASKING = `Whoever is let in can read it and write to this session, which answers in words by itself, on the user's Claude plan, from all it knows and not only what the page shows, ${ANSWERS_AN_HOUR} times an hour at most. With "Can suggest", a change they ask for waits for the user's yes in Claude Code. With "Full access" it is made at once with this session's tools: files in the repo with no question, a file anywhere else only on the user's yes, and all else by this session's own permission mode.`;
 
+/** What becomes of it once its time is up. */
+const AFTER = 'After its time is up nobody can write there, but whoever is let in can still read it for 30 days, unless the user stops sharing it on its page.';
+/** Its relay's storage can be put back to an earlier moment for that long. */
+const COPIES = 'Encrypted recovery copies can take up to 30 more days to clear.';
+
 export function sharedText({ snapshot, link, name, hours, account }: { snapshot: Shown; link: string; name: string; hours: number; account?: string }): string {
   const { said, left, files, published } = countOf(snapshot);
   return [
@@ -34,7 +39,7 @@ export function sharedText({ snapshot, link, name, hours, account }: { snapshot:
     files.length && `It has steps on files from outside this repo (their names, not what they hold): ${files.join(', ')}. If that's more than the user meant, /trail:close-share takes it down.`,
     ASKING,
     'Who is let in, and what each may do, is set on the page and nowhere else: not by you, and not from this session. Trail tells nobody, so the user sends them the link.',
-    `It closes by itself in ${plural(hours, 'hour')}. Close it any time with /trail:close-share.`,
+    `It closes by itself in ${plural(hours, 'hour')}. ${AFTER} /trail:close-share closes it for everyone at once, any time, and deletes it. ${COPIES}`,
     'Give the user the link exactly as it is, in a code block: what follows # is what opens it.',
   ]
     .filter(Boolean)
@@ -53,7 +58,7 @@ export function previewText({ snapshot, name, topic, hours, page }: { snapshot: 
     `- While it is open, everything this session does goes to the page, live, the user's own turns included: what is said, each step, and commands with the start of their output, with the same cleaning. A turn of the user's about a visitor is left off (it reads or answers what they wrote, or the user names them in it), and so is talk right after it, or right after a visitor's message the session couldn't answer; while one waits for the user, a turn goes when it ends.`,
     `- The artifacts it publishes show on the page as they are, email addresses and paths in them included, until the share closes. One whose text looks like it holds a key isn't shown, and the user is told; pictures and videos can't be checked.`,
     `- Visitors see each other's messages.`,
-    `- It closes by itself after ${plural(hours, 'hour')}, or when the user closes it: the page and the code stop working then.`,
+    `- It closes by itself after ${plural(hours, 'hour')}, or when the user closes it, which closes it for everyone at once and deletes it. ${AFTER} ${COPIES}`,
     '',
     `Its first message, word for word: ${firstMessage({ name, topic })}`,
     page && `The page as it would look, on this computer only: ${page}\nGive the user that link and ask them to read it before they say yes: secrets are caught by pattern, and only they can tell what else they'd rather not show.`,

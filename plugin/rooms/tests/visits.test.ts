@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 import { trailOwn } from './trail-own'
 
 import { ONCE, DONT } from '../hooks/one-yes'
-import { ALWAYS_SHARE } from '../hooks/links'
+import { ALWAYS_SHARE, linkToasts } from '../hooks/links'
 
 declare function setTimeout(callback: (value?: unknown) => void, ms: number): unknown
 
@@ -62,6 +62,14 @@ async function typed($: any, text = 'ask them which fix they picked') {
   await $.prompt.submit({ text, origin: { kind: 'composer' } })
   await $.turn.start({ text, turnId: 't1' })
 }
+
+test('how a shared session went away is said as it was: it ended and can be read, or they are out', () => {
+  const said = (why: 'kept' | 'out' | 'closed' | 'expired') => linkToasts({ links: [], replaced: [], ended: [{ role: 'visitor', host: 'Anay', topic: 'the crash', why, ...(why === 'kept' && { until: new Date(2027, 0, 28, 12).getTime() }) }] }, new Set())
+  expect(said('kept')).toEqual([`Anay's shared session "the crash" ended. Claude can still read it here until Jan 28.`])
+  expect(said('out')).toEqual([`You can't open Anay's shared session "the crash" any more.`])
+  expect(said('closed')).toEqual([`Anay's shared session "the crash" was closed.`])
+  expect(said('expired')).toEqual([`Anay's shared session "the crash" expired.`])
+})
 
 for (const words of ["Ask Anay's session which fix it picked", 'ask Anay which fix they picked', "tell anay’s claude we'd take the guard", 'ask the shared session which fix it picked']) {
   test(`in auto a message they asked to send there goes with no question: ${words}`, async ($, on) => {

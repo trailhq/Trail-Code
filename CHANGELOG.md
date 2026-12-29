@@ -26,9 +26,26 @@
   there or with `/share-session allow full access`.
 - **Who asks to be let in shows in `/inbox`,** under Decisions, with the
   changes that wait for your yes.
+- **A shared session can be read for 30 days after it ends.** You and the
+  people you let in open it on its page by signing in, or in Claude Code. For
+  that, Trail now stores the key to a session you share, encrypted, and gives
+  it only to someone you've let in. The key is saved before you get the link:
+  if that fails, nothing is shared. `/trail:close-share`, or Stop sharing on
+  the page, closes it for everyone at once and deletes it, also after it
+  ended. Encrypted recovery copies can take up to 30 more days to clear. If
+  Trail or the relay can't be reached, it says what is left to delete and
+  what finishes it.
+- **Go on from a session shared with you in your own Claude Code.** The prompt
+  on its page has a code that works once, within 15 minutes, and joins under
+  the name Trail knows you by. Your Claude reads a long session a part at a
+  time, back to its start. While it is open you can write there too, as far as
+  the person who shared it lets you: what waits for their yes, or got a no,
+  is said.
 - **Shares made by an earlier version stay as they are.** Share the same
   session again and it asks whether to keep that share, or to close it and
   make a private one.
+- **A line inside a teammate's message no longer looks to Claude like another
+  message.**
 - **A room's relay no longer lets a message slip past while you reconnect.**
   One sent in the moment between your session connecting and catching up could
   make it skip everything it had missed. It now arrives after what came before

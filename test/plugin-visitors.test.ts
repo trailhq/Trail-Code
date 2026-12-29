@@ -11,7 +11,7 @@ import { waitingMessages } from "../src/share/replies.js";
 import { openRoom } from "../src/share/room.js";
 import { turnOf } from "../src/share/turns.js";
 import { visitorOf } from "../plugin/hooks/visitor.js";
-import { claudeCode as session } from "./plugin-engine.js";
+import { SESSION, claudeCode as session } from "./plugin-engine.js";
 
 const SHARE = "mcp__plugin_trail_share__share_session";
 const CLOSE = "mcp__plugin_trail_share__close_share";
@@ -372,6 +372,19 @@ test("an earlier message the person names by its number is the one answered, and
   await cc.call(MESSAGES, { reply: "ok", visitor: "Bea", number: 1 });
   assert.doesNotMatch(cc.asked[0].question, /It answers/);
   assert.deepEqual(waits(), [2]);
+});
+
+test("a share whose time is up says once, in the chat, until when it can be read and how to delete it", async () => {
+  const cc = claudeCode();
+  await cc.start();
+  const until = new Date(2027, 0, 26, 12).getTime();
+  const ended = (topic: string, more = {}) => ({ session: SESSION, room: topic, topic, why: "expired", at: Date.now(), ...more });
+  fs.mkdirSync(cc.home, { recursive: true });
+  fs.writeFileSync(path.join(cc.home, "links.json"), JSON.stringify({ links: [], turns: {}, ended: [ended("the crash", { until, page: "https://site.test/s/?id=c1" }), ended("an older one")] }));
+  await cc.tick();
+  await cc.tick();
+  assert.deepEqual(cc.logs, [`Your shared session "the crash" ended. The people you let in can still read it until Jan 26. To close it for everyone now and delete it, open https://site.test/s/?id=c1 and press Stop sharing.`]);
+  assert.deepEqual(cc.toasts, ['Your shared session "an older one" expired.']);
 });
 
 test("someone who only said they have the context shows in the chat once, waits for nothing, and is written to when the person names them", async () => {

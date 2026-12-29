@@ -28,6 +28,8 @@ export const ASKED_HOLD_MS = 60_000;
 export const KINDS = ["tell", "ask", "answer"];
 // A shared session's work as it happens (share-stream.mjs): not a message.
 export const WORK = "work";
+// What a shared session says became of a message someone asked it.
+export const STATUS = "status";
 // A reaction to a teammate's message: done (✓, dealt with; it closes their
 // question) or seen (👀, on it); none takes the person's reaction back
 // (Undo). Sealed as a message of its own kind, which plugins from before
@@ -1790,12 +1792,26 @@ export class Store {
   // What a shared session sends as it works (share-stream.mjs), kept apart
   // from the room's messages: nothing that reads messages (the inbox,
   // unread, questions, wakes) ever counts one. { seq, from, ts, body }.
+  // owner: whoever shared it wrote it in a browser, and not the session.
   appendWork(work) {
+    return this.appendApart("work.jsonl", { seq: work.seq, from: work.from, ts: work.ts, body: String(work.body), ...(work.owner && { owner: true }) });
+  }
+
+  // And what it says became of a message someone asked it (reply_to).
+  appendStatus(status) {
+    return this.appendApart("statuses.jsonl", { seq: status.seq, from: status.from, ts: status.ts, body: String(status.body), reply_to: status.reply_to, ...(status.owner && { owner: true }) });
+  }
+
+  statuses() {
+    return this.readLines("statuses.jsonl");
+  }
+
+  appendApart(file, line) {
     this.ensureDir();
     return this.withLock("append.lock", () => {
-      if (this.readLines("work.jsonl").some((w) => w.seq === work.seq)) return false;
-      fs.appendFileSync(this.file("work.jsonl"), JSON.stringify({ seq: work.seq, from: work.from, ts: work.ts, body: String(work.body) }) + "\n", { mode: FILE_MODE });
-      if (work.seq > this.state().lastSeq) this.updateState({ lastSeq: work.seq });
+      if (this.readLines(file).some((w) => w.seq === line.seq)) return false;
+      fs.appendFileSync(this.file(file), JSON.stringify(line) + "\n", { mode: FILE_MODE });
+      if (line.seq > this.state().lastSeq) this.updateState({ lastSeq: line.seq });
       return true;
     });
   }

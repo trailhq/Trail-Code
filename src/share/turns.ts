@@ -201,7 +201,7 @@ export function endTurn(home: string, session: string): void {
 }
 
 /** A share is over: its session isn't tied to it any more, and will be told why, unless the person closed it there. */
-export const unlink = (home: string, room: string, over: { topic: string; why: Ended['why'] } | null, now = Date.now()): void =>
+export const unlink = (home: string, room: string, over: Pick<Ended, 'topic' | 'why' | 'until' | 'page'> | null, now = Date.now()): void =>
   change(home, (all) => {
     const mine = over ? all.links.filter((l) => l.room === room).map((l) => ({ session: l.session, room, ...over, at: now })) : [];
     all.links = all.links.filter((l) => l.room !== room);
@@ -209,7 +209,7 @@ export const unlink = (home: string, room: string, over: { topic: string; why: E
   });
 
 /** What this session shared that is over now, told once. */
-export function takeEnded(home: string, session: string): { topic: string; why: Ended['why'] }[] {
+export function takeEnded(home: string, session: string): Pick<Ended, 'topic' | 'why' | 'until' | 'page'>[] {
   const untold = (e: Ended) => e.session === session && !e.told;
   if (!read(home).ended.some(untold)) return [];
   let mine: Ended[] = [];
@@ -217,5 +217,5 @@ export function takeEnded(home: string, session: string): { topic: string; why: 
     mine = all.ended.filter(untold);
     for (const e of mine) e.told = true;
   });
-  return mine.map(({ topic, why }) => ({ topic, why }));
+  return mine.map(({ topic, why, until, page }) => ({ topic, why, ...(until && { until }), ...(page && { page }) }));
 }

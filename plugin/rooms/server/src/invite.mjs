@@ -35,6 +35,11 @@ const LONG = /(?<![A-Za-z0-9_-])(up1\.[A-Za-z0-9_-]+)/;
 const JOIN_RUN = /(?:(?:@trailhq\/(?:trail-code|coffeehouse)(?:@[\w.-]+)?|\btrail)\s+join|\/(?:trail|coffeehouse):join)\s+([^\s`]+)/;
 const JOIN_LINK = /https?:\/\/[^\s<>|]+\/j(?:oin)?#([^\s<>|]+)/;
 
+// The one-time code a shared session's page gives someone it was shared with
+// (shared-open.mjs), in whatever they pasted, or null.
+const ONCE = /(?<![0-9A-Za-z-])TRS(?:-[0-9A-Za-z]{4}){4}(?![0-9A-Za-z-])/i;
+export const onceCode = (text) => ONCE.exec(String(text ?? ""))?.[0].toUpperCase() ?? null;
+
 // The invite in what the person pasted, with or without the sentence it came
 // in: what follows join, or the # of a link. Anything else comes back trimmed.
 export function inviteIn(text) {

@@ -21,7 +21,7 @@ export interface AppSession {
 
 const APP_ID = /^local_[\w-]{1,64}$/;
 
-const running = (pid: number): boolean => {
+export const running = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;

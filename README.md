@@ -119,13 +119,10 @@ Press **Ask a teammate** on a decision, or type `/share-session`. Pick who can o
 - **What they can do.** Read it, watch it live and ask it questions. For changes, you pick one for each person:
   - **Can suggest:** what they ask for waits for your yes in Claude Code.
   - **Full access:** Files in the repo change without a question, a file anywhere else always asks you, commands follow your session's own permission mode. They can run things on your computer, so give it only to people you trust with that. You have it too, when you write on the page yourself. `/share-session stop full access` turns it off, and `/share-session allow full access` turns it on again.
-- **What we can see.** Not the session. It's encrypted on your computer with AES-256 before it's sent, and the key is the part of the link after `#`, which browsers never send:
-  ```text
-  team.trailhq.com/s#K7QM-4XPA-9RTW-HD3F
-  └─ we see this ──┘└─ but never this ─┘
-  ```
+- **What we can see.** Only you and the people you share it with can open it. It's encrypted on your computer before it's sent. Trail stores the key, encrypted, so they can open it by signing in, and gives it only to someone you've let in. That means we could technically open a session; no page or tool of ours does.
 - **What gets taken out.** Keys and passwords. The filter goes by pattern.
-- **How long it lasts.** Three hours, or until you type `/trail:close-share`.
+- **How long it lasts.** Three hours. After that it can still be read for 30 days. Stop sharing, on the page or with `/trail:close-share`, closes it for everyone at once and deletes it. Encrypted recovery copies can take up to 30 more days to clear.
+- **Carrying on from it.** The page gives your teammate a prompt to paste into Claude Code. Their Claude reads the session, also after it ended, and goes on in their own project. The code in the prompt works once, within 15 minutes.
 
 For people you work with every day, `/trail:start` makes an encrypted room, and their questions land in your inbox. You see each reply before it goes, until you choose **Always allow** for someone. After that your Claude answers them by itself, and may post reviews they ask for as comments from your GitHub account.
 
@@ -176,6 +173,7 @@ This is what Trail-code adds:
 | What | Where it goes |
 |---|---|
 | A session you share, or a room you're in | To our relay, encrypted on your computer first. The relay does see [your name, when you're online, and the repo's name](plugin/rooms/README.md#what-it-sends-and-where) |
+| The key and the title of a session you share, and who you let in | To us, so that they can open it by signing in. We store the key and the title encrypted |
 | Anonymous usage stats, [every field listed](TELEMETRY.md) | To us, through PostHog, and to the relay if you're in a room. On by default. `trail telemetry disable` or `DO_NOT_TRACK=1` turns them off |
 | Your repo's name and how many notes it has, for the sign-in link Trail-code offers you. Not if you chose just you | To us. `DO_NOT_TRACK=1` in your shell stops it |
 | A check for a newer version, once a day | To npm. `DO_NOT_TRACK=1` stops it |

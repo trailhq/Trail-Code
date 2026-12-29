@@ -20,9 +20,9 @@ import { args, claudePid, emit, input, link } from "./setup.mjs";
 // Null when it is gone.
 export function linked(home, { room, role }) {
   const record = role === "host" ? liveShare(home, room) : visits(home).find((v) => v.room === room);
-  const house = record && yourHouses(home).find((h) => h.store.room()?.room === room);
+  const house = record && !record.ended && yourHouses(home).find((h) => h.store.room()?.room === room);
   if (!house) return null;
-  return { room, role, house: house.name, store: house.store, record, host: role === "host" ? record.name : record.host, topic: record.topic, expiresAt: record.expiresAt ?? null };
+  return { room, role, house: house.name, store: house.store, record, host: role === "host" ? record.name : record.host, topic: record.topic, expiresAt: record.endsAt ?? record.expiresAt ?? null };
 }
 
 // What the pane lists apart from the person's coffeehouses: the sessions they
@@ -34,8 +34,8 @@ export function sharedSessions(home) {
   const list = (records, tell) =>
     records.flatMap((r) => {
       const h = houses.find((x) => x.store.room()?.room === r.room);
-      if (!h || endedWhy(r, { open: h.store.state().connected === true })) return [];
-      return [{ house: cleanLabel(h.name), topic: cleanLabel(r.topic), expiresAt: r.expiresAt ?? null, ...tell(r, h.store) }];
+      if (!h || r.ended || endedWhy({ expiresAt: r.endsAt ?? r.expiresAt }, { open: h.store.state().connected === true })) return [];
+      return [{ house: cleanLabel(h.name), topic: cleanLabel(r.topic), expiresAt: r.endsAt ?? r.expiresAt ?? null, ...tell(r, h.store) }];
     });
   return {
     shared: list(mine, (r, store) => ({ open: openQuestions(r, store), link: r.link, asking: askingVisitors(r, store) })),
@@ -71,7 +71,7 @@ function waitingFor(home, { store, record }) {
 // The message this session should have a turn for, or null.
 function toWake(home, l, sid) {
   const { store, record } = l;
-  if (endedWhy(record, { open: store.state().connected === true })) return null;
+  if (endedWhy({ expiresAt: record.endsAt ?? record.expiresAt }, { open: store.state().connected === true })) return null;
   const fired = (m) => memberWakeFired(home, wakeClaimRoom(store), m.seq, m.ts);
   const fresh = (m) => m && !fired(m);
   if (l.role === "host") {
@@ -138,11 +138,13 @@ export function visitNote({ claims }) {
   const open = openVisits(home);
   const here = linksFor(home, sid).filter((l) => l.role === "visitor").map((l) => l.room);
   const got = GOT_CONTEXT.test(String(input.prompt ?? "")) ? (open.findLast((v) => here.includes(v.room)) ?? open.at(-1)) : null;
+  // Nothing goes to one that ended: the words are for this session then.
+  const send = got && !got.ended ? got : null;
   const q = JSON.stringify;
   const lines = open
-    .filter((v) => rooms.includes(v.room) && v !== got)
-    .map((v) => `trail: Your user joined ${v.host}'s shared session ${q(v.topic)}, outside this conversation. What was done there is in read_shared_session (share: ${q(shareOf(home, v))}): read it when they want to know of it or go on from it, tell them in a few lines where it stands, and ask them to say "I got the context" once they have it. That is for ${v.host}: when they say it, send exactly "I got the context" with message_session (same share).`);
-  if (got) lines.push(`trail: "I got the context" is for ${got.host}, whose shared session your user joined. Send ${got.host} exactly "I got the context" with message_session (share: ${q(shareOf(home, got))}), and tell your user in one line that it went. If you haven't read that session in this conversation, read it too, with read_shared_session (same share), so that you can go on from it.`);
+    .filter((v) => rooms.includes(v.room) && v !== send)
+    .map((v) => `trail: Your user joined ${v.host}'s shared session ${q(v.topic)}, outside this conversation. What was done there is in read_shared_session (share: ${q(shareOf(home, v))}): read it when they want to know of it or go on from it, and tell them in a few lines where it stands.${v.ended ? " It ended, so nothing can be sent there." : ` Ask them to say "I got the context" once they have it. That is for ${v.host}: when they say it, send exactly "I got the context" with message_session (same share).`}`);
+  if (send) lines.push(`trail: "I got the context" is for ${send.host}, whose shared session your user joined. Send ${send.host} exactly "I got the context" with message_session (share: ${q(shareOf(home, send))}), and tell your user in one line that it went. If you haven't read that session in this conversation, read it too, with read_shared_session (same share), so that you can go on from it.`);
   return lines.join(" ");
 }
 

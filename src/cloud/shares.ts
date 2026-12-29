@@ -3,8 +3,9 @@
  * members, and the share's registration, which is what lets Trail sign the
  * passes its visitors come with (`/api/cli/shares…`).
  *
- * Never sent: the share's link, code, token or key, its title or topic, or
- * anything said in it.
+ * It also keeps, sealed, the share's code and the title of its page, so that
+ * the people let in find it again by signing in (`saveShareLink`). Never sent:
+ * the room's token or key, or anything said in the session.
  */
 import { remoteKey } from '../notes/home.js';
 import { authed, cloudIn, isError, readClouds, type ApiError, type Cloud } from './workspace.js';
@@ -29,6 +30,8 @@ export interface Options {
   relays: string[];
   /** Whether it keeps shares that are private until their page says who is let in. */
   access?: boolean;
+  /** For how many days after its end a share can still be read, where it keeps what opens one. */
+  keep_days?: number;
 }
 export interface Registered {
   id: string;
@@ -100,6 +103,17 @@ export async function registerShare(c: Cloud, share: Registration, fetchImpl?: F
 export const readShare = async (c: Cloud, share: string, fetchImpl?: Fetch) => read(await authed<Registered>(c, 'GET', `${SHARES}/${id(share)}`, undefined, { fetchImpl, timeoutMs: 8_000 }));
 export const changePeople = async (c: Cloud, share: string, change: { add?: string[]; remove?: string[] }, fetchImpl?: Fetch) =>
   read(await authed<Registered>(c, 'POST', `${SHARES}/${id(share)}/people`, change, { fetchImpl, timeoutMs: 8_000 }));
-/** Takes it off the person's list. It leaves it by itself when the share ends, so a failure is nobody's to hear of. */
-export const closeRegistered = async (c: Cloud, share: string, fetchImpl?: Fetch): Promise<void> =>
-  void (await authed<unknown>(c, 'POST', `${SHARES}/${id(share)}/close`, {}, { fetchImpl, timeoutMs: 3_000 }));
+/** Keeps what opens the share, and what it is called, for the people let in. What went wrong never says either. */
+export async function saveShareLink(c: Cloud, share: string, link: { code: string; title: string }, fetchImpl: Fetch = fetch): Promise<true | ApiError> {
+  const once: Fetch = (url, init) => fetchImpl(url, { ...init, redirect: 'error' });
+  const r = await authed<unknown>(c, 'PUT', `${SHARES}/${id(share)}/link`, link, { fetchImpl: once, timeoutMs: 8_000 });
+  if (isError(r)) return { error: "Trail didn't save it", ...(r.status && { status: r.status }) };
+  return r === null ? true : odd;
+}
+/** Takes it off the person's list, and deletes what opens it. "unknown": Trail has no such share of this account. */
+export async function closeRegistered(c: Cloud, share: string, fetchImpl?: Fetch): Promise<'gone' | 'unknown' | 'away'> {
+  const r = await authed<unknown>(c, 'POST', `${SHARES}/${id(share)}/close`, {}, { fetchImpl, timeoutMs: 8_000 });
+  if (!isError(r)) return 'gone';
+  // Only in Trail's own words: whatever stands before it can answer 404 too.
+  return r.status === 404 && r.code === 'not_found' ? 'unknown' : 'away';
+}

@@ -14,7 +14,7 @@ const WebSocketImpl = WsWebSocket;
 import { decrypt, encrypt, isKeyPair, keyId, newKey, newKeyPair, unwrapKey, wrapKey } from "./crypto.mjs";
 import { nameSkeleton, plainLook } from "./badge.mjs";
 import { signInToRelay } from "./github.mjs";
-import { KINDS, WORK, REACT, REACTIONS, isPlainName, isRoomId, isRoomName, isAlive, isVersion, leftMembership, membershipElsewhere, settings } from "./store.mjs";
+import { KINDS, STATUS, WORK, REACT, REACTIONS, isPlainName, isRoomId, isRoomName, isAlive, isVersion, leftMembership, membershipElsewhere, settings } from "./store.mjs";
 import { plainClient } from "./agent.mjs";
 import { mightAskReview } from "./asked-review.mjs";
 import { plainReview } from "./review.mjs";
@@ -31,6 +31,10 @@ const handedOverField = (v) => (isPlainName(v?.from) && isPlainName(v?.to) && Nu
 const relayFetch = (relayUrl, path, init, fetchImpl = fetch) => fetchImpl(new URL(path, relayUrl), init);
 
 const MAX_BACKOFF_MS = 30_000;
+// A pass is replaced this far into its life, and a failed try made again after
+// this long.
+const RENEW_AT = 0.8;
+const RENEW_AGAIN_MS = 15_000;
 // A connection can die without closing (a laptop asleep, a network change):
 // the socket still looks open and sends go nowhere. Ping the relay this often
 // (it answers "pong" itself), and drop a connection that hasn't answered in
@@ -293,12 +297,21 @@ export class RelayConnection {
   // askedReview: async (store, message) => { pr, kind } | null, whether a
   // stored message asks, in words, for a review (asked-review.mjs); null for
   // a connection that leaves that to others.
+  // passes: for a shared session its page's code opened (shared-open.mjs),
+  // where the connection gets in: { next }, which gives what opens it now and
+  // a pass, or throws, with `gone` when this person can't open it any more.
+  // The room then has no token, key or member secret on disk.
   // onLive: (connection) => void, called on connecting, once the relay has
   // listed the rooms, and with each ping: what this person's servers each
   // try while connected (a review's line in the room, review-announce.mjs).
-  constructor({ store, room, log = () => {}, heartbeatMs = HEARTBEAT_MS, version = null, githubToken = null, client = () => null, commands = false, noCount = false, install = null, timezone = currentTimezone, guest = false, askedReview = null, pluginVersion = () => null, onLive = null }) {
+  constructor({ store, room, log = () => {}, heartbeatMs = HEARTBEAT_MS, version = null, githubToken = null, client = () => null, commands = false, noCount = false, install = null, timezone = currentTimezone, guest = false, askedReview = null, pluginVersion = () => null, onLive = null, passes = null }) {
     this.askedReview = askedReview;
     this.onLive = onLive;
+    this.passes = passes;
+    this.admitted = false; // the relay took this connection's first pass
+    this.can = null; // what the pass lets this person ask for
+    this.endsAt = null;
+    this.renewal = null;
     this.deciding = new Set(); // the messages askedReview is looking at now
     this.client = client;
     this.commands = commands;
@@ -390,7 +403,7 @@ export class RelayConnection {
   // `connected` is shared by every session in the folder and says only that
   // one of them was; this session's sends go out on its own connection.
   get open() {
-    return this.ws?.readyState === 1 /* OPEN */;
+    return this.ws?.readyState === 1 /* OPEN */ && (!this.passes || this.admitted);
   }
 
   // Whether this relay reads the room's credentials from headers, as its GET
@@ -423,7 +436,7 @@ export class RelayConnection {
   url() {
     const u = new URL(`/rooms/${this.room.room}/ws`, this.room.relayUrl);
     u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-    if (this.credentialsIn !== "headers") {
+    if (!this.passes && this.credentialsIn !== "headers") {
       u.searchParams.set("token", this.room.token);
       u.searchParams.set("name", this.room.name);
       u.searchParams.set("member", this.room.member);
@@ -487,6 +500,7 @@ export class RelayConnection {
 
   connect() {
     if (this.closed || !this.stillHere()) return;
+    if (this.passes) return void this.connectWithPass();
     if (!this.credentialsIn) {
       this.readsHeaders().then(
         () => this.connect(),
@@ -498,35 +512,22 @@ export class RelayConnection {
       );
       return;
     }
+    this.openSocket(this.credentialsIn === "headers" ? { headers: this.credentialHeaders() } : undefined);
+  }
+
+  // `pass`: shown before anything else goes, and nothing goes until the relay
+  // took it.
+  openSocket(options, pass = null) {
     const url = this.url();
-    const ws = new WebSocketImpl(url, wsOptions(url, this.credentialsIn === "headers" ? { headers: this.credentialHeaders() } : undefined));
+    const ws = new WebSocketImpl(url, wsOptions(url, options));
     this.ws = ws;
+    this.admitted = false;
 
     ws.onopen = () => {
       if (!this.stillHere()) return;
-      this.backoff = 1000;
-      this.lastError = null;
-      // Who is online is unknown until this connection's first presence frame.
-      this.members = null;
-      this.active = null;
-      this.tracksActivity = false;
-      this.reportedTurn = 0;
-      this.roomsSupported = false;
-      this.synced = new Set();
-      this.features = new Set();
-      this.sentKey = false;
-      this.sentLook = undefined;
-      if (!this.quietly(() => this.mayOwnState() && this.store.updateState({ connected: true, presenceKnown: false, owner: this.instance, ownerPid: process.pid }))) return;
-      ws.send(JSON.stringify({ type: "sync", since: this.store.state().lastSeq }));
-      // A message for a room waits for the relay's `rooms` frame (see there).
-      this.flushWaiting();
-      // Re-send my read mark: it may have been made while offline. The relay
-      // keeps the highest, so repeating it is harmless.
-      const { receiptSeq } = this.store.state();
-      if (receiptSeq) ws.send(JSON.stringify({ type: "read", seq: receiptSeq }));
+      if (pass === null) return this.begin(ws);
+      ws.send(JSON.stringify({ type: "pass", pass, token: this.room.token }));
       this.watch(ws);
-      this.decideAllAsked();
-      this.live();
     };
 
     ws.onmessage = (event) => {
@@ -579,7 +580,11 @@ export class RelayConnection {
     };
 
     ws.onclose = (event) => {
+      if (this.ws !== ws && this.passes) return;
       if (this.ws === ws) this.stopWatching();
+      this.admitted = false;
+      clearTimeout(this.renewal);
+      clearTimeout(this.passEnd);
       if (!this.stillHere()) return;
       // A write that fails closes this connection only if the folder left the
       // room (see quietly); otherwise it reconnects as for any close.
@@ -590,6 +595,14 @@ export class RelayConnection {
       // 4003: the room's owner removed this member. 4001: the room now
       // requires sign-in (or this account signed in under another name).
       if (event?.code === 4003) this.refused = event.reason || "removed from this room by its owner";
+      // Someone else goes by this name there. A pass that ended (4401), or one
+      // from before whoever shared it connected (4425), is asked for again.
+      if (this.passes && event?.code === 4409) {
+        this.nameTaken = true;
+        this.refused = `someone else goes by "${this.room.name}" in this shared session`;
+      }
+      if (this.passes && event?.code === 4401) this.lastError = "the relay asked for a new pass";
+      if (this.passes && event?.code === 4425) this.lastError = "whoever shared it isn't connected yet";
       if (event?.code === 4001) {
         this.authFailed = true;
         this.lastError = event.reason || "this room requires GitHub sign-in";
@@ -605,9 +618,107 @@ export class RelayConnection {
     };
   }
 
+  // In: catches up, and sends what waited.
+  begin(ws) {
+    this.backoff = 1000;
+    this.lastError = null;
+    // Who is online is unknown until this connection's first presence frame.
+    this.members = null;
+    this.active = null;
+    this.tracksActivity = false;
+    this.reportedTurn = 0;
+    this.roomsSupported = false;
+    this.synced = new Set();
+    this.features = new Set();
+    this.sentKey = false;
+    this.sentLook = undefined;
+    if (!this.quietly(() => this.mayOwnState() && this.store.updateState({ connected: true, presenceKnown: false, owner: this.instance, ownerPid: process.pid }))) return;
+    ws.send(JSON.stringify({ type: "sync", since: this.store.state().lastSeq }));
+    // A message for a room waits for the relay's `rooms` frame (see there).
+    this.flushWaiting();
+    // Re-send my read mark: it may have been made while offline. The relay
+    // keeps the highest, so repeating it is harmless.
+    const { receiptSeq } = this.store.state();
+    if (receiptSeq) ws.send(JSON.stringify({ type: "read", seq: receiptSeq }));
+    this.watch(ws);
+    this.decideAllAsked();
+    this.live();
+  }
+
+  // Asks for what opens the shared session, then connects with a pass and no
+  // other credential: neither its token nor the pass is in the address.
+  async connectWithPass() {
+    let opened;
+    try {
+      opened = await this.passes.next();
+    } catch (err) {
+      if (this.closed) return;
+      this.lastError = err.message;
+      if (err.gone) return void (this.refused = err.message);
+      setTimeout(() => this.connect(), this.backoff);
+      this.backoff = Math.min(this.backoff * 2, MAX_BACKOFF_MS);
+      return;
+    }
+    if (this.closed || !this.stillHere()) return;
+    this.tookOpened(opened);
+    // The owner goes by the name the session was shared under, which the relay says.
+    if (!opened.owner) this.goBy(opened.name);
+    this.openSocket(undefined, opened.pass);
+  }
+
+  goBy(name) {
+    if (name === this.room.name) return;
+    this.room = { ...this.room, name };
+    this.quietly(() => this.store.saveRoom({ ...this.store.room(), name }));
+  }
+
+  // What opens the room stays in memory.
+  tookOpened({ parts, can, endsAt }) {
+    this.room = { ...this.room, token: parts.token, key: parts.key };
+    this.can = can;
+    this.endsAt = endsAt;
+  }
+
+  // The relay took a pass. It says who that is, and until when it is good.
+  passTaken(frame) {
+    const ws = this.ws;
+    if (isPlainName(frame.name)) this.goBy(frame.name);
+    const left = Number.isFinite(frame.expiresAt) && Number.isFinite(frame.now) ? frame.expiresAt - frame.now : 0;
+    clearTimeout(this.renewal);
+    clearTimeout(this.passEnd);
+    // Not renewed by then, it lets them in no longer, whatever the relay does:
+    // closed, it asks Trail again and connects once that says yes.
+    this.passEnd = setTimeout(() => this.ws === ws && ws.close(), Math.max(left, 1000));
+    this.passEnd.unref?.();
+    this.renewIn(ws, Math.max(left * RENEW_AT, 1000));
+    if (this.admitted) return;
+    this.admitted = true;
+    this.begin(ws);
+  }
+
+  renewIn(ws, ms) {
+    this.renewal = setTimeout(async () => {
+      if (this.closed || this.ws !== ws || !this.open) return;
+      try {
+        const opened = await this.passes.next();
+        if (this.closed || this.ws !== ws || !this.open) return;
+        this.tookOpened(opened);
+        ws.send(JSON.stringify({ type: "pass", pass: opened.pass }));
+      } catch (err) {
+        if (this.closed || this.ws !== ws) return;
+        // The pass they have is good a little longer: Trail may just be away.
+        if (!err.gone) return this.renewIn(ws, RENEW_AGAIN_MS);
+        this.refused = this.lastError = err.message;
+        ws.close();
+      }
+    }, ms);
+    this.renewal.unref?.();
+  }
+
   async handle(raw) {
     if (this.closed || !this.stillHere()) return;
     const frame = JSON.parse(raw);
+    if (frame.type === "pass" && this.passes) return this.passTaken(frame);
     if (frame.type === "presence") {
       // A presence frame comes from a live connection, so it's the truth:
       // whichever process gets one takes over the shared state. When the
@@ -783,10 +894,18 @@ export class RelayConnection {
     // that came before it: one naming a later number could close a question
     // not yet asked.
     const reaction = body.kind === REACT && Number.isInteger(body.reply_to) && body.reply_to > 0 && body.reply_to < frame.seq && REACTIONS.includes(body.body);
+    // Written by whoever shared a session, in a browser: not by the session.
+    const owner = frame.owner === true;
+    // What became of a message asked there, as the session says it: read with
+    // the session (share-read.mjs), and no message of its own.
+    if (this.passes && body.kind === STATUS) {
+      if (typeof body.body === "string") store.appendStatus({ seq: frame.seq, from: body.from, ts: frame.ts, body: body.body, reply_to: Number.isInteger(body.reply_to) ? body.reply_to : null, owner });
+      return;
+    }
     // What a shared session did, as it did it: kept apart from messages, and
     // only from its coffeehouse (a share's or a visit's).
     if (body.kind === WORK) {
-      if (typeof body.body === "string") store.appendWork({ seq: frame.seq, from: body.from, ts: frame.ts, body: body.body });
+      if (typeof body.body === "string") store.appendWork({ seq: frame.seq, from: body.from, ts: frame.ts, body: body.body, owner });
       this.pending.get(frame.id)?.resolve(frame.seq);
       return;
     }
@@ -818,6 +937,7 @@ export class RelayConnection {
       // An answer that only says the question was passed to the person, who
       // will answer it themselves; absent otherwise.
       ...(body.passed === true && body.kind === "answer" && { passed: true }),
+      ...(owner && { owner }),
     };
     // Whether it may ask this person, in words, to review a pull request.
     // Stored with it, so a wake waits for the answer (see undecided in
@@ -911,7 +1031,7 @@ export class RelayConnection {
         timeoutMs,
       );
       this.pending.set(id, waiting);
-      if (this.ws?.readyState === 1 /* OPEN */) this.write(waiting);
+      if (this.open) this.write(waiting);
     });
   }
 
@@ -945,7 +1065,7 @@ export class RelayConnection {
   // says when, so a report made after a reconnect counts from the turn and
   // not from the reconnect.
   reportTurn(now = Date.now()) {
-    if (!this.tracksActivity || this.ws?.readyState !== 1 /* OPEN */) return;
+    if (!this.tracksActivity || !this.open) return;
     const { turnAt } = this.store.activity();
     if (!Number.isFinite(turnAt) || turnAt <= this.reportedTurn) return;
     this.reportedTurn = turnAt;
@@ -1060,7 +1180,7 @@ export class RelayConnection {
     if (seq <= (store.state().receiptSeq ?? 0)) return;
     store.updateState((s) => (seq > (s.receiptSeq ?? 0) ? { receiptSeq: seq } : null));
     if (room && !this.roomsSupported) return;
-    if (this.ws?.readyState === 1 /* OPEN */) this.ws.send(JSON.stringify({ type: "read", seq, ...(room && { room }) }));
+    if (this.open) this.ws.send(JSON.stringify({ type: "read", seq, ...(room && { room }) }));
   }
 
   // The relay's list of the rooms inside this coffeehouse: kept for the
@@ -1079,7 +1199,7 @@ export class RelayConnection {
 
   async gotRooms(frame) {
     this.roomsSupported = true;
-    this.features = new Set(Array.isArray(frame.features) ? frame.features.filter((f) => typeof f === "string") : []);
+    this.features = new Set(!this.passes && Array.isArray(frame.features) ? frame.features.filter((f) => typeof f === "string") : []);
     // This device's public key first: a private room is started, or this
     // device added to one, only once the relay has it.
     if (this.features.has("private")) await this.publishKey();
@@ -1292,7 +1412,7 @@ export class RelayConnection {
 
   // Sends this device's public key, sealed, once per connection.
   async publishKey() {
-    if (this.sentKey || !this.features.has("private") || this.ws?.readyState !== 1 /* OPEN */) return;
+    if (this.passes || this.sentKey || !this.features.has("private") || this.ws?.readyState !== 1 /* OPEN */) return;
     const { pub } = this.keyPair();
     const kid = keyId(pub);
     const sealed = await encrypt(this.room.key, { v: 1, name: this.room.name, kid, pub }, memberKeyContext(this.room.room, this.room.name));
@@ -1439,6 +1559,7 @@ export class RelayConnection {
   close() {
     this.closed = true;
     this.stopWatching();
+    clearTimeout(this.renewal);
     this.ws?.close();
   }
 }

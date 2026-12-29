@@ -68,6 +68,20 @@ test("a room that isn't confirmed as asked for is closed again, never left open"
   }
 });
 
+test("a room asked to be kept after its end is closed again where the relay doesn't say it will be, for as long", async () => {
+  for (const [keepDays, good] of [[30, true], [undefined, false], [7, false], ["30", false]] as const) {
+    const asked: string[] = [];
+    const fetchIt: any = async (url: URL, init: any) => (asked.push(`${new URL(url).pathname} ${init.body}`), String(url).endsWith("/rooms") ? Response.json({ room: "r", token: "t", expiresAt: 5, passes: true, ownerKey: "k1", keepDays }) : new Response(null, { status: 204 }));
+    const make = createShareRoom("https://relay.example", { member: "secret", hours: 3, passes: true, ownerKey: "k1", keepDays: 30 }, fetchIt);
+    if (good) await make;
+    else await assert.rejects(make, /didn't confirm/);
+    assert.match(asked[0]!, /"keep_days":30/);
+    assert.equal(asked[1], good ? undefined : '/rooms/r/close {"member":"secret"}');
+  }
+  const keeps = async (keepDays: unknown) => (await relayConfig("https://relay.example", async () => Response.json({ rooms: { keepDays } }))).keepDays;
+  assert.deepEqual([await keeps(30), await keeps("30"), await keeps(true)], [30, null, null]);
+});
+
 test("only a relay that lists passes is taken to have them", async () => {
   const has = async (rooms: any) => (await relayConfig("https://relay.example", async () => Response.json({ rooms }))).passes;
   assert.deepEqual([await has({ passes: { maxSeconds: 900 } }), await has({}), await has({ passes: true })], [true, false, false]);
@@ -79,8 +93,8 @@ test("whether a relay keeps shares is asked before anything is made", async () =
   let asked = "";
   await keepsShares("https://relay.example", async (url) => ((asked = String(url)), new Response("bad room id", { status: 400 })));
   assert.match(asked, /\/rooms\/[^/]*[^a-z0-9/][^/]*\/snapshot$/, "a room id no relay takes, so none is made");
-  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true, passes: false, can: false });
-  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false, passes: false, can: false });
+  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true, passes: false, can: false, keepDays: null });
+  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false, passes: false, can: false, keepDays: null });
   await assert.rejects(relayConfig("https://relay.example", answer(502, "bad gateway")), /502/, "not taken for an old relay, which gets the secret in the address");
 });
 
