@@ -19,6 +19,7 @@ export default {
       { "action": "mv-.+-chat", "reason": "Open the chat working on it: a claude:// link to another chat, which only the desktop app can open." },
       { "action": "dec-chat", "screens": ["decisions, your session open"], "reason": "Open the session of yours that waits on you: a claude:// link to another chat, which only the desktop app can open. The terminal says which folder it is in." },
       { "action": "td-.+-chat", "screens": ["todos, a session’s question with choices"], "reason": "Open the session that ended on a question: a claude:// link to another chat, which only the desktop app can open. The terminal says which session it is and its folder." },
+      { "action": "td-.+-quick", "reason": "A row's action under the pointer: a terminal has no pointer, and has the same press in the opened row." },
       { "action": "look-toggle", "reason": "Your character: the picker is pictures of you, and the terminal draws initials, never characters." },
       { "action": "more-top", "reason": "The header's menu: the app keeps Visit your room, How to use and Settings behind it, and the terminal draws all three in the header itself, one press nearer." },
       { "action": "p-.+-ask", "screens": ["who's here"], "reason": "Who's here asks from the person's page in a terminal (Ask is one press away there); the row button is the app's shortcut" }
@@ -26,6 +27,21 @@ export default {
     "gap": []
   },
   "desktopOnlyTests": [
+    {
+      "file": "own-todos.test.tsx",
+      "test": "items with long names, alike to the end, still draw in the app",
+      "reason": "Hover names are drawn only in the app; the terminal's rows have none."
+    },
+    {
+      "file": "own-todos.test.tsx",
+      "test": "in the app a closed item is as tall as its one line: its frame has no padding of its own",
+      "reason": "A row's frame is drawn only in the app; the terminal's rows have none."
+    },
+    {
+      "file": "own-todos.test.tsx",
+      "test": "a row's action keeps its place, so pointing at the row moves nothing, and has no picture",
+      "reason": "What shows under the pointer is the app's; the terminal has no pointer, and has the action in the opened row."
+    },
     {
       "file": "house.test.tsx",
       "test": "/house opens this pane, the only command that does, and the app opens it by itself in a room",
