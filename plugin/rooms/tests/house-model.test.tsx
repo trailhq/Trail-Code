@@ -5,10 +5,9 @@ import type { RenderNode } from 'claude-code'
 import type { Actions, El, HouseData } from '../hooks/house-model'
 import { contextOf, homeModel, openedModel, roomModel, roomsModel } from '../hooks/house-model'
 import { kitOf } from '../hooks/house-kit'
-import { terminalHome, terminalItems, terminalMessage, terminalRoom, terminalRooms } from '../hooks/house-terminal'
-import { appHome, appItems, appMessage, appRoom, appRooms } from '../hooks/house-app'
-import { answeredModel, hiddenItem, rulesModel } from '../hooks/house-decisions'
-import { itemsModel } from '../hooks/house-items'
+import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms } from '../hooks/house-terminal'
+import { appDecisions, appHome, appMessage, appRoom, appRooms } from '../hooks/house-app'
+import { answeredModel, decisionsModel, hiddenItem, rulesModel } from '../hooks/house-decisions'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
 import { roomView } from '../hooks/room-scene'
@@ -28,14 +27,10 @@ import type { Heard } from '../types'
 
 const APP_ONLY: { id: RegExp; why: string }[] = [
   { id: /-chat$/, why: "the chat working on an item opens by a claude:// link, which only the desktop app opens" },
-  { id: /^td-.+-quick$/, why: "a row's action under the pointer; a terminal has none, and has it a press away, in the opened row" },
 ]
 // Drawn in place of the bar's icons by an app that has none to draw: the
 // same three as the bar, so not drawn by one that has them, nor the terminal.
 const NO_ICONS_ONLY = /^tl-\d+-reply$/
-// The app draws it at the end of the row of tabs, outside the list
-// (house.test.tsx, "New item is over every card").
-const IN_TABS = 'todo-new'
 // Not actions of a model: the reply box's field and its send icon, and
 // Decisions' box for your own words and its send icon.
 const FIELD = /^(input:reply-\d+|reply-\d+-send|input:dec-own|dec-own-send)$/
@@ -99,20 +94,6 @@ const DECIDING = {
   agentsWaiting: WAITS,
   rules: { people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Rushabh', 'Prats'], published: false },
 } as unknown as Status
-// The person's lists beside them: a card, one waiting on others and one put off.
-const LISTED = {
-  ...DECIDING,
-  feed: {
-    sources: [{ id: 'board', name: 'Todo board', updatedAt: 1, ago: '5m ago', minutes: 5, todos: 3, decisions: 0 }],
-    todos: [
-      { key: 'board:1', source: 'Todo board', num: '1', title: 'Fix the link', status: 'todo', mine: true, link: 'https://example.com/1' },
-      { key: 'board:2', source: 'Todo board', num: '2', title: 'Header cleanup', status: 'waiting', mine: true },
-      { key: 'board:3', source: 'Todo board', num: '3', title: 'Old notes', status: 'todo', mine: true },
-    ],
-    decisions: [],
-  },
-} as unknown as Status
-const LATER = [{ key: 'board:3', until: Date.now() + 3_600_000 }]
 const NOTHING = { ...STATUS, moves: { ...MOVES, yours: [] }, agentsWaiting: [], rules: { people: [], nameable: [], published: false } } as unknown as Status
 const deciding = (status: Status, over: Partial<HouseData> = {}): Partial<HouseData> => {
   const view = roomView(status) as InRoom
@@ -234,15 +215,12 @@ const SCREENS: Screen_[] = [
     { name: 'decisions, a review open', over: deciding(DECIDING, { decFocus: 'dc-github_com_acme_app_41_Prats#215' }) },
     { name: 'decisions, your session open', over: deciding(DECIDING, { decFocus: hiddenItem(ITEMS[0]!) }) },
     { name: 'decisions, changing the draft', over: deciding(DECIDING, { decFocus: DRAFTED, decDrawn: 'Yes, it is up on staging.', decHas: true }) },
-    { name: 'decisions, with lists', over: deciding(LISTED, { later: LATER }) },
-    { name: 'decisions, an item open and the folds with it', over: deciding(LISTED, { later: LATER, todoOpen: 'board:1', todoParts: ['menu|board:1', 'waiting|', 'later|'] }) },
-    { name: 'decisions, when to bring an item back', over: deciding(LISTED, { todoOpen: 'board:1', todoParts: ['later|board:1'] }) },
     { name: 'decisions, nothing waits', over: deciding(NOTHING) },
   ].map(x => ({
     ...x,
-    model: (d: HouseData) => itemsModel(contextOf(d), ACT),
-    terminal: (d: HouseData, m: never) => terminalItems(EL, kitOf(EL, contextOf(d), ACT), d.can, m),
-    app: (d: HouseData, m: never) => appItems(APP_EL, kitOf(APP_EL, contextOf(d), ACT), d.can, m),
+    model: (d: HouseData) => decisionsModel(contextOf(d), ACT),
+    terminal: (d: HouseData, m: never) => terminalDecisions(EL, kitOf(EL, contextOf(d), ACT), d.can, m),
+    app: (d: HouseData, m: never) => appDecisions(APP_EL, kitOf(APP_EL, contextOf(d), ACT), d.can, m),
   })),
   ...[
     { name: 'rules', over: deciding(DECIDING, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[], rulesOff: ['Prats'] }) },
@@ -284,7 +262,7 @@ for (const screen of SCREENS) {
       const model = modelIds(m)
       expect(model.length).toBeGreaterThan(0)
       const drawn = drawnIds(s === APP ? screen.app(d, m) : screen.terminal(d, m))
-      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s === APP && id === IN_TABS) && !(s !== APP && APP_ONLY.some(a => a.id.test(id))))
+      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s !== APP && APP_ONLY.some(a => a.id.test(id))))
       expect(leftOut).toEqual([])
       const added = drawn.filter(id => !model.includes(id) && !FIELD.test(id))
       expect(added).toEqual([])
@@ -294,8 +272,7 @@ for (const screen of SCREENS) {
 
 test('the actions one look leaves out are ones a model really has, so the lists only name what exists', () => {
   const home = modelIds(homeModel(contextOf(data(APP)), ACT))
-  const items = modelIds(itemsModel(contextOf(data(APP, deciding(LISTED))), ACT))
-  for (const a of APP_ONLY) expect([...home, ...items].some(id => a.id.test(id))).toBe(true)
+  for (const a of APP_ONLY) expect(home.some(id => a.id.test(id))).toBe(true)
   const room = modelIds(roomModel(contextOf(data(APP, { roomOpen: true })), ACT))
   expect(room.some(id => NO_ICONS_ONLY.test(id))).toBe(true)
 })

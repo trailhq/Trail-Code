@@ -1,4 +1,3 @@
-import { firstTo } from './folded'
 import { expect, test } from 'claude-code/testing'
 
 import { sourceOf } from '../hooks/house-decisions'
@@ -104,18 +103,12 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => plain(b.key))
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
-  const press = async (key: string): Promise<void> => {
-    const find = async () => (await ui.findAll({ type: 'Button' })).find(x => plain(x.key) === key)
-    let b = await find()
-    const first = b ? null : firstTo(key)
-    if (first) {
-      await press(first)
-      b = await find()
-    }
+  const press = async (key: string) => {
+    const b = (await ui.findAll({ type: 'Button' })).find(x => plain(x.key) === key)
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
   }
-  await press('tab-decisions')
+  await press('tab-todos')
   return { ...seen, seen, keys, words, press }
 }
 const ROW = 'td-_shared-r1_1'
@@ -125,11 +118,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const w = world('host', ['Anay', { id: 'a', title: 'Test the link', who: ['Anay'] }], ['Rushabh', { id: 'b', title: 'Pick a name', who: ['Rushabh'] }])
     w.own = change(w.own, { op: 'add', data: { title: 'Buy milk', status: 'todo', done: false } }).next!
     const { keys, words, press, saves, seen } = await open($, on, surface, w)
-    // What waits on others is folded, at the foot.
-    await press('items-waiting')
     const all = await words()
     for (const t of ['Test the link', 'Pick a name', 'Buy milk']) expect(all).toContain(t)
-    expect(all).toMatch(/Waiting on others 1.*Pick a name.*Rushabh/)
+    // Under “Waiting on others”, the app's row names only who.
+    expect(all.toLowerCase()).toContain(surface === 'desktop' ? 'on rushabh' : 'waiting on rushabh')
     await press(`${ROW}-q`)
     expect(await words()).toContain('Rushabh sees this too, in the shared session “the crash”. It’s for you. You added it.')
     expect(await keys()).not.toContain(`${ROW}-sub`)
@@ -177,8 +169,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(todos(w).map(t => [t.title, t.who, t.by])).toEqual([['Fix the copy', ['Rushabh'], 'Anay']])
     expect(w.own.todos.length).toBe(0)
     expect(seen.toasts).toContain('Rushabh can see it now.')
-    // Theirs now: once, under Waiting on others.
-    await press('items-waiting')
     expect((await words()).split('Fix the copy').length).toBe(2)
   })
 
