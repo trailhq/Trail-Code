@@ -107,7 +107,7 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   if (share.access) {
     const does = mayDo(share, m, now);
     if (does === 'suggest') return starts({ mode: 'suggest', rules: suggestRules(said, m.owner) });
-    if (does === 'full' && claimRun(share, m, null, now)) return starts({ mode: 'full', rules: fullRules(said) }, driveLine(said));
+    if (does === 'full' && claimRun(share, m, null, now)) return starts({ mode: 'full', rules: fullRules(said, m.owner) }, driveLine(said));
     if (does !== 'words') return void store.release(m.seq), null;
   }
   return starts({ rules: m.owner ? ownerRules(said) : talkRules(said) });

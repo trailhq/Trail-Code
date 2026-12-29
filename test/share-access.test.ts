@@ -139,10 +139,15 @@ test("who has full access now, and who has less, is said only while it is known"
   assert.deepEqual(whoHasFull(c.share(), T), { full: [], less: ["Sam", "Kim"] });
 });
 
-test("the person's own words from the web page only suggest, whatever others may do", () => {
+test("the person's own words from the web page have full access, whoever else has it, until they turn it off", () => {
   const c = shared();
-  c.lets({ Bea: "full" }, { can: "full" });
-  assert.equal(c.does(c.says("ship it", { from: "Anay", owner: true, can: "full" })), "suggest");
+  const m = c.says("ship it", { from: "Anay", owner: true, can: "suggest" });
+  assert.equal(c.does(m), "held", "while it isn't known who is let in");
+  c.lets({ Bea: "suggest" }, { can: "suggest" });
+  assert.equal(c.does(m), "full");
+  assert.equal(c.does(c.says("ship it", { from: "Anay", can: "full" })), "held", "the name alone is nobody");
+  setFullAccess(c.home, ROOM, false);
+  assert.equal(c.does(m), "suggest");
 });
 
 test("someone who isn't let in starts no turn, is told it is held, and goes on once they are back", async () => {

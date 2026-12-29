@@ -205,10 +205,17 @@ test("when the check can't be made nothing runs", async () => {
   assert.deepEqual([cc.ran, cc.aborted], [[], ["t"]]);
 });
 
-test("the person's words from the web page only suggest", async () => {
+test("the person's words from the web page run the session's tools, and suggest once full access is off", async () => {
   const { cc, share } = await shared({ full: true });
-  share.lets({ Bea: "full" });
-  share.says("ship it", "Anay", { owner: true, can: "full", rev: 1 });
+  share.lets({ Bea: "suggest" });
+  share.says("ship it", "Anay", { owner: true, can: "suggest", rev: 1 });
+  await cc.tick();
+  await cc.visitorTurn();
+  assert.equal((await cc.call("Bash")).result, "ok");
+  setFullAccess(cc.home, ROOM, false);
+  assert.match((await cc.call("Bash")).deny, /./, "turned off in the middle of the turn");
+  await cc.end();
+  share.says("and tag it", "Anay", { owner: true, can: "suggest", rev: 1 });
   await cc.tick();
   await cc.visitorTurn();
   assert.match((await cc.call("Bash")).deny, /can suggest/);

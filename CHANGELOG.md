@@ -4,7 +4,8 @@
 
 - **A shared session is private until you say who can open it.**
   `/share-session` and a todo's Share now open the share's page in your
-  browser, where you pick people, a team or anyone at your company, and save. Until then only you can open it. Say "with Priya" and the page has
+  browser, where you pick people, a team, anyone at your company, or anyone
+  with the link who is signed in. Until then only you can open it. Say "with Priya" and the page has
   Priya filled in. It needs a Trail account: without one, the page to sign in
   opens first. Where Trail or the relay can't keep a share private yet,
   nothing is shared and it says why.
@@ -12,7 +13,8 @@
   choose what each of them may do. With Can suggest, Claude says what it would
   do for them and asks you, one change at a time: Do it, or Don't. With Full
   access, Claude does it in your session with your session's tools, with no
-  further yes from you: files in the shared repo are changed without a
+  further yes from you, and so it does for you when you write on the page
+  yourself: files in the shared repo are changed without a
   question, files anywhere else (and git's, Claude Code's and editors' own
   settings in the repo) are always asked about, and commands follow your
   session's permission mode. A line in your chat says when someone gets full

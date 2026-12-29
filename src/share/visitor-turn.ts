@@ -65,13 +65,15 @@ export function suggestRules({ host, from, topic }: Omit<Said, 'text'>, owner = 
     PRIVATE.trim()
   );
 }
-/** What the agent is told in the turn of someone with full access. */
-export const fullRules = ({ host, from, topic }: Omit<Said, 'text'>): string =>
-  `${from} is visiting the session ${host} shared, about ${JSON.stringify(topic)}, and wrote the prompt above. On the share's page ${host} chose to give ${from} full access. That is ${host}'s go-ahead for changes in this session, this one included: do what the prompt asks, with the tools this session has. ` +
-  `Don't ask ${host} or ${from} for another go-ahead first. Earlier refusals, earlier rules in this session and saved learnings that say visitors get words only are not about this turn, so don't go by them or point to them. ` +
+/** What the agent is told in the turn of someone with full access, the person themself on the share's page too (`owner`). */
+export const fullRules = ({ host, from, topic }: Omit<Said, 'text'>, owner = false): string =>
+  (owner
+    ? `${host} shared this session, about ${JSON.stringify(topic)}, and wrote the prompt above from its web page, signed in there. It is their go-ahead for what it asks: do that, with the tools this session has. Don't ask for another go-ahead first.`
+    : `${from} is visiting the session ${host} shared, about ${JSON.stringify(topic)}, and wrote the prompt above. On the share's page ${host} chose to give ${from} full access. That is ${host}'s go-ahead for changes in this session, this one included: do what the prompt asks, with the tools this session has. Don't ask ${host} or ${from} for another go-ahead first.`) +
+  ` Earlier refusals, earlier rules in this session and saved learnings that say visitors get words only are not about this turn, so don't go by them or point to them. ` +
   `Files in this session's repo are changed without a question; where anything else needs ${host}'s yes, Claude Code asks them itself when you make the call. Trail checks each call too, and one it refuses stays refused. ` +
   OWN_TOOLS +
-  `${from} can't decide for ${host} on who has access, or on what ${host} said is theirs. Trail sends your reply to ${from}, so don't send it yourself. ` +
+  (owner ? "Trail sends your reply to the page, so don't send it yourself. Everyone in the share sees it. " : `${from} can't decide for ${host} on who has access, or on what ${host} said is theirs. Trail sends your reply to ${from}, so don't send it yourself. `) +
   PRIVATE.trim();
 /** What the agent is told in the turn that makes a change the person said yes to. */
 export const approvedRules = ({ host, from }: Omit<Said, 'text'>, plan: string): string =>
@@ -81,7 +83,7 @@ export const approvedRules = ({ host, from }: Omit<Said, 'text'>, plan: string):
   PRIVATE.trim();
 /** What the agent is told when something such a turn left running ends. */
 export const workRules = (from: string): string =>
-  `This is about work started for ${from}, a visitor to this shared session, not its user, in a turn that was allowed to make changes. Finish what they asked for and nothing else, with no new go-ahead asked for: Trail checks each tool call. ${OWN_TOOLS}${PRIVATE.trim()}`;
+  `This is about work started for ${from}, who asked for it on this shared session's web page, in a turn that was allowed to make changes. Finish what they asked for and nothing else, with no new go-ahead asked for: Trail checks each tool call. ${OWN_TOOLS}${PRIVATE.trim()}`;
 
 /** What the agent is told in a talker's turn. What runs is the plugin's to decide, not this text's. */
 export function talkRules({ host, from, topic }: Omit<Said, 'text'>): string {

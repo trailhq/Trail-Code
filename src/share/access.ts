@@ -120,10 +120,11 @@ export function isIn(share: Share, m: Pick<Message, 'from' | 'owner'>, now = Dat
 /**
  * What a message may start now: the lower of what its sender could ask for
  * when they sent it and can ask for now, both by the relay's word, and only
- * while they are let in. The person's own from the web page can suggest.
+ * while they are let in. The person's own from the web page has full access:
+ * they could give it to anyone there. Turned off, theirs suggest like the rest.
  */
 export function mayDo(share: Share, m: Message, now = Date.now()): Does {
-  if (m.owner) return accessKnown(share, now) ? 'suggest' : 'held';
+  if (m.owner) return !accessKnown(share, now) ? 'held' : fullAccess(share) === 'allowed' ? 'full' : 'suggest';
   const is = standing(share, m.from, now);
   if (!is.known || !is.in) return 'held';
   if (!m.can || !m.rev || !is.can) return 'words';

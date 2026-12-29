@@ -212,7 +212,7 @@ export function runMay(share: Share, seq: number, now = Date.now(), byYes = fals
   const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
   if (!run || run.state === 'stopped' || !m || now >= share.expiresAt || openRoom(share.folder).outdated(true)) return 'no';
   if (run.mode === 'approved' && !byYes) return 'no';
-  if (m.owner) return run.mode === 'approved' ? (accessKnown(share, now) ? 'yes' : 'wait') : 'no';
+  if (m.owner) return !accessKnown(share, now) ? 'wait' : run.mode === 'approved' || mayDo(share, m, now) === 'full' ? 'yes' : 'no';
   if (share.removed?.includes(m.from)) return 'no';
   const is = standing(share, m.from, now);
   // After any change to the settings everyone has to come in again, which takes a moment.
