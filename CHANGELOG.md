@@ -15,7 +15,10 @@
   access, Claude does it in your session with your session's tools, once you
   have allowed that on your computer. Claude Code asks you for permission
   wherever it would have. Take someone out, or give them less, and what Claude
-  is doing for them stops.
+  is doing for them stops. You say yes only to what you can read whole: a
+  request or a plan too long to show can only be said no to. To take full
+  access back, type `/share-session stop full access`, or press Stop allowing
+  it in `/inbox`.
 - **Who asks to be let in shows in `/inbox`,** under Decisions, with the
   changes that wait for your yes.
 - **Shares made by an earlier version stay as they are.** Share the same
