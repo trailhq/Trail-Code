@@ -189,7 +189,7 @@ export type Actions = {
   // pressed), or given a draft to change.
   decType: (text: string) => void
   decSendTyped: (key: string, x: Move, typed?: string) => void
-  decEditDraft: (text: string) => void
+  decEditDraft: (key: string, text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
   decUndo: () => void
   // Hide what one of your own sessions waits on, until it asks again.

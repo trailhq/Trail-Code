@@ -1802,7 +1802,9 @@ async function decSendTyped($: EngineInterface, key: string, x: Move, typed?: st
 }
 
 // Edit draft: it goes in the box for your own words.
-async function decEditDraft($: EngineInterface, text: string): Promise<void> {
+async function decEditDraft($: EngineInterface, key: string, text: string): Promise<void> {
+  // Its box is in the opened question.
+  await update($, decFocusAt, () => key)
   await setDec($, text)
   void focusIn($, 'dec-own')
 }
@@ -3299,7 +3301,7 @@ export const houseHooks: Hooks = on => {
         decAnswer: (key, x, how, text) => void decAnswer($, key, x, how, text),
         decType: text => void typeDec($, text),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
-        decEditDraft: text => void decEditDraft($, text),
+        decEditDraft: (key, text) => void decEditDraft($, key, text),
         decUndo: () => void decUndo($),
         decHide: i => void decHide($, i),
         answerAsk: (i, answer) => void answerAsk($, i, answer),

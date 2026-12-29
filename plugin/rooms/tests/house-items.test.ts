@@ -142,8 +142,17 @@ test('what waits on others is folded and not counted, and one opened from elsewh
 
 test('the first in line has its answers without opening it, until one is opened', () => {
   const s = status([QUESTION])
-  expect(names(see(s).lead)[0]).toBe('Send draft')
+  // With the words Send draft sends right there.
+  expect([names(see(s).lead)[0], see(s).leadDraft]).toEqual(['Send draft', 'Staging.'])
   expect(see(s, { decFocus: 'dc-seq_150_Maya-general#150' }).lead).toEqual([])
+})
+
+test('nothing is answered unread: a draft too long to show is opened, not sent', () => {
+  const { act, did } = recorder()
+  const m = see(status([{ ...QUESTION, draft: 'Staging. '.repeat(40) }]), {}, act)
+  expect([names(m.lead), m.leadDraft]).toEqual([['Read draft'], null])
+  m.lead[0]!.run()
+  expect(did.map(d => d[0])).toEqual(['decFocus'])
 })
 
 test('the next one’s answers wait while the last answer can still be undone', () => {

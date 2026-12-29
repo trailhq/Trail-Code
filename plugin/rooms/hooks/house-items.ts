@@ -34,6 +34,10 @@ export type ItemsModel = Pick<DecisionsModel, 'rows' | 'focused' | 'order' | 'fi
   Pick<TodosModel, 'create' | 'box' | 'sources' | 'refresh'> & {
     // The answers of the first in line, while none is open.
     lead: Action[]
+    // What those answers act on, shown over them: what came with the question,
+    // and your Claude's draft, whole.
+    leadSaid: string[]
+    leadDraft: string | null
     cards: CardModel[]
     waiting: Fold<ItemRow> | null
     later: Fold<LaterRow> | null
@@ -46,6 +50,9 @@ export type ItemsModel = Pick<DecisionsModel, 'rows' | 'focused' | 'order' | 'fi
 const CARDS: Record<Card, string> = { pr: 'PR reviews', work: 'Bugs and features', other: 'Other' }
 // What stays as it is while another row is opened.
 export const FOLDS = ['waiting|', 'later|', 'done|']
+
+// The most the first in line says without being opened.
+const LEAD_MAX = 240
 
 const HOUR_MS = 3_600_000
 // Nine in the morning, that many days on.
@@ -88,7 +95,8 @@ const RARE = /-(share|link|unshare|give|move|delete|thread|hide)$/
 function rowOf(c: Ctx, act: Actions, r: TodoRow, review: Decision | undefined, now: number): ItemRow {
   const { k, key } = r
   const main = r.acts.find(a => a.id === r.main && /-(work|again|post)$/.test(a.id))
-  const quick = r.open || r.undo || !main || main.off ? null : { ...main, id: `${k}-quick`, name: r.review && main.name === WORK ? 'Review' : main.name }
+  // A review is read before it is posted: its press opens it.
+  const quick = r.open || r.undo || !main || main.off ? null : main.id === `${k}-post` ? { ...r.select, id: `${k}-quick`, name: 'Read review' } : { ...main, id: `${k}-quick`, name: r.review && main.name === WORK ? 'Review' : main.name }
   const closed = { ...r, detail: detailOf(r), quick }
   // One still on its way to its list can only be deleted.
   if (!r.open || r.undo || key.startsWith('added:')) return closed
@@ -173,11 +181,17 @@ export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
   // would come up under a second press meant for the last. Each has its own id
   // for the same reason.
   const next = dec.focused || c.d.decPending ? undefined : needs[0]
-  const lead = (next?.options ?? []).map((o, i) => ({ ...o.act, id: `lead-${keyOf(next!.key).slice(0, 64)}-${i + 1}` }))
+  const leadId = (i: number) => `lead-${keyOf(next!.key).slice(0, 64)}-${i + 1}`
+  // Nothing is answered unread: with more to it than fits here, the one press
+  // opens it.
+  const fits = Boolean(next) && !next!.take.length && [...next!.context, next!.draft ?? ''].join('').length <= LEAD_MAX
+  const lead = !next ? [] : fits ? next.options.map((o, i) => ({ ...o.act, id: leadId(i) })) : [{ ...next.select, id: leadId(0), name: next.draft ? 'Read draft' : 'Read it' }]
   return {
     rows: dec.rows,
     focused: dec.focused,
     lead,
+    leadSaid: fits ? next!.context : [],
+    leadDraft: fits ? next!.draft : null,
     order: dec.order,
     firsts: dec.firsts,
     rules: dec.rules,

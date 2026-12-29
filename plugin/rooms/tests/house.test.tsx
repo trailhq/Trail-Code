@@ -2677,8 +2677,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(order.every(x => x >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
     expect(t.some(x => x.includes(surface === 'desktop' ? ' · 2h' : 'waiting 2h'))).toBe(true)
-    expect(t).not.toContain(HELD)
-    // The first in line has its answers there already.
+    // The first in line has its answers there already, under the draft they send.
+    expect(t.some(x => x.includes(HELD))).toBe(true)
     expect((await keysOf(ui)).filter(k => k.startsWith('lead-'))).toEqual([1, 2, 3, 4].map(n => `lead-dc-seq_150_Prats_150-${n}`))
     // Pressed, it opens in its place, with your Claude's draft whole and its
     // answers numbered, the recommended one first, with why.
@@ -2693,7 +2693,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(t).toContain('Review PR 37 · Rewrite the README')
     expect(t).toContain('Claude needs your permission to use Bash')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
-    expect(await texts(ui)).not.toContain(HELD)
+    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+    // Edit draft from the closed row opens it, with the words in its box.
+    await pressKeyed(ui, 'lead-dc-seq_150_Prats_150-2')
+    expect((await ui.find({ type: 'Input', key: 'dec-own' }))?.props.value).toBe(HELD)
     await ui.unmount()
   })
 

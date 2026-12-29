@@ -391,7 +391,13 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
       {toolWords('dec-links', x.links)}
     </Box>
   ) : null
-  const lead = m.lead.length ? <Box key="dec-lead" flexDirection="row" flexWrap="wrap" columnGap={2} minWidth={0}>{m.lead.map(a => press(a.id, a.label, a.run, <Text color="claude">{`[${a.name}]`}</Text>))}</Box> : null
+  const lead = m.lead.length ? (
+    <Box key="dec-lead-at" flexDirection="column" minWidth={0}>
+      {m.leadSaid.map((line, i) => <Text key={`dec-lead-said-${i}`} dimColor wrap="wrap">{line}</Text>)}
+      {m.leadDraft ? <Text key="dec-lead-draft" wrap="wrap"><Text color="claude">{'Draft  '}</Text>{m.leadDraft}</Text> : null}
+      <Box key="dec-lead" flexDirection="row" flexWrap="wrap" columnGap={2} minWidth={0}>{m.lead.map(a => press(a.id, a.label, a.run, <Text color="claude">{`[${a.name}]`}</Text>))}</Box>
+    </Box>
+  ) : null
   const folds = [fold(m.waiting, 'Waiting on others'), fold(m.later, 'Later'), fold(m.done, 'Done')].filter(f => f !== null)
   return (
     <Box key="items" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" flexGrow={1} minHeight={0} paddingRight={can.short ? 0 : 3} {...edge}>

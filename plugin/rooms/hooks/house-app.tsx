@@ -541,7 +541,11 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
     </Box>
   ) : null
   const lead = m.lead.length ? (
-    <Box key="dec-lead" flexDirection="row" flexWrap="wrap" gap={CHIP_GAP} minWidth={0}>{m.lead.map((a, i) => chip(a, a.name, i === 0))}</Box>
+    <Box key="dec-lead-at" flexDirection="column" gap={CHIP_GAP} minWidth={0}>
+      {m.leadSaid.map((line, i) => <Text key={`dec-lead-said-${i}`} size="footnote" dimColor wrap="wrap">{line}</Text>)}
+      {m.leadDraft ? <Text key="dec-lead-draft" size="footnote" wrap="wrap"><Text color="claude">{'Draft  '}</Text>{m.leadDraft}</Text> : null}
+      <Box key="dec-lead" flexDirection="row" flexWrap="wrap" gap={CHIP_GAP} minWidth={0}>{m.lead.map((a, i) => chip(a, a.name, i === 0))}</Box>
+    </Box>
   ) : null
   // A question: on one line with who asked and how long it has waited, as an
   // item is. The first in line keeps its whole title, with its answers under
