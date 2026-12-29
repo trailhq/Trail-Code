@@ -121,7 +121,7 @@ export async function joinShare(parts, given, link = null) {
   if (!kept) view.markRead(view.state().lastSeq);
   saveVisit(home, { room: parts.room, relayUrl: parts.relayUrl, folder, host, topic, name, expiresAt: expiresAt ?? before?.expiresAt ?? null, allow: before?.allow === true, link: link ?? before?.link ?? null });
   noteJoined(parts.room);
-  log(`trail: visiting ${host}'s shared session in ${folder}`);
+  log(`trail: visiting a shared session (${folder.split("-").at(-1)})`);
   return joinedAnswer(view, { room: parts.room, host, topic, name, ends: expiresAt ?? before?.expiresAt });
 }
 
@@ -201,7 +201,8 @@ export async function joinOnce(code) {
   saveVisit(home, visit);
   claimed.delete(code);
   noteJoined(parts.room);
-  log(`trail: joined a shared session in ${folder}`);
+  // The folder's end tells it apart; the rest is the session's title.
+  log(`trail: joined a shared session (${folder.split("-").at(-1)})`);
   const share = JSON.stringify(shareOf(home, { room: parts.room, topic }));
   const endedAnswer = () => text(`${host}'s session "${topic}" ended, so it can only be read, until ${dayOf(keptUntil)}. Read what was done there with read_shared_session (share: ${share}), and tell your user where it stands before anything else. Nothing can be sent there.`);
   if (ended) return endedAnswer();
