@@ -296,9 +296,13 @@ const CLOSED = "this coffeehouse was closed";
 const EXPIRED = "this shared session expired";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MESSAGES_PATH = /^\/rooms\/([^/]+)\/messages$/;
-// How many messages of an ended share are read at a time: all of them can be
-// more than a Durable Object's memory holds.
-const MESSAGES_AT_ONCE = 100;
+// How much of an ended share's messages is read at a time, as sent: all of
+// them can be more than a Durable Object's memory holds.
+const MESSAGE_BYTES_AT_ONCE = 1_000_000;
+// When a closed share tries again to retire a code it couldn't reach: after a
+// minute, then twice as long each time up to a day, for about ten days.
+const RETIRE_AGAIN_MS = 60_000;
+const MAX_RETIRE_TRIES = 20;
 // Who was in a kept share, and what else of theirs goes when it is deleted.
 const PEOPLE_TABLES = ["members", "devices", "admitted", "tickets", "reads", "rooms", "room_members", "room_reads", "member_installs", "member_keys", "room_keys"];
 // A private room's invites that are neither used nor expired.
@@ -851,6 +855,7 @@ export class Room extends DurableObject {
   // A counted install connected under this name: kept as its scramble.
   async noteInstall(skeleton, id) {
     const tag = await this.tagOf(id);
+    if (this.stopped()) return;
     this.sql.exec(`INSERT INTO member_installs (name, tag, seen_at) VALUES (?, ?, ?) ON CONFLICT (name, tag) DO UPDATE SET seen_at = excluded.seen_at`, skeleton, tag, Date.now());
   }
 
@@ -913,15 +918,67 @@ export class Room extends DurableObject {
       this.sql.exec(`DELETE FROM room_messages`);
       this.sql.exec(`DELETE FROM meta WHERE key IN ('may_change', 'access', 'full_access')`);
       if (this.keptUntil() !== null) {
+        // Its unused invites' codes go with the standing ones.
+        this.sql.exec(`INSERT OR IGNORE INTO codes (lookup, created_at) SELECT lookup, created_at FROM tickets WHERE redeemed_by IS NULL`);
         for (const table of PEOPLE_TABLES) this.sql.exec(`DELETE FROM ${table}`);
         this.sql.exec(`DELETE FROM meta WHERE key IN ('host_name', 'host_names', 'removed_people', 'owner_ids', 'active_shown')`);
       }
     }
-    const why = this.closedReason();
-    for (const ws of this.open()) this.drop(ws, 4003, why);
-    // Its codes say why, rather than open nothing.
-    await this.retireCodes(why);
-    await this.ctx.storage.deleteAlarm();
+    for (const ws of this.open()) this.drop(ws, 4003, this.closedReason());
+    // Its codes say why, rather than open nothing. The alarm that tries again
+    // is set before the wait, in case this never comes back from it.
+    if (this.hasCodes()) {
+      this.sql.exec(`UPDATE codes SET member = NULL`);
+      this.sql.exec(`INSERT OR IGNORE INTO meta (key, value) VALUES ('retire_at', ?)`, String(Date.now() + RETIRE_AGAIN_MS));
+      await this.setNextAlarm();
+      await this.retireClosed();
+    }
+    await this.setNextAlarm();
+  }
+
+  hasCodes() {
+    return this.sql.exec(`SELECT 1 FROM codes LIMIT 1`).toArray().length > 0;
+  }
+
+  // Retires a closed share's codes. One that can't be reached stays in the
+  // list, its lookup alone, for the alarm to try again.
+  async retireClosed() {
+    for (const { lookup } of this.sql.exec(`SELECT lookup FROM codes`).toArray()) await this.retireCode(lookup, this.closedReason());
+  }
+
+  // The alarm of a closed share, which is set only while it has codes left.
+  async retireAgain() {
+    const tries = Number(this.meta("retire_tries")) + 1;
+    this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('retire_tries', ?), ('retire_at', ?)`, String(tries), String(Date.now() + Math.min(DAY_MS, RETIRE_AGAIN_MS * 2 ** tries)));
+    await this.setNextAlarm();
+    await this.retireClosed();
+    if (tries >= MAX_RETIRE_TRIES && this.hasCodes()) {
+      console.error("gave up retiring a closed share's codes");
+      this.sql.exec(`DELETE FROM codes`);
+    }
+    await this.setNextAlarm();
+  }
+
+  // Retires one code and takes it off the list. Whether it could be reached.
+  async retireCode(lookup, reason) {
+    try {
+      await this.env.DIRECTORY.getByName(`code:${lookup}`).retire(reason);
+    } catch (err) {
+      console.error(`retiring a code failed: ${err?.message ?? err}`);
+      return false;
+    }
+    this.sql.exec(`DELETE FROM codes WHERE lookup = ?`, lookup);
+    return true;
+  }
+
+  // The directory took a code while the share closed or ended, so its maker is
+  // told it wasn't taken. One the share had already stays as it is: in a kept
+  // share it still works. A new one is retired, and is on the list until it is.
+  async dropLateCode(lookup) {
+    const held = this.sql.exec(`SELECT 1 FROM codes WHERE lookup = ? UNION ALL SELECT 1 FROM tickets WHERE lookup = ?`, lookup, lookup).toArray().length > 0;
+    if (!held) this.sql.exec(`INSERT INTO codes (lookup, created_at) VALUES (?, ?)`, lookup, Date.now());
+    await this.finish();
+    if (!held && !this.meta("closed_at")) await this.retireCode(lookup, this.closedReason());
   }
 
   // The end of a share that is kept for some days more (POST /rooms,
@@ -1028,13 +1085,18 @@ export class Room extends DurableObject {
     const body = new ReadableStream({
       pull: (out) => {
         if (this.isDeleted()) return out.error(new Error(this.closedReason()));
-        const rows = this.messagesAfter(after, MESSAGES_AT_ONCE);
-        const wires = rows.map((row) => JSON.stringify(toWire(row))).join(",");
-        const start = after === 0 ? `{"messages":[` : rows.length ? "," : "";
-        if (rows.length) after = rows.at(-1).seq;
-        const last = rows.length < MESSAGES_AT_ONCE;
-        out.enqueue(encoder.encode(`${start}${wires}${last ? "]}" : ""}`));
-        if (last) out.close();
+        // Row by row, since one can be six times as long once it is JSON.
+        const parts = after === 0 ? [encoder.encode(`{"messages":[`)] : [];
+        let size = 0;
+        let row;
+        while (size < MESSAGE_BYTES_AT_ONCE && (row = this.messagesAfter(after, 1)[0])) {
+          parts.push(encoder.encode(`${after === 0 ? "" : ","}${JSON.stringify(toWire(row))}`));
+          size += parts.at(-1).length;
+          after = row.seq;
+        }
+        if (!row) parts.push(encoder.encode("]}"));
+        out.enqueue(joined(parts));
+        if (!row) out.close();
       },
     });
     return new Response(body, { headers: { "Content-Type": "application/json" } });
@@ -1177,13 +1239,7 @@ export class Room extends DurableObject {
   // and no other room can claim it. One that can't be reached now is still
   // forgotten here; the room has moved on either way.
   async retireCodes(reason) {
-    for (const { lookup } of this.sql.exec(`SELECT lookup FROM codes`).toArray()) {
-      try {
-        await this.env.DIRECTORY.getByName(`code:${lookup}`).retire(reason);
-      } catch (err) {
-        console.error(`retiring a code failed: ${err?.message ?? err}`);
-      }
-    }
+    for (const { lookup } of this.sql.exec(`SELECT lookup FROM codes`).toArray()) await this.retireCode(lookup, reason);
     this.sql.exec(`DELETE FROM codes`);
   }
 
@@ -1243,7 +1299,7 @@ export class Room extends DurableObject {
   // Whether someone was removed from a share, their pass ended, or the share
   // did, while something they sent was still being taken in.
   shutOut(ws) {
-    return hasOwner(this) && (this.stopped() || !this.live().includes(ws));
+    return this.stopped() || (hasOwner(this) && !this.live().includes(ws));
   }
 
   // Closes every connection of the members matching `which`, with a reason
@@ -1258,7 +1314,9 @@ export class Room extends DurableObject {
   // alarm, so it costs nothing, unless it is a share with an end to keep.
   // A room has one alarm, so it is always the next thing due.
   nextAlarm(leaving) {
-    const end = this.meta("closed_at") ? null : this.meta("ended_at") ? this.keptUntil() : this.expiresAt();
+    // A closed share is done, but for codes it has still to retire.
+    if (this.meta("closed_at")) return this.hasCodes() ? Number(this.meta("retire_at")) : null;
+    const end = this.meta("ended_at") ? this.keptUntil() : this.expiresAt();
     const sweep = this.live(leaving).length ? Date.now() + SWEEP_MS : null;
     const passes = this.open(leaving).map((ws) => passDue(ws.deserializeAttachment()));
     const due = [end, sweep, ...passes].filter((at) => at != null);
@@ -1283,6 +1341,7 @@ export class Room extends DurableObject {
   // drop every connection silent for SILENT_MS, and tell the room when that,
   // or time passing since someone's last turn, changed who is here or active.
   async alarm() {
+    if (this.meta("closed_at")) return this.retireAgain();
     if (this.isOver()) return this.finish();
     try {
       const now = Date.now();
@@ -1528,6 +1587,11 @@ export class Room extends DurableObject {
       if (open >= MAX_OPEN_TICKETS) return new Response(`this room has ${MAX_OPEN_TICKETS} open invites; wait for some to be used or expire`, { status: 409 });
       const expiresAt = now + policyOf(this.env).ttlHours * 60 * 60 * 1000;
       if (!(await this.env.DIRECTORY.getByName(`code:${lookup}`).put({ room, sealed, expiresAt }))) return new Response("that code is taken; make a new one", { status: 409 });
+      const late = this.tooLate();
+      if (late) {
+        await this.dropLateCode(lookup);
+        return late;
+      }
       this.sql.exec(
         `INSERT INTO tickets (hash, lookup, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
         ticketHash,
@@ -1556,11 +1620,10 @@ export class Room extends DurableObject {
     }
     // Claimed in the directory first, so a code taken by another room is
     // never recorded here. One of a kept share stops by itself on its last day.
-    const entry = this.env.DIRECTORY.getByName(`code:${lookup}`);
-    if (!(await entry.put({ room, sealed, expiresAt: this.keptUntil() }))) return new Response("that code is taken; make a new one", { status: 409 });
+    if (!(await this.env.DIRECTORY.getByName(`code:${lookup}`).put({ room, sealed, expiresAt: this.keptUntil() }))) return new Response("that code is taken; make a new one", { status: 409 });
     const ended = this.tooLate();
     if (ended) {
-      await entry.retire(this.closedReason());
+      await this.dropLateCode(lookup);
       return ended;
     }
     this.sql.exec(`INSERT OR REPLACE INTO codes (lookup, created_at, member) VALUES (?, ?, ?)`, lookup, Date.now(), secretHash);
@@ -1662,6 +1725,8 @@ export class Room extends DurableObject {
     if (!row.redeemed_by) {
       this.sql.exec(`UPDATE tickets SET redeemed_by = ?, redeemed_name = ?, redeemed_at = ? WHERE hash = ?`, secretHash, name, Date.now(), row.hash);
       await this.env.DIRECTORY.getByName(`code:${row.lookup}`).retire("this invite was already used; ask for a new one");
+      const ended = this.tooLate();
+      if (ended) return ended;
     }
     this.sql.exec(`INSERT OR IGNORE INTO admitted (secret_hash, via, at) VALUES (?, 'invite', ?)`, secretHash, Date.now());
     return Response.json({ ok: true });
@@ -2288,6 +2353,16 @@ export class Room extends DurableObject {
 // (visible in `wrangler tail`) and the message still goes through.
 function record(promise) {
   return promise.catch((err) => console.error("metrics write failed:", err?.message ?? err));
+}
+
+function joined(parts) {
+  const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return all;
 }
 
 // What a pass opened isn't kept by the browser, to be read without one later.

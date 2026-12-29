@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { opts } from "./harness.js";
-import { BOB, FILE, HOST, NEEDED, START, app, ask, assertNoneMade, make, reads, relay, send, share, worker } from "./share-kit.js";
+import { BOB, FILE, HOST, NEEDED, START, app, ask, assertNoneMade, make, reads, relay, send, sha256, share, worker } from "./share-kit.js";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -61,6 +61,36 @@ function slow(s, path, headers, body) {
   const answer = worker.fetch(new Request(`https://relay.test${s.at}/${path}`, { method: "POST", headers, body: stream, duplex: "half" }), s.env, { waitUntil() {} });
   return { answer, end: () => finish() };
 }
+
+// The directory as the room reaches it. during: runs once, when a code was
+// stored and the room hasn't heard back. down: nothing is retired.
+function directory(s) {
+  const real = s.env.DIRECTORY.getByName.bind(s.env.DIRECTORY);
+  const hook = { during: null, down: false, tried: 0 };
+  s.env.DIRECTORY.getByName = (name) => {
+    const entry = real(name);
+    return {
+      get: () => entry.get(),
+      async put(row) {
+        const done = await entry.put(row);
+        const { during } = hook;
+        hook.during = null;
+        await during?.();
+        return done;
+      },
+      async retire(reason) {
+        hook.tried++;
+        if (hook.down) throw new Error("directory down");
+        return entry.retire(reason);
+      },
+    };
+  };
+  return hook;
+}
+
+const putCode = (s, more = {}) => send(s.env, `${s.at}/codes`, { token: s.made.token, member: HOST, name: "Anay", lookup: LOOKUP, sealed: "s".repeat(80), ...more });
+const TICKET = "t".repeat(43);
+const invite = async (s) => putCode(s, { ticketHash: await sha256(TICKET) });
 
 // ---- Making one ----
 
@@ -150,6 +180,21 @@ test("many messages come whole and in order", opts, async (t) => {
   at(t, END);
   const { messages } = await (await read(s, "messages", { rev: 1 })).json();
   assert.deepEqual(messages.map((m) => m.seq), Array.from({ length: 452 }, (_, i) => i + 1));
+});
+
+test("big messages are read a megabyte or so at a time, however much they grow as JSON", opts, async (t) => {
+  // Sent as six bytes, two and three.
+  for (const character of ["\u0001", "\u00e9", "\u20ac"]) {
+    const s = await share(t, { more: KEEP });
+    for (let i = 0; i < 20; i++) s.room.sql.exec(`INSERT INTO messages (sender, ts, cid, payload) VALUES ('Priya', ?, ?, ?)`, START, `x${i}`, character.repeat(65536));
+    at(t, END);
+    const chunks = [];
+    for await (const chunk of (await read(s, "messages")).body) chunks.push(chunk);
+    assert.ok(Math.max(...chunks.map((c) => c.length)) < 1_500_000);
+    const { messages } = JSON.parse(Buffer.concat(chunks).toString());
+    assert.deepEqual(messages.map((m) => [m.seq, m.payload === character.repeat(65536)]), Array.from({ length: 20 }, (_, i) => [i + 1, true]));
+    t.mock.timers.reset();
+  }
 });
 
 test("without a good pass nothing of it is read: none, one that ended, another room's, or the maker's member secret", opts, async (t) => {
@@ -310,6 +355,43 @@ test("a file a newer version took the place of isn't kept past the end", opts, a
   assert.deepEqual(rows(s, "artifact_pieces"), []);
 });
 
+test("a code stored again just as the share ends still opens it; one that was new doesn't stay", opts, async (t) => {
+  for (const alarm of [true, false]) {
+    for (const held of [true, false]) {
+      const s = await share(t, { more: KEEP });
+      const dir = directory(s);
+      if (held) assert.equal((await putCode(s)).status, 200);
+      dir.during = async () => {
+        at(t, END);
+        if (alarm) await s.room.alarm();
+      };
+      assert.equal((await putCode(s)).status, 410);
+      assert.equal((await code(s)).status, held ? 200 : 410);
+      assert.equal(rows(s, "codes").length, held ? 1 : 0);
+      // Still retired when the share is deleted.
+      await s.room.shut();
+      assert.deepEqual([(await code(s)).status, rows(s, "codes").length], [410, 0]);
+      t.mock.timers.reset();
+    }
+  }
+});
+
+test("a code stored just as a share is deleted, or past its last day, is retired, one it had too", opts, async (t) => {
+  for (const more of [KEEP, { hours: 1 }]) {
+    for (const held of [true, false]) {
+      for (const how of ["closed", "past"]) {
+        const s = await share(t, { more });
+        const dir = directory(s);
+        if (held) await putCode(s);
+        dir.during = async () => (how === "closed" ? s.room.shut() : at(t, KEPT_UNTIL));
+        assert.equal((await putCode(s)).status, 410);
+        assert.deepEqual([(await code(s)).status, rows(s, "codes").length, s.room.ctx.alarmAt], [410, 0, null]);
+        t.mock.timers.reset();
+      }
+    }
+  }
+});
+
 // ---- Who may still read it ----
 
 test("once a newer pass read an ended share, the older ones are refused", opts, async (t) => {
@@ -402,7 +484,7 @@ test("whoever made it deletes it, and so does its owner's pass, open or ended", 
 
 test("the messages being read as a share is deleted break off, rather than look whole", opts, async (t) => {
   const s = await ended(t);
-  for (let i = 0; i < 450; i++) s.room.sql.exec(`INSERT INTO messages (sender, ts, cid, payload) VALUES ('Priya', ?, ?, 'p')`, START, `x${i}`);
+  for (let i = 0; i < 80; i++) s.room.sql.exec(`INSERT INTO messages (sender, ts, cid, payload) VALUES ('Priya', ?, ?, ?)`, START, `x${i}`, "p".repeat(60_000));
   const res = await read(s, "messages", { rev: 1 });
   const reader = res.body.getReader();
   await reader.read();
@@ -412,7 +494,121 @@ test("the messages being read as a share is deleted break off, rather than look 
   });
 });
 
+test("nothing about anyone is written once it is deleted: an install, an invite, or who used one", opts, async (t) => {
+  const priv = { ...KEEP, visibility: "private" };
+  const s = await share(t, { more: KEEP });
+  const tagOf = s.room.tagOf.bind(s.room);
+  s.room.tagOf = async (id) => {
+    const tag = await tagOf(id);
+    await s.room.shut();
+    return tag;
+  };
+  await s.room.noteInstall("anay", "install-1");
+  assertGone(s);
+  t.mock.timers.reset();
+
+  const invited = await share(t, { more: priv });
+  directory(invited).during = () => invited.room.shut();
+  assert.equal((await invite(invited)).status, 410);
+  assert.equal((await code(invited)).status, 410);
+  assertGone(invited);
+  t.mock.timers.reset();
+
+  const used = await share(t, { more: priv });
+  assert.equal((await invite(used)).status, 200);
+  const real = used.env.DIRECTORY.getByName(`code:${LOOKUP}`);
+  const retire = real.retire.bind(real);
+  let once = true;
+  real.retire = async (reason) => {
+    await retire(reason);
+    if (once) {
+      once = false;
+      await used.room.shut();
+    }
+  };
+  assert.equal((await send(used.env, `${used.at}/redeem`, { member: HOST, name: "Anay", ticket: TICKET })).status, 410);
+  for (const table of ["admitted", "tickets"]) assert.deepEqual(rows(used, table), [], table);
+});
+
+test("an invite nobody used stops when the share is deleted", opts, async (t) => {
+  const s = await share(t, { more: { ...KEEP, visibility: "private" } });
+  assert.equal((await invite(s)).status, 200);
+  await s.room.shut();
+  assert.equal((await code(s)).status, 410);
+  assertGone(s);
+});
+
+test("a code that can't be retired when the share is deleted is tried again until it is, and holds nothing of the share", opts, async (t) => {
+  for (const more of [KEEP, { hours: 1 }]) {
+    const s = await share(t, { more });
+    const dir = directory(s);
+    assert.equal((await putCode(s)).status, 200);
+    dir.down = true;
+    assert.equal((await send(s.env, `${s.at}/close`, { member: HOST })).status, 204);
+    assert.equal((await code(s)).status, 200, "still answering");
+    assert.equal(rows(s, "codes")[0].member, null);
+    for (const table of ["snapshot", "messages", "artifact_list", "artifact_pieces"]) assert.deepEqual(rows(s, table), [], table);
+    const first = s.room.ctx.alarmAt;
+    assert.equal(first, START + 60_000);
+    // A frame still on its way, and closing again, don't lose it or put it off.
+    await s.say(s.host, { type: "send", id: "late", payload: "x" });
+    await s.room.webSocketClose(s.host);
+    assert.equal((await send(s.env, `${s.at}/close`, { member: HOST })).status, 204);
+    assert.equal(s.room.ctx.alarmAt, first);
+    at(t, first);
+    await s.room.alarm();
+    assert.ok(s.room.ctx.alarmAt > first + 60_000);
+    assert.equal((await ask(s.env, reads(s)[0], with_(s.pass()))).status, 410);
+    dir.down = false;
+    at(t, s.room.ctx.alarmAt);
+    await s.room.alarm();
+    const res = await code(s);
+    assert.deepEqual([res.status, await res.text()], [410, CLOSED]);
+    assert.deepEqual([rows(s, "codes"), s.room.ctx.alarmAt], [[], null]);
+    t.mock.timers.reset();
+  }
+});
+
+test("a code that can never be retired is given up on in the end", opts, async (t) => {
+  const s = await share(t, { more: KEEP });
+  const dir = directory(s);
+  await putCode(s);
+  dir.down = true;
+  await s.room.shut();
+  let alarms = 0;
+  while (s.room.ctx.alarmAt !== null) {
+    assert.ok(++alarms < 100);
+    at(t, s.room.ctx.alarmAt);
+    await s.room.alarm();
+  }
+  const days = (Date.now() - START) / DAY;
+  assert.ok(days > 7 && days < 30, String(days));
+  assert.deepEqual(rows(s, "codes"), []);
+});
+
+test("a code stored as the share is deleted, that can't be retired then, is tried again too", opts, async (t) => {
+  const s = await share(t, { more: { hours: 1 } });
+  const dir = directory(s);
+  dir.during = async () => {
+    await s.room.shut();
+    dir.down = true;
+  };
+  assert.equal((await putCode(s)).status, 410);
+  assert.equal(s.room.ctx.alarmAt, START + 60_000);
+  dir.down = false;
+  at(t, START + 60_000);
+  await s.room.alarm();
+  assert.deepEqual([(await code(s)).status, s.room.ctx.alarmAt], [410, null]);
+});
+
 // ---- A share that isn't kept ----
+
+test("a message still being taken in as an open share closes isn't stored", opts, async (t) => {
+  const s = await share(t, { more: { hours: 1, passes: undefined } });
+  s.env.LIMIT_SENDS = { limit: async () => (await s.room.shut(), { success: true }) };
+  await s.say(s.host, { type: "send", id: "m1", payload: "late" });
+  assert.deepEqual(rows(s, "messages"), []);
+});
 
 test("a share made without keep_days is deleted at its end, passes or not", opts, async (t) => {
   for (const more of [{ hours: 1 }, { hours: 1, passes: undefined }]) {
