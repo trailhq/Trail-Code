@@ -5,7 +5,7 @@
  * gives their agent their private learnings; in a visitor's turn it does
  * neither. In a session that shares nothing this is one look for a file.
  */
-import { sessionsAt, turnOf } from './turns.js';
+import { sessionsAt, turnOf } from './links.js';
 import { shareHome } from './records.js';
 import { driveOf } from './visitor-turn.js';
 

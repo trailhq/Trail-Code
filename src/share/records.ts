@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonSafe, trailPath, withLock, writePrivate } from '../util/private-fs.js';
 import type { Seat } from './room.js';
-import type { Audience, Person } from '../cloud/shares.js';
+import type { Audience } from '../cloud/shares.js';
 
 export const shareHome = (env: NodeJS.ProcessEnv = process.env): string => trailPath(env, 'live-shares');
 
@@ -61,8 +61,12 @@ export interface Share {
   limitToldAt?: number;
   /** Who can open it. Absent when it was made with no Trail account. */
   audience?: Audience;
-  /** Its registration with Trail: its id there, the Trail, and the workspace's id and name. */
-  cloud?: { id: string; url: string; workspace: string; name: string };
+  /** Private until its owner opens it on its page, where who is let in and what they may ask for is set (access.ts). It has no audience. */
+  access?: true;
+  /** In such a share: the person turned full access off here. */
+  fullRefused?: true;
+  /** Its registration with Trail: its id there, the Trail, the workspace's id and name, and the account it is under. */
+  cloud?: { id: string; url: string; workspace: string; name: string; account?: string };
   /** The key its owner's passes are signed with: without one, nobody manages it from the web. */
   ownerKey?: string;
   /** Removed from it, by name. What they write waits for nobody until they are let back in. */
@@ -133,12 +137,17 @@ function keep<T extends object>(file: string, key: string, value: T, ms: number,
   });
 }
 
-/** Who the person said can open it, in Claude Code's own question. Never the agent's to say, so never read from its call. */
+/**
+ * What the session's own hook found before the call: that a private share can
+ * be made here (`private`), and whom the person named, for its page to fill in.
+ * Never read from the agent's call. An older Trail's server knows no
+ * `private` and makes nothing of it.
+ */
 export interface Chosen {
-  audience?: Audience;
-  people?: Pick<Person, 'id' | 'name' | 'email'>[];
+  private?: true;
+  propose?: string[];
 }
-const chosen = ({ audience, people }: Chosen): Chosen => ({ ...(audience && { audience }), ...(people && { people }) });
+const chosen = ({ private: closed, propose }: Chosen): Chosen => ({ ...(closed === true && { private: true as const }), ...(Array.isArray(propose) && { propose: propose.filter((p) => typeof p === 'string') }) });
 export interface CallText {
   topic: unknown;
   summary: unknown;
@@ -155,8 +164,8 @@ export interface CallSession {
   cwd: string;
 }
 const callsFile = (home: string) => path.join(home, 'calls.json');
-export const noteCall = (home: string, { topic, summary, session, transcript, cwd, audience, people }: CallText & CallSession & Chosen, now = Date.now()): void =>
-  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, audience, people }, CALL_MS, now);
+export const noteCall = (home: string, { topic, summary, session, transcript, cwd, private: closed, propose }: CallText & CallSession & Chosen, now = Date.now()): void =>
+  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, private: closed, propose }, CALL_MS, now);
 
 export function sessionOfCall(home: string, call: CallText, now = Date.now()): (CallSession & Chosen) | null {
   const v = kept<CallSession & Chosen>(callsFile(home))[callKey(call)];

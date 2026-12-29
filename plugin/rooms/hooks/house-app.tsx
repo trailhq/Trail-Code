@@ -460,9 +460,9 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
     </Box>
   )
   const TONE = { quiet: { dimColor: true }, hot: { color: 'error' }, needs: { color: 'warning' }, working: { color: 'claude' } } as const
-  // The line is one press, and its action another beside it, drawn while the
-  // pointer is on the row: named, and in the line itself, so it covers
-  // nothing. Opened, the line reaches back over the card's own padding.
+  // The line is one press, and its action another beside it, clear until the
+  // pointer is on the row. Its place is kept, between the title and the detail,
+  // so nothing moves, is covered or gives way to it. Opened, the line reaches back over the card's own padding.
   // The app pads a Box with a frame unless it is given a padding, so a closed
   // row says none: else each is twice as tall as its line.
   const row = (r: ItemRow) => {
@@ -475,11 +475,12 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
       )
     }
     const scope = `${r.k}-h`
+    const detail = r.detail ? <Box key={`${r.k}-detail`} flexShrink={0}><Text size="footnote" {...TONE[r.detail.tone]}>{r.detail.text}</Text></Box> : null
     const line = (
       <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
         <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} gap="sm" minWidth={0} paddingX={TODO_X} paddingY={TODO_Y}>
           <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(r.open ? { weight: 'semibold' as const } : {})} wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
-          {r.detail ? <Box key={`${r.k}-detail`} flexShrink={0}><Text size="footnote" {...TONE[r.detail.tone]}>{r.detail.text}</Text></Box> : null}
+          {r.open ? detail : null}
         </Box>
       </Button>
     )
@@ -489,15 +490,17 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
         <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} {...round} paddingX={0} paddingY={0} hover={{ scope, backgroundColor: CARD }}>
           <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
           {q ? (
-            <Box key={`${q.id}-at`} flexShrink={0} paddingRight={TODO_X} display="none" hover={{ scope, display: 'flex' }}>
+            <Box key={`${q.id}-at`} flexShrink={0}>
               <Button key={pressedKey(q.id)} label={q.label} plain onPress={pressing(q.id, q.run)}>
-                <Box flexDirection="row" alignItems="center" gap="xs">
-                  <Text size="footnote" weight="medium">{q.name}</Text>
-                  {Pic ? <Pic source={toolSvg(r.review ? 'claude' : (q.icon ?? 'work'))} alt="" width={13} height={13} /> : null}
-                </Box>
+                <Text size="footnote" weight="medium" color={CLEAR} hover={{ scope, color: 'text' }}>{q.name}</Text>
               </Button>
             </Box>
           ) : null}
+          {detail ? (
+            <Button key={`${pressedKey(r.select.id)}~1`} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
+              <Box paddingX={TODO_X} paddingY={TODO_Y}>{detail}</Box>
+            </Button>
+          ) : <Box width={TODO_X} flexShrink={0} />}
         </Box>
       )
     }

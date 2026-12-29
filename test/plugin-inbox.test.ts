@@ -187,6 +187,7 @@ test("a permission or a question of Claude Code's own takes no choice from a fil
   const a = claudeCode({ id: "s-asks" });
   await a.start();
   await a.prompt("ship it");
+  a.state = { status: "waiting" };
   let during: any;
   await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
     const real = Date.now;

@@ -17,6 +17,7 @@ import { HOST_LOG } from '../../plugin/rooms/server/src/shared-todo-files.mjs';
 import type { LogLine } from '../../plugin/rooms/server/src/shared-todos.mjs';
 import { appendPrivateFile } from '../util/private-file.js';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
+import type { Can } from './access.js';
 import { isPlainName } from './names.js';
 import { locked } from './records.js';
 
@@ -46,6 +47,9 @@ export interface Message {
   aside?: true;
   /** Written by whoever shared the session, but in a browser: the relay's word, never the message's own. It goes by the session's name. */
   owner?: true;
+  /** What its sender could ask for when they sent it, under which settings of the share (access.ts): the relay's word too, never the message's own. */
+  can?: Can;
+  rev?: number;
   /** When it got here, by this computer's clock, as the session's own lines are dated. `ts` is the relay's. */
   heard?: number;
 }
@@ -74,7 +78,7 @@ interface State {
   lastSeq: number;
   claims: Record<string, Claim>;
   /** answers: it sends what a visitor's turn said. One of an older Trail doesn't say so, or says `true`: it does in a terminal only. */
-  listener?: { pid: number; at: number; answers?: true | typeof ANSWERS };
+  listener?: { pid: number; at: number; answers?: true | typeof ANSWERS; /** It keeps who is let in (access.ts), which a share with permissions can't do without. */ access?: true };
   /** Everyone who has been there but whoever shared it. */
   people?: string[];
 }
@@ -84,6 +88,9 @@ const PEOPLE_MAX = 50;
 const LISTENER_MS = 15_000;
 /** This Trail's: it knows a turn's end in the Claude app too. Truthy, so that one that says `true` gives way. */
 const ANSWERS = 2;
+
+/** Whether who listens knows all that a share of this kind needs. */
+const knows = (is: State['listener'], access: boolean): boolean => is?.answers === ANSWERS && (!access || is.access === true);
 
 export type Room = ReturnType<typeof openRoom>;
 
@@ -177,13 +184,13 @@ export function openRoom(folder: string) {
     /** Leaves it to the person: it gets no other turn. */
     leave: (seq: number, now = Date.now()): boolean => change((s) => Boolean(s.claims[seq]) && !s.claims[seq]!.left && ((s.claims[seq]!.left = now), true)),
 
-    /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. One of an older Trail gives way at once. */
-    listen(pid: number, now = Date.now()): boolean {
+    /** Whether this process is the one that connects and streams, from now on. Asked again every few seconds. One of an older Trail gives way at once. `access`: a share with permissions, which one that doesn't know them gives way in too. */
+    listen(pid: number, now = Date.now(), access = false): boolean {
       const is = state().listener;
-      if (is?.answers === ANSWERS && is.pid === pid && now - is.at < LISTENER_MS / 3) return true;
+      if (knows(is, access) && is!.pid === pid && now - is!.at < LISTENER_MS / 3) return true;
       return change((s) => {
-        if (s.listener?.answers === ANSWERS && s.listener.pid !== pid && now - s.listener.at < LISTENER_MS) return false;
-        s.listener = { pid, at: now, answers: ANSWERS };
+        if (knows(s.listener, access) && s.listener!.pid !== pid && now - s.listener!.at < LISTENER_MS) return false;
+        s.listener = { pid, at: now, answers: ANSWERS, access: true };
         return true;
       });
     },
@@ -192,9 +199,9 @@ export function openRoom(folder: string) {
      * a session that is open, and leaves the server it started running. What
      * that one doesn't know of (a turn's answer, the todos) never goes out.
      */
-    outdated: (): boolean => {
+    outdated: (access = false): boolean => {
       const { listener } = state();
-      return listener !== undefined && listener.answers !== ANSWERS;
+      return listener !== undefined && !knows(listener, access);
     },
     stopListening: (pid: number): boolean => change((s) => s.listener?.pid === pid && (delete s.listener, true)),
   };

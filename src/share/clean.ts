@@ -10,6 +10,21 @@
  */
 import { REDACTED, redactText } from '../trace/redact.js';
 
+const UNSEEN = /[\p{Cc}\p{Cf}\p{Co}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu;
+/**
+ * `text` with only what shows on a screen: line ends as one kind, and nothing
+ * that is invisible or turns the text around. What joins or colours an emoji
+ * stays where it does that. The same as in plugin/hooks/visitor.ts, which can't
+ * import this; a test holds them equal.
+ */
+export const plainWords = (text: string): string =>
+  text.replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(UNSEEN, (c, at: number, all: string) => {
+    if (c === '\n' || c === '\t') return c;
+    const before = all.slice(Math.max(0, at - 4), at);
+    if (c === '\ufe0f' || c === '\ufe0e') return /\p{Emoji}$/u.test(before) ? c : '';
+    return c === '\u200d' && /\p{Extended_Pictographic}[\ufe0f\u{1f3fb}-\u{1f3ff}]?$/u.test(before) && /^\p{Extended_Pictographic}/u.test(all.slice(at + 1, at + 3)) ? c : '';
+  });
+
 /** What stands on the page where something was. */
 export const REMOVED = '[removed]';
 

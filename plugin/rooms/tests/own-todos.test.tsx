@@ -439,3 +439,43 @@ test('in the app a closed item is as tall as its one line: its frame has no padd
   for (const b of framed) expect([b.props?.paddingX, b.props?.paddingY]).toEqual([0, 0])
   await ui.unmount()
 })
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`one fold at the foot is open at a time (${surface})`, async ($, on) => {
+    const disk = empty()
+    bring(disk, [{ title: 'Legal signs' }, { title: 'Expenses' }, { title: 'Push to main' }])
+    of(disk, 1)!.status = 'waiting'
+    of(disk, 2)!.done = true
+    of(disk, 2)!.doneAt = new Date().toISOString()
+    await open($, on, surface, disk)
+    const ui = (await $.ui.mount({ ...PANE, surface })) as any
+    const shown = async () => (await words(ui)).match(/Legal signs|Expenses/g) ?? []
+    await press(ui, 'tab-decisions')
+    expect(await shown()).toEqual([])
+    await press(ui, 'items-waiting')
+    expect(await shown()).toEqual(['Legal signs'])
+    await press(ui, 'todos-done')
+    expect(await shown()).toEqual(['Expenses'])
+    // With a row open in it too, which holds that fold open.
+    await press(ui, 'items-waiting')
+    await press(ui, (await keys(ui)).find((k: string) => /^td-.*1-q$/.test(k))!)
+    await press(ui, 'todos-done')
+    expect(await shown()).toEqual(['Expenses'])
+    await press(ui, 'todos-done')
+    expect(await shown()).toEqual([])
+    await ui.unmount()
+  })
+}
+
+test("a row's action keeps its place, so pointing at the row moves nothing, and has no picture", async ($, on) => {
+  const disk = empty()
+  bring(disk, [{ title: 'Push to main', due: '2020-12-18' }])
+  await open($, on, 'desktop', disk)
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as any
+  await press(ui, 'tab-decisions')
+  const at = (await ui.findAll({ type: 'Box' })).find((b: any) => /-quick-at$/.test(String(b.key)))
+  expect(at).toBeTruthy()
+  expect([at.props?.display, at.props?.hover]).toEqual([undefined, undefined])
+  expect(JSON.stringify(at)).not.toContain('Svg')
+  await ui.unmount()
+})

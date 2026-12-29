@@ -114,6 +114,9 @@ function rowOf(c: Ctx, act: Actions, r: TodoRow, review: Decision | undefined, n
   return { ...closed, acts }
 }
 
+// Closed whatever the person last left it, while another is held open.
+const shutFold = <F extends { open: boolean; rows: unknown[] }>(f: F | null): F | null => (f ? { ...f, open: false, rows: [] } : null)
+
 export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
   const list = todosModel(c, act, now)
   const all = collect(c, act, now)
@@ -146,13 +149,20 @@ export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
     const start = id === 'pr' ? its.flatMap(r => r.acts.filter(a => r.review && a.id === r.main && a.name === WORK)) : []
     return [{ k: `card-${id}`, title: CARDS[id], rows: its.map(shut), all: start.length > 1 ? action('review-all', `Review all: a new session for each of ${start.length} pull requests. Nothing is posted without you`, 'Review all', undefined, () => start.forEach(a => a.run())) : null }]
   })
+  const waits = made.filter(r => r.state === 'waiting')
+  // One fold is open at a time. A row open in Waiting on others holds that one
+  // open, so it is closed with it.
+  const inside = waits.find(r => r.open)
+  const flip = (part: 'waiting' | 'later' | 'done') => {
+    inside?.select.run()
+    if (!(part === 'waiting' && inside && !folded('waiting|'))) act.toggleTodoPart(part, '')
+  }
   const folded = (part: string) => (c.d.todoParts ?? []).includes(part)
   const fold = <R,>(part: 'waiting' | 'later', name: string, its: R[], opened: boolean): Fold<R> | null => {
     if (!its.length) return null
     const open = opened || folded(`${part}|`)
-    return { count: its.length, open, toggle: action(`items-${part}`, `${open ? 'Close' : 'Show'} ${name}, ${its.length}`, name, undefined, () => act.toggleTodoPart(part, '')), rows: open ? its : [] }
+    return { count: its.length, open, toggle: action(`items-${part}`, `${open ? 'Close' : 'Show'} ${name}, ${its.length}`, name, undefined, () => flip(part)), rows: open ? its : [] }
   }
-  const waits = made.filter(r => r.state === 'waiting')
   const put = left.filter(r => off.has(r.key)).sort((a, b) => off.get(a.key)! - off.get(b.key)!).map((r): LaterRow => {
     const k = `tl-${keyOf(r.key).slice(0, 64)}`
     return { k, num: r.num, title: r.title, when: backWhen(off.get(r.key)!, now), back: action(`${k}-back`, `Bring “${r.title}” back now`, 'Bring back', undefined, () => act.putOff(r.key, null)) }
@@ -179,9 +189,9 @@ export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
     refresh: list.refresh,
     cards,
     // One opened from a decision about it is shown, wherever it is.
-    waiting: fold('waiting', 'Waiting on others', waits.map(shut), waits.some(r => r.open)),
-    later: fold('later', 'Later', put, false),
-    done: list.done,
+    waiting: fold('waiting', 'Waiting on others', waits.map(shut), Boolean(inside)),
+    later: inside ? shutFold(fold('later', 'Later', put, false)) : fold('later', 'Later', put, false),
+    done: list.done && { ...(inside ? shutFold(list.done)! : list.done), toggle: { ...list.done.toggle, run: () => flip('done') } },
     count,
     empty: count ? null : list.empty && (list.empty.first || !dec.empty) ? { title: list.empty.first === 'looking' ? list.empty.title : (dec.empty ?? list.empty).title, line: list.empty.line } : dec.empty,
   }

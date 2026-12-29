@@ -9,6 +9,8 @@ import { buriedHere, dismissHere, waiting } from '../../hooks/inbox'
 import { namesFeed, SAYS, todoRows } from '../../hooks/visitor'
 import type { SendCheck } from './one-yes'
 import { newAsks, notStartedOf, reviewToasts } from './github-asks'
+import { raiseQuestion } from '../../hooks/asking'
+import { isOurStop } from '../../hooks/stops'
 import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
 import { repliesIn } from './background'
 import type { Asks } from './background'
@@ -1325,7 +1327,7 @@ async function firstChoice($: EngineInterface, question: string, names: string[]
   const everyone = names ? null : ALWAYS
   let said: string
   try {
-    said = await $.ui.ask(question, { options: choicesFor(names), header: 'Trail' })
+    said = await raiseQuestion($, question, choicesFor(names), 'Trail')
   } catch (err) {
     return cantAsk(err) ? undefined : { deny: DISMISSED }
   }
@@ -1428,7 +1430,7 @@ async function messageFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCa
   if (!check.allow && !(check.mode === 'auto' && askedOrSeen(String(input.message ?? ''), check.visit.host))) {
     let said: string
     try {
-      said = await $.ui.ask(firstMessage(check.visit, input.message), { options: [ALWAYS_SHARE, ONCE, DONT], header: 'Trail' })
+      said = await raiseQuestion($, firstMessage(check.visit, input.message), [ALWAYS_SHARE, ONCE, DONT], 'Trail')
     } catch (err) {
       return cantAsk(err) ? next(e) : { deny: DISMISSED }
     }
@@ -2166,6 +2168,8 @@ export const headlineHooks: Hooks = on => {
   // replying runs. Nothing is sent unless auto-answer is on, and then only an
   // answer to a question; the person is shown exactly what was sent.
   on('tool.call', { tool: /^/ }, async ($, e, next) => {
+    // Trail stops work of a visitor's (../../hooks/stops.ts), whatever turn runs.
+    if (isOurStop(e)) return next(e)
     if (!unattended.now && FEEDBACK_TOOL.test(e.tool)) {
       if (!(e as { file?: unknown }).file) {
         draftedThisTurn = true

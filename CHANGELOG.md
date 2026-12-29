@@ -2,11 +2,39 @@
 
 ## Unreleased
 
+- **A shared session is private until you say who can open it.**
+  `/share-session` and a todo's Share now open the share's page in your
+  browser, where you pick people, a team, anyone at your company, or anyone
+  with the link who is signed in. Until then only you can open it. Say "with Priya" and the page has
+  Priya filled in. It needs a Trail account: without one, the page to sign in
+  opens first. Where Trail or the relay can't keep a share private yet,
+  nothing is shared and it says why.
+- **People you let in can do more than talk, if you say so.** On the page you
+  choose what each of them may do. With Can suggest, Claude says what it would
+  do for them and asks you, one change at a time: Do it, or Don't. With Full
+  access, Claude does it in your session with your session's tools, with no
+  further yes from you, and so it does for you when you write on the page
+  yourself: files in the shared repo are changed without a
+  question, files anywhere else (and git's, Claude Code's and editors' own
+  settings in the repo) are always asked about, and commands follow your
+  session's permission mode. A line in your chat says when someone gets full
+  access. Take someone out, or give them less, and what Claude
+  is doing for them stops. You say yes only to what you can read whole: a
+  request or a plan too long to show can only be said no to. To turn
+  full access off for a session, type `/share-session stop full access`, or
+  press Turn it off in `/inbox`; it stays off until you turn it on again
+  there or with `/share-session allow full access`.
+- **Who asks to be let in shows in `/inbox`,** under Decisions, with the
+  changes that wait for your yes.
+- **Shares made by an earlier version stay as they are.** Share the same
+  session again and it asks whether to keep that share, or to close it and
+  make a private one.
 - **One Decisions tab in the room pane, in place of Todos and Decisions.**
   Each thing is there once. What needs your answer is on top, with the first
   one's answers ready to press. Under it are PR reviews, Bugs and features,
   and Other, one line an item; point at a row for its action, or open it for
-  the rest. Waiting on others, Later and Done fold into a line at the foot.
+  the rest. Waiting on others, Later and Done fold into a line at the foot, one
+  open at a time.
 - **Review all** starts a review for every pull request you were asked about,
   each in a session of its own. Nothing is posted until you say so.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next

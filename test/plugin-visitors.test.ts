@@ -11,7 +11,7 @@ import { waitingMessages } from "../src/share/replies.js";
 import { openRoom } from "../src/share/room.js";
 import { turnOf } from "../src/share/turns.js";
 import { visitorOf } from "../plugin/hooks/visitor.js";
-import { claudeCode } from "./plugin-engine.js";
+import { claudeCode as session } from "./plugin-engine.js";
 
 const SHARE = "mcp__plugin_trail_share__share_session";
 const CLOSE = "mcp__plugin_trail_share__close_share";
@@ -19,6 +19,12 @@ const MESSAGES = "mcp__trail__visitor_messages";
 const TODOS = ["mcp__plugin_trail_rooms__add_todos", "mcp__plugin_trail_rooms__list_todos"];
 const TALK = { topic: "the crash", summary: "It indexes an empty string." };
 
+/** One that can share, as far as Trail and the relay go. */
+function claudeCode(more?: any) {
+  const cc = session(more);
+  cc.says.shareReady = { state: "ready", account: "anay@acme.test" };
+  return cc;
+}
 /** A session in a visitor's turn. */
 async function visited(more: any = {}) {
   const cc = claudeCode(more);
@@ -36,7 +42,7 @@ test("the session is shared in a turn the person typed, and the engine is told w
   await cc.start();
   await cc.prompt("/trail:share-session");
   assert.equal((await cc.call(SHARE, TALK)).result, "ok");
-  assert.deepEqual(cc.scripts, ["noteShareCall"]);
+  assert.deepEqual(cc.scripts, ["listShares", "shareReady", "noteShareCall", "listShares"]);
   assert.deepEqual({ topic: cc.ran[0].topic, summary: cc.ran[0].summary }, TALK, "the call is left as it was written");
 });
 
@@ -470,6 +476,9 @@ test("no tool runs in a visitor's turn to its end, whatever the person types int
     // Typed too late for that turn's words, it starts one of its own.
     await cc.raise("turn.start", { text: "what's next on my list?\nand stop that", turnId: "t2" });
     assert.equal((await cc.call("Bash")).result, "ok");
+    // The share that is open is an earlier Trail's, which the person closes for this one.
+    cc.answer = () => "Close it and share privately";
+    cc.says.closeShare = "closed";
     assert.equal((await cc.call(SHARE, TALK)).result, "ok");
     assert.equal(turnOf(cc.home, share.session), null);
   }
@@ -513,7 +522,11 @@ test("the module loaded again in the middle of a visitor's turn still holds it",
   await again.prompt("and mine", { kind: "composer" }, { turnId: "t" });
   denied(await again.call("Bash"), /still a visitor's turn/);
   fs.writeFileSync(path.join(again.home, "links.json"), "{");
-  denied(await again.call("Bash"), /couldn't tell whose turn/);
+  denied(await again.call("Bash"), /still a visitor's turn/);
+  const third = claudeCode();
+  fs.mkdirSync(third.home, { recursive: true });
+  fs.writeFileSync(path.join(third.home, "links.json"), "{");
+  denied(await third.call("Bash"), /couldn't tell whose turn/);
 });
 
 test("Coffeehouse's own shared session is left to Coffeehouse, and nobody shares from its turn", async () => {

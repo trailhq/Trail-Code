@@ -29,7 +29,7 @@ async function script<T>($: EngineInterface, name: 'hook' | 'share', call: strin
   return JSON.parse(ran.stdout) as T
 }
 
-export type Links = { links?: { session: string; pid: number | null }[]; turns?: Record<string, { running?: boolean }[]>; ended?: { session: string; told?: boolean }[] }
+export type Links = { links?: { session: string; room?: string; pid: number | null }[]; turns?: Record<string, { running?: boolean; from?: string; mode?: string; room?: string | null; seq?: number | null }[]>; works?: Record<string, { session: string; room: string; seq: number }>; heard?: string[]; ended?: { session: string; told?: boolean }[] }
 // The engine's own file, read without starting Node: most sessions share
 // nothing, and pay one small read. Null when there is none.
 export async function links($: EngineInterface): Promise<Links | null> {

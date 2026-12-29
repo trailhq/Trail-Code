@@ -86,7 +86,7 @@ export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
-const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos)$/i;
+const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos|propose_change)$/i;
 /** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
 const SHOWN_IN = 5_000;
 /** Words sent within this long of a visitor's turn were begun while it ran, for all anyone can tell. */
@@ -97,7 +97,7 @@ const SOMEONE = /\b(?:s?he|her|hers|him|his|they|them|theirs?)\b/i;
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
 export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
-const OWN_TOOL_NAMED = /coffeehouse|plugin_trail_rooms__|__(?:share_session|close_share|share_people|visitor_messages)\b|\bvisitor[ _+]*messages?\b/i;
+const OWN_TOOL_NAMED = /coffeehouse|plugin_trail_rooms__|__(?:share_session|close_share|share_people|visitor_messages|propose_change)\b|\bvisitor[ _+]*messages?\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
 const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*\/)?(?:trail|graft|trail-code)(?:@\S+)?(?:\s|$)/;
