@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **A shared session is private until you say who can open it.**
+  `/share-session` and a todo's Share now open the share's page in your
+  browser, where you pick the people, your team or anyone with the link, and
+  save. Until then only you can open it. Say "with Priya" and the page has
+  Priya filled in. It needs a Trail account: without one, the page to sign in
+  opens first. Where Trail or the relay can't keep a share private yet,
+  nothing is shared and it says why.
+- **People you let in can do more than talk, if you say so.** On the page you
+  choose what each of them may do. With Can suggest, Claude says what it would
+  do for them and asks you, one change at a time: Do it, or Don't. With Full
+  access, Claude does it in your session with your session's tools, once you
+  have allowed that on your computer. Claude Code asks you for permission
+  wherever it would have. Take someone out, or give them less, and what Claude
+  is doing for them stops.
+- **Who asks to be let in shows in `/inbox`,** under Decisions, with the
+  changes that wait for your yes.
+- **Shares made by an earlier version stay as they are.** Share the same
+  session again and it asks whether to keep that share, or to close it and
+  make a private one.
+
 ## 0.33.0
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up

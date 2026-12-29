@@ -126,7 +126,7 @@ Some of the decisions in your inbox aren't yours to make alone. You need the per
 
 That's usually where you leave Claude. You write up what you've tried, post it in Slack, wait, then paste the answer back in. One engineer described the path an answer takes on their team as agent, person, Slack, person, agent.
 
-A shared session skips all that. Type `/share-session` and send your teammate the link. They open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
+A shared session skips all that. Type `/share-session`, pick who can open it on the page that comes up, and send your teammate the link. They open the same session you're in, with everything it has already tried. They help you decide there, and the answer shows up in your chat.
 
 ### One decision, two teammates
 
@@ -144,9 +144,9 @@ To keep the answer, tell Claude to save it. The next session that works on that 
 
 | | How it works |
 |---|---|
-| **Who can open it** | Specific people, your team, or anyone with the link. You choose |
+| **Who can open it** | Only you, until you pick who else can on its page |
 | **What they can do** | Read the session, watch it live and ask it questions |
-| **Making changes** | They can't: nothing they write runs a tool in your session. With a link anyone can open, they can carry on in their own Claude Code |
+| **Making changes** | Up to you, for each person. With "Can suggest", a change they ask for waits for your yes in Claude Code. With "Full access" it is made in your session, once you've allowed that on your computer. Claude Code still asks you wherever it would |
 
 ---
 
