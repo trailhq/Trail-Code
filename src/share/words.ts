@@ -22,7 +22,7 @@ function countOf({ entries, removed, outside }: Shown) {
 }
 
 /** What visitors get, in the words both texts use. */
-const ASKING = `Whoever is let in can read it and write to this session, which answers in words by itself, on the user's Claude plan, from all it knows and not only what the page shows, ${ANSWERS_AN_HOUR} times an hour at most. With "Can suggest", a change they ask for waits for the user's yes in Claude Code. With "Full access" it is made with this session's tools, once the user has said yes to that on this computer; Claude Code's own permission questions still come to the user.`;
+const ASKING = `Whoever is let in can read it and write to this session, which answers in words by itself, on the user's Claude plan, from all it knows and not only what the page shows, ${ANSWERS_AN_HOUR} times an hour at most. With "Can suggest", a change they ask for waits for the user's yes in Claude Code. With "Full access" it is made at once with this session's tools: files in the repo with no question, a file anywhere else only on the user's yes, and all else by this session's own permission mode.`;
 
 export function sharedText({ snapshot, link, name, hours, account }: { snapshot: Shown; link: string; name: string; hours: number; account?: string }): string {
   const { said, left, files, published } = countOf(snapshot);

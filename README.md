@@ -146,7 +146,7 @@ To keep the answer, tell Claude to save it. The next session that works on that 
 |---|---|
 | **Who can open it** | Only you, until you pick who else can on its page |
 | **What they can do** | Read the session, watch it live and ask it questions |
-| **Making changes** | Up to you, for each person. With "Can suggest", a change they ask for waits for your yes in Claude Code. With "Full access" it is made in your session, once you've allowed that on your computer; `/share-session stop full access` takes it back. Claude Code still asks you wherever it would |
+| **Making changes** | Up to you, for each person. With "Can suggest", a change they ask for waits for your yes in Claude Code. With "Full access" it is made in your session at once: files in the repo change without a question, a file anywhere else is always asked about, and commands follow your session's own permission mode. `/share-session stop full access` turns it off, `/share-session allow full access` on again |
 
 ---
 

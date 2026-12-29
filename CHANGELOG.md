@@ -11,13 +11,17 @@
 - **People you let in can do more than talk, if you say so.** On the page you
   choose what each of them may do. With Can suggest, Claude says what it would
   do for them and asks you, one change at a time: Do it, or Don't. With Full
-  access, Claude does it in your session with your session's tools, once you
-  have allowed that on your computer. Claude Code asks you for permission
-  wherever it would have. Take someone out, or give them less, and what Claude
+  access, Claude does it in your session with your session's tools, with no
+  further yes from you: files in the shared repo are changed without a
+  question, files anywhere else (and git's, Claude Code's and editors' own
+  settings in the repo) are always asked about, and commands follow your
+  session's permission mode. A line in your chat says when someone gets full
+  access. Take someone out, or give them less, and what Claude
   is doing for them stops. You say yes only to what you can read whole: a
-  request or a plan too long to show can only be said no to. To take full
-  access back, type `/share-session stop full access`, or press Stop allowing
-  it in `/inbox`.
+  request or a plan too long to show can only be said no to. To turn
+  full access off for a session, type `/share-session stop full access`, or
+  press Turn it off in `/inbox`; it stays off until you turn it on again
+  there or with `/share-session allow full access`.
 - **Who asks to be let in shows in `/inbox`,** under Decisions, with the
   changes that wait for your yes.
 - **Shares made by an earlier version stay as they are.** Share the same
