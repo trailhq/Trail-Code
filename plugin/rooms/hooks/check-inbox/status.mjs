@@ -187,10 +187,12 @@ function printStatus() {
   // I set aside (Later), still open but no longer pressing.
   // Set aside (Later) is gone: Needs you replaced it, and old state from it
   // must not hide a question.
-  const needs = pending.toAnswer;
+  // Nor is one the person took off their lists with Clear.
+  const kept = (seq) => !wasCleared(store.roomName(), seq);
+  const needs = pending.toAnswer.filter(kept);
   // What still needs the person, with their own reaction on each.
   const reactions = store.reactionsBySeq();
-  const need = notInBackground(needsYou(store));
+  const need = notInBackground(needsYou(store)).filter((m) => kept(m.seq));
   const mineOn = (seq) => (reactions.get(seq) ?? []).find((r) => r.who === room.name)?.what ?? null;
   const NEEDS_MAX = 8;
   // Replies Claude drafted while nobody was at the keyboard, by question.

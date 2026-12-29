@@ -80,8 +80,8 @@ test("a message to the whole room is everyone else's to read for a day, and a re
   assert.deepEqual(moves([note], { done: new Set([note.seq]) }).yours, []);
   // Cleared from For you on this machine (the pane's Done on its row):
   // gone for me, and nothing about it was sent.
-  assert.deepEqual(moves([note], { cleared: new Set([note.seq]) }).yours, []);
-  assert.equal(moves([note], { cleared: new Set([note.seq + 1]) }).yours.length, 1);
+  assert.deepEqual(moves([note], { cleared: new Map([[note.seq, NOW]]) }).yours, []);
+  assert.equal(moves([note], { cleared: new Map([[note.seq + 1, NOW]]) }).yours.length, 1);
   assert.equal(moves([{ ...note, ts: NOW - 23 * HOUR }]).yours.length, 1);
   assert.deepEqual(moves([{ ...note, ts: NOW - 25 * HOUR }]).yours, []);
   // What its sender says back to my reply is a row of its own: folded into
@@ -96,7 +96,7 @@ test("a message to the whole room is everyone else's to read for a day, and a re
   assert.deepEqual(moves([ask, msg("Rushabh", [], "The waitlist table.", { kind: "answer", reply_to: ask.seq })]).yours, []);
   assert.deepEqual(moves([ask], { doneBy: new Map([[ask.seq, ["Rushabh"]]]) }).yours, []);
   assert.equal(moves([ask], { doneBy: new Map([[ask.seq, ["Prats"]]]) }).yours.length, 1);
-  assert.deepEqual(moves([ask], { cleared: new Set([ask.seq]) }).yours, []);
+  assert.deepEqual(moves([ask], { cleared: new Map([[ask.seq, NOW]]) }).yours, []);
   // Never a question waiting on me by name, and nothing I wait on.
   assert.equal(moves([ask, note]).yours.some((x) => x.kind === "answer"), false);
   assert.deepEqual(moves([ask, note]).waiting, []);
@@ -283,6 +283,21 @@ test("an ask by name is marked as one, with a short title; an update, a note or 
     msg("Rushabh", ["Prats"], "Can you look?"),
   ]);
   assert.deepEqual(m.yours.filter((x) => x.ask).map((x) => x.title), ["Turn off the old account"]);
+});
+
+test("an ask I cleared is off my list, and back when they write about it again", () => {
+  const ask = msg("Prats", ["Sam"], "Could you own the old plan?");
+  const cleared = new Map([[ask.seq, ask.ts + 1000]]);
+  assert.deepEqual(moves([ask], { cleared }).yours, []);
+  const more = msg("Prats", ["Sam"], "Any news on this?", { kind: "tell", reply_to: ask.seq });
+  assert.equal(moves([ask, more], { cleared }).yours.length, 1);
+  // A nudge on a review, which is listed under the request's own number.
+  const review = msg("Rushabh", ["Sam"], `Could you review ${REPO}/36?`);
+  const gone = new Map([[review.seq, review.ts + 1000]]);
+  assert.deepEqual(moves([review], { cleared: gone }).yours, []);
+  assert.equal(moves([review, msg("Rushabh", ["Sam"], "A nudge on the review.", { kind: "tell", reply_to: review.seq })], { cleared: gone }).yours.length, 1);
+  // Another ask of theirs is its own.
+  assert.equal(moves([ask, msg("Prats", ["Sam"], "Could you look at the new plan?")], { cleared }).yours.length, 1);
 });
 
 test("a title leaves out the hello and anything private", () => {

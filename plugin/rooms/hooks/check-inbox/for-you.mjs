@@ -60,7 +60,7 @@ function onStarted() {
 }
 
 // Messages to a whole room that the person cleared from For you with Done,
-// kept on this machine (cleared.json, "<room>#<seq>": when). Nothing is
+// and asks of them they took off their lists with Clear, kept on this machine (cleared.json, "<room>#<seq>": when). Nothing is
 // sent: the sender isn't told, and a question to the room stays open for
 // everyone else. One cleared in any folder of the coffeehouse is cleared.
 function clearedIn(h) {
@@ -82,7 +82,8 @@ export function wasCleared(roomName, seq) {
   return Object.hasOwn(clearedIn(house), `${roomName}#${seq}`);
 }
 
-// `cleared <room> <seq>`: Done, pressed on a room message's row in the pane.
+// `cleared <room> <seq>`: Done, pressed on a room message's row in the pane,
+// or Clear on an ask.
 // Answers { ok: true } once it is kept, or { why } when it couldn't be, so
 // the pane can say so: a row that stays with nothing said looks broken.
 function onCleared() {
@@ -339,9 +340,9 @@ function movesByRoom(stores, me, names, cache, cleared, clearedHere = {}) {
         }
       }
       const drafts = suggestedOpen(st.pending().toAnswer, st);
-      // The messages to the whole room the person cleared in this room
-      // (clearedIn), by message number.
-      const clearedSeqs = new Set(Object.keys(clearedHere).filter((k) => k.startsWith(`${name}#`)).map((k) => Number(k.slice(name.length + 1))));
+      // What the person cleared in this room (clearedIn), by message number,
+      // and when.
+      const clearedSeqs = new Map(Object.entries(clearedHere).filter(([k]) => k.startsWith(`${name}#`)).map(([k, at]) => [Number(k.slice(name.length + 1)), Number(at)]));
       const found = movesOf({ messages: asAsked(st, me), me, myLogin: cache.login ?? null, prs: cache.prs ?? {}, done, doneBy, cleared: clearedSeqs, drafts, names, hosts: signedIn ? cache.hosts : ["github.com"] });
       // Someone who left the coffeehouse is not waited on for an answer.
       const left = st.leftNames();

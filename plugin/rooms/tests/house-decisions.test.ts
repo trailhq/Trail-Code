@@ -148,6 +148,7 @@ test("a question with your Claude's draft: Send it is recommended, with why, and
     ['dec-o2', 'Edit draft', false],
     ['dec-o3', 'On it', false],
     ['dec-o4', 'Done', false],
+    ['dec-o5', 'Clear', false],
   ])
   expect(x.options[0]!.reason).toBe('Your Claude drafted it from what it knows. These exact words go to Prats.')
   x.options[0]!.act.run()
@@ -164,7 +165,7 @@ test("Work on it starts a review with only the pull request's link and names, ne
   const m = decisionsModel(contextOf(data(STATUS, { decFocus: 'dc-github_com_acme_app_37_Rushabh#194' })), act)
   const x = m.focused!
   expect(x.who).toBe('Rushabh')
-  expect(x.options.map(o => o.act.name)).toEqual(['Work on it', 'On it', 'Done'])
+  expect(x.options.map(o => o.act.name)).toEqual(['Work on it', 'On it', 'Done', 'Clear'])
   x.options[0]!.act.run()
   expect(did.at(-1)![0]).toBe('startWork')
   expect(did.at(-1)![1]).toMatchObject({ key: 'mv|||github.com/acme/app#37|Rushabh', title: 'Review app PR 37' })
@@ -290,7 +291,7 @@ test('the line of keys names u only while there is an answer to undo', () => {
   expect(keys({ decPending: { key: 'x', text: 'Sending' } })).toBe('Keys: j / k open the next or the one before · u undo')
 })
 
-test('the keys: 1 to 4 answer, j and k open the next and the one before, u undoes; never in the box for your own words, with a modifier, or off Decisions', () => {
+test('the keys: 1 to 5 answer, j and k open the next and the one before, u undoes; never in the box for your own words, with a modifier, or off Decisions', () => {
   const keys: DecKeys = { order: ['a', 'b', 'c'], focused: 'b', firsts: new Map([['a', 'dec-o1'], ['b', 'dec-o1'], ['c', 'dec-hide']]), options: 3 }
   // In Todos, u undoes a delete still held; not while typing, nor with the ring elsewhere.
   expect(decisionKey('u', {}, 'td-board_62-undo', null, false, 'board:62')).toEqual({ keep: 'board:62' })
@@ -903,11 +904,12 @@ test('an opened ask: work on it, open its thread, say on it or done; what was wr
   const { did, act } = recorder()
   const key = todosOn(asking([ASKED])).groups[0]!.rows[0]!.key
   const r = todosOn(asking([{ ...ASKED, again: 155 }]), { todoOpen: key }, act).groups[0]!.rows[0]!
-  expect(r.acts.map(a => a.name)).toEqual(['Work on it', 'Open the thread', 'Say I’m on it', 'Done'])
+  expect(r.acts.map(a => a.name)).toEqual(['Work on it', 'Open the thread', 'Say I’m on it', 'Clear', 'Done'])
   expect(r.asked!.line).toBe('Prats asked you, 2h ago (#150). They wrote about it again in #155.')
   expect([r.addSub, r.moves, r.undo]).toEqual([null, [], null])
   for (const a of r.acts) a.run()
-  expect(did.map(d => d[0])).toEqual(['startWork', 'openMove', 'decAnswer', 'decAnswer'])
+  expect(did.map(d => d[0])).toEqual(['startWork', 'openMove', 'decAnswer', 'decAnswer', 'decAnswer'])
+  expect(did.slice(2).map(d => d[3])).toEqual(['seen', 'clear', 'done'])
   const w = did[0]![1] as { title: string; text: string }
   expect(w.title).toBe("Prats's ask, #150")
   expect(w.text).toContain('seq 150, room "general"')
@@ -930,7 +932,7 @@ test('one that looks answered says where, with Done first, and stays until it is
   const { did, act } = recorder()
   const r = todosOn(s, { todoOpen: key }, act).groups[0]!.rows[0]!
   expect([r.asked!.short, r.asked!.line]).toEqual(['looks answered', 'Prats asked you, 2h ago (#150). Looks answered in #160.'])
-  expect(r.acts.map(a => a.name)).toEqual(['Done', 'Work on it', 'Open the thread', 'Say I’m on it'])
+  expect(r.acts.map(a => a.name)).toEqual(['Done', 'Work on it', 'Open the thread', 'Say I’m on it', 'Clear'])
   const d = decisionsModel(contextOf(data(s, { decFocus: collect(contextOf(data(s)), act)[0]!.key })), act).focused!
   expect([d.sub, d.options[0]!.act.name, d.options[0]!.reason]).toEqual(['Prats · #general · looks answered in #160', 'Done', 'Looks answered in #160. Tells Prats it’s done.'])
   expect(did).toEqual([])
@@ -1083,7 +1085,7 @@ test('a review under way says so at once and is off Decisions; its session needi
   const held = onReview(null, { ...STARTED_AT(9), sessions: { local_r: 'needs' } }, { agentsWaiting: wait })
   expect([held.group, held.row.agent!.words, held.row.said]).toEqual(['review', 'Claude needs you', 'Your Claude needs you: Claude needs your permission to use Bash'])
   expect(held.decisions).toHaveLength(1)
-  expect(held.first!.options.map(o => o.act.name)).toEqual(['Open the session', 'Done'])
+  expect(held.first!.options.map(o => o.act.name)).toEqual(['Open the session', 'Done', 'Clear'])
   // It stopped, or ended its turn, with nothing handed in.
   for (const state of ['stopped', 'finished', 'idle'] as const) {
     const x = onReview(null, { ...STARTED_AT(9), sessions: { local_r: state } })
@@ -1100,7 +1102,7 @@ test('a review that is ready shows its verdict and whole findings, and posts onl
   row.acts[0]!.run()
   expect(did).toEqual([['postReview', { seq: 194, who: 'Rushabh', title: 'Review PR 37 · Rewrite the README', room: 'general' }]])
   expect(decisions).toHaveLength(1)
-  expect(first!.options.map(o => o.act.name)).toEqual(['Post the review', 'Open the session', 'Done'])
+  expect(first!.options.map(o => o.act.name)).toEqual(['Post the review', 'Open the session', 'Done', 'Clear'])
   expect(first!.take).toEqual(row.take)
 })
 
@@ -1195,7 +1197,7 @@ test('a nudge after your review was posted puts it back in front of you, and doe
   const key = todosOn(s).groups[0]!.rows[0]!.key
   const r = todosOn(s, { todoOpen: key }).groups[0]!.rows[0]!
   expect([r.state, r.agent!.words, r.said]).toEqual(['review', 'Asked again since', 'Your review is on the pull request, and Rushabh wrote again since, in #204.'])
-  expect(r.acts.map(a => a.name)).toEqual(['Open the session', 'Open in GitHub', 'Open the thread', 'Done'])
+  expect(r.acts.map(a => a.name)).toEqual(['Open the session', 'Open in GitHub', 'Open the thread', 'Clear', 'Done'])
   expect(collect(contextOf(data(s)), recorder().act)).toHaveLength(1)
 })
 

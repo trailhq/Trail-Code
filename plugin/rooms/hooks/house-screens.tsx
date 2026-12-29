@@ -656,7 +656,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const list = itemsModel(c, act)
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
-    // On Decisions the keyboard starts on its own tab: 1 to 4
+    // On Decisions the keyboard starts on its own tab: 1 to 5
     // answer from there (house-decisions.ts), and Enter does nothing yet.
     const tab = (k: string, name: string, n: number, on: boolean, go: () => void) =>
       press(k, `${name}${n ? `, ${n}` : ''}`, go, (

@@ -2679,7 +2679,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(t.some(x => x.includes(surface === 'desktop' ? ' · 2h' : 'waiting 2h'))).toBe(true)
     // The first in line has its answers there already, under the draft they send.
     expect(t.some(x => x.includes(HELD))).toBe(true)
-    expect((await keysOf(ui)).filter(k => k.startsWith('lead-'))).toEqual([1, 2, 3, 4].map(n => `lead-dc-seq_150_Prats_150-${n}`))
+    expect((await keysOf(ui)).filter(k => k.startsWith('lead-'))).toEqual([1, 2, 3, 4, 5].map(n => `lead-dc-seq_150_Prats_150-${n}`))
     // Pressed, it opens in its place, with your Claude's draft whole and its
     // answers numbered, the recommended one first, with why.
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
@@ -2697,6 +2697,36 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // Edit draft from the closed row opens it, with the words in its box.
     await pressKeyed(ui, 'lead-dc-seq_150_Prats_150-2')
     expect((await ui.find({ type: 'Input', key: 'dec-own' }))?.props.value).toBe(HELD)
+    await ui.unmount()
+  })
+
+  test(`Clear takes an ask off the lists and tells nobody, with Undo first (${surface})`, async ($, on) => {
+    const clock = mock.clock(on)
+    const cleared: string[][] = []
+    const { calls } = await house($, on, surface, true, DECIDING, {}, HISTORY, {}, {
+      clock: true,
+      steps: argv => {
+        if (!argv.includes('cleared')) return undefined
+        cleared.push(argv.slice(argv.indexOf('cleared') + 1))
+        return { ok: true }
+      },
+    })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    await pressKeyed(ui, 'dc-seq_150_Prats-q')
+    await pressKeyed(ui, 'dec-o5')
+    let t = await texts(ui)
+    expect(t).toContain('Clearing it from your lists. Prats isn’t told')
+    expect(t).not.toContain(QUESTION)
+    await pressKeyed(ui, 'dec-undo')
+    t = await texts(ui)
+    expect(t).toContain(QUESTION)
+    await clock.advance(6000)
+    expect(cleared).toEqual([])
+    await pressKeyed(ui, 'dec-o5')
+    await clock.advance(6000)
+    expect(cleared.map(c => c[1])).toEqual(['150'])
+    expect(calls.filter(c => c.tool === 'react' || c.tool === 'send')).toEqual([])
     await ui.unmount()
   })
 

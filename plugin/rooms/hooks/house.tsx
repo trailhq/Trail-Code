@@ -1634,7 +1634,7 @@ async function openChat($: EngineInterface, id: string): Promise<void> {
 
 // An answer pressed in Decisions (house-decisions.ts) goes after a few
 // seconds, with Undo on a bar at the pane's foot until then; a second answer
-// sends the first at once. The press (or the key, 1 to 4) is the person's yes
+// sends the first at once. The press (or the key, 1 to 5) is the person's yes
 // to exactly what the button says, and it goes back to whoever asked by the
 // paths the pane already uses: send's reply, and react.
 const UNDO_MS = 5000
@@ -1703,7 +1703,7 @@ async function logAnswer($: EngineInterface, text: string): Promise<void> {
   await $.store.set(DEC_LOG_KEY, next).catch(() => undefined)
 }
 
-async function decAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string): Promise<void> {
+async function decAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done' | 'clear', text: string): Promise<void> {
   // A second press on the same item (the key twice, a double click) is the
   // first one again: without this it would send the first at once, with no
   // Undo, and queue a copy. Checked before anything is awaited, so two
@@ -1718,7 +1718,7 @@ async function decAnswer($: EngineInterface, key: string, x: Move, how: 'draft' 
   }
 }
 
-async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string): Promise<void> {
+async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done' | 'clear', text: string): Promise<void> {
   const from = x.from ?? x.who
   const v = await read($, view)
   // Where it was asked, and the coffeehouse on screen, as they are now: the
@@ -1727,10 +1727,10 @@ async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
   const house = x.house ?? (await read($, viewing))?.house
   const token = ++answerToken
   const words = how === 'draft' || how === 'words'
-  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${from} you’re on it` : `Marking ${from}’s message done`
+  const line = words ? `Sending to ${from}: “${cut(text.replace(/\s+/g, ' ').trim(), 60)}”` : how === 'seen' ? `Telling ${from} you’re on it` : how === 'clear' ? `Clearing it from your lists. ${from} isn’t told` : `Marking ${from}’s message done`
   unsentWords.delete(key)
   answering = { token, key, typed: how === 'words' ? text : null, run: () => sendAnswer($, key, x, how, text, room, house) }
-  await update($, decPending, () => ({ token, key, text: line, ...(how === 'done' ? { done: true } : {}) }))
+  await update($, decPending, () => ({ token, key, text: line, ...(how === 'done' || how === 'clear' ? { done: true } : {}) }))
   // It leaves the list while it waits to go, and nothing opens in its place.
   const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => k !== key), key])
@@ -1766,7 +1766,7 @@ async function decUndo($: EngineInterface): Promise<void> {
   void focusFirst($, ['dec-o1', 'dec-own', 'tab-decisions'])
 }
 
-async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string, room: string | undefined, house: string | undefined): Promise<void> {
+async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done' | 'clear', text: string, room: string | undefined, house: string | undefined): Promise<void> {
   const from = x.from ?? x.who
   const there = house ? ` in ${house}` : ''
   const say = (line: string, toast = line, timeoutMs = 8000) => {
@@ -1784,7 +1784,19 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
     say(why)
   }
   try {
-    if (how === 'seen' || how === 'done') {
+    if (how === 'clear') {
+      // Kept on this machine alone (check-inbox's `cleared`). It is back when
+      // they write about it again.
+      const said = (await checkInbox($, ['cleared', room ?? 'main', String(x.seq), ...(house ? [`--house=${house}`] : [])])) as { ok?: boolean; why?: string } | null
+      if (!said?.ok) return void (await back(`Couldn't clear ${from}'s message${there}: ${oneLine(said?.why ?? '') || 'it could not be saved'}`))
+      await logAnswer($, text)
+      await update($, kept, k => k.filter(o => !sameMove(o.move, x)))
+      await poll($)
+      // The note above keeps it off from here on. Hidden here as well, a nudge
+      // on the same request would never show.
+      await update($, decHidden, h => h.filter(k => k !== key))
+      return
+    } else if (how === 'seen' || how === 'done') {
       const args = { seq: x.seq, what: how, ...(room ? { room } : {}), ...(house ? { house } : {}) }
       const { said, isError } = await callServer($, 'react', args, `The user pressed ${how === 'done' ? 'Done' : 'On it'} on ${from}'s message #${x.seq} in Decisions, in the Trail pane.`, () => notePress(args))
       if (isError) return void (await back(`Couldn't tell ${from}${there}: ${oneLine(said) || 'the server refused it'}`))

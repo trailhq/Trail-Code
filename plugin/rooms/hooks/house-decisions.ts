@@ -67,8 +67,8 @@ import { githubActs, githubAsks, githubAsksOn, githubChoices, githubLine, github
 const DECIDED = new Set(['review', 'answer', 'fix', 'approved', 'changes', 'comments'])
 // A teammate kept waiting this long is drawn in red, the one colour here.
 export const HOT_MINUTES = 60
-// The most numbered answers a decision has, keys 1 to 4.
-export const MAX_OPTIONS = 4
+// The most numbered answers a decision has, keys 1 to 5.
+export const MAX_OPTIONS = 5
 
 export type DecOption = { n: number; recommended: boolean; reason: string | null; act: Action }
 // The one that is open has the same keys whichever it is (dec-o1 to dec-o4,
@@ -252,6 +252,8 @@ function tieOf(c: Ctx, num: string | undefined, source: string): Tie | null {
 }
 
 // A teammate's question, review or pull request, as a decision.
+const clearedWords = (from: string) => `Cleared, and ${from} wasn’t told`
+
 function askedDecision(c: Ctx, act: Actions, x: Move): Decision {
   const { d } = c
   const k = askedKey(x)
@@ -291,6 +293,8 @@ function askedDecision(c: Ctx, act: Actions, x: Move): Decision {
   } else {
     if (!review) choices.push({ id: 'seen', label: 'On it', reason: choices.length ? null : `Tells ${from} you're on it.`, run: () => act.decAnswer(hiddenAsked(x), x, 'seen', `On it, for ${from}`) })
     choices.push({ id: 'done', label: 'Done', reason: null, run: () => act.decAnswer(hiddenAsked(x), x, 'done', `Done, for ${from}`) })
+    // One that needs no answer: a ✓ would say it was done.
+    if (!onGitHub(x)) choices.push({ id: 'clear', label: 'Clear', reason: null, run: () => act.decAnswer(hiddenAsked(x), x, 'clear', clearedWords(from)) })
   }
   // Said to be done in a message of yours that was no reply to it: Done
   // comes first, and is still your press.
@@ -918,7 +922,7 @@ export function pendingOf(c: Ctx, act: Actions): Pending | null {
 // ring is on; `options`: how many answers the open one has.
 export type DecKeys = { order: string[]; focused: string | null; firsts: ReadonlyMap<string, string>; rows?: ReadonlyMap<string, string>; options: number }
 export type KeyDoes = { pass: true } | { undo: true } | { focus: string; first: string } | { answer: number } | { nothing: true } | { keep: string }
-export const DECISION_KEYS = ['1', '2', '3', '4', 'j', 'k', 'u'] as const
+export const DECISION_KEYS = ['1', '2', '3', '4', '5', 'j', 'k', 'u'] as const
 export function decisionKey(key: string, mods: { ctrl?: boolean; meta?: boolean }, ring: string | null, keys: DecKeys | null, waiting: boolean, held: string | null = null): KeyDoes {
   // A row below has one key: `u`, while a delete there can still be undone.
   if (key === 'u' && held && !mods.ctrl && !mods.meta && ring !== null && ((ring === 'tab-decisions' && !waiting) || (/^td-/.test(ring) && !ring.endsWith('-sub-title')))) return { keep: held }
@@ -1252,6 +1256,7 @@ function askRow(c: Ctx, act: Actions, x: Move, now: number): TodoRow {
     review?.take && x.pr && review.step !== 'reviewing' ? action(`${k}-github`, `Open in GitHub: ${title}`, 'Open in GitHub', undefined, () => act.openLink(x.pr!.url)) : null,
     action(`${k}-thread`, `Open the thread with ${from}`, 'Open the thread', undefined, () => act.openMove(x)),
     doing || review ? null : action(`${k}-seen`, `Say you're on it: ${from} is told`, 'Say I’m on it', undefined, () => act.decAnswer(hiddenAsked(x), x, 'seen', `On it, for ${from}`)),
+    onGitHub(x) ? null : action(`${k}-clear`, `Clear: take it off your lists. ${from} isn’t told`, 'Clear', undefined, () => act.decAnswer(hiddenAsked(x), x, 'clear', clearedWords(from))),
     action(`${k}-done`, `Done: tell ${from} it's done`, 'Done', 'done', () => act.decAnswer(hiddenAsked(x), x, 'done', `Done, for ${from}`)),
   ].filter((a): a is Action => a !== null)
   const share = shareOf(c, act, k, title, chat ? [{ app: chat, name: nameIn(c, chat, title) }] : [], acts, now)

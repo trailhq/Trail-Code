@@ -146,6 +146,21 @@ test("this team room's line leads with what For you lists here, and counts each 
   assert.deepEqual([after.forYou, after.ask], [1, null]);
 });
 
+// Clear on an ask that needs no answer: a ✓ would tell its sender it was done.
+test("Clear on an ask of me takes it off For you and the counts, and sends nothing", () => {
+  seq = 0;
+  const here = joined(tmp("coffeehouse-clear-ask-home-"), path.join(tmp("coffeehouse-clear-ask-"), "todos"), { id: "t1" });
+  here.updateState({ members: ["Me", "Alice"], presenceKnown: true });
+  const ask = say(here, { from: "Alice", to: ["Me"], kind: "ask", body: "Could you decide on the old plan?" });
+  const status = () => hook(here, ["status", "--pane"]);
+  assert.deepEqual([status().moves.yours.length, status().needsYou.length], [1, 1]);
+  assert.deepEqual(hook(here, ["cleared", "main", String(ask.seq)]), { ok: true });
+  assert.deepEqual([status().moves.yours.length, status().needsYou.length], [0, 0]);
+  assert.equal(here.messages().length, 1);
+  assert.deepEqual(here.reactions(), []);
+});
+
+
 // Done on a message to the whole room is the person's own note, kept by the
 // real hook: in "main" too (which isn't a room name by isRoomName), and
 // for a question to the room the line stops saying it was asked.

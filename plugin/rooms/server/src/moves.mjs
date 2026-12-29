@@ -253,13 +253,13 @@ const isBot = (r) => r?.bot === true || /\[bot\]$/i.test(r?.login ?? "");
 //   prs: pull request state by ref key (pr-state.mjs), or {} when unread
 //   done: message numbers the person marked ✓ Done
 //   doneBy: Map of message number to who marked it ✓ (any member)
-//   cleared: Set of message numbers of messages to the whole room that I
-//     cleared from For you on this machine (nothing was sent)
+//   cleared: Map of message number to when I cleared it from my lists on this
+//     machine (nothing was sent), a message to the whole room or an ask of me
 //   drafts: Map of message number to a reply Claude drafted
 //   names, signedIn: for logins (nameOfLogin)
 //   hosts: GitHub hosts the person is signed in to
 // Returns { yours, waiting, closed }, newest move first in each.
-export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set(), doneBy = new Map(), cleared = new Set(), drafts = new Map(), names = [], signedIn = {}, hosts = ["github.com"], now = Date.now() }) {
+export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set(), doneBy = new Map(), cleared = new Map(), drafts = new Map(), names = [], signedIn = {}, hosts = ["github.com"], now = Date.now() }) {
   // A review asked for in words counts as the review it was read as when it
   // arrived (reviewOf in review.mjs), a reply that names nobody included.
   const live = messages
@@ -403,6 +403,10 @@ export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set
     const nudge = theirs.findLast((m) => nudged.has(m));
     // The request itself is what is started, posted and answered.
     const real = (m) => nudged.get(m) ?? m;
+    // Cleared from my lists, with nobody told: gone until either of us writes
+    // about it again.
+    const clearedAt = theirs.length && !it.subject.startsWith("room:") ? cleared.get(real(theirs.at(-1)).seq) : undefined;
+    if (clearedAt !== undefined && it.msgs.every((m) => m.ts <= clearedAt)) continue;
     // Something put to me by name, and not yet answered: `ask`, with a title
     // for it and, when they wrote about it again without asking, where.
     const askOf = (from) => {

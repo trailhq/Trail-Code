@@ -93,7 +93,8 @@ export type Actions = {
   // copies it, in one press.
   generateInvite: (press: UiPressArgument) => void
   // Done on a message to the whole room: it leaves the person's For you,
-  // and nothing is sent (no reaction, so nobody else's list changes).
+  // and nothing is sent (no reaction, so nobody else's list changes). Clear
+  // on one to them by name is the same.
   clearRoom: (x: Move) => void
   // Done on what your Claude dealt with for you: off both lists on this
   // computer. Nothing is sent.
@@ -183,8 +184,9 @@ export type Actions = {
   // close it (null), and the keyboard on `first`.
   decFocus: (key: string | null, first: string) => void
   // An answer to whoever asked: Send the draft, your own words, On it or
-  // Done. It goes after a few seconds, with Undo until then.
-  decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string) => void
+  // Done. It goes after a few seconds, with Undo until then. Clear has the
+  // same Undo, and tells nobody: it is off your lists on this computer.
+  decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done' | 'clear', text: string) => void
   // The box for your own words: typed in, sent (what it holds, read when
   // pressed), or given a draft to change.
   decType: (text: string) => void
@@ -561,6 +563,7 @@ function moveTools(c: Ctx, act: Actions, x: Move, id: string, waiting: boolean):
       : [
           action(`${id}-t-re`, `Reply to ${m.from}`, 'Reply', 'reply', () => reply(m)),
           action(`${id}-t-seen`, `On it: tell ${m.from} you're on it`, 'On it', 'seen', () => act.react(there, 'seen')),
+          action(`${id}-t-clear`, `Clear: take it off For you. ${m.from} isn’t told`, 'Clear', undefined, () => act.clearRoom(x)),
           action(`${id}-t-done`, `Done: tell ${m.from} it's done`, 'Done', 'done', () => act.react(there, 'done')),
         ]
 }

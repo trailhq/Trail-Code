@@ -7,6 +7,10 @@
   runs off the card. A question is named by what it asks, never "Can you" or
   "Reply here with your decision", and one that only says what something does
   "now" is no longer marked urgent.
+- **Clear what needs no answer, without telling anyone.** Next to Done, a
+  teammate's ask now has Clear. It comes off your lists on this computer, with
+  Undo for a few seconds, and they aren't told anything. Done still tells them
+  it's done. It comes back if they write about it again.
 - **Review one pull request from its row.** Each one under PR reviews has its
   own Review button, always in sight, in the desktop app and in a terminal.
 - **Reviews start in a terminal too.** Where Claude Code can't open a new
