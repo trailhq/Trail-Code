@@ -4,11 +4,10 @@ import { engine, links, TRAIL_MS } from './engine'
 import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
-import { freshConsent, given, hold as holdFull, look as lookFull, TAKE_BACK, takeBack } from './consent'
 import { reachesTrail } from './keep-out'
 import { freshStops, isOurStop, isStopping, stopWork } from './stops'
 import { claimTurn, compareYeses, freshYeses, isForYes, isOver, loadTaken, settledYeses, startsForYes, yesesNow, yesStopped, yesTurn } from './yeses'
-import { askAnew, askFullAgain, askNext, askPerson, freshAsking, hasNext, isOurQuestion, openShare, shareWaits } from './asking'
+import { askAnew, askNext, askPerson, freshAsking, hasNext, isOurQuestion, openShare, saysFull, setFull, shareWaits, TURNS_OFF, TURNS_ON } from './asking'
 import { changeWords, find, label, NOBODY, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   callInput,
@@ -68,6 +67,9 @@ type Visitor = { from: string; mode?: Turn['mode']; grant?: Grant }
 // Whose something is: the person's, that of a visitor's message, or a visitor's with no tools to it.
 type Whose = 'person' | 'visitor' | Grant
 
+/** A message this plugin took up and submits as a prompt. `visitor`: what its turn is, once the prompt was told of; `back`: it goes back to wait. */
+type Claim = Grant & { prompt: string; from: string; visitor?: Visitor; back?: true }
+
 // Whose turn the main conversation is in. `known` is false only until this
 // module has read what the engine kept (`load`) or seen a prompt.
 type State = {
@@ -105,6 +107,8 @@ type State = {
   stopped: Map<string, { grant: Grant; kept: boolean }>
   /** The last visitor's prompt another plugin submitted, and holds itself. */
   elsewhere: string | null
+  /** The prompt this plugin submitted, whose turn hasn't started. */
+  claim: Claim | null
   /** A turn runs in the main conversation. Null: not known yet, which counts as one. */
   busy: boolean | null
   /** A visitor's prompt was submitted, whose turn hasn't started. */
@@ -141,6 +145,7 @@ const fresh = (): State => ({
   ended: new Set(),
   stopped: new Map(),
   elsewhere: null,
+  claim: null,
   busy: null,
   pendingAt: 0,
   polling: false,
@@ -212,24 +217,26 @@ async function personIsHere($: EngineInterface): Promise<void> {
 }
 
 // Tells the engine a prompt is here: which visitor's turn it starts, if any.
-async function started($: EngineInterface, text: string): Promise<Turn | null> {
+// More than words only when it is the one submitted here for that message.
+async function started($: EngineInterface, text: string, claim: Claim | null = null): Promise<Turn | null> {
   const id = await session($)
   const prompt = unwrap(text)
   if (visitorOf(prompt) === null && !(await links($))?.turns?.[id]?.length) return null
-  return engine<Turn | null>($, 'promptSubmitted', [{ session: id, prompt }])
+  return engine<Turn | null>($, 'promptSubmitted', [{ session: id, prompt, ...(claim && { claimed: { room: claim.room, seq: claim.seq } }) }])
 }
 
 // A visitor's turn begins with this prompt: whose, with what, and what Claude
-// is told in it. With the tools of a yes only when it was taken up here for one.
-async function begins($: EngineInterface, from: string, text: string): Promise<string> {
-  const turn = await started($, text).catch(() => null)
+// is told in it. Both come from the same answer of the engine's, which looks
+// again at who is let in now, so they can't differ. Null when what it was taken
+// up for doesn't hold any more: it isn't started. The rules only tell Claude
+// what it may try; each tool call is checked by itself (`mayNot`). With the tools
+// of a yes only when it was taken up here for one.
+async function begins($: EngineInterface, from: string, text: string, claim: Claim | null = null): Promise<{ visitor: Visitor; rules: string } | null> {
+  const turn = await started($, text, claim).catch(() => null)
+  if (turn?.over) return null
   const rules = await startsForYes($, await session($), unwrap(text), turn ?? { room: null, seq: null })
-  if (turn?.mode === 'approved' && rules === null) {
-    s.visitor = { from }
-    return plainRules(from)
-  }
-  s.visitor = visitorIn(from, turn)
-  return (turn?.mode === 'approved' && rules) || turn?.rules || plainRules(from)
+  if (turn?.mode === 'approved' && rules === null) return { visitor: { from }, rules: plainRules(from) }
+  return { visitor: visitorIn(from, turn), rules: (turn?.mode === 'approved' && rules) || turn?.rules || plainRules(from) }
 }
 
 type Next = (e: ToolCallInput) => Promise<ToolCallResult>
@@ -505,7 +512,7 @@ const MAY_MS = 45_000
 // asked to come in again after a change to who is let in. No answer is a no.
 async function mayNot($: EngineInterface, e: ToolCallInput, grant: Grant): Promise<string | null> {
   if (s.stopped.has(grantKey(grant))) return SAYS.stopped
-  const may = await engine<boolean>($, 'mayRun', [{ session: await session($), ...grant, approved: isForYes(grant), given: await given($) }], MAY_MS).catch(() => null)
+  const may = await engine<boolean>($, 'mayRun', [{ session: await session($), ...grant, approved: isForYes(grant) }], MAY_MS).catch(() => null)
   if (s.stopped.has(grantKey(grant))) return SAYS.stopped
   if (may !== true) {
     await stop($, grant)
@@ -521,11 +528,6 @@ async function grantedCall($: EngineInterface, e: ToolCallInput, next: Next, gra
   if (isOwnTool(e.tool)) return { deny: SAYS.own }
   if (outlasts(e.tool)) return { deny: SAYS.outlasts }
   if (await reachesTrail($, e).catch(() => true)) return { deny: SAYS.files }
-  try {
-    await holdFull($)
-  } catch {
-    return { deny: SAYS.notNow }
-  }
   const no = await mayNot($, e, grant)
   if (no !== null) return { deny: no }
   if (e.tool_use_id) s.calls.set(e.tool_use_id, { tool: e.tool, whose: grant, open: true })
@@ -625,7 +627,6 @@ async function poll($: EngineInterface): Promise<void> {
   await load($)
   const grants = grantsNow()
   for (const { grant, kept } of s.stopped.values()) if (!kept) await keepStopped($, grant)
-  await lookFull($, !alive().length)
   // Loaded in the middle of a turn, this module saw no start of it.
   if (s.busy === null && (await $.session.info()).state?.status === 'idle') s.busy ??= false
   const mine = await pid($)
@@ -641,7 +642,7 @@ async function poll($: EngineInterface): Promise<void> {
   }
   const settled = settledYeses()
   const yeses = yesesNow()
-  const now = await engine<Look>($, 'look', [{ session: id, pid: mine, given: await given($), ...(yeses.length && { yeses }), ...(grants.length && { grants: grants.map(g => ({ ...g, approved: isForYes(g) })) }) }])
+  const now = await engine<Look>($, 'look', [{ session: id, pid: mine, ...(yeses.length && { yeses }), ...(grants.length && { grants: grants.map(g => ({ ...g, approved: isForYes(g) })) }) }])
   await stopThoseOut($, now.may)
   if (!s.peopleTool && now.shares.some(x => x.audience === 'private' || x.audience === 'team')) {
     s.peopleTool = true
@@ -660,6 +661,7 @@ async function poll($: EngineInterface): Promise<void> {
   for (const x of await compareYeses($, id, now.shares, settled)) askAnew(x)
   s.shares = now.shares
   shareWaits($, id, now.shares)
+  await saysFull($, now.shares)
   await show($, now)
   for (const text of toasts(now, s.said)) $.ui.toast(text, { timeoutMs: 8_000 })
   const due = now.shares.find(x => x.next)
@@ -672,6 +674,7 @@ async function poll($: EngineInterface): Promise<void> {
 
 const PENDING_MS = 60_000
 const BUSY = 'trail: another turn runs in this session. It waits for that one to end.'
+const OVER = 'trail: what whoever wrote this may do changed just now. It waits, and is looked at again.'
 const idle = () => s.attended && s.busy === false && Date.now() - s.pendingAt >= PENDING_MS
 const boxEmpty = async ($: EngineInterface) => (await $.prompt.read()).text.trim() === ''
 
@@ -681,19 +684,35 @@ const boxEmpty = async ($: EngineInterface) => (await $.prompt.read()).text.trim
 // what runs in it by what the engine noted of it as it was claimed.
 async function wake($: EngineInterface, id: string, room: string): Promise<void> {
   if (!idle() || !(await boxEmpty($))) return
-  const claimed = await claimTurn($, id, room, await given($))
+  const claimed = await claimTurn($, id, room)
   if (!claimed) return
   const { back } = claimed
   // The person may have begun to type, or sent something, meanwhile.
   if (!idle() || !(await boxEmpty($)) || (await session($)) !== id) return void (await back())
   s.pendingAt = Date.now()
+  const claim: Claim = { room, seq: claimed.seq, prompt: claimed.prompt, from: visitorOf(claimed.prompt) ?? 'a visitor' }
+  s.claim = claim
   const sent = await $.prompt.submit({ text: claimed.prompt }).catch(err => ({ drop: String(err) }))
   if (sent.drop === undefined) return
   s.pendingAt = 0
-  // A turn began first: it is for later, and Claude Code refused nothing.
-  if (sent.drop === BUSY) return void (await back())
+  if (s.claim === claim) s.claim = null
+  // It is for later, and Claude Code refused nothing.
+  if (claim.back) return void (await back())
   await back(true)
   $.ui.toast(`Trail couldn't start a turn for your shared session: ${sent.drop}`, { timeoutMs: 8_000 })
+}
+
+// Claude Code runs none of this plugin's hooks on `prompt.submit` for a prompt
+// the plugin submits itself, nor takes a context with it. It does run those on
+// UserPromptSubmit, for every prompt, and what they add reaches Claude with it
+// and never shows on the page or in the chat. So the rules go in there.
+async function tellRules($: EngineInterface, claim: Claim): Promise<{ rules: string } | { block: string }> {
+  // It would land in a turn that began meanwhile. One is one message's alone.
+  if (s.busy) return (claim.back = true), { block: BUSY }
+  const starts = await begins($, claim.from, claim.prompt, claim)
+  if (!starts) return (claim.back = true), { block: OVER }
+  claim.visitor = starts.visitor
+  return { rules: starts.rules }
 }
 
 // Someone is there to see what the plugin shows and asks.
@@ -745,29 +764,34 @@ const shell: Shell = {
 export const register: Register = on => {
   Object.assign(s, fresh())
   freshAsking()
-  freshConsent()
   freshStops()
   freshYeses()
 
   // Typed with nothing after it, the chat is shared at once, with no turn. With
   // more ("with Priya, for an hour") it is Claude's to read, as the skill says.
-  // Someone who said no to full access here and types it again is asked again.
+  // Full access is turned off, and on again, by exactly that.
   on('command.run', { command: 'trail:share-session' }, async ($, e, next) => {
     const typed = e.origin.kind === 'composer' || e.origin.kind === 'bridge'
-    if (typed && TAKE_BACK.test(e.args)) {
-      if (!(await takeBack($).then(() => true, () => false))) return { text: "Full access couldn't be taken back just now, so nothing changed. Try again, or close the share with /close-share." }
-      return { text: "People you gave full access can't run things on this computer any more, and what ran for them stops. What they ask for waits for your yes, one change at a time. Share again to be asked about it again." }
+    const off = TURNS_OFF.test(e.args)
+    if (typed && (off || TURNS_ON.test(e.args))) {
+      const many = await setFull($, await session($), !off).catch(() => null)
+      if (many === null) return { text: `Full access couldn't be turned ${off ? 'off' : 'on'} just now, so nothing changed. Try again${off ? ', or close the share with /trail:close-share' : ''}.` }
+      if (!many) return { text: "This session has no share where people can have full access, so nothing changed." }
+      return { text: off ? 'Full access is off for this session, and what ran with it stops. What people ask for waits for your yes, one change at a time. /share-session allow full access turns it on again.' : 'Full access is on again for this session: whoever has it on the share\'s page can have Claude make changes here. /share-session stop full access turns it off.' }
     }
     if (e.args.trim() || !typed) return next(e)
-    const { text, refused } = await shareTyped($)
-    if (refused) void askFullAgain($, refused).catch(() => undefined)
-    return { text }
+    return shareTyped($)
   })
 
   on('prompt.submit', async ($, e, next) => {
     const person = isPerson(e)
     const from = visitorOf(e.text)
     const read = await loaded($)
+    // Its own prompts are `tellRules`'s. The same words from anyone else are no claim of this plugin's.
+    if (s.claim && unwrap(e.text) === s.claim.prompt) {
+      if (e.origin.kind === 'plugin' && e.origin.name === 'trail') return next(e)
+      s.claim = null
+    }
     // Submitted to an idle session, a visitor's message can still land in a
     // turn that began meanwhile. One with tools is one message's alone.
     if (from !== null && e.turnId !== undefined && e.origin.kind === 'plugin' && e.origin.name === 'trail' && (await sharesTools($, read))) return { drop: BUSY }
@@ -779,7 +803,9 @@ export const register: Register = on => {
     if (elsewhere) s.elsewhere = unwrap(e.text)
     else if (from !== null) {
       Object.assign(s, { known: true, typed: false, visitor: { from } })
-      return next({ ...e, context: [...(e.context ?? []), await begins($, from, e.text)] })
+      const starts = await begins($, from, e.text)
+      if (starts) s.visitor = starts.visitor
+      return next({ ...e, context: [...(e.context ?? []), starts?.rules ?? plainRules(from)] })
     }
     // Whatever arrives in the middle of a visitor's turn (a task that finished,
     // a teammate's message, the person's own words) leaves it theirs, with no
@@ -832,6 +858,17 @@ export const register: Register = on => {
     return next(notes.length ? { ...e, context: [...(e.context ?? []), ...notes] } : e)
   })
 
+  on('classic.UserPromptSubmit', async ($, e, next) => {
+    const claim = s.claim
+    if (!claim || unwrap(e.prompt) !== claim.prompt) return next(e)
+    // Refused by a hook of the person's, it starts nothing, and nothing is told of it.
+    const below = await next(e)
+    if (below.block !== undefined) return below
+    const told = await tellRules($, claim)
+    if ('block' in told) return { block: told.block }
+    return { ...below, additionalContext: [...(below.additionalContext ?? []), told.rules] }
+  })
+
   on('turn.start', async ($, e, next) => {
     await loaded($)
     if (e.agentId === undefined) {
@@ -846,11 +883,14 @@ export const register: Register = on => {
       }
       const from = visitorOf(e.text)
       if (from !== null && unwrap(e.text) !== s.elsewhere) {
-        // Queued while another prompt went first, whose end cleared this: it
-        // is the visitor's all the same.
-        if (!s.visitor) {
-          Object.assign(s, { known: true, typed: false, visitor: { from } })
-          await begins($, from, e.text)
+        // One submitted here is what it was told it is. Any other is told of
+        // as its prompt came; queued while another went first, whose end
+        // cleared that, it is the visitor's all the same.
+        const claim = s.claim?.prompt === unwrap(e.text) ? s.claim : null
+        if (claim) s.claim = null
+        if (claim || !s.visitor) {
+          Object.assign(s, { known: true, typed: false, visitor: claim?.visitor ?? { from } })
+          if (!claim?.visitor) s.visitor = (await begins($, from, e.text, claim))?.visitor ?? { from }
         }
       } else if (!s.visitor && !(s.typed && s.words === e.text)) {
         // Such work ended while the turn before ran, which was told of it, and
@@ -909,8 +949,6 @@ export const register: Register = on => {
       await $.store.delete(turnKey(await session($))).catch(() => undefined)
       await yesTurn($, await session($), grant, false)
     }
-    // One that can't be made now is made at the next look.
-    await lookFull($, !alive().length).catch(() => undefined)
     return next(e)
   })
 
@@ -979,7 +1017,8 @@ export const register: Register = on => {
   // a visitor's it is asked again, right before it runs, whether it still may.
   on('tool.run', async ($, e, next) => {
     if (isOurStop(e)) return next(e)
-    let whose = e.tool_use_id ? s.calls.get(e.tool_use_id)?.whose : undefined
+    const call = e.tool_use_id ? s.calls.get(e.tool_use_id) : undefined
+    let whose = call?.whose
     if (whose === undefined && !isOurQuestion(e, next.origin?.plugin, s.visitor !== null)) {
       // Let through before this module was loaded again.
       if (await visitorNow($)) whose = s.visitor?.mode !== 'suggest' && s.visitor?.grant ? s.visitor.grant : 'visitor'

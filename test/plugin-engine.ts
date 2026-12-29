@@ -57,9 +57,9 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** The connectors' tools by full name, what a call to one answers, and the calls; what the pane's agents were asked; what it keeps. */
     mcpTools: [] as string[], mcp: (_tool: string, _args: any): string => "", called: [] as { tool: string; args: any }[], spawned: [] as string[], stored: stores.get(root) ?? stores.set(root, new Map()).get(root)!,
     /** How long a tool of a visitor's turn waits for them to come in again; the turns ended, and what Claude Code answers a tool with. */
-    waitMs: 0, aborted: [] as string[], result: (_: string): any => "ok", /** What a tool that reached Claude Code fails with. */ fails: (_: any): string | null => null,
+    waitMs: 0, /** Prompts enter with no hook of the plugin's run. */ bare: false, aborted: [] as string[], result: (_: string): any => "ok", /** What a tool that reached Claude Code fails with. */ fails: (_: any): string | null => null,
     /** Claude Code's own permission prompt, before a tool runs, and what happens while it runs. */
-    asks: async (_: any): Promise<void> => {}, during: async (_: any): Promise<void> => {}, abortFails: false, /** Whether it says whose call one is. */ saysWhose: true,
+    asks: async (_: any): Promise<void> => {}, /** Its verdict on a call, if not by `rules`; what each came to; and the person's answer where it asks. */ verdict: (_: any): any => null, verdicts: [] as string[], permits: async (_: any): Promise<boolean> => true, during: async (_: any): Promise<void> => {}, abortFails: false, /** Whether it says whose call one is. */ saysWhose: true,
     answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], env: { ...env } as Record<string, string>, checked: [] as string[], onScript: (_: string) => {},
   };
   const entries: Entry[] = [];
@@ -75,7 +75,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8"),
       write: async (p: string, text: string) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, text)),
       remove: async (p: string) => fs.rmSync(p),
-      stat: async (p: string) => ({ kind: fs.statSync(p).isFile() ? "file" : "dir", size: fs.statSync(p).size, mtimeMs: fs.statSync(p).mtimeMs, isLink: fs.lstatSync(p).isSymbolicLink(), realPath: fs.realpathSync(p) }),
+      // A link that leads nowhere is there, as Claude Code says it.
+      stat: async (p: string) => (fs.lstatSync(p), fs.existsSync(p) ? { kind: fs.statSync(p).isFile() ? "file" : "dir", size: fs.statSync(p).size, mtimeMs: fs.statSync(p).mtimeMs, isLink: fs.lstatSync(p).isSymbolicLink(), realPath: fs.realpathSync(p) } : { kind: "other", size: 0, mtimeMs: 0, isLink: true }),
       list: async (p: string) => fs.readdirSync(p, { withFileTypes: true }).map((f) => ({ name: f.name, kind: f.isFile() ? "file" : f.isDirectory() ? "dir" : "other", isLink: f.isSymbolicLink() })) },
     store: { get: async (k: string) => structuredClone(cc.stored.get(k)), set: async (k: string, v: unknown) => void cc.stored.set(k, structuredClone(v)), delete: async (k: string) => void cc.stored.delete(k) },
     mcp: { call: async (server: string, tool: string, args: any) => (cc.called.push({ tool, args }), { content: [{ type: "text", text: cc.mcp(tool, args) }], server }) },
@@ -108,7 +109,14 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     prompt: {
       read: async () => ({ text: cc.box, cursor: 0 }),
       fill: async ({ text }: any) => void (cc.box = text),
-      submit: async ({ text }: any) => (cc.drop ? { drop: cc.drop } : (cc.submitted.push(text), { text })),
+      // The plugin's own prompt: its turn starts when a test says so (`visitorTurn`).
+      submit: async ({ text }: any) => {
+        const got = cc.drop ? { drop: cc.drop } : await enters({ text, origin: { kind: "plugin", name: "trail" } });
+        if (got.drop !== undefined) return { drop: got.drop };
+        cc.submitted.push(text);
+        told.set(text, got.context ?? []);
+        return { text };
+      },
     },
     turn: { abort: async ({ turnId }: any) => { if (cc.abortFails) throw new Error("not the running turn"); cc.aborted.push(turnId); } },
     command: { register: async ({ name }: any) => (cc.commands.push(name), { command: name }) },
@@ -149,22 +157,48 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     };
     return run(0)(e);
   }
+  /** What each of the plugin's own prompts entered with. */
+  const told = new Map<string, readonly string[]>();
+  /** A prompt enters: the hooks on it, but not this plugin's own for one it submitted itself, then those of UserPromptSubmit, which run for every prompt. */
+  const enters = (e: any): Promise<any> => {
+    const beneath = async (x: any) => {
+      const said = cc.bare ? {} as any : await raise("classic.UserPromptSubmit", { hook_event_name: "UserPromptSubmit", prompt: x.text }, () => ({}));
+      if (said?.block !== undefined) return { drop: `UserPromptSubmit operation blocked by hook:\n${said.block}\n\nOriginal prompt: ${x.text}` };
+      return { ...x, context: [...(x.context ?? []), ...(said?.additionalContext ?? [])] };
+    };
+    return e.origin.kind === "plugin" && e.origin.name === "trail" ? beneath(e) : raise("prompt.submit", e, beneath);
+  };
   let calls = 0;
   /** A call on its way: the hooks, Claude Code's own permission check, the hooks before it runs, the tool. */
-  const through = (e: any, origin: any, run: (x: any) => any, raiser?: Entry): Promise<any> => raise("tool.call", e, async (x) => (await cc.asks(x), raise("tool.run", x, run, origin, raiser)), origin, raiser);
+  const through = (e: any, origin: any, run: (x: any) => any, raiser?: Entry): Promise<any> =>
+    raise("tool.call", e, async (x) => {
+      const { tool, tool_use_id, agentId, ...input } = x;
+      // What the session's own rules and mode say, and the hooks above that.
+      const says = await raise("tool.check", { tool, input, tool_use_id, ...(agentId && { agentId }) }, () => ({ ...(cc.verdict(x) ?? { decision: cc.rules[tool] ?? "allow" }) }));
+      cc.verdicts.push(`${tool} ${says.decision}`);
+      if (says.decision === "deny") return { deny: says.reason ?? "denied" };
+      if (says.decision === "ask" && !(await cc.permits(x))) return { deny: "the user said no" };
+      await cc.asks(x);
+      return raise("tool.run", x, run, origin, raiser);
+    }, origin, raiser);
   const wrap = (text: string, by: string) => `The ${by} plugin sent a message:\n${text}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
   const api = Object.assign(cc, {
     raise,
     start: () => raise("session.start", { cwd: root, surface: "terminal", isInteractive: interactive }),
     /** A prompt and the turn it starts. Returns the context added to it. */
     async prompt(text: string, origin: any = { kind: "composer" }, more: any = {}) {
-      const got = await raise("prompt.submit", { text, origin, wait: false, ...more });
+      const got = await enters({ text, origin, wait: false, ...more });
       if (got.drop !== undefined) return "";
       if (more.turnId === undefined) await raise("turn.start", { text: origin.kind === "plugin" ? wrap(text, origin.name) : text, turnId: "t" });
       return (got.context ?? []).join("\n");
     },
-    /** The turn of what was submitted last, or one carrying a visitor's words. */
-    visitorTurn: (text = "which fix?", from = "Bea") => api.prompt(cc.submitted.shift() ?? talkLine({ from, text, host: "Anay", topic: "the crash" }), { kind: "plugin", name: "trail" }),
+    /** The turn of what was submitted last, or one with a visitor's line that nobody here submitted. */
+    async visitorTurn(text = "which fix?", from = "Bea") {
+      const own = cc.submitted.shift();
+      if (own === undefined) return api.prompt(talkLine({ from, text, host: "Anay", topic: "the crash" }));
+      await raise("turn.start", { text: wrap(own, "trail"), turnId: "t" });
+      return (told.get(own) ?? []).join("\n");
+    },
     end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
     /** What waits on the person, as the pane is given it (plugin/rooms/hooks/house.tsx draws it), read again now. */
     async inbox(): Promise<Item[]> {

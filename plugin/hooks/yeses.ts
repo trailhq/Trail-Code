@@ -69,11 +69,11 @@ type Which = { room: string; id: string }
 
 type Claimed = { seq: number; prompt: string; mode?: Turn['mode']; rules?: string }
 /** Takes the next message for a turn. `back`: that turn couldn't start; `refused`: Claude Code wouldn't, and the person is asked again. */
-export async function claimTurn($: EngineInterface, session: string, room: string, given: string | null): Promise<{ seq: number; prompt: string; back: (refused?: boolean) => Promise<void> } | null> {
+export async function claimTurn($: EngineInterface, session: string, room: string): Promise<{ seq: number; prompt: string; back: (refused?: boolean) => Promise<void> } | null> {
   const offered = yeses.filter(y => holds(y) && y.room === room)
   // Used up first: when no answer comes, a turn may have taken one.
   drop(y => offered.includes(y))
-  const got = await engine<Claimed | null>($, 'claimNext', [{ session, room, given, yeses: offered.map(y => y.change) }])
+  const got = await engine<Claimed | null>($, 'claimNext', [{ session, room, yeses: offered.map(y => y.change) }])
   const used = got?.mode === 'approved' ? offered.find(y => y.change.seq === got.seq) : undefined
   yeses.push(...offered.filter(y => y !== used))
   claim = used && got ? { room, seq: got.seq, prompt: got.prompt, rules: got.rules ?? '' } : null

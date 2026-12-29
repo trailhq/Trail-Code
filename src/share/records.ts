@@ -63,7 +63,7 @@ export interface Share {
   audience?: Audience;
   /** Private until its owner opens it on its page, where who is let in and what they may ask for is set (access.ts). It has no audience. */
   access?: true;
-  /** In such a share: the person said no to full access here. */
+  /** In such a share: the person turned full access off here. */
   fullRefused?: true;
   /** Its registration with Trail: its id there, the Trail, the workspace's id and name, and the account it is under. */
   cloud?: { id: string; url: string; workspace: string; name: string; account?: string };

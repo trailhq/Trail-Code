@@ -207,7 +207,7 @@ export const stopRun = (share: Share, seq: number, now = Date.now()): boolean =>
   });
 
 /** Whether the next tool of a message's turn may run: yes, not (`no`), or not yet known. `byYes`: the plugin took it up for a yes of the person's. */
-export function runMay(home: string, share: Share, seq: number, now = Date.now(), given: string | null = null, byYes = false): 'yes' | 'wait' | 'no' {
+export function runMay(share: Share, seq: number, now = Date.now(), byYes = false): 'yes' | 'wait' | 'no' {
   const run = runOf(share, seq);
   const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
   if (!run || run.state === 'stopped' || !m || now >= share.expiresAt || openRoom(share.folder).outdated(true)) return 'no';
@@ -217,7 +217,16 @@ export function runMay(home: string, share: Share, seq: number, now = Date.now()
   const is = standing(share, m.from, now);
   // After any change to the settings everyone has to come in again, which takes a moment.
   if (!is.known || !is.in) return 'wait';
-  return (run.mode === 'full' ? mayDo(home, share, m, now, given) === 'full' : is.can !== undefined) ? 'yes' : 'no';
+  return (run.mode === 'full' ? mayDo(share, m, now) === 'full' : is.can !== undefined) ? 'yes' : 'no';
+}
+
+/** Whether a turn that was taken up for a message may still start as what it was taken up for. */
+export function mayStart(share: Share, seq: number, mode: 'suggest' | Mode | undefined, now = Date.now()): boolean {
+  if (!share.access) return true;
+  if (mode === 'full' || mode === 'approved') return runMay(share, seq, now, mode === 'approved') === 'yes';
+  const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
+  const does = m ? mayDo(share, m, now) : 'held';
+  return mode === 'suggest' ? does === 'suggest' || does === 'full' : does !== 'held';
 }
 
 /** The approved turns whose words haven't gone to whoever asked. Whether one has ended, its transcript says. */
@@ -236,9 +245,9 @@ export const runAnswered = (share: Share, seq: number): boolean =>
  * someone who isn't has theirs held, and a yes that is over is asked for again.
  * `open`: messages with no answer that no turn was started for.
  */
-export function noteHeld(home: string, share: Share, open: Message[], now = Date.now()): void {
+export function noteHeld(share: Share, open: Message[], now = Date.now()): void {
   if (!accessKnown(share, now)) return;
-  const held = open.filter((m) => mayDo(home, share, m, now) === 'held');
+  const held = open.filter((m) => mayDo(share, m, now) === 'held');
   const was = read(share);
   const over = (s: Suggestion) => s.state === 'approved' && lapsed(share, s, now);
   const moved = (s: Suggestion) => s.state === 'approved' && (s.outAt !== undefined) === canStillAsk(share, s, now);

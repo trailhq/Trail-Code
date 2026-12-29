@@ -10,23 +10,23 @@
  * It counts only while the relay is heard from. With the connection down, or
  * nobody keeping it, nobody is known to be let in, and nothing of theirs runs.
  *
- * Whether full access is on at all is this computer's: one yes for all shares
- * (full-access.json), and a no for the share it was asked about, which wins.
- * The yes has an id, which the plugin that asked keeps too (plugin/hooks/
- * consent.ts) and gives with every call: the file alone gives nobody anything.
+ * Saving full access for someone on the page is the person's yes to it. They
+ * can turn it off for a share from their session, which holds until they turn
+ * it on again there (`fullRefused`).
+ *
+ * What someone may do is decided from these frames and that alone, never from
+ * what a prompt, a transcript or a learning says.
  */
-import { randomUUID } from 'node:crypto';
-import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { shareOf, shares, updateShare, type Share } from './records.js';
+import { updateShare, type Share } from './records.js';
 import type { Message } from './room.js';
 
 /** What someone may ask for: changes the person says yes to, or changes made at once. */
 export type Can = 'suggest' | 'full';
 /** What a message may start: nothing, a turn of words, one that can suggest a change, or one that makes it. */
 export type Does = 'held' | 'words' | 'suggest' | 'full';
-export type FullAccess = 'allowed' | 'waiting' | 'refused';
+export type FullAccess = 'allowed' | 'refused';
 
 interface Person {
   name: string;
@@ -121,60 +121,24 @@ export function isIn(share: Share, m: Pick<Message, 'from' | 'owner'>, now = Dat
  * What a message may start now: the lower of what its sender could ask for
  * when they sent it and can ask for now, both by the relay's word, and only
  * while they are let in. The person's own from the web page can suggest.
- * `given`: the id of the person's yes to full access, as the plugin has it.
  */
-export function mayDo(home: string, share: Share, m: Message, now = Date.now(), given: string | null = null): Does {
+export function mayDo(share: Share, m: Message, now = Date.now()): Does {
   if (m.owner) return accessKnown(share, now) ? 'suggest' : 'held';
   const is = standing(share, m.from, now);
   if (!is.known || !is.in) return 'held';
   if (!m.can || !m.rev || !is.can) return 'words';
-  return m.can === 'full' && is.can === 'full' && fullAccess(home, share, given) === 'allowed' ? 'full' : 'suggest';
+  return m.can === 'full' && is.can === 'full' && fullAccess(share) === 'allowed' ? 'full' : 'suggest';
 }
 
-// ---- Full access on this computer ----
+// ---- Full access ----
 
-const consentFile = (home: string) => path.join(home, 'full-access.json');
-/** The id of the yes on this computer; null without one. */
-function yesOf(home: string): string | null {
-  const f = readJsonSafe<{ allowed?: unknown; id?: unknown }>(consentFile(home));
-  return f?.allowed === true && typeof f.id === 'string' && f.id ? f.id : null;
-}
-/** `given`: the id the plugin has for it. Left out, only what is kept here is told, which lets nothing run. */
-export function fullAccess(home: string, share: Pick<Share, 'fullRefused'>, given: string | null = yesOf(home)): FullAccess {
-  if (share.fullRefused) return 'refused';
-  return given !== null && given === yesOf(home) ? 'allowed' : 'waiting';
-}
-/** Whether anyone was given full access, as far as is known now. */
-export function wantsFull(share: Share, now = Date.now()): boolean {
-  const a = accessOf(share, now);
-  return a !== null && (a.can === 'full' || a.people.some((p) => p.can === 'full'));
-}
-/** The person's own answer to the question about it. A yes's id, for the plugin to keep. */
-export function answerFull(home: string, room: string, yes: boolean, now = Date.now()): string | null {
-  if (!shareOf(home, room)) return null;
-  const id = yes ? randomUUID() : null;
-  if (id) writePrivate(consentFile(home), JSON.stringify({ allowed: true, id, at: now }));
-  updateShare(home, room, ({ fullRefused: _, ...s }) => (yes ? s : { ...s, fullRefused: true }));
-  return id;
-}
-/** They took it back: off in every share there is, and asked about in one made after. */
-export function takeBackFull(home: string): void {
-  rmSync(consentFile(home), { force: true });
-  for (const s of shares(home)) if (s.access) updateShare(home, s.room, (x) => ({ ...x, fullRefused: true }));
-}
-
-/** What the person has said about it, as it is kept now. */
-export interface FullKept {
-  yes: string | null;
-  refused: string[];
-}
-export const fullNow = (home: string): FullKept => ({ yes: yesOf(home), refused: shares(home).flatMap((s) => (s.fullRefused ? [s.room] : [])) });
-/** Puts back what gives more than `was` did, which nobody here answered. Whether there was any. */
-export function keepFull(home: string, was: FullKept): boolean {
-  const now = fullNow(home);
-  const more = now.yes !== null && now.yes !== was.yes;
-  const lost = was.refused.filter((room) => shareOf(home, room) && !now.refused.includes(room));
-  if (more) rmSync(consentFile(home), { force: true });
-  for (const room of lost) updateShare(home, room, (s) => ({ ...s, fullRefused: true }));
-  return more || lost.length > 0;
+/** On, unless the person turned it off for this share here. */
+export const fullAccess = (share: Pick<Share, 'fullRefused'>): FullAccess => (share.fullRefused ? 'refused' : 'allowed');
+/** The person's own word, typed in their session or pressed in its pane. */
+export const setFullAccess = (home: string, room: string, on: boolean): void => updateShare(home, room, ({ fullRefused: _, ...s }) => (on ? s : { ...s, fullRefused: true }));
+/** Who is let in now with full access, and who with less. Nobody while that isn't known. */
+export function whoHasFull(share: Share, now = Date.now()): { full: string[]; less: string[] } {
+  const names = [...new Set(accessOf(share, now)?.people.map((p) => p.name) ?? [])];
+  const is = names.map((name) => ({ name, now: standing(share, name, now) })).flatMap(({ name, now: s }) => (s.known && s.in ? [{ name, full: s.can === 'full' }] : []));
+  return { full: is.filter((p) => p.full).map((p) => p.name), less: is.filter((p) => !p.full).map((p) => p.name) };
 }

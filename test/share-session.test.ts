@@ -536,7 +536,7 @@ test("a change a visitor asks for waits for the person's yes, is made in one tur
     const q = await bea.say("Rename parse to read");
     await until("her turn", () => next().next);
     const claim = c.plugin.claimNext({ session: "s1", room })!;
-    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt })!.mode, "suggest");
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, claimed: { room, seq: claim.seq } })!.mode, "suggest");
     assert.equal(c.plugin.propose({ session: "s1", plan: "Rename parse() to read()" }), null);
     c.add(c.says("user", claim.prompt), { type: "assistant", message: { content: [{ type: "tool_use", id: "p", name: "mcp__trail__propose_change", input: { plan: "Rename parse() to read()" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p", content: "Kept." }] } }, c.says("assistant", "It waits for a yes."), c.end);
     c.plugin.turnEnded("s1");
@@ -546,7 +546,7 @@ test("a change a visitor asks for waits for the person's yes, is made in one tur
     assert.equal(c.plugin.decide({ session: "another", room, id: asked!.id, yes: true }), false);
     assert.equal(c.plugin.decide({ session: "s1", room, id: asked!.id, yes: true }), true);
     const made = c.plugin.claimNext({ session: "s1", room, yeses: [asked!] })!;
-    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: made.prompt })!.mode, "approved");
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: made.prompt, claimed: { room, seq: made.seq } })!.mode, "approved");
     assert.equal(await c.plugin.mayRun({ session: "s1", room, seq: q, approved: true }), true);
     assert.equal(await c.plugin.mayRun({ session: "another", room, seq: q, approved: true }), false);
     c.add(c.says("user", made.prompt), c.says("assistant", "Renamed."), c.end);
@@ -573,14 +573,12 @@ test("with full access the turn runs at once, and is stopped when they are shut 
     const bea = await visitor(link, "Bea", "full");
     const { room } = shares(c.home)[0]!;
     const next = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
-    await until("the question", () => next().waits!.asksFull);
-    const given = c.plugin.answerFullAccess({ room, yes: true });
     await until("the relay to be told", () => relay.rooms.get(room)!.full.at(-1) === "allowed");
     const run = async (text: string) => {
       const q = await bea.say(text);
       await until("the turn", () => next().next);
-      const { prompt } = c.plugin.claimNext({ session: "s1", room, given })!;
-      assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt })!.mode, "full");
+      const { prompt } = c.plugin.claimNext({ session: "s1", room })!;
+      assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt, claimed: { room, seq: q } })!.mode, "full");
       return { q, prompt };
     };
     const one = await run("Run the tests");
@@ -589,7 +587,7 @@ test("with full access the turn runs at once, and is stopped when they are shut 
     assert.deepEqual(await until("the answer", () => bea.got.filter((m) => m.kind === "answer")[0]).then((m) => [m.reply_to, m.body]), [one.q, "They pass."]);
     const two = await run("Now the docs");
     relay.access(relay.rooms.get(room)!, { rev: 2, people: [{ name: "Bea", until: Date.now() + 60_000 }] });
-    await until("it to end", async () => !(await c.plugin.mayRun({ session: "s1", room, seq: two.q, given })));
+    await until("it to end", async () => !(await c.plugin.mayRun({ session: "s1", room, seq: two.q })));
     c.plugin.stopTurn({ session: "s1", room, seq: two.q });
     c.plugin.turnEnded("s1");
     await until("the page to hear it", () => states(bea).length === 4);

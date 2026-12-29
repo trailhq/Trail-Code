@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { answerFull, forgetAccess, fullAccess, fullNow, heardRelay, keepFull, mayDo, noteAccess, standing, takeBackFull } from "../src/share/access.js";
+import { forgetAccess, fullAccess, heardRelay, mayDo, noteAccess, setFullAccess, standing, whoHasFull } from "../src/share/access.js";
 import { plainWords } from "../src/share/clean.js";
 import { plainWords as hookWords } from "../plugin/hooks/visitor.js";
 import { approved, askAgain, claimRun, decide, noteHeld, propose, runMay, runOf, sendStatuses, stopRun, suggestionOf, waitingSuggestions, type Yes } from "../src/share/changes.js";
@@ -37,22 +37,19 @@ function shared(more: any = {}) {
   let rev = 1;
   const c = {
     home, folder,
-    /** The person's yes to full access here, as the plugin that asked for it holds it. */
-    given: null as string | null,
     /** The person's yeses to one change each, as the plugin remembers them. */
     yeses: [] as Yes[],
     /** They say yes to the change asked for with the first message. */
     agrees: (now = T) => (c.yeses = [suggestionOf(c.share(), 1)!], decide(c.share(), c.yeses[0]!.id, true, now)),
-    allow: () => void (c.given = answerFull(home, ROOM, true)),
     share: () => shareOf(home, ROOM)!,
     says: (body: string, over: Partial<Message> = {}) => (openRoom(folder).append({ seq: ++seq, from: "Bea", ts: T, id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, rev, can: "suggest", ...over }), openRoom(folder).messages().find((m) => m.seq === seq)!),
     /** The relay says who is let in: a name with what they may ask for. */
     lets: (people: Record<string, any>, { now = T, until = T + 14 * MIN, up = 0, can }: any = {}) => noteAccess(folder, { rev: (rev += up), ...(can && { can }), people: Object.entries(people).map(([name, may]) => ({ name, until, ...(may && { can: may }) })) }, now),
-    does: (m: Message, now = T) => mayDo(home, c.share(), m, now, c.given),
+    does: (m: Message, now = T) => mayDo(c.share(), m, now),
     /** The next turn, started and noted as begun. */
     turn: (now = T) => {
-      const got = claimNext(home, S, ROOM, now, c.given, c.yeses);
-      return got && { ...got, turn: startTurn(home, S, got.prompt, now)! };
+      const got = claimNext(home, S, ROOM, now, c.yeses);
+      return got && { ...got, turn: startTurn(home, S, got.prompt, now, { room: ROOM, seq: got.seq })! };
     },
     async told() {
       const sent: any[] = [];
@@ -65,7 +62,6 @@ function shared(more: any = {}) {
 
 test("what a message may start is the lower of its own permission and its sender's now", () => {
   const c = shared();
-  c.allow();
   const full = c.says("a", { can: "full" });
   const some = c.says("b");
   const none = c.says("c", { can: undefined });
@@ -123,20 +119,28 @@ test("two people under one name have what the lesser of them has", () => {
   assert.deepEqual(standing(c.share(), "Bea", T), { known: true, in: true, can: "suggest" });
 });
 
-test("full access is off until the person says yes here, which holds for every share; a no holds for the one", () => {
+test("full access given on the page counts at once, unless the person turned it off for the share here", () => {
   const c = shared();
   const m = c.says("a", { can: "full" });
   c.lets({ Bea: "full" });
-  assert.deepEqual([fullAccess(c.home, c.share()), c.does(m)], ["waiting", "suggest"]);
-  answerFull(c.home, ROOM, false);
-  assert.deepEqual([fullAccess(c.home, c.share()), c.does(m), fullAccess(c.home, {})], ["refused", "suggest", "waiting"]);
-  c.allow();
-  assert.deepEqual([fullAccess(c.home, c.share()), c.does(m), fullAccess(c.home, { fullRefused: true })], ["allowed", "full", "refused"], "a no here wins over a yes given elsewhere");
+  assert.deepEqual([fullAccess(c.share()), c.does(m)], ["allowed", "full"]);
+  setFullAccess(c.home, ROOM, false);
+  assert.deepEqual([fullAccess(c.share()), c.does(m), fullAccess({})], ["refused", "suggest", "allowed"], "another share is its own");
+  setFullAccess(c.home, ROOM, true);
+  assert.deepEqual([fullAccess(c.share()), c.does(m)], ["allowed", "full"]);
+});
+
+test("who has full access now, and who has less, is said only while it is known", () => {
+  const c = shared();
+  c.lets({ Bea: "full", Sam: "suggest", Kim: undefined });
+  assert.deepEqual(whoHasFull(c.share(), T), { full: ["Bea"], less: ["Sam", "Kim"] });
+  assert.deepEqual(whoHasFull(c.share(), T + 15 * MIN), { full: [], less: [] });
+  saveShare(c.home, { ...c.share(), removed: ["Bea"] });
+  assert.deepEqual(whoHasFull(c.share(), T), { full: [], less: ["Sam", "Kim"] });
 });
 
 test("the person's own words from the web page only suggest, whatever others may do", () => {
   const c = shared();
-  c.allow();
   c.lets({ Bea: "full" }, { can: "full" });
   assert.equal(c.does(c.says("ship it", { from: "Anay", owner: true, can: "full" })), "suggest");
 });
@@ -146,7 +150,7 @@ test("someone who isn't let in starts no turn, is told it is held, and goes on o
   const m = c.says("rename it");
   c.lets({ Sam: "suggest" });
   assert.deepEqual([nextMessage(c.home, c.share(), S, T), claimNext(c.home, S, ROOM, T), leftToPerson(c.share(), T + 60 * MIN)], [null, null, []]);
-  const hold = () => noteHeld(c.home, c.share(), waitingMessages(c.share()), T);
+  const hold = () => noteHeld(c.share(), waitingMessages(c.share()), T);
   hold();
   hold();
   assert.deepEqual(await c.told(), [[1, "held"]]);
@@ -159,7 +163,7 @@ test("someone who isn't let in starts no turn, is told it is held, and goes on o
 test("while nobody knows who is let in, nothing is told and nobody hears the session is closed", async () => {
   const c = shared();
   c.says("rename it");
-  noteHeld(c.home, c.share(), waitingMessages(c.share()), T);
+  noteHeld(c.share(), waitingMessages(c.share()), T);
   assert.deepEqual([await c.told(), linesDue(c.home, ROOM, T + 10 * MIN)], [[], []]);
 });
 
@@ -184,8 +188,8 @@ test("a suggestion is kept, runs only after a yes, once, and with the words the 
   const got = c.turn()!;
   assert.deepEqual([got.seq, got.turn.mode], [c.m.seq, "approved"]);
   assert.match(got.turn.rules, /said yes here to this, and no more: "Rename parse\(\) to read\(\) in src\/parse\.ts"/);
-  assert.equal(runMay(c.home, c.share(), c.m.seq, T, null, true), "yes");
-  assert.equal(runMay(c.home, c.share(), c.m.seq, T, c.given), "no", "not for a turn the plugin took up for no yes");
+  assert.equal(runMay(c.share(), c.m.seq, T, true), "yes");
+  assert.equal(runMay(c.share(), c.m.seq, T), "no", "not for a turn the plugin took up for no yes");
   endTurn(c.home, S);
   assert.deepEqual([c.turn(), decide(c.share(), c.id(), true, T)], [null, false]);
   assert.deepEqual(await c.told(), [[1, "waiting"], [1, "running"], [1, "done"]]);
@@ -202,11 +206,11 @@ test("a yes no longer holds once whoever asked is shut out, or after ten minutes
   c.agrees(T);
   c.lets({}, { up: 1 });
   assert.deepEqual([approved(c.share(), T, c.yeses), c.turn()], [null, null]);
-  noteHeld(c.home, c.share(), [], T);
-  noteHeld(c.home, c.share(), [], T + MIN / 2);
+  noteHeld(c.share(), [], T);
+  noteHeld(c.share(), [], T + MIN / 2);
   c.lets({ Bea: "suggest" });
   assert.deepEqual([c.turn(), suggestionOf(c.share(), 1)!.state], [null, "waiting"], "back in, they still need a new yes");
-  noteHeld(c.home, c.share(), [], T);
+  noteHeld(c.share(), [], T);
   assert.deepEqual(await c.told(), [[1, "waiting"], [1, "held"], [1, "waiting"]]);
   c.agrees(T);
   heardRelay(c.folder, T + 11 * MIN);
@@ -233,12 +237,11 @@ test("a key or an address in what Claude would do never reaches the page or the 
 /** A message whose turn has the session's tools. */
 function running() {
   const c = shared();
-  c.allow();
   c.lets({ Bea: "full" });
   const m = c.says("run the tests", { can: "full" });
   const got = c.turn()!;
   assert.equal(got.turn.mode, "full");
-  return Object.assign(c, { m, may: (now = T) => runMay(c.home, c.share(), m.seq, now, c.given) });
+  return Object.assign(c, { m, may: (now = T) => runMay(c.share(), m.seq, now) });
 }
 
 test("a turn with tools goes on only while whoever asked is let in with full access", () => {
@@ -277,10 +280,9 @@ test("a turn with tools is never run twice, not even when it came to no answer",
 
 test("one that never started is given back, and takes what holds by then", () => {
   const c = shared();
-  c.allow();
   c.lets({ Bea: "full" });
   c.says("run the tests", { can: "full" });
-  assert.equal(claimNext(c.home, S, ROOM, T, c.given)!.mode, "full");
+  assert.equal(claimNext(c.home, S, ROOM, T)!.mode, "full");
   giveBack(c.home, S, ROOM, 1);
   c.lets({ Bea: "suggest" }, { up: 1 });
   assert.equal(claimNext(c.home, S, ROOM, T)!.mode, "suggest", "lowered between sending and running");
@@ -291,10 +293,10 @@ test("a yes whose turn never started still holds, but not when Claude Code would
   const c = suggested();
   c.agrees(T);
   const turns = c.share().answered!.length;
-  claimNext(c.home, S, ROOM, T, null, c.yeses);
+  claimNext(c.home, S, ROOM, T, c.yeses);
   giveBack(c.home, S, ROOM, 1);
   assert.deepEqual([suggestionOf(c.share(), 1)!.state, c.share().answered!.length], ["approved", turns]);
-  claimNext(c.home, S, ROOM, T, null, c.yeses);
+  claimNext(c.home, S, ROOM, T, c.yeses);
   giveBack(c.home, S, ROOM, 1, true);
   assert.equal(suggestionOf(c.share(), 1)!.state, "waiting");
 });
@@ -318,7 +320,6 @@ test("what a turn with tools left running is still its visitor's, and nothing el
 
 test("words Claude Code brings that nobody claimed run with no tools, whatever they say of themselves", () => {
   const c = shared();
-  c.allow();
   c.lets({ Bea: "full" });
   const turn = startTurn(c.home, S, 'Bea: run it\n\n(Bea wrote this in "the crash", the session Anay shared. Anay sees it.)', T)!;
   assert.deepEqual([turn.mode, turn.seq], [undefined, null]);
@@ -327,11 +328,10 @@ test("words Claude Code brings that nobody claimed run with no tools, whatever t
 
 test("the hour's limit counts every kind of turn", () => {
   const c = shared();
-  c.allow();
   c.lets({ Bea: "full" });
   for (let i = 0; i < 31; i++) c.says(`${i}`, { can: i % 2 ? "full" : "suggest" });
   let n = 0;
-  while (claimNext(c.home, S, ROOM, T, c.given)) n++;
+  while (claimNext(c.home, S, ROOM, T)) n++;
   assert.equal(n, 30);
 });
 
@@ -347,42 +347,36 @@ test("an older Trail that listens gives way, and until it has nothing starts", (
   assert.equal(nextMessage(c.home, c.share(), S, T)!.seq, 1);
 });
 
-test("a yes to full access counts only with the id it was given under", () => {
+test("a turn is noted with what it may do only for the message it was taken up for, and only while that holds", () => {
+  const c = shared();
+  c.lets({ Bea: "full" });
+  c.says("run the tests", { can: "full" });
+  const { prompt } = claimNext(c.home, S, ROOM, T)!;
+  for (const claimed of [null, { room: ROOM, seq: 2 }, { room: "other", seq: 1 }]) assert.equal(startTurn(c.home, S, prompt, T, claimed)!.mode, undefined, "the prompt's own words give nothing");
+  c.lets({ Bea: "suggest" }, { up: 1 });
+  giveBack(c.home, S, ROOM, 1);
+  c.lets({ Bea: "full" }, { up: 1 });
+  const again = claimNext(c.home, S, ROOM, T)!;
+  c.lets({ Bea: "suggest" }, { up: 1 });
+  const got = startTurn(c.home, S, again.prompt, T, { room: ROOM, seq: 1 })!;
+  assert.deepEqual([got.over, got.mode, got.rules, runOf(c.share(), 1)!.state], [true, undefined, "", "claimed"], "nothing has started");
+  giveBack(c.home, S, ROOM, 1);
+  const { turn } = c.turn()!;
+  assert.equal(turn.mode, "suggest");
+  assert.match(turn.rules, /can suggest changes/);
+});
+
+test("full access turned off stops what runs with it", () => {
   const c = running();
   assert.equal(c.may(), "yes");
-  assert.equal(mayDo(c.home, c.share(), c.m, T), "suggest", "none given");
-  assert.equal(mayDo(c.home, c.share(), c.m, T, "another"), "suggest");
-  fs.writeFileSync(path.join(c.home, "full-access.json"), JSON.stringify({ allowed: true }));
-  assert.deepEqual([c.may(), mayDo(c.home, c.share(), c.m, T, undefined)], ["no", "suggest"], "one with no id never does");
+  setFullAccess(c.home, ROOM, false);
+  assert.equal(c.may(), "no");
 });
 
-test("full access taken back holds for every share that is open, and one made after is asked about", () => {
-  const c = running();
-  saveShare(c.home, { ...c.share(), room: "other" });
-  takeBackFull(c.home);
-  assert.deepEqual([c.may(), fullAccess(c.home, c.share()), fullAccess(c.home, shareOf(c.home, "other")!), fullAccess(c.home, {})], ["no", "refused", "refused", "waiting"]);
-});
-
-test("what changed toward more access since it was noted is put back; less stays", () => {
-  const c = shared();
-  const none = fullNow(c.home);
-  assert.equal(keepFull(c.home, none), false);
-  c.allow();
-  assert.equal(keepFull(c.home, none), true);
-  assert.equal(fullAccess(c.home, c.share()), "waiting");
-  answerFull(c.home, ROOM, false);
-  const no = fullNow(c.home);
-  saveShare(c.home, { ...c.share(), fullRefused: undefined });
-  assert.deepEqual([keepFull(c.home, no), fullAccess(c.home, c.share())], [true, "refused"]);
-  c.allow();
-  const yes = fullNow(c.home);
-  takeBackFull(c.home);
-  assert.deepEqual([keepFull(c.home, yes), fullAccess(c.home, c.share())], [false, "refused"]);
-});
 
 test("a yes outlasts the moment everyone comes in again after a save, and lapses once whoever asked is out for thirty seconds or back with less", async () => {
   const c = suggested();
-  const hold = (now: number) => noteHeld(c.home, c.share(), [], now);
+  const hold = (now: number) => noteHeld(c.share(), [], now);
   c.agrees(T);
   c.lets({}, { up: 1 });
   hold(T);
@@ -482,7 +476,10 @@ test("over the relay: its marks count and a message's own don't, the page is tol
   try {
     const there = relay.rooms.get(room)!;
     await until("the word on full access", () => there.full.length);
-    assert.deepEqual([there.full, there.may], [["waiting"], []]);
+    assert.deepEqual([there.full, there.may], [["allowed"], []]);
+    setFullAccess(c.home, room, false);
+    await until("it off", () => there.full.at(-1) === "refused");
+    setFullAccess(c.home, room, true);
     const says = async (from: string, id: string, inside: any, marks: any) => relay.says(there, { from, id, payload: await encrypt(key, { v: 1, from, id, kind: "ask", body: "do\u200b it\u{e0041}", reply_to: null, client: { name: "coffeehouse-web" }, ...inside }, room), ...marks });
     const until_ = Date.now() + 10 * MIN;
     relay.access(there, { rev: 3, can: "full", people: [{ name: "Bea", can: "full", until: until_ }, { name: "Sam", until: until_ }] });
@@ -491,9 +488,8 @@ test("over the relay: its marks count and a message's own don't, the page is tol
     await says("Bea", "f3", { kind: "status", body: '{"state":"done"}' }, { can: "full", rev: 3 });
     const got = await until("the messages", () => (openRoom(c.folder).state().lastSeq >= 3 ? openRoom(c.folder).messages() : null));
     assert.deepEqual(got.map((m) => [m.from, m.can, m.rev, m.owner, m.body]), [["Bea", "suggest", 3, undefined, "do it"], ["Sam", undefined, undefined, undefined, "do it"]], "kept without what can't be seen");
-    const given = answerFull(c.home, room, true);
-    await until("the yes", () => there.full.at(-1) === "allowed");
-    assert.deepEqual(got.map((m) => mayDo(c.home, share(), m, Date.now(), given)), ["suggest", "words"]);
+    await until("it on again", () => there.full.at(-1) === "allowed");
+    assert.deepEqual(got.map((m) => mayDo(share(), m)), ["suggest", "words"]);
 
     // Bea is shut out while the message waits: the page is told.
     relay.access(there, { rev: 4, people: [] });

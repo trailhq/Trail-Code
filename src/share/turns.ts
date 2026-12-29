@@ -18,7 +18,7 @@
  */
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { runEnded, runOf, runStarted, stopRun, type Mode } from './changes.js';
+import { mayStart, runEnded, runOf, runStarted, stopRun, type Mode } from './changes.js';
 import { countTurn, overLimit } from './limit.js';
 import { file, read, running, turnOf, type Ended, type Link, type Links, type Turn } from './links.js';
 import { locked, shareOf } from './records.js';
@@ -87,15 +87,27 @@ export const forgetTurn = (home: string, session: string, room: string, seq: num
 /**
  * A prompt is here: the visitor's turn it starts, with its rules, or null when
  * it is the person's own. Either way, the turn before it is over.
+ *
+ * `claimed`: the message the plugin took up and submitted this prompt for. Only
+ * that gives a turn more than words: the prompt's own text never does. What it
+ * was taken up for is checked again now, so that its rules say what holds as it
+ * starts; when that is less by now it doesn't start (`over`), and nothing here
+ * has changed.
  */
-export function startTurn(home: string, session: string, prompt: string, now = Date.now()): Turn | null {
+export function startTurn(home: string, session: string, prompt: string, now = Date.now(), claimed: { room: string; seq: number } | null = null): Turn | null {
   const words = unwrapPluginPrompt(prompt);
   const visitor = driveOf(prompt);
   if (!visitor && !turnOf(home, session)) return null;
+  const isIt = (t: Turn & { prompt: string; at: number; running: boolean }) => !t.running && visitor !== null && t.prompt === words && (claimed ? t.room === claimed.room && t.seq === claimed.seq : t.mode === undefined) && now - t.at < TURN_MS;
+  const taken = read(home).turns[session]?.find(isIt);
+  if (taken && claimed) {
+    const share = shareOf(home, claimed.room);
+    if (!share || !mayStart(share, claimed.seq, taken.mode, now)) return { room: taken.room, seq: taken.seq, from: taken.from, rules: '', over: true };
+  }
   settle(home, session, now);
   change(home, (all) => {
     const waiting = (all.turns[session] ?? []).filter((t) => !t.running);
-    const noted = visitor && waiting.find((t) => t.prompt === words && now - t.at < TURN_MS);
+    const noted = waiting.find(isIt);
     all.turns[session] = waiting.filter((t) => t !== noted);
     if (!visitor) return;
     const plain: Turn & { prompt: string } = { room: null, seq: null, from: visitor.by, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '' };

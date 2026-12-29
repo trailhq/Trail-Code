@@ -1,17 +1,17 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Item } from './asks'
-import { answerFull, takeBack } from './consent'
+import { engine } from './engine'
 import { showShareWaits } from './inbox'
 import { isWhole, shownWords, type Change, type Look } from './visitor'
 import { answerChange } from './yeses'
 import { openInBrowser } from '../rooms/hooks/room'
 
 // What a share with permissions asks the person: a change someone there wants,
-// whether people they let in can run things on this computer, and who asks to
-// be let in. The first two are asked here one at a time, while the session is
-// idle; all of it waits in the pane, under Decisions. A question put away
-// stays there and isn't asked again in this session.
+// and who asks to be let in. The first is asked here one at a time, while the
+// session is idle; both wait in the pane, under Decisions. A question put away
+// stays there and isn't asked again in this session. Full access asks nothing:
+// saving it on the page was the yes. The pane shows it is on, to turn it off.
 //
 // The answers are the person's: from Claude Code's own question or a press in
 // this session's pane. A yes to a change is for the very words they saw (yeses.ts).
@@ -43,12 +43,11 @@ export const isOurQuestion = (e: { tool: string; agentId?: string }, by: string 
 
 const DO = 'Do it'
 const DONT = "Don't"
-const ALLOW = 'Allow'
-const REFUSE = "Don't allow"
-const STOP = 'Stop allowing it'
-const FULL = 'People you let in from the web page can run things on this computer. Allow it?'
+const OFF = 'Turn it off'
+const ON = 'Turn it on again'
 
 type Suggestion = NonNullable<Share['waits']>['suggestions'][number]
+const named = (names: string[]) => `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} have` : `${names[0]} has`}`
 const who = (x: Suggestion) => (x.owner ? 'You asked, on the web page' : `${x.from} asks`)
 const changeWords = (topic: string, x: Suggestion) =>
   `${who(x)}, in your shared session "${topic}":\n${shownWords(x.text, Infinity)}\n\nClaude would do this, and nothing else:\n${shownWords(x.plan, Infinity)}\n\nDo it?`
@@ -62,14 +61,17 @@ const keyOf = (w: Which) => `${w.what} ${w.room} ${w.id}`
 /** Everything that waits, as the pane shows it. */
 function itemsOf(session: string, shares: Share[], now: number): Item[] {
   return shares.flatMap(s => {
-    const { suggestions, asksFull, full, requests } = s.waits ?? { suggestions: [], asksFull: false, full: 'waiting', requests: [] }
-    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[], change?: Change): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: what !== 'allowed', here: true, open: true, session, share: { room: s.room, id, what, ...(change && { change }) } })
+    const { suggestions, full, has, requests } = s.waits ?? { suggestions: [], full: 'refused', has: { full: [], less: [] }, requests: [] }
+    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[], change?: Change): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: what !== 'full', here: true, open: true, session, share: { room: s.room, id, what, ...(change && { change }) } })
     return [
-      ...(asksFull ? [item('full', 'full', now, FULL, `You gave someone full access to your shared session “${s.topic}”. Until you allow it, what they ask for waits for your yes, one change at a time. Your answer holds for this computer.`, [ALLOW, REFUSE])] : []),
       ...suggestions.map(x => item('change', x.id, x.at, `${who(x)}: ${shownWords(x.text, canShow(x) ? Infinity : 300, '')}`, canShow(x) ? `Claude would do this, and nothing else: ${shownWords(x.plan, Infinity, '')}` : NOT_WHOLE, canShow(x) ? [DO, DONT] : [DONT], x)),
       ...requests.map(r => item('request', r.email, r.at, `${r.email} asks to be let in to your shared session “${s.topic}”`, 'You let people in on its page, and only there.', ['Open the page'])),
       // Nothing waits for it, so it stands with what to come back to.
-      ...(full === 'allowed' ? [item('allowed', 'full', now, 'People you gave full access can run things on this computer', 'You allowed that here, for every session you share. Stop it, and what runs for them now stops too. After that, what they ask for waits for your yes, one change at a time.', [STOP])] : []),
+      ...(!has.full.length
+        ? []
+        : full === 'allowed'
+          ? [item('full', 'off', now, `${named(has.full)} full access to your shared session “${s.topic}”`, 'What they ask for is done with this session’s tools. Turn it off, and what runs for them now stops too. After that, what they ask for waits for your yes, one change at a time.', [OFF])]
+          : [item('full', 'on', now, `Full access is off for your shared session “${s.topic}”`, `You turned it off here. ${named(has.full)} it on the share’s page, and what they ask for waits for your yes, one change at a time.`, [ON])]),
     ]
   })
 }
@@ -110,19 +112,14 @@ async function ask($: EngineInterface, question: string, yes: string, no: string
   return said === yes ? true : said === no ? false : null
 }
 
-async function answer($: EngineInterface, session: string, { room, what, change }: Which, yes: boolean): Promise<void> {
-  if (what === 'full') await answerFull($, room, yes)
-  else if (change && !(await answerChange($, session, room, change, yes)) && yes) $.ui.toast("That can't be done any more: whoever asked isn't let in now, or it was answered already.", { timeoutMs: 8_000 })
+async function answer($: EngineInterface, session: string, { room, change }: Which, yes: boolean): Promise<void> {
+  if (change && !(await answerChange($, session, room, change, yes)) && yes) $.ui.toast("That can't be done any more: whoever asked isn't let in now, or it was answered already.", { timeoutMs: 8_000 })
 }
 
 type Next = { w: Which; question: string; yes: string; no: string; header: string }
-// The first is whether anything may run at all.
 const nexts = (): Next[] =>
   shares
-    .flatMap((s): Next[] => [
-      ...(s.waits?.asksFull ? [{ w: { room: s.room, id: 'full', what: 'full' as const }, question: `You gave someone full access to your shared session "${s.topic}". ${FULL}`, yes: ALLOW, no: REFUSE, header: 'Access' }] : []),
-      ...(s.waits?.suggestions ?? []).map(x => ({ w: { room: s.room, id: x.id, what: 'change' as const, change: x }, question: changeWords(s.topic, x), yes: DO, no: DONT, header: 'Change' })),
-    ])
+    .flatMap((s): Next[] => (s.waits?.suggestions ?? []).map(x => ({ w: { room: s.room, id: x.id, what: 'change' as const, change: x }, question: changeWords(s.topic, x), yes: DO, no: DONT, header: 'Change' })))
     .filter(x => !put.has(keyOf(x.w)))
 export const hasNext = (): boolean => !waitsHere && nexts().length > 0
 
@@ -146,23 +143,45 @@ export async function answerShare($: EngineInterface, i: Item, n: number): Promi
     if (link) await openShare($, link)
     return
   }
-  if (share.what === 'allowed') {
-    await takeBack($)
-    shares = shares.map(s => (s.waits ? { ...s, waits: { ...s.waits, full: 'refused' } } : s))
+  if (share.what === 'full') {
+    const on = share.id === 'on'
+    await setFull($, i.session, on, share.room)
+    shares = shares.map(s => (s.room === share.room && s.waits ? { ...s, waits: { ...s.waits, full: on ? 'allowed' : 'refused' } } : s))
     return shareWaits($, i.session, shares)
   }
   const picked = options?.[n]
   if (picked === undefined) return
   put.add(keyOf(share))
-  await answer($, i.session, share, picked === DO || picked === ALLOW)
-  shares = shares.map(s => (s.room !== share.room || !s.waits ? s : { ...s, waits: { ...s.waits, ...(share.what === 'full' ? { asksFull: false } : { suggestions: s.waits.suggestions.filter(x => x.id !== share.id) }) } }))
+  await answer($, i.session, share, picked === DO)
+  shares = shares.map(s => (s.room !== share.room || !s.waits ? s : { ...s, waits: { ...s.waits, suggestions: s.waits.suggestions.filter(x => x.id !== share.id) } }))
   shareWaits($, i.session, shares)
 }
 
-/** Someone who said no to that and shares again is asked again. */
-export async function askFullAgain($: EngineInterface, room: string): Promise<void> {
-  const said = await ask($, FULL, ALLOW, REFUSE, 'Access')
-  if (said !== null) await answerFull($, room, said)
+// ---- Full access ----
+
+/** Turns it off for this session's shares, or on again, or only for the one said. How many there are. It throws when that couldn't be written down. */
+export function setFull($: EngineInterface, session: string, on: boolean, room?: string): Promise<number> {
+  return engine<number>($, 'setFullAccess', [{ session, on, ...(room !== undefined && { room }) }])
+}
+const END = '(?:\\s+(?:here|again))?[.!]?\\s*$'
+/** What the person may type after /share-session for that. */
+export const TURNS_OFF = new RegExp(`^\\s*(?:please\\s+)?(?:(?:stop|turn off|take back|remove|revoke|end)(?:\\s+(?:allowing|the|my))?\\s+full access|full access off)${END}`, 'i')
+export const TURNS_ON = new RegExp(`^\\s*(?:please\\s+)?(?:(?:allow|turn on|resume|give back)(?:\\s+the)?\\s+full access|full access on)${END}`, 'i')
+
+/** One line in the chat when someone has full access that they didn't have before. Who was told of is kept, so a reload says nothing twice. */
+export async function saysFull($: EngineInterface, now: Share[]): Promise<void> {
+  for (const { room, topic, waits } of now) {
+    if (!waits || waits.full !== 'allowed') continue
+    const key = `full:${room}`
+    const was = await $.store.get(key)
+    const told = Array.isArray(was) ? was.filter((x): x is string => typeof x === 'string') : []
+    // Out for a moment, as everyone is after a save, isn't less.
+    const stay = told.filter(name => !waits.has.less.includes(name))
+    const fresh = waits.has.full.filter(name => !stay.includes(name))
+    if (!fresh.length && stay.length === told.length) continue
+    await $.store.set(key, [...stay, ...fresh])
+    if (fresh.length) $.ui.log(`${named(fresh)} full access to your shared session "${topic}": Claude does what they ask here. /share-session stop full access turns it off.`)
+  }
 }
 
 // A browser opened by a session that runs elsewhere would open there.

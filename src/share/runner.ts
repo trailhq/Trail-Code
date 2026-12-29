@@ -131,9 +131,9 @@ export class ShareRunner {
     };
     if (share.access) {
       if (access) heardRelay(share.folder, conn.heardAt);
-      conn.sayFullAccess(fullAccess(home, share));
+      conn.sayFullAccess(fullAccess(share));
       const room = openRoom(share.folder);
-      noteHeld(home, share, waitingMessages(share).filter((m) => !m.aside && !room.claimOf(m.seq)?.at));
+      noteHeld(share, waitingMessages(share).filter((m) => !m.aside && !room.claimOf(m.seq)?.at));
       once('how messages stand', () => sendStatuses(share, (m) => conn.send(m)));
       once('the requests for access', () => readRequests(share, this.env));
     } else if (share.ownerKey) conn.sayNobodyMayChange();

@@ -25,6 +25,8 @@ export interface Turn {
   mode?: 'suggest' | Mode;
   /** Not started: the hour has had its turns. What would have started it was stopped. */
   limit?: true;
+  /** Not started: what it was taken up for doesn't hold any more. */
+  over?: true;
 }
 /** Something a visitor's turn left running. */
 interface Work {

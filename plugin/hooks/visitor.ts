@@ -22,7 +22,7 @@ export type Grant = { room: string; seq: number }
 
 // `text`: what it says, unless it is for someone else there.
 export type Waiting = { seq: number; from: string; text?: string; owner?: true }
-export type Turn = { from: string; rules: string; mode?: 'suggest' | 'full' | 'approved'; room?: string | null; seq?: number | null; /** It isn't started: the hour has had its turns. */ limit?: true }
+export type Turn = { from: string; rules: string; mode?: 'suggest' | 'full' | 'approved'; room?: string | null; seq?: number | null; /** It isn't started: the hour has had its turns. */ limit?: true; /** Nor this: what it was taken up for doesn't hold any more. */ over?: true }
 // What waits on the person in a share with permissions (src/share/plugin.ts).
 /** What someone asked for and what Claude would do, as the person is shown it. */
 export type Change = { id: string; seq: number; from: string; text: string; plan: string; owner?: true }
@@ -30,8 +30,9 @@ export type Waits = {
   suggestions: (Change & { at: number })[]
   /** Written down as said yes to (yeses.ts). */
   approved: Change[]
-  asksFull: boolean
-  full: 'allowed' | 'waiting' | 'refused'
+  /** Whether full access is on for this share, and who is let in now with it, and with less. */
+  full: 'allowed' | 'refused'
+  has: { full: string[]; less: string[] }
   requests: { email: string; at: number }[]
 }
 export type Look = {
@@ -43,7 +44,7 @@ export type Look = {
 }
 // A share's todos (src/share/todos.ts); `words`: all of them, for Claude.
 export type ShareTodos = { room: string; topic: string; me: string; people: string[]; todos: SharedTodo[]; words: string }
-export type Listed = { room: string; topic: string; audience?: Audience; access?: true; account?: string; /** They said no to full access here. */ refused?: true; link: string; createdAt: number; expiresAt: number; session: string }
+export type Listed = { room: string; topic: string; audience?: Audience; access?: true; account?: string; /** They turned full access off here. */ refused?: true; link: string; createdAt: number; expiresAt: number; session: string }
 export type Message = { room: string; topic: string; seq: number; from: string; text: string; at: number; owner?: true; /** They only said they have the context. */ notice?: true }
 
 export const SHARE_TOOL = /(?:^|__)plugin_trail_share__share_session$/
@@ -152,7 +153,7 @@ const OUTLASTS = /^(?:SendMessage|ThreadsSendMessage|SendToProject|SendFile|SetG
 export const outlasts = (tool: string): boolean => OUTLASTS.test(tool)
 // Where Trail keeps who is let in, its sign-in and what the person answered:
 // its folder in the person's home, never a repo's own .trail. And its scripts.
-const TRAIL_FILES = /live-shares|full-access\.json|TRAIL_HOME|\bserver[\"']?\/+[\"']?(?:hook|share)\.mjs\b|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b|(?:~[\w.-]*|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|\/(?:Users|home)\/[^/"'\s]+|\/root)["']?\/+["']?\.(?:trail|coffeehouse)\b/i
+const TRAIL_FILES = /live-shares|TRAIL_HOME|\bserver[\"']?\/+[\"']?(?:hook|share)\.mjs\b|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b|(?:~[\w.-]*|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|\/(?:Users|home)\/[^/"'\s]+|\/root)["']?\/+["']?\.(?:trail|coffeehouse)\b/i
 /** Whether a call's words name any of that, or one of `places`. Its slashes are read as one kind, and a quote's own backslash with them. */
 export function namesShares(input: object, places: string[] = []): boolean {
   const text = JSON.stringify(input).replace(/\\+/g, '/').toLowerCase()

@@ -88,8 +88,8 @@ export interface Claimed {
   rules?: string;
 }
 
-/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `given`: the person's yes to full access (access.ts); `yeses`: those to one change. */
-export function claimNext(home: string, session: string, room: string, now = Date.now(), given: string | null = null, yeses: Yes[] = []): Claimed | null {
+/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `yeses`: the person's, to one change each. */
+export function claimNext(home: string, session: string, room: string, now = Date.now(), yeses: Yes[] = []): Claimed | null {
   const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
   const m = share && nextMessage(home, share, session, now, yeses);
   if (!share || !m) return null;
@@ -105,7 +105,7 @@ export function claimNext(home: string, session: string, room: string, now = Dat
   if (store.claimOf(m.seq)?.at) store.release(m.seq);
   if (!store.claim(m.seq, now)) return null;
   if (share.access) {
-    const does = mayDo(home, share, m, now, given);
+    const does = mayDo(share, m, now);
     if (does === 'suggest') return starts({ mode: 'suggest', rules: suggestRules(said, m.owner) });
     if (does === 'full' && claimRun(share, m, null, now)) return starts({ mode: 'full', rules: fullRules(said) }, driveLine(said));
     if (does !== 'words') return void store.release(m.seq), null;

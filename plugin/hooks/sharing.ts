@@ -139,8 +139,8 @@ export async function closeShared($: EngineInterface, room: string, which: Which
 const WHO: Record<Audience, string> = { link: 'Anyone with the link can', team: 'Your team can', private: 'The people you picked can' }
 export const whoReads = (share: { audience?: Audience; access?: true }) => `${share.access ? 'Only the people you let in on its page can' : WHO[share.audience ?? 'link']} read this chat and what comes next.`
 
-/** /share-session, typed with nothing after it: what it answers. `refused`: its room, when the person said no there to full access. */
-export async function shareTyped($: EngineInterface): Promise<{ text: string; refused?: string }> {
+/** /share-session, typed with nothing after it: what it answers. */
+export async function shareTyped($: EngineInterface): Promise<{ text: string }> {
   const got = await shareSession($, 'here', link => $.ui.copy({ text: link }).then(x => x.isCopied, () => false))
   if ('why' in got) return { text: `Couldn’t share it: ${got.why}` }
   if (!got.access) return { text: `This chat is still shared as it was${got.copied ? ', and the link is copied' : ''}: ${got.link}\n${whoReads(got)} /trail:close-share stops it.` }
@@ -148,5 +148,5 @@ export async function shareTyped($: EngineInterface): Promise<{ text: string; re
   const text = got.made
     ? `This chat is shared, and private: only you can open it until you say on its page who else can, and save. ${page} /trail:close-share stops it.`
     : `This chat is shared already. Who can open it, and what they may do, is set on its page. ${page} /trail:close-share stops it.`
-  return { text, ...(got.refused && { refused: got.room }) }
+  return { text: got.refused ? `${text} Full access is off for it: /share-session allow full access turns it on again.` : text }
 }
