@@ -193,3 +193,21 @@ test("a code still being stored when the invite changes is refused and retired",
     t.mock.timers.reset();
   }
 });
+
+test("a code that stops working during the last try is not given up with the rest", opts, async (t) => {
+  const s = await room(t);
+  s.down = true;
+  await s.rotate();
+  s.object.sql.exec(`UPDATE meta SET value = '19' WHERE key = 'retire_tries'`);
+  assert.equal(await s.code(NEW, NEXT), 200);
+  const { getByName } = s.env.DIRECTORY;
+  s.env.DIRECTORY.getByName = (name) => {
+    s.env.DIRECTORY.getByName = getByName;
+    return { retire: async () => (await s.object.retireCodes(ROTATED), Promise.reject(new Error("directory down"))) };
+  };
+  await s.alarm();
+  s.down = false;
+  await s.alarm();
+  assert.equal(await s.opens(NEW), ROTATED);
+  assert.equal(s.object.isRetiring(), false);
+});

@@ -1289,7 +1289,8 @@ export class Room extends DurableObject {
     this.retireNext(tries);
     await this.setNextAlarm();
     await this.retireNow();
-    if (tries < MAX_RETIRE_TRIES || !this.isRetiring()) return;
+    // Read again: codes that stopped working during this try start it over.
+    if (Number(this.meta("retire_tries")) < MAX_RETIRE_TRIES || !this.isRetiring()) return;
     console.error("gave up retiring a room's codes");
     this.sql.exec(`DELETE FROM retiring`);
   }
