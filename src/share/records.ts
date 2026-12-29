@@ -4,7 +4,8 @@
  *
  *   shares.json            one record a share (Share)
  *   links.json             which Claude Code session each belongs to (links.ts)
- *   closing.json           closed shares whose deletion isn't done everywhere yet (closing.ts)
+ *   closing.json           closed shares whose deletion isn't done everywhere yet, and ones being made (closing.ts)
+ *   ended.json             shares whose time is up, by what closing them needs, while they can be read (ending.ts)
  *   calls.json             which session a share_session call came from
  *   shown.json, previews/  what a preview showed
  *   share-<topic>-<room>/  one share: its room (room.ts), page.json, artifacts/

@@ -64,6 +64,9 @@ async function thisOne($: EngineInterface): Promise<AppSession & { app?: string 
 // What the share engine said went wrong, without its closing words.
 const why = (said: string) => said.replace(/\s*Nothing was shared\.?\s*$/, '').replace(/^Nothing was shared[:.]\s*/, '').replace(/\s+/g, ' ').trim().slice(0, 240)
 
+/** What closing one came to (src/share/plugin.ts, closeShare). `left`: what is still to do. `why`: nothing changed. */
+type Closing = 'closed' | 'gone' | 'unsupported' | { left: string } | { why: string }
+
 const KEEP = 'Keep it as it is'
 const CLOSE = 'Close it and share privately'
 /** One an earlier Trail made is open to whom it was made for, and stays so: the person keeps it, or closes it for a private one. */
@@ -71,8 +74,8 @@ export async function olderShare($: EngineInterface, share: Pick<Listed, 'room' 
   const question = `This session is shared already, as "${share.topic}". ${whoReads(share)} Keep that share, or close it and make a private one?`
   const said = await askPerson($, question, [KEEP, CLOSE], 'Shared')
   if (said !== CLOSE) return said === KEEP ? 'kept' : 'put'
-  const got = await engine<'closed' | 'gone' | 'unsupported'>($, 'closeShare', [share.room], TRAIL_MS).catch(() => null)
-  return got === 'closed' || got === 'gone' ? 'closed' : 'stuck'
+  const got = await engine<Closing>($, 'closeShare', [share.room], TRAIL_MS).catch(() => null)
+  return got === 'closed' || got === 'gone' || (got && typeof got === 'object' && 'left' in got) ? 'closed' : 'stuck'
 }
 
 /** `opened`: its page is up in the browser. `made`: just now. `open`: its session runs. */
@@ -120,15 +123,16 @@ export async function shareSession($: EngineInterface, which: Which, copy: (link
   }
 }
 
-/** Closes it: its page stops showing the session. Why it couldn't, or null. */
+/** Closes it: its page stops showing the session. Null once that is done everywhere, else what isn't, for the person. */
 export async function closeShared($: EngineInterface, room: string, which: Which): Promise<string | null> {
   if (now.busy) return 'Another one is being shared right now. Try again.'
   set($, { busy: which })
   try {
-    const got = await engine<'closed' | 'gone' | 'unsupported'>($, 'closeShare', [room], TRAIL_MS)
+    const got = await engine<Closing>($, 'closeShare', [room], TRAIL_MS)
     if (got === 'unsupported') return 'The relay can’t close a share. It closes by itself when its time is up.'
+    if (typeof got === 'object' && 'why' in got) return `Couldn’t close it, so its page is still up. ${got.why}`
     set($, { chats: Object.fromEntries(Object.entries(now.chats).filter(([, x]) => x.room !== room)) })
-    return null
+    return typeof got === 'object' ? got.left : null
   } catch {
     return 'Couldn’t close it, so its page is still up. Try again.'
   } finally {

@@ -2196,7 +2196,7 @@ async function shareFrom($: EngineInterface, chat: string, press?: UiPressArgume
 
 async function endSharing($: EngineInterface, room: string, chat: string): Promise<void> {
   const why = await closeShared($, room, chat)
-  if (why) $.ui.toast(why, { timeoutMs: 6000 })
+  if (why) $.ui.toast(why, { timeoutMs: 15000 })
 }
 
 async function openPage($: EngineInterface, visit: VisitHere): Promise<void> {

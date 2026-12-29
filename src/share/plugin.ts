@@ -23,6 +23,7 @@ import { publishCall } from './artifact-publish.js';
 import { namer } from './visitor-name.js';
 import { fullAccess, setFullAccess, whoHasFull, type FullAccess } from './access.js';
 import { changeSharePeople, sharePeople, shareReady, type Ready } from './audience.js';
+import { NothingClosed } from './closing.js';
 import { askAgain, decide, propose, runMay, saidYes, stopRun, waitingSuggestions, type Suggestion, type Yes } from './changes.js';
 import { requestsOf, type AccessRequest } from './requests.js';
 import { signIn, waitDetached } from './sign-in.js';
@@ -121,6 +122,8 @@ export interface ListedShare {
   /** What waits on the person there, a visitor each, and who wrote, for the inbox. */
 }
 
+/** `left`: closed, and what is still to do. `why`: nothing changed. */
+export type Closing = 'closed' | 'gone' | 'unsupported' | { left: string } | { why: string };
 export type SharePlugin = ReturnType<typeof sharePlugin>;
 
 /** How long a tool of a visitor's turn waits for whoever asked to come in again, and how often it looks. */
@@ -291,10 +294,17 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
         room: s.room, session: s.session, topic: s.topic, ...kindOf(s), ...(s.access && fullAccess(s) === 'refused' && { refused: true as const }), name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
         sessionOpen: sessionOpen(home, s.room),
       })),
-    /** Closes one, as close_share does. Asks the relay; rejects when it can't be reached, and nothing changed then. */
-    async closeShare(room: string): Promise<'closed' | 'gone' | 'unsupported'> {
+    /** Closes one, as close_share does. `left`: what is still to do. `why`: nothing changed. */
+    async closeShare(room: string): Promise<Closing> {
       const s = shareOf(home, room);
-      return s ? endShare(home, s, env) : 'gone';
+      if (!s) return 'gone';
+      try {
+        const got = await endShare(home, s, env);
+        return got === 'unsupported' ? got : got.left ? { left: got.left } : 'closed';
+      } catch (err) {
+        if (err instanceof NothingClosed) return { why: err.message };
+        throw err;
+      }
     },
   };
 }

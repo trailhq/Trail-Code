@@ -110,8 +110,10 @@ export async function saveShareLink(c: Cloud, share: string, link: { code: strin
   if (isError(r)) return { error: "Trail didn't save it", ...(r.status && { status: r.status }) };
   return r === null ? true : odd;
 }
-/** Takes it off the person's list, and deletes what opens it. Whether it is gone there. */
-export async function closeRegistered(c: Cloud, share: string, fetchImpl?: Fetch): Promise<boolean> {
+/** Takes it off the person's list, and deletes what opens it. "unknown": Trail has no such share of this account. */
+export async function closeRegistered(c: Cloud, share: string, fetchImpl?: Fetch): Promise<'gone' | 'unknown' | 'away'> {
   const r = await authed<unknown>(c, 'POST', `${SHARES}/${id(share)}/close`, {}, { fetchImpl, timeoutMs: 8_000 });
-  return !isError(r) || r.status === 404 || r.status === 410;
+  if (!isError(r)) return 'gone';
+  // Only in Trail's own words: whatever stands before it can answer 404 too.
+  return r.status === 404 && r.code === 'not_found' ? 'unknown' : 'away';
 }

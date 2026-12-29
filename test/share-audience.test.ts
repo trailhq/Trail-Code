@@ -11,7 +11,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { openInvite } from "../src/share/codes.js";
 import { sharePlugin } from "../src/share/plugin.js";
+import { spawnSync } from "node:child_process";
 import { finishClosing } from "../src/share/closing.js";
+import { dropEnded } from "../src/share/ending.js";
 import { saveTitle } from "../src/share/title.js";
 import { saveShare, shareHome, shares, updateShare, type Share } from "../src/share/records.js";
 import { openRoom } from "../src/share/room.js";
@@ -41,6 +43,7 @@ function reset() {
   trail.links.clear();
   Object.assign(trail, { fail: {}, options: {}, key: "k1" });
   relay.config = HAS;
+  relay.refuseClose = false;
 }
 beforeEach(reset);
 
@@ -261,6 +264,195 @@ test("with neither Trail nor the relay to be reached, nothing changed and the pe
   relay.refuseClose = false;
   await finishClosing(c.home, c.env, Date.now() + 120_000);
   assert.equal(openRooms().length, 1, "nothing is closed later behind their back");
+});
+
+const closingOf = (c: ReturnType<typeof computer>) => JSON.parse(fs.readFileSync(path.join(c.home, "closing.json"), "utf8")) as any[];
+const signIn = (c: ReturnType<typeof computer>, more: any = {}) => {
+  trail.signIn(c.env.TRAIL_HOME, c.cwd);
+  const file = path.join(c.env.TRAIL_HOME, "cloud.json");
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, "utf8")), ...more }));
+};
+const SAM = { token: "trl_sam", user: { name: "Sam", email: "sam@acme.test" } };
+const later = (ms = 120_000) => Date.now() + ms;
+
+test("someone else signed in here now, in the same workspace, isn't asked for: it says Trail still has the key, and who has to sign in", async () => {
+  const c = computer();
+  await c.share();
+  signIn(c, SAM);
+  order = [];
+  const said = await closeShare(c.desk, {});
+  assert.equal(said.isError, undefined);
+  assert.match(said.text, /^Closed at the relay: nobody can open, read or ask there any more\./);
+  assert.match(said.text, /Trail still has its key and title/);
+  assert.match(said.text, /signed in to Trail as anay@acme\.test/);
+  assert.doesNotMatch(said.text, /and deleted/);
+  assert.deepEqual([order, openRooms(), trail.links.size], [["relay /rooms/R/close"], [], 1]);
+  await finishClosing(c.home, c.env, later());
+  assert.equal(trail.links.size, 1);
+  signIn(c);
+  await finishClosing(c.home, c.env, later(240_000));
+  assert.deepEqual([trail.links.size, closingOf(c)], [0, []]);
+});
+
+test("signed out, or signed in as someone else, with the relay away too: nothing changed, and it says who has to sign in", async () => {
+  const c = computer();
+  await c.share();
+  fs.rmSync(path.join(c.env.TRAIL_HOME, "cloud.json"));
+  relay.refuseClose = true;
+  const said = await closeShare(c.desk, {});
+  relay.refuseClose = false;
+  assert.ok(said.isError);
+  assert.match(said.text, /signed in to Trail as anay@acme\.test[\s\S]*Nothing changed; its page is still up/);
+  assert.deepEqual([shares(c.home).length, openRooms().length, trail.links.size], [1, 1, 1]);
+});
+
+test("the plugin's own Close says the same: why nothing changed, or what is left", async () => {
+  const c = computer();
+  await c.share();
+  signIn(c, SAM);
+  const { room } = shares(c.home)[0]!;
+  relay.refuseClose = true;
+  assert.match(((await c.plugin.closeShare(room)) as any).why, /signed in to Trail as anay@acme\.test/);
+  relay.refuseClose = false;
+  assert.match(((await c.plugin.closeShare(room)) as any).left, /^Closed at the relay[\s\S]*Trail still has its key/);
+  assert.equal(await c.plugin.closeShare(room), "gone");
+});
+
+test("only Trail's own word that it has no such share means it is gone there", async () => {
+  for (const [answer, gone] of [[[404, { error: "not found" }], false], [[410, {}], false], [[403, {}], false], [[404, { error: "no such share", code: "not_found" }], true]] as const) {
+    reset();
+    const c = computer();
+    await c.share();
+    trail.fail = { close: answer as any };
+    const said = await closeShare(c.desk, {});
+    assert.equal(/^Closed for everyone, and deleted/.test(said.text), gone, JSON.stringify(answer));
+    if (!gone) assert.match(said.text, /tries again by itself/);
+    assert.equal(closingOf(c).length, gone ? 0 : 1);
+  }
+});
+
+test("with the relay away, it says that nobody new gets in, and that the relay still has the page", async () => {
+  const c = computer();
+  await c.share();
+  relay.refuseClose = true;
+  const said = await closeShare(c.desk, {});
+  relay.refuseClose = false;
+  assert.match(said.text, /^Closed at Trail, which deleted its key and title: it lets nobody in any more\. Whoever has it open now can go on for up to 10 minutes\. The relay still has the page, encrypted/);
+  assert.doesNotMatch(said.text, /and deleted: nobody/);
+});
+
+// --- One that ended ---
+
+test("a share that ended can still be closed here, for its 30 days, and is no live share meanwhile", async () => {
+  const c = computer();
+  await c.share();
+  const { room, member } = shares(c.home)[0]!;
+  dropEnded(c.home, later(25 * 3_600_000));
+  assert.deepEqual([shares(c.home), c.plugin.listShares()], [[], []]);
+  const kept = JSON.parse(fs.readFileSync(path.join(c.home, "ended.json"), "utf8"));
+  assert.deepEqual(Object.keys(kept[0]).sort(), ["access", "cloud", "createdAt", "keptUntil", "member", "relayUrl", "room", "topic"]);
+  assert.deepEqual([kept[0].room, kept[0].member], [room, member]);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(c.home, "ended.json")).mode & 0o777, 0o600);
+  const said = await closeShare(c.desk, {});
+  assert.match(said.text, /^Closed for everyone, and deleted/);
+  assert.deepEqual([openRooms(), trail.links.size], [[], 0]);
+  assert.match((await closeShare(c.desk, {})).text, /^No shared session is open, and none that ended is kept/);
+});
+
+test("with one open, that one is closed unless another is named, and the ended ones are told apart", async () => {
+  const c = computer();
+  for (const topic of ["the first one", "the second one"]) {
+    await c.share({ topic }, { topic });
+    dropEnded(c.home, later(25 * 3_600_000));
+  }
+  const which = await closeShare(c.desk, {});
+  assert.ok(which.isError);
+  assert.match(which.text, /- "the first one", [^\n]*ended[^\n]*\n- "the second one", [^\n]*ended/);
+  await c.share({ topic: "the third one" }, { topic: "the third one" });
+  assert.match((await closeShare(c.desk, { share: "nothing like it" })).text, /"the third one", [^\n]*open now/);
+  const said = await closeShare(c.desk, {});
+  assert.match(said.text, /^Closed for everyone, and deleted/);
+  assert.match(said.text, /Ended, and may still be read by the people let in: "the first one", "the second one"/);
+  assert.match((await closeShare(c.desk, { share: "the first one" })).text, /^Closed for everyone/);
+  assert.deepEqual([...trail.links.keys()], ["c2"]);
+});
+
+test("an ended one that couldn't be reached stays to be closed, one closed on its page meanwhile is said to be closed, and its 30 days take it away", async () => {
+  const c = computer();
+  await c.share();
+  dropEnded(c.home, later(25 * 3_600_000));
+  trail.fail = { close: "hang up" };
+  relay.refuseClose = true;
+  const no = await closeShare(c.desk, {});
+  assert.ok(no.isError);
+  assert.match(no.text, /Nothing changed; the people let in can still read it/);
+  relay.refuseClose = false;
+  // Closed on its page: Trail forgot it, and had the relay forget it.
+  trail.fail = { close: [404, { error: "no such share", code: "not_found" }] };
+  for (const room of relay.rooms.values()) relay.end(room, "this coffeehouse was closed");
+  assert.match((await closeShare(c.desk, {})).text, /^Closed for everyone, and deleted/);
+  await c.share();
+  dropEnded(c.home, later(25 * 3_600_000));
+  dropEnded(c.home, later(40 * 86_400_000));
+  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(c.home, "ended.json"), "utf8")), []);
+});
+
+// --- One whose making stopped half way ---
+
+test("from before anything of a share leaves this computer until it is kept here, there is a note to close it by", async () => {
+  const c = computer();
+  const at: any[] = [];
+  const was = [relay.onCall, trail.onCall] as const;
+  const look = (what: string) => !what.includes("probe-") && /\/(link|snapshot|codes)$/.test(what) && at.push([what.split("/").at(-1), closingOf(c).map((l) => [Boolean(l.cloud), l.left])]);
+  relay.onCall = look;
+  trail.onCall = look;
+  await c.share();
+  [relay.onCall, trail.onCall] = was;
+  const noted = [[true, ["trail", "relay"]]];
+  assert.deepEqual(at, [["link", noted], ["snapshot", noted], ["codes", noted]]);
+  assert.deepEqual([closingOf(c), shares(c.home).length], [[], 1]);
+});
+
+test("a share that is slow to make is closed by no other process while its own still runs", async () => {
+  const c = computer();
+  const was = relay.onCall;
+  let looked: Promise<void> | null = null;
+  relay.onCall = (url) => void (/codes$/.test(url) && (looked = finishClosing(c.home, c.env, later(20 * 60_000))));
+  const said = await c.share();
+  relay.onCall = was;
+  await looked;
+  assert.equal(said.isError, undefined, said.text);
+  assert.deepEqual([openRooms().length, trail.links.size, shares(c.home).length], [1, 1, 1]);
+});
+
+test("one whose process is gone is closed by the next to look, a few minutes later, unless it was kept after all", async () => {
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  for (const kept of [false, true]) {
+    reset();
+    const c = computer();
+    await c.share();
+    const { room, relayUrl, member, cloud, access } = shares(c.home)[0]!;
+    fs.writeFileSync(path.join(c.home, "closing.json"), JSON.stringify([{ room, relayUrl, member, cloud, access, left: ["trail", "relay"], since: Date.now(), triedAt: 0, making: dead }]));
+    if (!kept) fs.writeFileSync(path.join(c.home, "shares.json"), "[]");
+    await finishClosing(c.home, c.env, later(60_000));
+    assert.equal(openRooms().length, 1, "not yet");
+    await finishClosing(c.home, c.env, later(10 * 60_000));
+    assert.deepEqual([openRooms().length, trail.links.size, closingOf(c)], kept ? [1, 1, []] : [0, 0, []]);
+  }
+});
+
+test("a share another process began to close meanwhile isn't given to the person", async () => {
+  const c = computer();
+  const was = relay.onCall;
+  relay.onCall = (url) => {
+    if (!/codes$/.test(url)) return;
+    fs.writeFileSync(path.join(c.home, "closing.json"), JSON.stringify(closingOf(c).map(({ making: _, ...l }) => l)));
+  };
+  const said = await c.share();
+  relay.onCall = was;
+  assert.ok(said.isError);
+  assert.match(said.text, /Nothing was shared/);
+  assert.deepEqual([shares(c.home), openRooms(), trail.links.size], [[], [], 0]);
 });
 
 test("a new title is saved again, until Trail has it or won't take it", async () => {

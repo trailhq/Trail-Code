@@ -42,8 +42,8 @@ export const SHARE_TOOLS = [
   },
   {
     name: 'close_share',
-    description: 'Close a session the user shared (share_session): its page then says it was closed, and nobody can read or ask there again. Use only when the user asks to close a shared session.',
-    inputSchema: { type: 'object', properties: { share: text('Which share, by its topic, when the user named one. Left out with one share open: that one', { maxLength: 80 }) } },
+    description: 'Close a session the user shared (share_session): its page then says it was closed, and nobody can read or ask there again. Also one that ended and can still be read. Its answer says what is done and what isn't yet: tell the user in those words. Use only when the user asks to close a shared session.',
+    inputSchema: { type: 'object', properties: { share: text('Which share, by its topic, when the user named one. Left out: the one that is open, or the only one that ended', { maxLength: 80 }) } },
     run: closeShare,
   },
 ];
