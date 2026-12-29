@@ -9,7 +9,7 @@
  * on top of each other. `claude/state.ts` re-exports all of this, so nothing
  * outside had to change when it moved.
  */
-import { readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, openSync, writeSync, closeSync, fchmodSync, constants } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync, renameSync, rmSync, statSync, openSync, writeSync, closeSync, fchmodSync, constants } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join, dirname, isAbsolute } from 'node:path';
 import { mapDirFor } from '../context/map-dir.js';
@@ -189,7 +189,7 @@ export function patchStats(d: string, patch: Partial<Stats>): Stats {
 }
 
 export function acquireLock(d: string): boolean {
-  return acquireLockIn(cacheDir(d));
+  return acquireLockIn(cacheDir(d), d);
 }
 export function releaseLock(d: string): void {
   releaseLockIn(cacheDir(d));
@@ -200,8 +200,12 @@ export function releaseLock(d: string): void {
  * `<root>/graft/.cache` these are the same file, which is the point: the Claude Code
  * hooks lock by project dir and the graph's auto-refresh locks by the context dir it
  * is actually writing, and the two must collide so they can't rebuild at once.
+ *
+ * When `root` is supplied and no longer exists on disk (e.g. a deleted git worktree),
+ * return false without calling `mkdirSync` so we never recreate an empty cache tree.
  */
-export function acquireLockIn(cache: string): boolean {
+export function acquireLockIn(cache: string, root?: string): boolean {
+  if (root !== undefined && !existsSync(root)) return false;
   const p = join(cache, LOCK_FILE);
   mkdirSync(cache, { recursive: true });
   const payload = JSON.stringify({ pid: process.pid, at: new Date().toISOString() });

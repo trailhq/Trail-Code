@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   emptyStats, readStats, writeStats, patchStats,
-  readSession, writeSession, acquireLock, releaseLock, cacheDir, LOCK_STALE_MS, writeJsonAtomic,
+  readSession, writeSession, acquireLock, acquireLockIn, releaseLock, cacheDir, LOCK_STALE_MS, writeJsonAtomic,
 } from '../src/claude/state.js';
 import { LOCK_MAX_MS, lockHeldByOther, lockHeldIn } from '../src/util/state.js';
 
@@ -41,6 +41,17 @@ test('lock is exclusive then releasable', () => {
   assert.ok(existsSync(join(cacheDir(d), '.sync.lock')));
   releaseLock(d);
   assert.equal(acquireLock(d), true, 'reacquire after release');
+});
+
+test('acquireLock and acquireLockIn refuse to create a cache inside a deleted project folder', () => {
+  const parent = fresh();
+  const gone = join(parent, 'deleted-worktree');
+  assert.equal(acquireLock(gone), false);
+  assert.equal(existsSync(gone), false, 'acquireLock must not recreate a missing project folder');
+
+  const gone2 = join(parent, 'deleted-worktree-2');
+  assert.equal(acquireLockIn(join(gone2, 'graft', '.cache'), gone2), false);
+  assert.equal(existsSync(gone2), false, 'acquireLockIn must not recreate a missing root folder');
 });
 
 /** A lock held by `pid`, last written `ageMs` ago. */

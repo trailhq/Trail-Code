@@ -312,6 +312,48 @@ test('runStaleCount runs one check at a time, and reclaims a lock left by a dead
   assert.equal(existsSync(lock), false);
 });
 
+test('runStaleCount does nothing and creates nothing when the project folder no longer exists', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'graft-stale-gone-'));
+  const gone = join(parent, 'deleted-worktree');
+  let ran = false;
+  runStaleCount(gone, () => { ran = true; return 5; });
+  assert.equal(ran, false, 'count callback is not invoked for a deleted project dir');
+  assert.equal(existsSync(gone), false, 'deleted project folder is not recreated');
+});
+
+test('runSync does not recreate a deleted project folder before or during a build', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'graft-sync-gone-'));
+  const gone = join(parent, 'deleted-worktree');
+  let ran = false;
+  runSync(gone, () => { ran = true; });
+  assert.equal(ran, false, 'build is not invoked when project folder is already gone');
+  assert.equal(existsSync(gone), false, 'deleted project folder is not recreated');
+
+  const vanished = mkdtempSync(join(tmpdir(), 'graft-sync-vanished-'));
+  writeStats(vanished, { ...emptyStats(), dirty: true, syncing: true });
+  acquireLock(vanished);
+  runSync(vanished, (dir) => {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error('worktree removed mid-build');
+  });
+  assert.equal(existsSync(vanished), false, 'project folder deleted mid-build is not recreated by catch');
+});
+
+test('post-edit is a no-op when CLAUDE_PROJECT_DIR no longer exists', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'graft-postedit-gone-'));
+  const gone = join(parent, 'deleted-worktree');
+  process.env.CLAUDE_PROJECT_DIR = gone;
+  try {
+    await runWithStdin(
+      JSON.stringify({ tool_input: { file_path: join(gone, 'src', 'a.ts') } }),
+      () => main('post-edit'),
+    );
+  } finally {
+    delete process.env.CLAUDE_PROJECT_DIR;
+  }
+  assert.equal(existsSync(gone), false, 'deleted CLAUDE_PROJECT_DIR is not recreated by post-edit');
+});
+
 // ── lastFileScopeHint (the "you're working in backend/, weight it" hint) ──
 
 /** backend/ (py) + frontend/ (ts) scopes, one file node each, distinct

@@ -105,6 +105,7 @@ export function editedFilePath(input: any, dir: string): string | null {
 }
 
 async function handlePostEdit(input: any, dir: string): Promise<void> {
+  if (!existsSync(dir)) return;
   const file = editedFilePath(input, dir);
   if (!file || underGraft(dir, file)) return;
   patchStats(dir, { dirty: true, lastFile: basename(file) });

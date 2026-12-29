@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { cacheDir, patchStats, readStats, resolveContextDir } from './state.js';
 import { graftCliPath } from './paths.js';
 
@@ -76,13 +76,17 @@ export function countStale(dir: string): number | null {
 }
 
 export function runStaleCount(dir: string, count: (d: string) => number | null = countStale): void {
+  // The project folder (e.g. a git worktree) may have been deleted before this
+  // detached process started — do not let acquire()'s mkdirSync recreate an empty
+  // `<dir>/graft/.cache` tree (#1016).
+  if (!existsSync(dir)) return;
   const lock = acquire(cacheDir(dir));
   if (!lock) return;
   const startedAt = Date.now();
   try {
     const n = count(dir);
     // Unknown is not zero: leave the last count standing rather than report a clean graph.
-    if (n === null) return;
+    if (n === null || !existsSync(dir)) return;
     // The end-of-turn sync rebuilds the graph and writes dirty:false, staleCount:0.
     // If it ran or is running since this check started, its answer is the newer one.
     const s = readStats(dir);
