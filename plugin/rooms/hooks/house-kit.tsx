@@ -487,8 +487,9 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {x.stub || (x.where && !can.linksOpen) ? <Text key="dec-stub" wrap="wrap">{x.stub ?? x.where}</Text> : null}
     </Box>
   )
-  // `opened`: what is drawn under the row that is open.
-  const decRow = (r: DecRow, opened: RenderNode | null) => (
+  // `opened`: what is drawn under the row that is open; `lead`: the answers
+  // under the first in line while none is.
+  const decRow = (r: DecRow, opened: RenderNode | null, lead: RenderNode | null = null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
       {/* The app says where it came from as an icon; the terminal has the words under the title. */}
       {Pic ? (
@@ -508,7 +509,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
             )}
           </Box>
         ))}
-        {r.open ? opened : null}
+        {r.open ? opened : lead}
       </Box>
     </Box>
   )

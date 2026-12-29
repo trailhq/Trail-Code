@@ -117,7 +117,7 @@ export type Actions = {
   toggleRoom: () => void
   // The tabs at the top (Decisions, Activity, Rooms), and the room you're
   // in opened from Rooms.
-  tab: (to: 'decisions' | 'todos' | 'activity' | 'rooms' | 'room') => void
+  tab: (to: 'decisions' | 'activity' | 'rooms' | 'room') => void
   toggleClosed: () => void
   fill: (text: string, about?: { room?: string; seq: number; what: string }) => void
   // Work on it: a session of its own starts on this at once where the app can
@@ -144,6 +144,8 @@ export type Actions = {
   giveTodo: (t: FeedTodo, list: string, who: string[]) => void
   // Part of an opened todo: where to move it, or the box for a new subtask.
   toggleTodoPart: (part: TodoPart, key: string) => void
+  // Puts a row off until then, or brings it back now (null).
+  putOff: (key: string, until: number | null, when?: string) => void
   // The box for a new todo, opened or put away.
   toggleNewTodo: () => void
   setFaces: (style: FaceStyle) => void
@@ -202,10 +204,8 @@ export type Actions = {
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
   feedHide: (key: string, last?: string) => void
-  // From a decision to its todo, and from a teammate's ask in Todos to its
-  // decision.
+  // From a decision to the item it is about, opened.
   toTodo: (key: string) => void
-  toDecision: (key: string) => void
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
   // An https link a feed gave, in the person's browser.
@@ -238,7 +238,11 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
-export type TodoPart = 'move' | 'give' | 'sub' | 'done'
+// `later` and `waiting`, with no key, are what is folded at the foot; `later`
+// with one asks when to bring that row back, and `menu` is its More.
+export type TodoPart = 'move' | 'give' | 'sub' | 'done' | 'later' | 'menu' | 'waiting'
+// A row put off, by its key, until then. Kept on this computer.
+export type Later = { key: string; until: number }
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -319,6 +323,7 @@ export type HouseData = {
   boardsOk?: Record<string, boolean>
   boardsHere?: boolean
   todoParts?: string[]
+  later?: Later[]
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
@@ -392,7 +397,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'later' | 'more'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
@@ -792,7 +797,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions with no Activity (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.

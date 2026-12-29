@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **One Decisions tab in the room pane, in place of Todos and Decisions.**
+  Each thing is there once. What needs your answer is on top, with the first
+  one's answers ready to press. Under it are PR reviews, Bugs and features,
+  and Other, one line an item; point at a row for its action, or open it for
+  the rest. Waiting on others, Later and Done fold into a line at the foot.
+- **Review all** starts a review for every pull request you were asked about,
+  each in a session of its own. Nothing is posted until you say so.
+- **Later on an item** puts it away for 3 hours, until tomorrow or until next
+  week. It is kept on this computer, and Bring back returns it at once.
+
 ## 0.33.0
 
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
