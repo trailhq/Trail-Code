@@ -10,12 +10,13 @@ import { callInput, namesShares } from './visitor'
 
 const SEARCHES = /^(?:Glob|Grep|LS)$/
 const PATHY = /(?:path|file|dir|directory|folder|root|cwd)s?$/i
+const ABSOLUTE = /^(?:\/|[A-Za-z]:\/)/
 const slashes = (p: string): string => p.replace(/\\/g, '/').replace(/(.)\/+$/, '$1')
 
 /** Absolute, with no `.` or `..` in it. */
 function flat(p: string, cwd: string, home: string): string {
   const said = slashes(p).replace(/^~(?=\/|$)/, home)
-  const all = /^(?:\/|[A-Za-z]:\/)/.test(said) ? said : `${cwd}/${said}`
+  const all = ABSOLUTE.test(said) ? said : `${cwd}/${said}`
   const out: string[] = []
   for (const part of all.split('/')) if (part === '..') out.length > 1 && out.pop()
   else if (part !== '.' && (part !== '' || !out.length)) out.push(part)
@@ -61,7 +62,7 @@ export async function reachesTrail($: EngineInterface, e: { tool: string }): Pro
   for (const p of paths) {
     const written = flat(p, cwd, home)
     // As it is written too: `a/..` isn't where it looks to be when `a` is a link.
-    for (const at of [written, await real($, written), await real($, `${slashes(p).startsWith('/') ? '' : `${cwd}/`}${slashes(p)}`)]) if (folders.some(x => within(at, x) || (searches && within(x, at)))) return true
+    for (const at of [written, await real($, written), await real($, ABSOLUTE.test(slashes(p)) ? slashes(p) : `${cwd}/${slashes(p)}`)]) if (folders.some(x => within(at, x) || (searches && within(x, at)))) return true
   }
   return false
 }

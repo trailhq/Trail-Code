@@ -20,8 +20,11 @@ import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { runEnded, runOf, runStarted, stopRun, type Mode } from './changes.js';
 import { countTurn, overLimit } from './limit.js';
+import { file, read, running, turnOf, type Ended, type Link, type Links, type Turn } from './links.js';
 import { locked, shareOf } from './records.js';
 import { driveOf, talkRules, unwrapPluginPrompt } from './visitor-turn.js';
+
+export { sessionsAt, turnOf, type Turn } from './links.js';
 
 /** A session asks every few seconds while it runs; past this it is closed. */
 const OPEN_MS = 60_000;
@@ -34,56 +37,6 @@ const TURN_MS = 10 * 60_000;
 /** How long a closed session can still hear that a share of its is over. */
 const ENDED_MS = 7 * 24 * 60 * 60_000;
 
-interface Link {
-  session: string;
-  room: string;
-  pid: number | null;
-  seenAt: number;
-}
-/** A visitor's turn. No tool runs in it but as its mode says (plugin/hooks/register.ts). */
-export interface Turn {
-  /** The share and the message; null for a visitor's line nobody claimed. */
-  room: string | null;
-  seq: number | null;
-  from: string;
-  /** What the agent is told in it. */
-  rules: string;
-  /** `suggest`: it can say what it would change. `full`, `approved`: the session's tools run in it, each only while whoever asked is let in. Absent: words only. */
-  mode?: 'suggest' | Mode;
-  /** Not started: the hour has had its turns. What would have started it was stopped. */
-  limit?: true;
-}
-/** Something a visitor's turn left running. */
-interface Work {
-  session: string;
-  room: string;
-  seq: number;
-  at: number;
-}
-interface KeptTurn extends Turn {
-  prompt: string;
-  at: number;
-  /** Not yet, for one whose message was only claimed. */
-  running: boolean;
-}
-interface Ended {
-  session: string;
-  room: string;
-  topic: string;
-  why: 'expired' | 'closed';
-  at: number;
-  told?: boolean;
-}
-interface Links {
-  links: Link[];
-  turns: Record<string, KeptTurn[]>;
-  ended: Ended[];
-  works?: Record<string, Work>;
-  heard?: string[];
-}
-
-const file = (home: string) => path.join(home, 'links.json');
-const read = (home: string): Links => ({ links: [], turns: {}, ended: [], ...readJsonSafe<Partial<Links>>(file(home)) });
 /** `fn` changes what it is given; nothing is written when it returns false. */
 const change = (home: string, fn: (all: Links) => boolean | void): void =>
   locked(file(home), () => {
@@ -98,9 +51,6 @@ export const linkSession = (home: string, { session, room, pid }: { session: str
 
 /** The shares this session answers for. */
 export const roomsOf = (home: string, session: string): string[] => read(home).links.filter((l) => l.session === session).map((l) => l.room);
-
-/** The sessions with a share that run in this process. */
-export const sessionsAt = (home: string, pid: number): string[] => [...new Set(read(home).links.filter((l) => l.pid === pid).map((l) => l.session))];
 
 /** This session is here, in this process. */
 export function touchSession(home: string, session: string, pid: number | null, now = Date.now()): void {
@@ -120,8 +70,6 @@ export const sessionOpen = (home: string, room: string, now = Date.now()): boole
  */
 export const replacedBy = (home: string, session: string, pid: number | null, now = Date.now()): string[] =>
   pid === null ? [] : read(home).links.filter((l) => l.pid === pid && l.session !== session && now - l.seenAt < REPLACED_MS).map((l) => l.room);
-
-const running = (all: Links, session: string) => all.turns[session]?.find((t) => t.running);
 
 /** A turn is about to start in this session, from this prompt. */
 export const noteTurn = (home: string, session: string, turn: Turn & { prompt: string }, now = Date.now()): void =>
@@ -163,8 +111,6 @@ function begun(home: string, session: string): Turn | null {
   if (share) runStarted(share, turn.seq!);
   return turn;
 }
-/** An earlier Trail kept another `mode` on its turns, which gives nothing. */
-const MODES: readonly string[] = ['suggest', 'full', 'approved'] satisfies Turn['mode'][];
 const withTools = (t: Turn | null): boolean => t?.room != null && t.seq !== null && (t.mode === 'full' || t.mode === 'approved');
 
 /** The visitor's turn a session is in is over: so says its message, in a share with permissions. */
@@ -240,12 +186,6 @@ export function endTurn(home: string, session: string): void {
   change(home, (all) => {
     all.turns[session] = all.turns[session]!.filter((t) => !t.running);
   });
-}
-
-/** The visitor's turn this session is in, or null when it is in none. It has no time limit: it is the visitor's until it ends or the next prompt comes. */
-export function turnOf(home: string, session: string): Turn | null {
-  const t = running(read(home), session);
-  return t ? { room: t.room ?? null, seq: t.seq ?? null, from: t.from, rules: t.rules, ...(t.mode && MODES.includes(t.mode) && { mode: t.mode }) } : null;
 }
 
 /** A share is over: its session isn't tied to it any more, and will be told why, unless the person closed it there. */
