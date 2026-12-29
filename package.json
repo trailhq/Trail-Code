@@ -90,7 +90,7 @@
     "d3-force": "^3.0.0",
     "esbuild": "^0.28.1",
     "node-gyp": "^12.4.0",
-    "tree-sitter": "^0.21.1",
+    "tree-sitter": "^0.25.0",
     "tree-sitter-go": "^0.23.4",
     "tree-sitter-java": "^0.23.5",
     "tree-sitter-kotlin": "^0.3.8",
@@ -105,7 +105,7 @@
     "zod": "^4.6.7"
   },
   "allowScripts": {
-    "tree-sitter@0.21.1": true,
+    "tree-sitter@0.25.1": true,
     "tree-sitter-typescript@0.23.2": true,
     "tree-sitter-python@0.21.0": true,
     "tree-sitter-go@0.23.4": true,
@@ -119,9 +119,7 @@
     "tree-sitter-swift@0.7.1": true
   },
   "overrides": {
-    "tree-sitter-swift": {
-      "tree-sitter": "$tree-sitter"
-    },
+    "tree-sitter": "$tree-sitter",
     "js-yaml": {
       "argparse": "^2.0.1"
     }
