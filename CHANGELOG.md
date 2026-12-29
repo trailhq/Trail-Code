@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.34.1
 
 - **The room pane has its Todos and Decisions tabs back,** in place of the one
   Decisions tab from 0.34.0. Review all, Later, Start session and the pull
