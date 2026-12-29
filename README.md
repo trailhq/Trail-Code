@@ -29,8 +29,6 @@ Trail-code is a decision inbox for Claude Code and Codex. Type `/inbox` to see w
 
 </div>
 
----
-
 ## Why Trail-code?
 
 We asked engineers how many Claude Code sessions they run at once. The most common answer was 2 to 5. When we asked why not ten times as many, they said, in one way or another:
@@ -85,7 +83,7 @@ Don't want to start with an empty inbox? Leave out `--plain`. Your own Claude th
 
 ## The Decision Inbox
 
-`/inbox` opens beside your chat and lists what your sessions need from you, and what your teammates are waiting on you for.
+`/inbox` opens beside your chat and lists what sessions need from you, and what teammates are waiting on you for.
 
 <p align="center">
   <img src="assets/decision-inbox.png" alt="Claude Code with the decision inbox open beside the chat. While one session fixes a double refund, the inbox lists 6 decisions: review Sam's pull request, retry failed webhooks 3 times or 5, whether the old users_v1 table can be dropped, two Claude sessions waiting on you, and a date to pick for the database upgrade. Each shows how long it has been waiting." width="100%"/>
@@ -117,18 +115,17 @@ A shared session cuts out the middle. Here, Nina's Claude is about to block ever
 
 Press **Ask a teammate** on a decision, or type `/share-session`. Pick who can open it on the page that comes up, and send the link. Your teammate opens it in a browser, with nothing to install, reads what was tried and asks your Claude about the rest. Their answer shows up in your chat, and you decide what each person may change.
 
-- **Who can open it.** Only you, until you pick certain people, your team, everyone at your company, or anyone with the link, who can only suggest. You and they sign in to Trail.
+- **Who can open it.** Only you, until you pick certain people, your team, everyone at your company, or anyone with the link.
 - **What they can do.** Read it, watch it live and ask it questions. For changes, you pick one for each person:
   - **Can suggest:** what they ask for waits for your yes in Claude Code.
-  - **Full access:** Claude does it at once. Files in the repo change without a question, a file anywhere else always asks you, and commands follow your session's own permission mode. They can run things on your computer, so give it only to people you trust with that. You have it too, when you write on the page yourself. `/share-session stop full access` turns it off, and `/share-session allow full access` turns it on again.
+  - **Full access:** Files in the repo change without a question, a file anywhere else always asks you, commands follow your session's own permission mode. They can run things on your computer, so give it only to people you trust with that. You have it too, when you write on the page yourself. `/share-session stop full access` turns it off, and `/share-session allow full access` turns it on again.
 - **What we can see.** Not the session. It's encrypted on your computer with AES-256 before it's sent, and the key is the part of the link after `#`, which browsers never send:
   ```text
   team.trailhq.com/s#K7QM-4XPA-9RTW-HD3F
   └─ we see this ──┘└─ but never this ─┘
   ```
-  The page that decrypts it is ours, so you're trusting that page.
-- **What gets taken out.** Keys and passwords. The filter goes by pattern and can miss one, so ask Claude for a preview if you're not sure.
-- **How long it lasts.** Three hours, or until you type `/trail:close-share`. Claude's answers count toward your usage, at most 30 an hour.
+- **What gets taken out.** Keys and passwords. The filter goes by pattern.
+- **How long it lasts.** Three hours, or until you type `/trail:close-share`.
 
 For people you work with every day, `/trail:start` makes an encrypted room, and their questions land in your inbox. You see each reply before it goes, until you choose **Always allow** for someone. After that your Claude answers them by itself, and may post reviews they ask for as comments from your GitHub account.
 
@@ -142,7 +139,7 @@ Before an agent asks you something, it checks your rules, the notes from past de
 | Can this migration lock `refunds`? | No. Use `CREATE INDEX CONCURRENTLY` | Your note, Oct 2 |
 | Raise `MAX_RETRIES` to 5? | Keep 4. Five would wait 31 seconds, and checkout gives up at 30 | Maya's note, Oct 9 |
 
-A note is a markdown file in your repo. This is all of Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
+A note is a markdown file in your repo. This is Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
 
 ```markdown
 ---
@@ -161,16 +158,16 @@ touches:
 - Refunds use this number too.
 ```
 
-Tell your agent to save an answer, yours or a teammate's, and it writes the note. Your team reviews it in the pull request, with the code it's about. A note that looks like it holds a key is refused, and notes about you rather than the code stay on your computer. [More on notes](docs/code-map.md#part-2-learnings)
+Trail-code saves answers, yours or a teammate's, to write notes. Your team reviews them in the pull request, with the code it's about. A note that looks like it holds a key is refused, and notes about you rather than the code stay on your computer. [More on notes](docs/code-map.md#part-2-learnings)
 
-Two kinds of question always come to you:
+Two kinds of question always come to you and never get auto-answered:
 
-- **Anything that can't be undone:** a deploy, a deletion, a payment. Your rules can't say yes to those, and neither can a teammate or another agent. A hook enforces it, not a line in a prompt. You hold the button to approve, because people approve [97% of permission prompts](https://claude.com/blog/auto-mode-default-in-claude-code) in Claude Code, and these deserve a second look.
+- **Anything that can't be undone:** a deploy, a deletion, a payment. Your rules can't say yes to those, and neither can a teammate or another agent. A hook enforces it, not a line in a prompt. You hold the button to approve, because people approve [97% of permission prompts](https://claude.com/blog/auto-mode-default-in-claude-code) in Claude Code, and some of those warrant a second look.
 - **Anything nobody has settled.** It waits as long as you take. There's no timer, and silence is never a yes.
 
 ## What leaves your computer
 
-Your code, prompts and inbox stay on it, and we can't train on what we never see.
+Your code, prompts and inbox stay on your local.
 
 Your agent still talks to Anthropic or OpenAI, as it did before. 
 
@@ -189,7 +186,7 @@ That's all of it, unless you keep your todos in another tool, connect a Trail wo
 
 Without `--plain`, the first `trail init` has your own Claude read this repo's past sessions and pull request reviews for decisions worth saving. If Slack or email is connected, it also reads the last 14 days of those for open tasks. It only reads.
 
-Like every plugin, Trail-code runs with your permissions. The code is here to read.
+Like every plugin, Trail-code runs with your permissions.
 
 ```bash
 trail sent              # what left this computer in the last 30 days
