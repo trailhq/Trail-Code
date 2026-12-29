@@ -34,6 +34,10 @@ export function createArtifactTables(sql) {
   sql.exec(`CREATE TABLE IF NOT EXISTS artifact_pieces (file TEXT NOT NULL, n INTEGER NOT NULL, size INTEGER NOT NULL, dropped_at INTEGER, data BLOB NOT NULL, PRIMARY KEY (file, n))`);
 }
 
+// Files the newest list doesn't name, without the minute more: for a share that
+// ended, where no next write would take them away.
+export const dropReplaced = (sql) => sql.exec(`DELETE FROM artifact_pieces WHERE dropped_at IS NOT NULL`);
+
 export function dropArtifacts(sql) {
   sql.exec(`DELETE FROM artifact_list`);
   sql.exec(`DELETE FROM artifact_pieces`);
@@ -55,10 +59,6 @@ async function writeRefusal(room, member) {
   return null;
 }
 
-// The share can close while a write is still coming in, after what it held was
-// deleted: nothing would delete what is kept then. Asked after the last wait.
-const closed = (room) => (room.meta("closed_at") || room.isOver() ? text(room.closedReason(), 410) : null);
-
 const clearDropped = (sql, now) => sql.exec(`DELETE FROM artifact_pieces WHERE dropped_at <= ?`, now - DROPPED_FOR_MS);
 
 async function putPiece(room, request, file, n) {
@@ -68,8 +68,8 @@ async function putPiece(room, request, file, n) {
   const data = new Uint8Array(await request.arrayBuffer());
   if (!data.length) return text("expected the piece's bytes", 400);
   if (data.length > MAX_PIECE) return text("the piece is too big", 413);
-  const over = closed(room);
-  if (over) return over;
+  const late = room.tooLate();
+  if (late) return late;
   clearDropped(room.sql, Date.now());
   const kept = room.sql.exec(`SELECT COALESCE(SUM(size), 0) AS size FROM artifact_pieces WHERE NOT (file = ? AND n = ?)`, file, n).toArray()[0].size;
   if (kept + data.length > limits.kept) return text("the share is full", 413);
@@ -86,8 +86,8 @@ async function putList(room, request) {
   }
   const refused = await writeRefusal(room, body?.member);
   if (refused) return refused;
-  const over = closed(room);
-  if (over) return over;
+  const late = room.tooLate();
+  if (late) return late;
   if (typeof body.data !== "string" || !body.data) return text("expected data", 400);
   if (!Array.isArray(body.keep) || body.keep.length > MAX_KEEP || !body.keep.every((f) => typeof f === "string" && FILE.test(f))) return text("expected the files to keep", 400);
   if (body.data.length > MAX_LIST) return text("the list is too big", 413);
@@ -112,7 +112,8 @@ function getPiece(room, file, n) {
   return row ? new Response(row.data, { headers: { "Content-Type": "application/octet-stream" } }) : text("no such piece", 404);
 }
 
-// A request to ARTIFACT_PATH, in a room that is open.
+// A request to ARTIFACT_PATH, in a room that is open, or a read in one that is
+// kept after its end.
 export async function artifacts(room, request) {
   const [, , file, place] = new URL(request.url).pathname.match(ARTIFACT_PATH);
   const write = request.method === "POST";

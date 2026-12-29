@@ -52,12 +52,21 @@ export async function share(t, { env = relay(), more = {}, host = true } = {}) {
     const res = await worker.fetch(req, env, ctx);
     return { res, ws: s.sockets[before] ?? null };
   };
-  s.member = (name, member, token = made.token) => s.upgrade({ "X-Coffeehouse-Token": token, "X-Coffeehouse-Name": name, "X-Coffeehouse-Member-Secret": member });
+  // As every client does on opening, one that got in asks for what it missed.
+  const synced = async (ws) => {
+    if (ws?.attachment?.synced && !ws.attachment.apart && !ws.closed) await say(ws, { type: "sync", since: 0 });
+    return ws;
+  };
+  s.member = async (name, member, token = made.token) => {
+    const got = await s.upgrade({ "X-Coffeehouse-Token": token, "X-Coffeehouse-Name": name, "X-Coffeehouse-Member-Secret": member });
+    await synced(got.ws);
+    return got;
+  };
   // A page: connects with nothing, then sends its pass.
   s.visit = async (more = {}, frame = {}) => {
     const { ws } = await s.upgrade();
     await say(ws, { type: "pass", token: made.token, pass: s.pass(more), ...frame });
-    return ws;
+    return synced(ws);
   };
   const say = (ws, frame) => room.webSocketMessage(ws, typeof frame === "string" ? frame : JSON.stringify(frame));
   s.say = say;

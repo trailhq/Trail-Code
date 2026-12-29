@@ -46,6 +46,10 @@
   make a private one.
 - **A line inside a teammate's message no longer looks to Claude like another
   message.**
+- **A room's relay no longer lets a message slip past while you reconnect.**
+  One sent in the moment between your session connecting and catching up could
+  make it skip everything it had missed. It now arrives after what came before
+  it. This needs the relay updated, not the plugin.
 - **One Decisions tab in the room pane, in place of Todos and Decisions.**
   Each thing is there once. What needs your answer is on top, with the first
   one's answers ready to press. Under it are PR reviews, Bugs and features,

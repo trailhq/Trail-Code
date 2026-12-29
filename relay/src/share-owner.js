@@ -98,7 +98,7 @@ export function nameRefusal(room, name) {
 // to what it asks, and nothing that is said.
 export async function welcomeOwner(room, ws, { asked, who, tokenHash }) {
   const name = room.metaJson("host_name");
-  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, secretHash: who.person, tokenHash, passEnds: who.endsAt, rev: who.rev, owner: true, ...(tokenHash === null && { apart: true }) });
+  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, synced: [], secretHash: who.person, tokenHash, passEnds: who.endsAt, rev: who.rev, owner: true, ...(tokenHash === null && { apart: true }) });
   if (tokenHash !== null) ws.send(JSON.stringify(await room.roomFrame(who.person, tokenHash)));
   await room.scheduleSweep();
   room.broadcastPresence();
@@ -227,7 +227,7 @@ async function ask(room, ws, { id, action, name: typed }) {
   }
   if (!(await allowed(room.env.LIMIT_SENDS, `owner:${ws.deserializeAttachment().room}`))) return refuse("too_fast");
   // Waiting for that, their connection may have ended. Nothing waits from here on.
-  if (!room.live().includes(ws)) return;
+  if (room.shutOut(ws)) return;
 
   const skeleton = nameSkeleton(name);
   const row = hostNames(room).includes(skeleton) ? null : room.memberRow(skeleton);

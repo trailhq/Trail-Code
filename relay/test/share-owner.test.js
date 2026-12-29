@@ -524,3 +524,41 @@ test("a share that can't have an owner has no such list", opts, async (t) => {
   assert.equal(last(s.host, "error").error, 'unknown frame type "may_change"');
   assert.equal("mayChange" in last(s.host, "presence"), false);
 });
+
+// ---- Closing it with a request ----
+
+const closeWith = (s, pass) => ask(s.env, `${s.at}/close`, pass === undefined ? {} : { "X-Coffeehouse-Pass-Token": pass }, "POST");
+
+test("an app closes a share with its owner's pass, with nobody connected, and closing again is harmless", opts, async (t) => {
+  for (const more of [{}, open]) {
+    const s = await share(t, { more });
+    assert.equal((await closeWith(s, s.pass(OWNER))).status, 204);
+    assert.deepEqual(s.host.closed, { code: 4003, reason: "this coffeehouse was closed" });
+    for (const path of reads(s)) assert.equal((await ask(s.env, path, { "X-Coffeehouse-Pass-Token": s.pass(OWNER) })).status, 410);
+    assert.equal((await closeWith(s, s.pass(OWNER))).status, 204);
+    t.mock.timers.reset();
+  }
+});
+
+test("no other pass closes a share: a visitor's, an older one, one for another room or signed with another key", opts, async (t) => {
+  const s = await share(t);
+  await s.visit({ ...OWNER, rev: 2 });
+  const refused = [s.pass({ rev: 2, can: "full" }), s.pass({ ...OWNER, rev: 1 }), s.pass(OWNER), s.pass({ ...OWNER, rev: 2, room: randomRoomId() }), s.pass({ ...OWNER, rev: 2 }, other), "", "x"];
+  for (const pass of refused) {
+    const res = await closeWith(s, pass);
+    assert.deepEqual([res.status, await res.text()], [401, NEEDED]);
+  }
+  assert.equal(s.host.closed, null);
+  // With no pass it is the maker's member secret that counts, as ever.
+  assert.equal((await closeWith(s)).status, 400);
+  assert.equal((await send(s.env, `${s.at}/close`, { member: BOB })).status, 403);
+  assert.equal((await send(s.env, `${s.at}/close`, { member: HOST })).status, 204);
+});
+
+test("an open share that named no key isn't closed by a pass, and a room there isn't is not found", opts, async (t) => {
+  const s = await share(t, { more: { passes: undefined } });
+  assert.equal((await closeWith(s, s.pass(OWNER))).status, 401);
+  assert.equal(s.host.closed, null);
+  const nowhere = { env: s.env, at: `/rooms/${randomRoomId()}` };
+  assert.equal((await closeWith(nowhere, s.pass(OWNER))).status, 404);
+});

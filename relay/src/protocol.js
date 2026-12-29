@@ -7,6 +7,9 @@
 // Client -> relay frames:
 //   { type: "send", id, payload }   id: client message id (for de-dup), payload: ciphertext string
 //   { type: "sync", since }         ask for every stored message with seq > since
+//     Sent on opening, and for each room inside once in it: until then nothing
+//     said there is passed on, for a client keeps only the newest seq it has.
+//     One that never asks gets what was said meanwhile a little later.
 //   { type: "read", seq }           I have read every message up to seq
 //   send, sync and read take an optional `room`: the id of a room inside
 //   this coffeehouse (see "Rooms inside a coffeehouse" below). Without it

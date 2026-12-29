@@ -10,6 +10,8 @@ import { ARTIFACTS } from "./artifacts.js";
 export const MAX_TTL_HOURS = 12;
 // The longest a shared session may stay open before it ends by itself.
 export const MAX_SHARE_HOURS = 24;
+// The longest one that needs passes can still be read after that.
+export const MAX_KEEP_DAYS = 30;
 
 export function policyOf(env = {}) {
   const hours = Number.parseInt(env.INVITE_TTL_HOURS ?? "", 10);
@@ -39,6 +41,9 @@ export function roomsConfig(policy) {
     // This relay ends a shared session by itself, at most this many hours
     // after it was made; one that doesn't say so keeps it until it's closed.
     shareHours: MAX_SHARE_HOURS,
+    // This relay can keep one that needs passes for reading after its end, at
+    // most this many days; one that doesn't say so deletes it then.
+    keepDays: MAX_KEEP_DAYS,
     // This relay keeps what a shared session publishes, up to these sizes;
     // a plugin sends it only to a relay that says so.
     artifacts: ARTIFACTS,

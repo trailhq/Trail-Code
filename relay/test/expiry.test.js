@@ -1,6 +1,6 @@
 // A shared session's coffeehouse ends by itself: POST /rooms takes how many
 // hours it stays open, and at its end it closes as POST /rooms/:room/close
-// closes it, saying it expired.
+// closes it, saying it expired. One kept for reading after it: kept.test.js.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
