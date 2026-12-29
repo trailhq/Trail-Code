@@ -303,8 +303,17 @@ const MESSAGES_PATH = /^\/rooms\/([^/]+)\/messages$/;
 // ended share or by a connection catching up: all of them can be more than a
 // Durable Object's memory holds.
 const MESSAGE_BYTES_AT_ONCE = 1_000_000;
-// How often a connection catching up is looked at, to send it more.
+// How often a connection catching up is looked at, to send it more: at first,
+// and at most, once it is slow to take it in.
 const DRAIN_MS = 20;
+const MAX_DRAIN_MS = 1000;
+// One that has taken in nothing for this long is dropped, and so is one with
+// this much waiting for it. A sync never comes near that much by itself.
+const STALLED_MS = 60_000;
+const MAX_WAITING_BYTES = 4_000_000;
+// How long a connection's first sync is waited for, in the main room or one
+// inside, when something is said there first.
+const SYNC_WAIT_MS = 15_000;
 // When a code the directory couldn't be told of is tried again: after a
 // minute, then twice as long each time up to a day, for about ten days.
 const RETIRE_AGAIN_MS = 60_000;
@@ -354,6 +363,9 @@ export class Room extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS retiring (lookup TEXT PRIMARY KEY, reason TEXT NOT NULL)`);
     // Connections catching up: how far each is, by room (catchUp).
     this.syncing = new WeakMap();
+    // Those that have not asked to yet, though something was said: a timer for
+    // each, by room, in case it never does (waitForSync).
+    this.unasked = new WeakMap();
     this.metrics = new Metrics(env.METRICS);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => this.migrate());
@@ -575,12 +587,7 @@ export class Room extends DurableObject {
   broadcastRooms() {
     for (const ws of this.live()) {
       const a = ws.deserializeAttachment();
-      if (a.rooms !== true) continue;
-      try {
-        ws.send(JSON.stringify(this.roomsFrame(nameSkeleton(a.name), a.secretHash)));
-      } catch {
-        // Closing.
-      }
+      if (a.rooms === true) this.sendTo(ws, JSON.stringify(this.roomsFrame(nameSkeleton(a.name), a.secretHash)));
     }
   }
 
@@ -589,9 +596,10 @@ export class Room extends DurableObject {
   // Sends it every message past one, then the read marks, as fast as it takes
   // them in. Clients keep only the newest number they have, so it must hear
   // each message in order: until it has caught up, what is said is left for
-  // this to send (isBehind). Asked again meanwhile, it goes back if it has to.
+  // this to send (leftToSync). Asked again meanwhile, it goes back if it has to.
   startSync(ws, rid, since) {
     const key = rid ?? "";
+    this.noteSynced(ws, key);
     const places = this.syncing.get(ws) ?? new Map();
     this.syncing.set(ws, places);
     const running = places.has(key);
@@ -601,24 +609,45 @@ export class Room extends DurableObject {
 
   async catchUp(ws, rid, places, key) {
     try {
-      let row;
-      while ((row = this.messageAfter(places.get(key), rid))) {
+      for (;;) {
+        if (ws.bufferedAmount >= MESSAGE_BYTES_AT_ONCE && !(await this.drained(ws, rid))) return;
+        const row = this.messageAfter(places.get(key), rid);
+        if (!row) break;
         ws.send(JSON.stringify(toWire(row)));
         places.set(key, row.seq);
-        if (!(ws.bufferedAmount >= MESSAGE_BYTES_AT_ONCE)) continue;
-        while (ws.bufferedAmount > MESSAGE_BYTES_AT_ONCE / 2) {
-          await new Promise((done) => setTimeout(done, DRAIN_MS));
-          if (!this.maySync(ws, rid)) return;
-        }
       }
       const reads = rid === null ? this.sql.exec(`SELECT name, seq FROM reads`) : this.sql.exec(`SELECT name, seq FROM room_reads WHERE rid = ?`, rid);
       for (const r of reads.toArray()) ws.send(JSON.stringify({ type: "read", ...(rid !== null && { room: rid }), name: r.name, seq: r.seq }));
     } catch (err) {
-      // Closing, most likely; it asks again on its next connection.
+      // What is said next would leave a gap: it asks again, from what it has,
+      // on its next connection.
       console.error(`a sync stopped: ${err?.message ?? err}`);
+      this.letGo(ws, "catching up failed; reconnect");
     } finally {
       places.delete(key);
     }
+  }
+
+  // Waits until a connection that is catching up has taken in most of what it
+  // was sent. Whether it is to be sent more.
+  async drained(ws, rid) {
+    let waiting = ws.bufferedAmount;
+    let since = Date.now();
+    let pause = DRAIN_MS;
+    while (waiting > MESSAGE_BYTES_AT_ONCE / 2) {
+      await new Promise((done) => setTimeout(done, pause));
+      if (!this.maySync(ws, rid)) return false;
+      const now = ws.bufferedAmount;
+      if (now < waiting) {
+        since = Date.now();
+        pause = DRAIN_MS;
+      } else if (Date.now() - since >= STALLED_MS) {
+        this.letGo(ws, "nothing was taken in for a minute; reconnect");
+        return false;
+      } else pause = Math.min(pause * 2, MAX_DRAIN_MS);
+      waiting = now;
+    }
+    return true;
   }
 
   // Whether a connection that was catching up is still here, and still in the
@@ -628,11 +657,64 @@ export class Room extends DurableObject {
     return rid === null || (this.innerRoom(rid) !== null && this.follows(rid, nameSkeleton(ws.deserializeAttachment().name)));
   }
 
-  // Whether a connection is still to be sent this message by its sync, or, with
-  // no seq, whether it has one running, which ends with the read marks.
-  isBehind(ws, rid, seq = Infinity) {
-    const at = this.syncing.get(ws)?.get(rid ?? "");
+  // Whether a connection is still to be sent this message by its sync, running
+  // or not asked for yet, or, with no seq, a read mark, which a sync ends with.
+  leftToSync(ws, rid, seq = Infinity) {
+    const key = rid ?? "";
+    if (this.owesSync(ws, key)) {
+      this.waitForSync(ws, rid);
+      return true;
+    }
+    const at = this.syncing.get(ws)?.get(key);
     return at !== undefined && seq > at;
+  }
+
+  // Whether a connection has yet to ask for what it missed: in the main room
+  // ("") since it opened, in one inside since it was last let in. The list is
+  // on the socket, so it outlasts this object's memory; a socket from before
+  // there was one has none, and counts as having asked.
+  owesSync(ws, key) {
+    const { synced } = ws.deserializeAttachment();
+    return Array.isArray(synced) && !synced.includes(key);
+  }
+
+  noteSynced(ws, key) {
+    const waits = this.unasked.get(ws);
+    clearTimeout(waits?.get(key));
+    waits?.delete(key);
+    if (!this.owesSync(ws, key)) return;
+    const a = ws.deserializeAttachment();
+    // Rooms archived since are left out: a socket holds only so much.
+    ws.serializeAttachment({ ...a, synced: [...a.synced.filter((k) => k === "" || this.innerRoom(k) !== null), key] });
+  }
+
+  // Every client asks on opening, and for each room inside once it is in it.
+  // Should one not, it is sent everything from the start: where it had got to
+  // isn't known here, and a client that has some of it skips that.
+  waitForSync(ws, rid) {
+    const key = rid ?? "";
+    const waits = this.unasked.get(ws) ?? new Map();
+    this.unasked.set(ws, waits);
+    if (waits.has(key)) return;
+    const timer = setTimeout(() => {
+      waits.delete(key);
+      if (this.maySync(ws, rid) && this.owesSync(ws, key)) this.startSync(ws, rid, 0);
+    }, SYNC_WAIT_MS);
+    timer.unref?.();
+    waits.set(key, timer);
+  }
+
+  lastSeq(rid = null) {
+    return (rid === null ? this.sql.exec(`SELECT COALESCE(MAX(seq), 0) AS n FROM messages`) : this.sql.exec(`SELECT COALESCE(MAX(seq), 0) AS n FROM room_messages WHERE rid = ?`, rid)).one().n;
+  }
+
+  // Out of a room inside: back in it, each of their connections has to catch
+  // up first.
+  forgetSynced(rid, skeleton) {
+    for (const ws of this.live()) {
+      const a = ws.deserializeAttachment();
+      if (nameSkeleton(a.name) === skeleton && a.synced?.includes(rid)) ws.serializeAttachment({ ...a, synced: a.synced.filter((k) => k !== rid) });
+    }
   }
 
   // To the connections that asked for rooms and follow this one, but for those
@@ -640,12 +722,8 @@ export class Room extends DurableObject {
   sendRoom(rid, wire, seq) {
     for (const ws of this.live()) {
       const a = ws.deserializeAttachment();
-      if (a.rooms !== true || !this.follows(rid, nameSkeleton(a.name)) || this.isBehind(ws, rid, seq)) continue;
-      try {
-        ws.send(wire);
-      } catch {
-        // Closing.
-      }
+      if (a.rooms !== true || !this.follows(rid, nameSkeleton(a.name)) || this.leftToSync(ws, rid, seq)) continue;
+      this.sendTo(ws, wire);
     }
   }
 
@@ -753,6 +831,7 @@ export class Room extends DurableObject {
         this.sql.exec(`DELETE FROM room_members WHERE rid = ? AND name = ?`, rid, skeleton);
         // Back in only when someone adds them again, with the key then.
         if (inner.visibility === "private") dropFromRoom(this.sql, rid, skeleton);
+        this.forgetSynced(rid, skeleton);
         this.broadcastRooms();
       }
       return notice("Left the room.");
@@ -766,8 +845,7 @@ export class Room extends DurableObject {
     }
 
     if (frame.type === "read") {
-      const last = this.sql.exec(`SELECT COALESCE(MAX(seq), 0) AS n FROM room_messages WHERE rid = ?`, rid).one().n;
-      const seq = Math.min(frame.seq, last);
+      const seq = Math.min(frame.seq, this.lastSeq(rid));
       const prev = this.sql.exec(`SELECT seq FROM room_reads WHERE rid = ? AND name = ?`, rid, name).toArray();
       if (prev.length && prev[0].seq >= seq) return;
       this.sql.exec(`INSERT OR REPLACE INTO room_reads (rid, name, seq) VALUES (?, ?, ?)`, rid, name, seq);
@@ -778,7 +856,7 @@ export class Room extends DurableObject {
     // frame.type === "send"
     const dup = this.sql.exec(`SELECT rid, seq, sender, sender_login, ts, cid, payload FROM room_messages WHERE cid = ?`, frame.id).toArray();
     if (dup.length > 0) {
-      if (!this.isBehind(ws, rid, dup[0].seq)) ws.send(JSON.stringify(toWire(dup[0])));
+      if (!this.leftToSync(ws, rid, dup[0].seq)) this.sendTo(ws, JSON.stringify(toWire(dup[0])));
       return;
     }
     // A refused send names the message, so the client answers that send
@@ -1104,7 +1182,7 @@ export class Room extends DurableObject {
     const body = new ReadableStream({
       pull: (out) => {
         if (this.isDeleted()) return out.error(new Error(this.closedReason()));
-        // Row by row, since one can be six times as long once it is JSON.
+        // Row by row, by its size as sent.
         const parts = after === 0 ? [encoder.encode(`{"messages":[`)] : [];
         let size = 0;
         let row;
@@ -1248,7 +1326,7 @@ export class Room extends DurableObject {
       try {
         const { secretHash, tokenHash, name, githubId, login, apart } = ws.deserializeAttachment();
         if (apart) continue;
-        ws.send(JSON.stringify(await this.roomFrame(secretHash, tokenHash, { name, githubId, login })));
+        this.sendTo(ws, JSON.stringify(await this.roomFrame(secretHash, tokenHash, { name, githubId, login })));
       } catch {
         // Closing.
       }
@@ -1363,10 +1441,45 @@ export class Room extends DurableObject {
     }
   }
 
-  // Whether someone was removed from a share, their pass ended, or the share
-  // did, while something they sent was still being taken in.
+  // Drops a connection that is to come back and catch up from what it has. Its
+  // own close event may be long in coming, so the rest are told now: after
+  // whatever is being sent.
+  letGo(ws, reason) {
+    if (this.isGone(ws)) return;
+    this.drop(ws, SILENT_CLOSE, reason);
+    void Promise.resolve()
+      .then(() => this.left(ws))
+      .catch((err) => console.error(`dropping a connection failed: ${err?.message ?? err}`));
+  }
+
+  isGone(ws) {
+    return ws.deserializeAttachment()?.gone === true;
+  }
+
+  // Sends a connection something, unless it has stopped taking anything in:
+  // what waits for it is held in memory, so then it is dropped. Whether it
+  // was sent.
+  sendTo(ws, wire) {
+    if (this.isClogged(ws)) return false;
+    try {
+      ws.send(wire);
+      return true;
+    } catch {
+      // Closing; its own close event will update presence.
+      return false;
+    }
+  }
+
+  isClogged(ws) {
+    if (!(ws.bufferedAmount > MAX_WAITING_BYTES)) return false;
+    this.letGo(ws, "too much was waiting to be taken in; reconnect");
+    return true;
+  }
+
+  // Whether someone was put out, their pass ended, or the share did, while
+  // something they sent was still being taken in.
   shutOut(ws) {
-    return this.stopped() || (hasOwner(this) && !this.live().includes(ws));
+    return this.stopped() || this.isGone(ws) || (hasOwner(this) && !this.live().includes(ws));
   }
 
   // Closes every connection of the members matching `which`, with a reason
@@ -1968,7 +2081,8 @@ export class Room extends DurableObject {
     const skeleton = nameSkeleton(name);
     // connectedAt: for the sweep, until the first ping. activeAt: when this
     // session last had a turn; none yet, so a new connection starts idle.
-    server.serializeAttachment({ name, login, githubId, room, counted, ...(install && { install }), connectedAt: Date.now(), activeAt: 0, secretHash, tokenHash, ...(inner && { rooms: true }), ...(passEnds && { passEnds, rev, can }) });
+    // synced: the rooms it has asked to be caught up in (owesSync).
+    server.serializeAttachment({ name, login, githubId, room, counted, ...(install && { install }), connectedAt: Date.now(), activeAt: 0, synced: [], secretHash, tokenHash, ...(inner && { rooms: true }), ...(passEnds && { passEnds, rev, can }) });
     server.send(JSON.stringify(await this.roomFrame(secretHash, tokenHash, { name, githubId, login })));
     if (inner) server.send(JSON.stringify(this.roomsFrame(skeleton, secretHash)));
     if (hasOwner(this)) tellAccess(this, [server]);
@@ -2009,6 +2123,9 @@ export class Room extends DurableObject {
 
   async webSocketMessage(ws, raw) {
     if (this.stopped()) return this.finish();
+    // A dropped connection is finished, and one with too much waiting for it
+    // soon is.
+    if (this.isGone(ws) || this.isClogged(ws)) return;
     if (passDue(ws.deserializeAttachment()) != null && !(await passFrame(this, ws, raw))) return;
     if (this.stopped()) return this.finish();
     if (hasOwner(this) && (await ownerFrames(this, ws, raw))) return;
@@ -2048,13 +2165,12 @@ export class Room extends DurableObject {
     if (frame.type === "read") {
       // The name is the connection's own, never the client's say. A mark only
       // moves forward, and never past the last stored message.
-      const last = this.sql.exec(`SELECT COALESCE(MAX(seq), 0) AS n FROM messages`).one().n;
-      const seq = Math.min(frame.seq, last);
+      const seq = Math.min(frame.seq, this.lastSeq());
       const prev = this.sql.exec(`SELECT seq FROM reads WHERE name = ?`, name).toArray();
       if (prev.length && prev[0].seq >= seq) return;
       this.sql.exec(`INSERT OR REPLACE INTO reads (name, seq) VALUES (?, ?)`, name, seq);
       const wire = JSON.stringify({ type: "read", name, seq });
-      this.sendAll(wire, (s) => !this.isBehind(s, null));
+      this.sendAll(wire, (s) => !this.leftToSync(s, null));
       return;
     }
 
@@ -2123,11 +2239,7 @@ export class Room extends DurableObject {
       await this.clearRepoInvites();
       for (const peer of this.live()) {
         if (peer.deserializeAttachment().apart) continue;
-        try {
-          peer.send(JSON.stringify({ type: "notice", text: `${name} made this room private. Everyone in it stays in; each new invite works once.` }));
-        } catch {
-          // Closing.
-        }
+        this.sendTo(peer, JSON.stringify({ type: "notice", text: `${name} made this room private. Everyone in it stays in; each new invite works once.` }));
       }
       await this.broadcastRoom();
       return;
@@ -2157,11 +2269,7 @@ export class Room extends DurableObject {
       }
       for (const peer of this.live()) {
         if (peer.deserializeAttachment().apart) continue;
-        try {
-          peer.send(JSON.stringify({ type: "notice", text: `${name} changed this room's invite` }));
-        } catch {
-          // Closing.
-        }
+        this.sendTo(peer, JSON.stringify({ type: "notice", text: `${name} changed this room's invite` }));
       }
       await this.broadcastRoom();
       return;
@@ -2255,7 +2363,7 @@ export class Room extends DurableObject {
     const dup = this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE cid = ?`, frame.id).toArray();
     if (dup.length > 0) {
       // A resend after a reconnect: echo the stored copy so the sender learns its seq.
-      if (!this.isBehind(ws, null, dup[0].seq)) ws.send(JSON.stringify(toWire(dup[0])));
+      if (!this.leftToSync(ws, null, dup[0].seq)) this.sendTo(ws, JSON.stringify(toWire(dup[0])));
       return;
     }
     // One seat sending faster than a person approves messages is a client
@@ -2288,7 +2396,7 @@ export class Room extends DurableObject {
       )
       .one();
     const wire = JSON.stringify(toWire(row));
-    this.sendAll(wire, (s) => !this.isBehind(s, null, row.seq));
+    this.sendAll(wire, (s) => !this.leftToSync(s, null, row.seq));
     // A seat that opted out is never counted. Sockets from before the counts
     // carry no room; they're counted once they reconnect.
     if (room && counted !== false) void record(this.metrics.seatActive(room, nameSkeleton(name), { messages: 1 }));
@@ -2392,12 +2500,7 @@ export class Room extends DurableObject {
   // came only to manage the share. to: which connections, when not all.
   sendAll(wire, to = () => true) {
     for (const s of this.live()) {
-      if (s.deserializeAttachment().apart || !to(s)) continue;
-      try {
-        s.send(wire);
-      } catch {
-        // The socket is closing; its own close event will update presence.
-      }
+      if (!s.deserializeAttachment().apart && to(s)) this.sendTo(s, wire);
     }
   }
 
@@ -2416,13 +2519,7 @@ export class Room extends DurableObject {
       if (look) looks[m] = look;
     }
     const wire = JSON.stringify({ type: "presence", members, signedIn, requireSignIn: this.requireSignIn(), active, ...(Object.keys(looks).length && { looks }), ...ownerHere(this, sockets.map((s) => s.deserializeAttachment())), ...mayChange(this), ...fullAccess(this) });
-    for (const s of sockets) {
-      try {
-        s.send(wire);
-      } catch {
-        // The socket is closing; its own close event will update presence.
-      }
-    }
+    for (const s of sockets) this.sendTo(s, wire);
   }
 }
 

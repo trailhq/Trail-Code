@@ -360,6 +360,7 @@ test("the rooms inside it reach only connections with a good pass", opts, async 
   const { ws: waiting } = await s.upgrade({}, "?rooms=1");
   await s.say(visitor, { type: "pass", token: s.made.token, pass: s.pass() });
   await s.say(visitor, { type: "room_create", rid: "r".repeat(12), meta: "sealed name" });
+  await s.say(visitor, { type: "sync", since: 0, room: "r".repeat(12) });
   await s.say(visitor, { type: "send", id: "in-1", payload: "x", room: "r".repeat(12) });
   assert.ok(visitor.sent.some((f) => f.id === "in-1"));
   assert.deepEqual(waiting.sent, []);

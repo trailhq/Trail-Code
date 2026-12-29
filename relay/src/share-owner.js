@@ -98,7 +98,7 @@ export function nameRefusal(room, name) {
 // to what it asks, and nothing that is said.
 export async function welcomeOwner(room, ws, { asked, who, tokenHash }) {
   const name = room.metaJson("host_name");
-  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, secretHash: who.person, tokenHash, passEnds: who.endsAt, rev: who.rev, owner: true, ...(tokenHash === null && { apart: true }) });
+  ws.serializeAttachment({ name, login: null, githubId: null, room: asked.room, counted: false, connectedAt: Date.now(), activeAt: 0, synced: [], secretHash: who.person, tokenHash, passEnds: who.endsAt, rev: who.rev, owner: true, ...(tokenHash === null && { apart: true }) });
   if (tokenHash !== null) ws.send(JSON.stringify(await room.roomFrame(who.person, tokenHash)));
   await room.scheduleSweep();
   room.broadcastPresence();
