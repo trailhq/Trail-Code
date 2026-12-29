@@ -5,6 +5,9 @@
 #   set the version (scripts/set-version.mjs), committed on release/v<version>
 #   → every CI job, on that commit
 #   → both npm packages built, packed and tried (scripts/pack-release.mjs)
+#   → if the relay changed since the last release (scripts/relay-changed.mjs),
+#     the Relay workflow: staging, its end-to-end tests, then live. It goes
+#     before npm, since older plugins keep working with a newer relay
 #   → the version commit onto main, tagged, with a GitHub Release
 #   → @trailhq/trail-code and then @nanonets/graft published to npm
 #
@@ -45,6 +48,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
+      relay: ${{ steps.relay.outputs.changed }}
     steps:
       - name: Only from main
         if: github.ref != 'refs/heads/main'
@@ -89,6 +93,13 @@ jobs:
             git push -q --force origin "HEAD:refs/heads/release/v${VERSION}"
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Did the relay change since the last release
+        id: relay
+        env:
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          changed=$(node scripts/relay-changed.mjs "$SHA")
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
 
   test:
     name: Test
@@ -131,9 +142,25 @@ jobs:
           path: release-packs/*.tgz
           if-no-files-found: error
 
+  relay:
+    name: Relay
+    # After the tests and the packages, so a release that can't go out doesn't
+    # change the live relay.
+    needs: [prepare, test, pack]
+    if: needs.prepare.outputs.relay == 'true'
+    uses: ./.github/workflows/relay.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
+    secrets:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
   release:
     name: Onto main, tag and GitHub Release
-    needs: [prepare, test, pack]
+    needs: [prepare, test, pack, relay]
+    # Spelled out, because a skipped job skips all that follow it: the relay is
+    # skipped when it hasn't changed, and that alone may not stop a release.
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.pack.result == 'success' && (needs.relay.result == 'success' || (needs.relay.result == 'skipped' && needs.prepare.outputs.relay == 'false')) }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -153,7 +180,7 @@ jobs:
           # A plain push is a fast-forward: if main moved during the run, it's
           # refused and nothing is published.
           git push origin "${SHA}:refs/heads/main" || {
-            echo "::error::main moved while this release ran, so ${VERSION} wasn't published. Run Release again."
+            echo "::error::main moved while this release ran, so ${VERSION} wasn't published. If the relay was deployed, it stays live, which older plugins are fine with. Run Release again."
             exit 1
           }
           git push -q origin --delete "release/v${VERSION}" || true
@@ -167,6 +194,8 @@ jobs:
   npm:
     name: Publish to npm
     needs: [prepare, release]
+    # Spelled out for the same reason: a skipped relay would skip this too.
+    if: ${{ !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     # npm checks this job's identity: this repository, this file and this
     # environment, which only main can deploy to. So a copy of this file edited

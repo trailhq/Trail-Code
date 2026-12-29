@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import matter from "gray-matter";
 
@@ -8,7 +11,7 @@ import matter from "gray-matter";
 // they press the button: rooms and shared sessions run on what it puts live.
 
 interface Step { name?: string; if?: string; run?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string>; "working-directory"?: string }
-interface Job { needs?: string | string[]; if?: string; environment?: string; env?: Record<string, string>; steps: Step[] }
+interface Job { uses?: string; with?: Record<string, unknown>; secrets?: unknown; outputs?: Record<string, string>; needs?: string | string[]; if?: string; environment?: string; env?: Record<string, string>; steps: Step[] }
 interface Workflow { on: Record<string, any>; permissions: Record<string, string>; concurrency: Record<string, unknown>; env?: Record<string, string>; jobs: Record<string, Job> }
 
 const workflow = (name: string): Workflow => {
@@ -20,9 +23,9 @@ const needs = (job: Job) => [job.needs ?? []].flat();
 const runs = (job: Job) => job.steps.map((s) => s.run ?? "");
 const at = (job: Job, re: RegExp) => runs(job).findIndex((r) => re.test(r));
 
-test("the relay is deployed only by hand, and only from main", () => {
+test("the relay is deployed only by hand or by a release, and only from main", () => {
   const w = workflow("relay.yml");
-  assert.deepEqual(Object.keys(w.on), ["workflow_dispatch"]);
+  assert.deepEqual(Object.keys(w.on), ["workflow_dispatch", "workflow_call"]);
   const guard = w.jobs.test.steps[0];
   assert.equal(guard.if, "github.ref != 'refs/heads/main'");
   assert.match(guard.run ?? "", /exit 1/);
@@ -67,6 +70,77 @@ test("only the steps that deploy can use the Cloudflare token, and no package's 
       if (deploys && /npm ci/.test(step.run ?? "")) assert.match(step.run!, /--ignore-scripts/);
     }
   }
+});
+
+test("a release deploys the relay when it changed, at the commit it publishes", () => {
+  const { jobs } = workflow("release.yml");
+  assert.ok(at(jobs.prepare, /node scripts\/relay-changed\.mjs/) > at(jobs.prepare, /git commit/), "asked of the release's own commit");
+  assert.equal(jobs.prepare.outputs?.relay, "${{ steps.relay.outputs.changed }}");
+  assert.equal(jobs.relay.uses, "./.github/workflows/relay.yml");
+  assert.equal(jobs.relay.if, "needs.prepare.outputs.relay == 'true'");
+  assert.deepEqual(needs(jobs.relay), ["prepare", "test", "pack"], "only once the release itself can go out");
+  assert.deepEqual(jobs.relay.with, { ref: "${{ needs.prepare.outputs.sha }}" });
+  // By name, so the relay's jobs get these two and none of the repo's others.
+  assert.deepEqual(jobs.relay.secrets, {
+    CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
+    CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  });
+  const relay = workflow("relay.yml");
+  assert.deepEqual(Object.keys(relay.on.workflow_call.secrets).sort(), ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"]);
+  for (const [name, job] of Object.entries(relay.jobs)) {
+    assert.equal(job.steps.find((s) => s.uses?.startsWith("actions/checkout"))?.with?.ref, "${{ inputs.ref }}", `${name} takes the release's commit`);
+  }
+});
+
+test("npm waits for the relay: a failed deploy stops the release, an unchanged relay doesn't", () => {
+  const { jobs } = workflow("release.yml");
+  assert.deepEqual(needs(jobs.release), ["prepare", "test", "pack", "relay"]);
+  assert.deepEqual(needs(jobs.npm), ["prepare", "release"]);
+  // GitHub's own reading of these two lines, for the results that can come up.
+  const goes = (job: Job, results: Record<string, string>, relay = "") =>
+    new Function("cancelled", "needs", `return ${(job.if ?? "").replace(/^\$\{\{|\}\}$/g, "")}`)(
+      () => false,
+      Object.fromEntries(Object.entries(results).map(([k, result]) => [k, { result, outputs: k === "prepare" ? { relay } : {} }])),
+    ) as boolean;
+  const ok = { prepare: "success", test: "success", pack: "success" };
+  assert.equal(goes(jobs.release, { ...ok, relay: "success" }, "true"), true);
+  assert.equal(goes(jobs.release, { ...ok, relay: "skipped" }, "false"), true);
+  assert.equal(goes(jobs.release, { ...ok, relay: "failure" }, "true"), false);
+  assert.equal(goes(jobs.release, { ...ok, relay: "skipped" }, "true"), false, "changed, yet not deployed");
+  assert.equal(goes(jobs.release, { ...ok, test: "failure", relay: "skipped" }, "false"), false);
+  assert.equal(goes(jobs.release, { ...ok, pack: "failure", relay: "skipped" }, "false"), false);
+  assert.equal(goes(jobs.release, { prepare: "failure", test: "skipped", pack: "skipped", relay: "skipped" }), false);
+  assert.equal(goes(jobs.npm, { prepare: "success", release: "success" }), true);
+  assert.equal(goes(jobs.npm, { prepare: "success", release: "skipped" }), false);
+  assert.equal(goes(jobs.npm, { prepare: "success", release: "failure" }), false);
+});
+
+test("nothing is deployed once main has moved past the commit", { skip: process.platform === "win32" && "the step runs in bash, on Linux" }, () => {
+  const { jobs } = workflow("relay.yml");
+  const steps = [jobs.staging, jobs.production].map((job) => {
+    const i = at(job, /merge-base --is-ancestor/);
+    assert.ok(i >= 0 && i < at(job, /wrangler d1/), "before the first thing it deploys");
+    assert.equal(job.steps.find((s) => s.uses?.startsWith("actions/checkout"))?.with?.["fetch-depth"], 0, "with the history the check reads");
+    return runs(job)[i];
+  });
+  assert.equal(steps[0], steps[1]);
+
+  const at0 = mkdtempSync(join(tmpdir(), "trail-relay-moved-"));
+  const git = (cwd: string, ...args: string[]) => {
+    const r = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stderr);
+  };
+  const main = join(at0, "main");
+  const run = join(at0, "run");
+  git(at0, "init", "-q", "-b", "main", main);
+  git(main, "commit", "-q", "--allow-empty", "-m", "one");
+  git(at0, "clone", "-q", main, run);
+  const passes = () => spawnSync("bash", ["-e", "-c", steps[0]], { cwd: run, encoding: "utf8" }).status === 0;
+  assert.equal(passes(), true, "main itself, from the Relay button");
+  git(run, "commit", "-q", "--allow-empty", "-m", "Release 1.0.0");
+  assert.equal(passes(), true, "a release's commit, not on main yet");
+  git(main, "commit", "-q", "--allow-empty", "-m", "an urgent relay fix");
+  assert.equal(passes(), false);
 });
 
 test("CI runs the rooms' end-to-end test against this repo's relay", () => {
