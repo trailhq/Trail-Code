@@ -22,6 +22,7 @@ import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { quoted, spoken } from "./set-in.mjs";
 import { removeEmails } from "./share.mjs";
 
 // The page as the share made it, kept beside the share's room so the answerer
@@ -68,13 +69,13 @@ export function claimQuestion(store, me) {
 }
 
 function entryText(e) {
-  if (e.kind === "user") return `[Person]\n${e.text}`;
-  if (e.kind === "assistant") return `[Claude]\n${e.text}`;
+  if (e.kind === "user") return `[Person]\n${quoted(e.text)}`;
+  if (e.kind === "assistant") return `[Claude]\n${quoted(e.text)}`;
   if (e.kind === "tool") {
     const input = JSON.stringify(e.input ?? {});
     let result = typeof e.result === "string" ? e.result : "";
     if (result.length > MAX_RESULT_CHARS) result = result.slice(0, MAX_RESULT_CHARS) + "\n… [cut]";
-    return `[Tool: ${e.tool}${e.error ? ", failed" : ""}] ${input.length > 600 ? input.slice(0, 600) + "…" : input}${result ? `\n${result}` : ""}`;
+    return `[Tool: ${e.tool}${e.error ? ", failed" : ""}] ${input.length > 600 ? input.slice(0, 600) + "…" : input}${result ? `\n${quoted(result)}` : ""}`;
   }
   return "";
 }
@@ -114,11 +115,11 @@ export function answerSystemPrompt({ name, topic }) {
 export function answerPrompt({ snapshot, summary, name, history, question, me }) {
   const said = history
     .slice(-RECENT_MESSAGES)
-    .map((m) => `${m.from === me ? `${name} (or an answer for them)` : JSON.stringify(m.from)}: ${String(m.body ?? "").slice(0, 2000)}`)
+    .map((m) => spoken(m.from === me ? `${name} (or an answer for them)` : JSON.stringify(m.from), String(m.body ?? "").slice(0, 2000)))
     .join("\n");
   return [
     `<shared_page>`,
-    `Summary by ${name}: ${summary ?? ""}`,
+    spoken(`Summary by ${name}`, summary),
     ``,
     pageText(snapshot),
     `</shared_page>`,
@@ -128,7 +129,7 @@ export function answerPrompt({ snapshot, summary, name, history, question, me })
     `</room>`,
     ``,
     `Answer the latest message, from ${JSON.stringify(question.from)}:`,
-    String(question.body).slice(0, 4000),
+    quoted(String(question.body).slice(0, 4000)),
   ].join("\n");
 }
 

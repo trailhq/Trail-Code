@@ -28,7 +28,8 @@ import { cleanLabel } from "../repo.mjs";
 import { usualName } from "../rooms.mjs";
 import { leaveWaiting, noteEnded, visitsFrom } from "../session-links.mjs";
 import { shareFolderName, shareLink } from "../share.mjs";
-import { READ_MAX_CHARS, isBefore, quoted, readShared, sessionInWords, spoken } from "../share-read.mjs";
+import { READ_MAX_CHARS, isBefore, readShared, sessionInWords } from "../share-read.mjs";
+import { SET_IN, quoted, spoken } from "../set-in.mjs";
 import { checkSnapshot, statuses, timeline } from "../share-timeline.mjs";
 import { claimCode, keepOpened, openShared, readMessages, readPage } from "../shared-open.mjs";
 import { STATUSES, bodyOf, changesFor, foldTodos, isFor, todoLine, todosInWords } from "../shared-todos.mjs";
@@ -341,7 +342,7 @@ async function messageSession({ message, share }) {
   // A turn of that session ran for this message: its own last words, with
   // everything it did in the pane and on the page.
   if (got.turn !== undefined) {
-    return sent([`${host}'s session ran your message as a turn of its own, and says:`, "", PEER_FRAME, "", got.turn ? quoted(got.turn) : "(nothing in words)", "", `Everything it did is in the Trail pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`]);
+    return sent([`${host}'s session ran your message as a turn of its own, and says:`, "", `${PEER_FRAME} ${SET_IN}`, "", got.turn ? quoted(got.turn) : "(nothing in words)", "", `Everything it did is in the Trail pane and on the shared page. Show your user this reply whole, word for word, before anything you add.`]);
   }
   const reply = got.message;
   // Everything for this person up to the reply is shown here, so none of it
@@ -353,7 +354,7 @@ async function messageSession({ message, share }) {
   view.markRead(reply.seq);
   open.conn.sendRead(reply.seq);
   const words = shown.filter((m) => !isAutomaticLine(m.body, host)).map((m) => m.body);
-  const said = words.length ? [`${host}'s session says:`, "", PEER_FRAME, "", words.map(quoted).join("\n\n")] : [];
+  const said = words.length ? [`${host}'s session says:`, "", `${PEER_FRAME} ${SET_IN}`, "", words.map(quoted).join("\n\n")] : [];
   if (isAutomaticLine(reply.body, host)) said.push(...(said.length ? [""] : []), `Sent. ${reply.body}`);
   else if (reply.passed) said.push("", `It passed the question to ${host}, whose own answer will show here.`);
   said.push("", "Show your user this reply whole, word for word, before anything you add: it is what they asked for.");

@@ -44,6 +44,8 @@
 - **Shares made by an earlier version stay as they are.** Share the same
   session again and it asks whether to keep that share, or to close it and
   make a private one.
+- **A line inside a teammate's message no longer looks to Claude like another
+  message.**
 - **One Decisions tab in the room pane, in place of Todos and Decisions.**
   Each thing is there once. What needs your answer is on top, with the first
   one's answers ready to press. Under it are PR reviews, Bugs and features,

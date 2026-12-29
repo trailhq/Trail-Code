@@ -4,6 +4,7 @@
 
 import { createHash } from "node:crypto";
 import { openSnapshot } from "./share.mjs";
+import { spoken } from "./set-in.mjs";
 import { bodyOf } from "./shared-open.mjs";
 
 // Claude Code cuts a command's output at 30,000 characters, and `trail join`
@@ -13,12 +14,6 @@ const LINE_MAX = 300;
 
 const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
 const short = (text) => (text.length > LINE_MAX ? `${text.slice(0, LINE_MAX)}…` : text);
-
-// What someone wrote, below its first line, is set in: no line of it starts
-// where a speaker, or a line of the answer's own, does.
-const inset = (text) => String(text ?? "").trim().replace(/\r\n?|[\n\v\f\x85\u2028\u2029]/g, "\n  ");
-export const spoken = (who, text) => `${flat(who)}: ${inset(text)}`;
-export const quoted = (text) => `  ${inset(text)}`;
 
 function stepLine({ tool, input = {}, refused, error, artifact }) {
   const what = flat(input.command ?? input.file_path ?? input.notebook_path ?? input.pattern ?? input.query ?? input.url ?? input.description);

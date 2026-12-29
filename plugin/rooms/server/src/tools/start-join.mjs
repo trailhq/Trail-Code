@@ -14,13 +14,13 @@ import { cleanLabel, findRepoRooms, repoListing, repoTop, rootCommits } from "..
 import { nameOffers, offerList, refusedNameAnswer } from "../names.mjs";
 import { Store, sameRelay, isPlainName, keepName, leftMembership, membershipElsewhere, noteAutoJoin, rememberLeft } from "../store.mjs";
 import { usualName } from "../rooms.mjs";
-import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, PEER_FRAME, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
+import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
 import { connect, roomVisibility } from "../connection.mjs";
 import { unregisterAsked } from "../listing.mjs";
 import { quietSignIn, nameSources, startSignIn } from "../signin.mjs";
 import { invitation } from "../invitation.mjs";
 import { historySettled, beginEmpty } from "../joining.mjs";
-import { formatMessages } from "./messages.mjs";
+import { MESSAGES_FRAME, formatMessages } from "./messages.mjs";
 import { joinOnce, joinShare, openInviteFor, peekAnswer } from "./visit.mjs";
 
 async function repoRoomsHere() {
@@ -123,7 +123,7 @@ export function welcomeBrief(me, { invitedBy = null } = {}) {
     ``,
     `Now brief your user from what's below, in a few short lines: what this room is working on, who is active and what each person is on, questions or PRs still open, and what they could pick up. Then ${helloOffer(s, me, invitedBy)}`,
     ``,
-    PEER_FRAME,
+    MESSAGES_FRAME,
     ``,
     `Latest from each person:`,
     ...latest,
