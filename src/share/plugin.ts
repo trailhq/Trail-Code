@@ -23,7 +23,7 @@ import { publishCall } from './artifact-publish.js';
 import { namer } from './visitor-name.js';
 import { answerFull, fullAccess, fullNow, keepFull, takeBackFull, wantsFull, type FullAccess, type FullKept } from './access.js';
 import { changeSharePeople, sharePeople, shareReady, type Ready } from './audience.js';
-import { decide, propose, runMay, stopRun, waitingSuggestions } from './changes.js';
+import { askAgain, decide, propose, runMay, saidYes, stopRun, waitingSuggestions, type Suggestion, type Yes } from './changes.js';
 import { requestsOf, type AccessRequest } from './requests.js';
 import { signIn, waitDetached } from './sign-in.js';
 import type { Audience, Person } from '../cloud/shares.js';
@@ -62,6 +62,8 @@ export interface LinkedShare {
 export interface Waits {
   /** Changes asked for by someone let in now, first to come first. */
   suggestions: { id: string; seq: number; from: string; text: string; plan: string; at: number; owner?: true }[];
+  /** Changes written down as said yes to, for the plugin to compare with what it remembers. */
+  approved: Yes[];
   /** Someone was given full access, and the person hasn't said here whether that is on. */
   asksFull: boolean;
   full: FullAccess;
@@ -72,6 +74,8 @@ export interface Waits {
 export interface Grant {
   room: string;
   seq: number;
+  /** The plugin took it up for a yes of the person's to one change. */
+  approved?: boolean;
 }
 export interface Look {
   shares: LinkedShare[];
@@ -127,18 +131,20 @@ export interface PluginOptions {
   /** Starts what waits for a sign-in in the browser. */
   startWait?: () => void;
 }
+const wordsOf = ({ id, seq, from, text, plan, owner }: Suggestion): Yes => ({ id, seq, from, text, plan, ...(owner && { owner }) });
 const kindOf = (s: Share) => ({ ...(s.audience && { audience: s.audience }), ...(s.access && { access: true as const, ...(s.cloud?.account && { account: s.cloud.account }) }) });
 
 export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait = waitDetached }: PluginOptions = {}) {
   const home = shareHome(env);
   const of = (rooms: string[]) => rooms.flatMap((room) => shareOf(home, room) ?? []);
   /** Whether a turn, or work it left, may go on: for a share of this session's alone. */
-  const may = (session: string, { room, seq }: Grant, given: string | null): 'yes' | 'wait' | 'no' => {
+  const may = (session: string, { room, seq, approved }: Grant, given: string | null): 'yes' | 'wait' | 'no' => {
     const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
-    return share?.access ? runMay(home, share, seq, Date.now(), given) : 'no';
+    return share?.access ? runMay(home, share, seq, Date.now(), given, approved === true) : 'no';
   };
   const waits = (s: Share, given: string | null): Waits => ({
-    suggestions: waitingSuggestions(s).map(({ id, seq, from, text, plan, at, owner }) => ({ id, seq, from, text, plan, at, ...(owner && { owner }) })),
+    suggestions: waitingSuggestions(s).map((x) => ({ ...wordsOf(x), at: x.at })),
+    approved: saidYes(s).map(wordsOf),
     asksFull: fullAccess(home, s, given) === 'waiting' && wantsFull(s),
     full: fullAccess(home, s, given),
     requests: requestsOf(s),
@@ -160,11 +166,12 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
      * close_share knows a visitor's turn, and other sessions whether this one is open.
      * grants: the visitors' turns and work with tools that go on in it.
      * given, here and below: the id of the person's yes to full access (access.ts), as the plugin keeps it.
+     * yeses, here and in claimNext: those to one change that no turn took up yet, as the plugin remembers them.
      */
-    look({ session, pid, grants = [], given = null }: { session: string; pid: number | null; grants?: Grant[]; given?: string | null }): Look {
+    look({ session, pid, grants = [], given = null, yeses = [] }: { session: string; pid: number | null; grants?: Grant[]; given?: string | null; yeses?: (Yes & { room: string })[] }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s, given) }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s, given) }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session, Date.now(), yeses.filter((y) => y.room === s.room)) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
@@ -173,7 +180,7 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
     },
 
     /** Takes the next message for a turn of this session, whose prompt it is. Null when there is none, or another process took it. */
-    claimNext: ({ session, room, given = null }: { session: string; room: string; given?: string | null }): Claimed | null => claimNext(home, session, room, Date.now(), given),
+    claimNext: ({ session, room, given = null, yeses = [] }: { session: string; room: string; given?: string | null; yeses?: Yes[] }): Claimed | null => claimNext(home, session, room, Date.now(), given, yeses),
     /** That turn couldn't be started. */
     giveBack: ({ session, room, seq, refused }: { session: string; room: string; seq: number; refused?: boolean }): void => giveBack(home, session, room, seq, refused === true),
 
@@ -221,6 +228,11 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
       const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
       return share !== null && decide(share, id, yes === true);
     },
+    /** One written down as said yes to that the plugin remembers no such yes to: the person is asked again. */
+    askAgain({ session, room, id }: { session: string; room: string; id: string }): boolean {
+      const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
+      return share !== null && askAgain(share, id);
+    },
     /** The person's answer to whether people they let in can run things on this computer: a yes's id, for the plugin to keep. */
     answerFullAccess: ({ room, yes }: { room: string; yes: boolean }): string | null => answerFull(home, room, yes === true),
     /** They took that yes back. */
@@ -234,9 +246,9 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
      * running. After a change to the share's settings whoever asked has to come
      * in again, which is waited for.
      */
-    async mayRun({ session, room, seq, given = null }: Grant & { session: string; given?: string | null }): Promise<boolean> {
+    async mayRun({ session, room, seq, approved, given = null }: Grant & { session: string; given?: string | null }): Promise<boolean> {
       for (const until = Date.now() + waitMs; ; ) {
-        const now = may(session, { room, seq }, given);
+        const now = may(session, { room, seq, approved }, given);
         if (now !== 'wait') return now === 'yes';
         if (Date.now() >= until) return false;
         await new Promise((r) => setTimeout(r, LOOK_MS));

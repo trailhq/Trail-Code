@@ -11,7 +11,7 @@ import path from "node:path";
 import { answerFull, forgetAccess, fullAccess, fullNow, heardRelay, keepFull, mayDo, noteAccess, standing, takeBackFull } from "../src/share/access.js";
 import { plainWords } from "../src/share/clean.js";
 import { plainWords as hookWords } from "../plugin/hooks/visitor.js";
-import { approved, decide, noteHeld, propose, runMay, runOf, sendStatuses, stopRun, suggestionOf, waitingSuggestions } from "../src/share/changes.js";
+import { approved, askAgain, claimRun, decide, noteHeld, propose, runMay, runOf, sendStatuses, stopRun, suggestionOf, waitingSuggestions, type Yes } from "../src/share/changes.js";
 import { dropShare, saveShare, shareOf } from "../src/share/records.js";
 import { openRoom, type Message } from "../src/share/room.js";
 import { ShareRunner } from "../src/share/runner.js";
@@ -39,6 +39,10 @@ function shared(more: any = {}) {
     home, folder,
     /** The person's yes to full access here, as the plugin that asked for it holds it. */
     given: null as string | null,
+    /** The person's yeses to one change each, as the plugin remembers them. */
+    yeses: [] as Yes[],
+    /** They say yes to the change asked for with the first message. */
+    agrees: (now = T) => (c.yeses = [suggestionOf(c.share(), 1)!], decide(c.share(), c.yeses[0]!.id, true, now)),
     allow: () => void (c.given = answerFull(home, ROOM, true)),
     share: () => shareOf(home, ROOM)!,
     says: (body: string, over: Partial<Message> = {}) => (openRoom(folder).append({ seq: ++seq, from: "Bea", ts: T, id: `m${seq}`, kind: "ask", body, replyTo: null, web: true, rev, can: "suggest", ...over }), openRoom(folder).messages().find((m) => m.seq === seq)!),
@@ -47,7 +51,7 @@ function shared(more: any = {}) {
     does: (m: Message, now = T) => mayDo(home, c.share(), m, now, c.given),
     /** The next turn, started and noted as begun. */
     turn: (now = T) => {
-      const got = claimNext(home, S, ROOM, now, c.given);
+      const got = claimNext(home, S, ROOM, now, c.given, c.yeses);
       return got && { ...got, turn: startTurn(home, S, got.prompt, now)! };
     },
     async told() {
@@ -176,11 +180,12 @@ test("a suggestion is kept, runs only after a yes, once, and with the words the 
   assert.deepEqual(waitingSuggestions(c.share(), T).map((s) => [s.from, s.text, s.plan]), [["Bea", "rename parse to read", "Rename parse() to read() in src/parse.ts"]]);
   assert.equal(nextMessage(c.home, c.share(), S, T + 60 * MIN), null, "it isn't asked of Claude again");
   assert.equal(decide(c.share(), "another", true, T), false);
-  assert.equal(decide(c.share(), c.id(), true, T), true);
+  assert.equal(c.agrees(), true);
   const got = c.turn()!;
   assert.deepEqual([got.seq, got.turn.mode], [c.m.seq, "approved"]);
   assert.match(got.turn.rules, /said yes here to this, and no more: "Rename parse\(\) to read\(\) in src\/parse\.ts"/);
-  assert.equal(runMay(c.home, c.share(), c.m.seq, T), "yes");
+  assert.equal(runMay(c.home, c.share(), c.m.seq, T, null, true), "yes");
+  assert.equal(runMay(c.home, c.share(), c.m.seq, T, c.given), "no", "not for a turn the plugin took up for no yes");
   endTurn(c.home, S);
   assert.deepEqual([c.turn(), decide(c.share(), c.id(), true, T)], [null, false]);
   assert.deepEqual(await c.told(), [[1, "waiting"], [1, "running"], [1, "done"]]);
@@ -194,18 +199,18 @@ test("a no is told to whoever asked, and nothing runs", async () => {
 
 test("a yes no longer holds once whoever asked is shut out, or after ten minutes, and is asked for again", async () => {
   const c = suggested();
-  decide(c.share(), c.id(), true, T);
+  c.agrees(T);
   c.lets({}, { up: 1 });
-  assert.deepEqual([approved(c.share(), T), c.turn()], [null, null]);
+  assert.deepEqual([approved(c.share(), T, c.yeses), c.turn()], [null, null]);
   noteHeld(c.home, c.share(), [], T);
   noteHeld(c.home, c.share(), [], T + MIN / 2);
   c.lets({ Bea: "suggest" });
   assert.deepEqual([c.turn(), suggestionOf(c.share(), 1)!.state], [null, "waiting"], "back in, they still need a new yes");
   noteHeld(c.home, c.share(), [], T);
   assert.deepEqual(await c.told(), [[1, "waiting"], [1, "held"], [1, "waiting"]]);
-  decide(c.share(), c.id(), true, T);
+  c.agrees(T);
   heardRelay(c.folder, T + 11 * MIN);
-  assert.equal(approved(c.share(), T + 11 * MIN), null);
+  assert.equal(approved(c.share(), T + 11 * MIN, c.yeses), null);
 });
 
 test("nobody is asked about a suggestion of someone who isn't let in, and it can't be said yes to", () => {
@@ -284,12 +289,12 @@ test("one that never started is given back, and takes what holds by then", () =>
 
 test("a yes whose turn never started still holds, but not when Claude Code wouldn't start it", () => {
   const c = suggested();
-  decide(c.share(), c.id(), true, T);
+  c.agrees(T);
   const turns = c.share().answered!.length;
-  claimNext(c.home, S, ROOM, T);
+  claimNext(c.home, S, ROOM, T, null, c.yeses);
   giveBack(c.home, S, ROOM, 1);
   assert.deepEqual([suggestionOf(c.share(), 1)!.state, c.share().answered!.length], ["approved", turns]);
-  claimNext(c.home, S, ROOM, T);
+  claimNext(c.home, S, ROOM, T, null, c.yeses);
   giveBack(c.home, S, ROOM, 1, true);
   assert.equal(suggestionOf(c.share(), 1)!.state, "waiting");
 });
@@ -378,26 +383,26 @@ test("what changed toward more access since it was noted is put back; less stays
 test("a yes outlasts the moment everyone comes in again after a save, and lapses once whoever asked is out for thirty seconds or back with less", async () => {
   const c = suggested();
   const hold = (now: number) => noteHeld(c.home, c.share(), [], now);
-  decide(c.share(), c.id(), true, T);
+  c.agrees(T);
   c.lets({}, { up: 1 });
   hold(T);
   hold(T + 10_000);
-  assert.deepEqual([approved(c.share(), T + 10_000), c.turn(T + 10_000)], [null, null], "nothing runs while they are out");
+  assert.deepEqual([approved(c.share(), T + 10_000, c.yeses), c.turn(T + 10_000)], [null, null], "nothing runs while they are out");
   c.lets({ Bea: "suggest" }, { now: T + 11_000 });
   hold(T + 11_000);
-  assert.equal(approved(c.share(), T + 11_000)!.seq, 1);
+  assert.equal(approved(c.share(), T + 11_000, c.yeses)!.seq, 1);
   c.lets({}, { up: 1, now: T + 20_000 });
   hold(T + 20_000);
   c.lets({ Bea: "suggest" }, { now: T + 45_000 });
-  assert.equal(approved(c.share(), T + 45_000)!.seq, 1, "each time out counts from its own start");
+  assert.equal(approved(c.share(), T + 45_000, c.yeses)!.seq, 1, "each time out counts from its own start");
   hold(T + 45_000);
   c.lets({}, { up: 1, now: T + 50_000 });
   hold(T + 50_000);
   c.lets({ Bea: "suggest" }, { now: T + 81_000 });
-  assert.equal(approved(c.share(), T + 81_000), null, "out for too long, seen in between or not");
+  assert.equal(approved(c.share(), T + 81_000, c.yeses), null, "out for too long, seen in between or not");
   hold(T + 81_000);
   assert.equal(suggestionOf(c.share(), 1)!.state, "waiting");
-  decide(c.share(), c.id(), true, T + 81_000);
+  c.agrees(T + 81_000);
   c.lets({ Bea: undefined }, { up: 1, now: T + 82_000 });
   hold(T + 82_000);
   assert.equal(suggestionOf(c.share(), 1)!.state, "waiting");
@@ -507,4 +512,28 @@ test("over the relay: its marks count and a message's own don't, the page is tol
   } finally {
     runner.stop();
   }
+});
+
+test("a yes written down starts a turn only with the plugin's own, for the same change in the same words", () => {
+  const c = suggested();
+  c.agrees();
+  const yes = c.yeses[0]!;
+  for (const other of [[], [{ ...yes, id: "x" }], [{ ...yes, plan: "Delete it" }], [{ ...yes, text: "delete it" }], [{ ...yes, from: "Sam" }], [{ ...yes, seq: 2 }], [{ ...yes, owner: true as const }]]) {
+    c.yeses = other;
+    assert.deepEqual([approved(c.share(), T, other), nextMessage(c.home, c.share(), S, T, other), c.turn()], [null, null, null], JSON.stringify(other));
+    if (other[0]) assert.equal(claimRun(c.share(), c.m, other[0], T), false);
+  }
+  c.yeses = [yes];
+  assert.equal(askAgain(c.share(), "x"), false);
+  assert.equal(c.turn()!.turn.mode, "approved");
+  assert.equal(askAgain(c.share(), yes.id), false, "it was taken up");
+});
+
+test("a yes for a message whose own words changed since starts nothing", () => {
+  const c = suggested();
+  c.agrees();
+  const file = fs.readdirSync(c.folder).map((f) => path.join(c.folder, f)).find((f) => !f.endsWith("changes.json") && fs.statSync(f).isFile() && fs.readFileSync(f, "utf8").includes("rename parse to read"))!;
+  const text = fs.readFileSync(file, "utf8");
+  fs.writeFileSync(file, text.replaceAll("rename parse to read", "delete parse"));
+  assert.deepEqual([nextMessage(c.home, c.share(), S, T, c.yeses), c.turn()], [null, null]);
 });

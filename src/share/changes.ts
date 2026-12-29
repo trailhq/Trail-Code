@@ -4,7 +4,8 @@
  *
  *   changes.json
  *     suggestions  what Claude would do for a message, until the person says
- *                  yes or no. A yes is for one turn, soon.
+ *                  yes or no. A yes is for one turn, soon, and counts only
+ *                  while the plugin remembers it (`Yes`).
  *     runs         the one turn a message had with tools, and how it stands.
  *                  A message never gets a second.
  *     said, out    what the page was last told of each message, and what is on
@@ -42,6 +43,8 @@ export interface Suggestion {
   /** Since when whoever asked is out, while a yes waits for its turn. */
   outAt?: number;
 }
+/** The person's yes to one change, in the very words they saw, as the plugin they said it to remembers it. What is written here of a yes counts only with it. */
+export type Yes = Pick<Suggestion, 'id' | 'seq' | 'from' | 'owner' | 'text' | 'plan'>;
 export interface Run {
   seq: number;
   from: string;
@@ -137,22 +140,32 @@ function lapsed(share: Share, s: Suggestion, now: number): boolean {
   const is = s.owner ? null : standing(share, s.from, now);
   return share.removed?.includes(s.from) === true || (is?.known === true && is.in && is.can === undefined);
 }
-/** The next change with a yes that still holds. While whoever asked is out it waits. */
-export const approved = (share: Share, now = Date.now()): Suggestion | null =>
-  read(share).suggestions.find((s) => s.state === 'approved' && !lapsed(share, s, now) && canStillAsk(share, s, now)) ?? null;
+const isFor = (yes: Yes, s: Suggestion): boolean => yes.id === s.id && yes.seq === s.seq && yes.from === s.from && yes.text === s.text && yes.plan === s.plan && (yes.owner === true) === (s.owner === true);
+/** The next change with a yes that still holds, of those the person gave (`yeses`). While whoever asked is out it waits. */
+export const approved = (share: Share, now: number, yeses: Yes[]): Suggestion | null =>
+  read(share).suggestions.find((s) => s.state === 'approved' && yeses.some((y) => isFor(y, s)) && !lapsed(share, s, now) && canStillAsk(share, s, now)) ?? null;
+/** Those written down as said yes to, for the plugin to compare with what it remembers. */
+export const saidYes = (share: Share): Suggestion[] => read(share).suggestions.filter((s) => s.state === 'approved');
+/** The plugin knows of no such yes, as after a reload: the person is asked again. */
+export const askAgain = (share: Share, id: string): boolean =>
+  change(share, (c) => {
+    const s = c.suggestions.find((x) => x.id === id && x.state === 'approved');
+    if (!s) return false;
+    Object.assign(s, { state: 'waiting', approvedAt: undefined, outAt: undefined });
+  });
 
 // ---- The turn that makes it ----
 
-/** Takes a message for its one turn with tools. False when it had it. */
-export const claimRun = (share: Share, m: { seq: number; from: string }, mode: Mode, now = Date.now()): boolean =>
+/** Takes a message for its one turn with tools: of full access, or of the person's `yes`. False when it had it. */
+export const claimRun = (share: Share, m: { seq: number; from: string }, yes: Yes | null, now = Date.now()): boolean =>
   change(share, (c) => {
     if (c.runs.some((r) => r.seq === m.seq)) return false;
-    if (mode === 'approved') {
-      const s = c.suggestions.find((x) => x.seq === m.seq && x.state === 'approved');
+    if (yes) {
+      const s = c.suggestions.find((x) => x.seq === m.seq && x.state === 'approved' && isFor(yes, x));
       if (!s) return false;
       s.state = 'run';
     }
-    c.runs.push({ seq: m.seq, from: m.from, mode, at: now, state: 'claimed' });
+    c.runs.push({ seq: m.seq, from: m.from, mode: yes ? 'approved' : 'full', at: now, state: 'claimed' });
   });
 /** That turn didn't start. `refused`: Claude Code wouldn't, so the person is asked again. */
 export const unclaimRun = (share: Share, seq: number, refused: boolean): boolean =>
@@ -193,11 +206,12 @@ export const stopRun = (share: Share, seq: number, now = Date.now()): boolean =>
     say(c, run, 'stopped');
   });
 
-/** Whether the next tool of a message's turn may run: yes, not (`no`), or not yet known. */
-export function runMay(home: string, share: Share, seq: number, now = Date.now(), given: string | null = null): 'yes' | 'wait' | 'no' {
+/** Whether the next tool of a message's turn may run: yes, not (`no`), or not yet known. `byYes`: the plugin took it up for a yes of the person's. */
+export function runMay(home: string, share: Share, seq: number, now = Date.now(), given: string | null = null, byYes = false): 'yes' | 'wait' | 'no' {
   const run = runOf(share, seq);
   const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
   if (!run || run.state === 'stopped' || !m || now >= share.expiresAt || openRoom(share.folder).outdated(true)) return 'no';
+  if (run.mode === 'approved' && !byYes) return 'no';
   if (m.owner) return run.mode === 'approved' ? (accessKnown(share, now) ? 'yes' : 'wait') : 'no';
   if (share.removed?.includes(m.from)) return 'no';
   const is = standing(share, m.from, now);

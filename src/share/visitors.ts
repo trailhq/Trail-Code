@@ -5,7 +5,7 @@
  * visitors are told by itself, and how long a share is open.
  */
 import { countTurn, overLimit } from './limit.js';
-import { approved, claimRun, runOf, suggestionOf, unclaimRun } from './changes.js';
+import { approved, claimRun, runOf, suggestionOf, unclaimRun, type Yes } from './changes.js';
 import { isIn, mayDo } from './access.js';
 import { roomsOf, forgetTurn, noteTurn, sessionOpen, turnOf, type Turn } from './turns.js';
 import { shareOf, updateShare, type Share } from './records.js';
@@ -42,13 +42,15 @@ const forIt = (share: Share): Message[] => waitingMessages(share).filter((m) => 
 /** Whether someone may ask for anything now: in a share with permissions, only while they are let in. */
 const isHeard = (share: Share, m: Message, now: number): boolean => !share.access || isIn(share, m, now);
 
-/** The message this session should have a turn for now, or null. In a share with permissions, a change the person said yes to comes first. */
-export function nextMessage(home: string, share: Share, session: string, now = Date.now()): Message | null {
+const isOf = (yes: Yes, m: Message): boolean => yes.seq === m.seq && yes.from === m.from && yes.text === m.body;
+/** The message this session should have a turn for now, or null. In a share with permissions, a change the person said yes to (`yeses`) comes first. */
+export function nextMessage(home: string, share: Share, session: string, now = Date.now(), yeses: Yes[] = []): Message | null {
   const room = openRoom(share.folder);
   // With nobody to send its answer, a turn would only be run again.
   if (now >= share.expiresAt || overLimit(share, now) || room.outdated(share.access)) return null;
-  const yes = share.access ? approved(share, now) : null;
-  if (yes) return room.messages().find((m) => m.seq === yes.seq) ?? null;
+  const yes = share.access ? approved(share, now, yeses) : null;
+  const asked = yes && room.messages().find((m) => isOf(yes, m));
+  if (asked) return asked;
   const running = turnOf(home, session);
   const due = (m: Message) => {
     const tried = room.claimOf(m.seq);
@@ -82,28 +84,30 @@ export interface Claimed {
   /** To submit as the turn's prompt, exactly as it is. */
   prompt: string;
   mode?: Turn['mode'];
+  /** What to tell the agent in a turn the person said yes to: of the words they saw. */
+  rules?: string;
 }
 
-/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `given`: the person's yes to full access (access.ts). */
-export function claimNext(home: string, session: string, room: string, now = Date.now(), given: string | null = null): Claimed | null {
+/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `given`: the person's yes to full access (access.ts); `yeses`: those to one change. */
+export function claimNext(home: string, session: string, room: string, now = Date.now(), given: string | null = null, yeses: Yes[] = []): Claimed | null {
   const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
-  const m = share && nextMessage(home, share, session, now);
+  const m = share && nextMessage(home, share, session, now, yeses);
   if (!share || !m) return null;
   const store = openRoom(share.folder);
   const said = { from: m.from, text: m.body, topic: share.topic, host: share.name };
   const starts = (turn: Pick<Turn, 'mode' | 'rules'>, prompt = talkLine(said)): Claimed => {
     countTurn(home, room, now);
     noteTurn(home, session, { room, seq: m.seq, from: m.from, prompt, ...turn }, now);
-    return { seq: m.seq, from: m.from, prompt, ...(turn.mode && { mode: turn.mode }) };
+    return { seq: m.seq, from: m.from, prompt, ...(turn.mode && { mode: turn.mode }), ...(turn.mode === 'approved' && { rules: turn.rules }) };
   };
-  const yes = share.access ? approved(share, now) : null;
-  if (yes?.seq === m.seq) return claimRun(share, m, 'approved', now) ? starts({ mode: 'approved', rules: approvedRules(said, yes.plan) }, driveLine(said)) : null;
+  const yes = share.access ? approved(share, now, yeses) : null;
+  if (yes && isOf(yes, m)) return claimRun(share, m, yes, now) ? starts({ mode: 'approved', rules: approvedRules(said, yes.plan) }, driveLine(said)) : null;
   if (store.claimOf(m.seq)?.at) store.release(m.seq);
   if (!store.claim(m.seq, now)) return null;
   if (share.access) {
     const does = mayDo(home, share, m, now, given);
     if (does === 'suggest') return starts({ mode: 'suggest', rules: suggestRules(said, m.owner) });
-    if (does === 'full' && claimRun(share, m, 'full', now)) return starts({ mode: 'full', rules: fullRules(said) }, driveLine(said));
+    if (does === 'full' && claimRun(share, m, null, now)) return starts({ mode: 'full', rules: fullRules(said) }, driveLine(said));
     if (does !== 'words') return void store.release(m.seq), null;
   }
   return starts({ rules: m.owner ? ownerRules(said) : talkRules(said) });

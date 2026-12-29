@@ -545,10 +545,10 @@ test("a change a visitor asks for waits for the person's yes, is made in one tur
     const [asked] = next().waits!.suggestions;
     assert.equal(c.plugin.decide({ session: "another", room, id: asked!.id, yes: true }), false);
     assert.equal(c.plugin.decide({ session: "s1", room, id: asked!.id, yes: true }), true);
-    const made = c.plugin.claimNext({ session: "s1", room })!;
+    const made = c.plugin.claimNext({ session: "s1", room, yeses: [asked!] })!;
     assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: made.prompt })!.mode, "approved");
-    assert.equal(await c.plugin.mayRun({ session: "s1", room, seq: q }), true);
-    assert.equal(await c.plugin.mayRun({ session: "another", room, seq: q }), false);
+    assert.equal(await c.plugin.mayRun({ session: "s1", room, seq: q, approved: true }), true);
+    assert.equal(await c.plugin.mayRun({ session: "another", room, seq: q, approved: true }), false);
     c.add(c.says("user", made.prompt), c.says("assistant", "Renamed."), c.end);
     c.plugin.turnEnded("s1");
     const both = await until("the words of the turn that made it", () => { const a = bea.got.filter((m) => m.kind === "answer"); return a.length === 2 && a; });
