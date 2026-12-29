@@ -2,9 +2,9 @@ import type { EngineInterface } from 'claude-code'
 
 import type { Item } from './asks'
 import { answerFull, takeBack } from './consent'
-import { engine } from './engine'
 import { showShareWaits } from './inbox'
-import { isWhole, shownWords, type Look } from './visitor'
+import { isWhole, shownWords, type Change, type Look } from './visitor'
+import { answerChange } from './yeses'
 import { openInBrowser } from '../rooms/hooks/room'
 
 // What a share with permissions asks the person: a change someone there wants,
@@ -14,7 +14,7 @@ import { openInBrowser } from '../rooms/hooks/room'
 // stays there and isn't asked again in this session.
 //
 // The answers are the person's: from Claude Code's own question or a press in
-// this session's pane. A change is named by the id of the very words they saw.
+// this session's pane. A yes to a change is for the very words they saw (yeses.ts).
 
 type Share = Look['shares'][number]
 type Which = NonNullable<Item['share']>
@@ -63,10 +63,10 @@ const keyOf = (w: Which) => `${w.what} ${w.room} ${w.id}`
 function itemsOf(session: string, shares: Share[], now: number): Item[] {
   return shares.flatMap(s => {
     const { suggestions, asksFull, full, requests } = s.waits ?? { suggestions: [], asksFull: false, full: 'waiting', requests: [] }
-    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[]): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: what !== 'allowed', here: true, open: true, session, share: { room: s.room, id, what } })
+    const item = (what: Which['what'], id: string, at: number, ask: string, detail: string, options: string[], change?: Change): Item => ({ key: `share-${what}-${s.room}-${id}`, kind: 'asked', ask, detail, options, where: s.topic, at, blocked: what !== 'allowed', here: true, open: true, session, share: { room: s.room, id, what, ...(change && { change }) } })
     return [
       ...(asksFull ? [item('full', 'full', now, FULL, `You gave someone full access to your shared session “${s.topic}”. Until you allow it, what they ask for waits for your yes, one change at a time. Your answer holds for this computer.`, [ALLOW, REFUSE])] : []),
-      ...suggestions.map(x => item('change', x.id, x.at, `${who(x)}: ${shownWords(x.text, canShow(x) ? Infinity : 300, '')}`, canShow(x) ? `Claude would do this, and nothing else: ${shownWords(x.plan, Infinity, '')}` : NOT_WHOLE, canShow(x) ? [DO, DONT] : [DONT])),
+      ...suggestions.map(x => item('change', x.id, x.at, `${who(x)}: ${shownWords(x.text, canShow(x) ? Infinity : 300, '')}`, canShow(x) ? `Claude would do this, and nothing else: ${shownWords(x.plan, Infinity, '')}` : NOT_WHOLE, canShow(x) ? [DO, DONT] : [DONT], x)),
       ...requests.map(r => item('request', r.email, r.at, `${r.email} asks to be let in to your shared session “${s.topic}”`, 'You let people in on its page, and only there.', ['Open the page'])),
       // Nothing waits for it, so it stands with what to come back to.
       ...(full === 'allowed' ? [item('allowed', 'full', now, 'People you gave full access can run things on this computer', 'You allowed that here, for every session you share. Stop it, and what runs for them now stops too. After that, what they ask for waits for your yes, one change at a time.', [STOP])] : []),
@@ -87,14 +87,21 @@ export function shareWaits($: EngineInterface, session: string, now: Share[]): v
   }
 }
 
-/** Asks the person, whatever was read here before: the answer is theirs alone. Null when they put it away. */
-export async function askPerson($: EngineInterface, question: string, options: string[], header: string): Promise<string | null> {
+/** The person is to be asked about one again: no yes to it is remembered here. */
+export const askAnew = ({ room, id }: { room: string; id: string }): void => void put.delete(keyOf({ room, id, what: 'change' }))
+
+/** Asks the person, whatever was read here before: the answer is theirs alone. It throws as `$.ui.ask` does. Every question of this plugin's goes through here, or its own hooks refuse it. */
+export async function raiseQuestion($: EngineInterface, question: string, options: string[], header: string): Promise<string> {
   asking.set(question, { raised: false })
   try {
-    return await $.ui.ask(question, { options, header }).catch(() => null)
+    return await $.ui.ask(question, { options, header })
   } finally {
     asking.delete(question)
   }
+}
+/** The same, null when they put it away. */
+export async function askPerson($: EngineInterface, question: string, options: string[], header: string): Promise<string | null> {
+  return raiseQuestion($, question, options, header).catch(() => null)
 }
 /** Whether they said yes or no; null when they put it away or typed something else. */
 async function ask($: EngineInterface, question: string, yes: string, no: string, header: string): Promise<boolean | null> {
@@ -103,9 +110,9 @@ async function ask($: EngineInterface, question: string, yes: string, no: string
   return said === yes ? true : said === no ? false : null
 }
 
-async function answer($: EngineInterface, session: string, { room, id, what }: Which, yes: boolean): Promise<void> {
+async function answer($: EngineInterface, session: string, { room, what, change }: Which, yes: boolean): Promise<void> {
   if (what === 'full') await answerFull($, room, yes)
-  else if (!(await engine<boolean>($, 'decide', [{ session, room, id, yes }])) && yes) $.ui.toast("That can't be done any more: whoever asked isn't let in now, or it was answered already.", { timeoutMs: 8_000 })
+  else if (change && !(await answerChange($, session, room, change, yes)) && yes) $.ui.toast("That can't be done any more: whoever asked isn't let in now, or it was answered already.", { timeoutMs: 8_000 })
 }
 
 type Next = { w: Which; question: string; yes: string; no: string; header: string }
@@ -114,7 +121,7 @@ const nexts = (): Next[] =>
   shares
     .flatMap((s): Next[] => [
       ...(s.waits?.asksFull ? [{ w: { room: s.room, id: 'full', what: 'full' as const }, question: `You gave someone full access to your shared session "${s.topic}". ${FULL}`, yes: ALLOW, no: REFUSE, header: 'Access' }] : []),
-      ...(s.waits?.suggestions ?? []).map(x => ({ w: { room: s.room, id: x.id, what: 'change' as const }, question: changeWords(s.topic, x), yes: DO, no: DONT, header: 'Change' })),
+      ...(s.waits?.suggestions ?? []).map(x => ({ w: { room: s.room, id: x.id, what: 'change' as const, change: x }, question: changeWords(s.topic, x), yes: DO, no: DONT, header: 'Change' })),
     ])
     .filter(x => !put.has(keyOf(x.w)))
 export const hasNext = (): boolean => !waitsHere && nexts().length > 0

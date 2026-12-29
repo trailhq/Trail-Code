@@ -5,7 +5,8 @@ import { engine } from './engine'
 // Whether the person said people they let in may run things on this computer.
 // The yes has an id, kept in two places: the share engine's file
 // (src/share/access.ts) and Claude Code's own store for this plugin. It counts
-// only while both say the same one, which only an answer given here makes so.
+// only while both say the same one. That makes a change by something else much
+// less likely to count; it is no proof that the person said it.
 //
 // While something runs for a visitor, what stood before it is held in memory
 // and counts instead. Anything that gives more since then, and wasn't answered

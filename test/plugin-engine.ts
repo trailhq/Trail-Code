@@ -5,6 +5,7 @@
  */
 import { bodyOf } from "../plugin/rooms/server/src/shared-todos.mjs";
 import { buildSync } from "esbuild";
+import { AsyncLocalStorage } from "node:async_hooks";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -39,6 +40,8 @@ const stores = new Map<string, Map<string, unknown>>();
 
 type Hook = ($: any, e: any, next: any) => any;
 type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught?: Hook };
+/** The hook that runs now. What it raises through `$` skips it, and runs every other of the plugin's. */
+const inHook = new AsyncLocalStorage<Entry>();
 
 /** `rules`: what the session's own permission settings say of a tool. */
 export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {} }: { root?: string; env?: Record<string, string>; rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
@@ -54,7 +57,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** The connectors' tools by full name, what a call to one answers, and the calls; what the pane's agents were asked; what it keeps. */
     mcpTools: [] as string[], mcp: (_tool: string, _args: any): string => "", called: [] as { tool: string; args: any }[], spawned: [] as string[], stored: stores.get(root) ?? stores.set(root, new Map()).get(root)!,
     /** How long a tool of a visitor's turn waits for them to come in again; the turns ended, and what Claude Code answers a tool with. */
-    waitMs: 0, aborted: [] as string[], result: (_: string): any => "ok",
+    waitMs: 0, aborted: [] as string[], result: (_: string): any => "ok", /** What a tool that reached Claude Code fails with. */ fails: (_: any): string | null => null,
     /** Claude Code's own permission prompt, before a tool runs, and what happens while it runs. */
     asks: async (_: any): Promise<void> => {}, during: async (_: any): Promise<void> => {}, abortFails: false, /** Whether it says whose call one is. */ saysWhose: true,
     answer: (_: string): string | null | Promise<string | null> => null, tools: [] as any[], env: { ...env } as Record<string, string>, checked: [] as string[], onScript: (_: string) => {},
@@ -94,7 +97,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     state: { get: async () => ({ value: cc.mode, version: 1 }) },
     tool: {
       list: async () => cc.mcpTools.map((name) => ({ name })),
-      call: async ({ tool, ...input }: any) => api.call(tool, input, undefined, OURS),
+      call: async ({ tool, ...input }: any) => api.call(tool, input, undefined, OURS, inHook.getStore()),
       register: async (spec: any) => (cc.tools.push(spec), { tool: `mcp__trail__${spec.name}` }),
       check: async ({ tool }: any) => {
         cc.checked.push(tool);
@@ -120,7 +123,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         const got = await through({ tool: "AskUserQuestion", tool_use_id: `u${++calls}`, questions: [{ question, header, options }] }, OURS, async () => {
           cc.asked.push({ question, options });
           return { result: await cc.answer(question) };
-        });
+        }, inHook.getStore());
         if (got.deny !== undefined) throw new Error(got.deny);
         if (got.result === null) throw new Error("dismissed");
         return got.result;
@@ -130,25 +133,25 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     clock: { every: (ms: number, fn: () => any) => timers.push({ ms, fn }), now: async () => Date.now(), sleep: (ms: number) => cc.sleep(ms) },
   };
   /** Raises an event; `beneath` is Claude Code's own answer. */
-  async function raise(event: string, e: any, beneath: (e: any) => any = (x) => x, origin = CORE): Promise<any> {
-    const list = entries.filter((x) => x.event === event && Object.entries(x.match).every(([k, v]) => (v instanceof RegExp ? v.test(e[k]) : Array.isArray(v) ? v.includes(e[k]) : e[k] === v)));
+  async function raise(event: string, e: any, beneath: (e: any) => any = (x) => x, origin = CORE, skip?: Entry): Promise<any> {
+    const list = entries.filter((x) => x !== skip && x.event === event && Object.entries(x.match).every(([k, v]) => (v instanceof RegExp ? v.test(e[k]) : Array.isArray(v) ? v.includes(e[k]) : e[k] === v)));
     const run = (i: number) => async (given: any): Promise<any> => {
       const entry = list[i];
       if (!entry) return beneath(given);
       const next: any = async (x: any) => ((next.called = true), run(i + 1)(x));
       if (cc.saysWhose) next.origin = origin;
       try {
-        return await entry.hook($, given, next);
+        return await inHook.run(entry, () => entry.hook($, given, next));
       } catch (err) {
         if (!entry.caught) return next.called ? undefined : run(i + 1)(given);
-        return entry.caught($, given, next);
+        return inHook.run(entry, () => entry.caught!($, given, next));
       }
     };
     return run(0)(e);
   }
   let calls = 0;
   /** A call on its way: the hooks, Claude Code's own permission check, the hooks before it runs, the tool. */
-  const through = (e: any, origin: any, run: (x: any) => any): Promise<any> => raise("tool.call", e, async (x) => (await cc.asks(x), raise("tool.run", x, run, origin)), origin);
+  const through = (e: any, origin: any, run: (x: any) => any, raiser?: Entry): Promise<any> => raise("tool.call", e, async (x) => (await cc.asks(x), raise("tool.run", x, run, origin, raiser)), origin, raiser);
   const wrap = (text: string, by: string) => `The ${by} plugin sent a message:\n${text}\n\nThis is how Claude Code surfaces a prompt a plugin submits between turns — it starts this turn in the user's place. Address the message above.`;
   const api = Object.assign(cc, {
     raise,
@@ -181,9 +184,9 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       return said;
     },
     /** Calls a tool; `ran` when it reached Claude Code. */
-    async call(tool: string, input: any = {}, agentId?: string, origin: any = CORE) {
+    async call(tool: string, input: any = {}, agentId?: string, origin: any = CORE, raiser?: Entry) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };
-      return through(e, origin, async (x) => (cc.ran.push(x), await cc.during(x), { result: cc.result(tool) }));
+      return through(e, origin, async (x) => (cc.ran.push(x), await cc.during(x), cc.fails(x) !== null ? { result: cc.fails(x), isError: true } : { result: cc.result(tool) }), raiser);
     },
     /** An agent starts, by the call that asked for it. */
     spawn: (id: string, more: any = {}) => raise("agent.spawn", { tool_use_id: "", prompt: "look", description: "look", subagentType: "general-purpose", background: false, fork: false, ...more }, () => ({ model: "m", agentId: id })),

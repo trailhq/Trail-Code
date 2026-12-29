@@ -1,6 +1,8 @@
 // What a session is asking the person, in its own words, and how the inbox
 // orders it. Pure: nothing here touches Claude Code.
 
+import type { Change } from './visitor'
+
 export type Kind = 'permission' | 'question' | 'plan' | 'asked'
 export type Ask = {
   id: string
@@ -69,7 +71,7 @@ export type Item = {
   dismiss?: { session: string; id: string }
   before?: boolean
   /** Asked by a share of this session's (asking.ts), and answered there: `id` is the change's own, or whose request it is. */
-  share?: { room: string; id: string; what: 'change' | 'full' | 'allowed' | 'request' }
+  share?: { room: string; id: string; what: 'change' | 'full' | 'allowed' | 'request'; /** The very words this shows. */ change?: Change }
 }
 
 /**

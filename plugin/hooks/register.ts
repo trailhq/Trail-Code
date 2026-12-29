@@ -6,7 +6,9 @@ import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
 import { freshConsent, given, hold as holdFull, look as lookFull, TAKE_BACK, takeBack } from './consent'
 import { reachesTrail } from './keep-out'
-import { askFullAgain, askNext, freshAsking, hasNext, isOurQuestion, openShare, shareWaits } from './asking'
+import { freshStops, isOurStop, isStopping, stopWork } from './stops'
+import { claimTurn, compareYeses, freshYeses, isForYes, isOver, loadTaken, settledYeses, startsForYes, yesesNow, yesStopped, yesTurn } from './yeses'
+import { askAnew, askFullAgain, askNext, askPerson, freshAsking, hasNext, isOurQuestion, openShare, shareWaits } from './asking'
 import { changeWords, find, label, NOBODY, PEOPLE_SPEC, PEOPLE_TOOL, type Person, readAnswer } from './people'
 import {
   callInput,
@@ -92,15 +94,13 @@ type State = {
   /** Those being started now, by whose call it is. */
   spawning: Map<object, Whose>
   /** Tool calls let through here, by whose they are. One that starts agents stays after it answered (`open` no more). */
-  calls: Map<string, { whose: Whose; open: boolean }>
+  calls: Map<string, { tool: string; whose: Whose; open: boolean }>
   /** What visitors' turns with tools left running, subagents too: whose it is. */
   works: Map<string, Grant>
   /** Since when it isn't known whether whoever asked is still let in, by message. */
   unsure: Map<string, number>
   /** Those of them that ended, whose word may still come. */
   ended: Set<string>
-  /** Work being stopped here. */
-  stopping: Set<string>
   /** Messages whose turns were stopped, and whether the engine has written that down: nothing of theirs runs again. */
   stopped: Map<string, { grant: Grant; kept: boolean }>
   /** The last visitor's prompt another plugin submitted, and holds itself. */
@@ -139,7 +139,6 @@ const fresh = (): State => ({
   works: new Map(),
   unsure: new Map(),
   ended: new Set(),
-  stopping: new Set(),
   stopped: new Map(),
   elsewhere: null,
   busy: null,
@@ -182,12 +181,15 @@ function load($: EngineInterface): Promise<void> {
     const id = await session($)
     const kept = await links($)
     const turn = kept?.turns?.[id]?.find(t => t.running)
+    await loadTaken($, id)
     const turnId = turn && s.turnId === null ? await $.store.get(turnKey(id)).catch(() => undefined) : undefined
     for (const [work, w] of Object.entries(kept?.works ?? {})) if (w.session === id) s.works.set(work, { room: w.room, seq: w.seq })
     // A prompt seen meanwhile says more than what was kept before it.
     if (!s.known) {
       if (kept?.heard?.includes(id)) s.heard = true
+      // One for a yes that wasn't taken up here is ended at the next look.
       if (turn) s.visitor = visitorIn(turn.from ?? 'a visitor', turn as Turn)
+      if (s.visitor?.mode === 'approved' && isOver(s.visitor.grant!)) s.visitor = { from: s.visitor.from }
       if (typeof turnId === 'string') s.turnId ??= turnId
     }
     Object.assign(s, { loaded: true, known: true })
@@ -215,6 +217,19 @@ async function started($: EngineInterface, text: string): Promise<Turn | null> {
   const prompt = unwrap(text)
   if (visitorOf(prompt) === null && !(await links($))?.turns?.[id]?.length) return null
   return engine<Turn | null>($, 'promptSubmitted', [{ session: id, prompt }])
+}
+
+// A visitor's turn begins with this prompt: whose, with what, and what Claude
+// is told in it. With the tools of a yes only when it was taken up here for one.
+async function begins($: EngineInterface, from: string, text: string): Promise<string> {
+  const turn = await started($, text).catch(() => null)
+  const rules = await startsForYes($, await session($), unwrap(text), turn ?? { room: null, seq: null })
+  if (turn?.mode === 'approved' && rules === null) {
+    s.visitor = { from }
+    return plainRules(from)
+  }
+  s.visitor = visitorIn(from, turn)
+  return (turn?.mode === 'approved' && rules) || turn?.rules || plainRules(from)
 }
 
 type Next = (e: ToolCallInput) => Promise<ToolCallResult>
@@ -252,7 +267,7 @@ async function messagesCall($: EngineInterface, e: ToolCallInput): Promise<ToolC
   const answers = waiting.filter(m => m.room === to.room && m.from === to.from && m.seq <= to.seq).length
   const { question, header, yes, no } = replyWords(to.from, text, answers)
   // The no stands first, where a stray Enter lands.
-  const said = await askUser($, question, [no, yes], header)
+  const said = await askPerson($, question, [no, yes], header)
   if (said !== yes || !s.typed) return notSent(s.typed ? said : null, no)
   const why = await engine<string | null>($, 'reply', [{ session: id, room: to.room, seq: to.seq, text }])
   return { result: why ? `Nothing was sent: ${why}.` : `On its way to ${to.from}.` }
@@ -295,7 +310,7 @@ async function todosCall($: EngineInterface, e: ToolCallInput): Promise<ToolCall
   if (s.heard && ask.for && whoFrom(ask.for, { me: hits[0]!.me, host: '', people: hits[0]!.people }).why && !typedIn(s.words, ask.for)) return { deny: SAYS.heard }
   if (titles.length && !typedIn(s.words, titles)) {
     const { question, header, yes, no } = todoWords(topic, titles)
-    if ((await askUser($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing changed: the user didn't say yes to those words." }
+    if ((await askPerson($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing changed: the user didn't say yes to those words." }
   }
   const before = new Set(hits[0]!.todos.map(t => t.num))
   const why = await engine<string | null>($, 'changeTodos', [{ room, ask }])
@@ -310,7 +325,6 @@ type Asked = { topic?: unknown; summary?: unknown; preview?: unknown; confirm?: 
 type Ready = { state: 'ready'; account: string } | { state: 'out' } | { state: 'no'; why: string }
 
 const words = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
-const askUser = ($: EngineInterface, question: string, options: string[], header: string): Promise<string | null> => $.ui.ask(question, { options, header }).catch(() => null)
 
 // The members each name could mean. One name two people have is asked about.
 async function lookUp($: EngineInterface, all: Person[], names: string[]): Promise<{ picked: Person[]; missing: string[] } | null> {
@@ -323,7 +337,7 @@ async function lookUp($: EngineInterface, all: Person[], names: string[]): Promi
     else {
       const some = hits.slice(0, 3)
       const more = hits.length > some.length ? `${hits.length} people match; for one not listed, type their email. ` : ''
-      const said = await askUser($, `${more}Which "${name}" do you mean?`, [...some.map(label), NOBODY], 'People')
+      const said = await askPerson($, `${more}Which "${name}" do you mean?`, [...some.map(label), NOBODY], 'People')
       if (said === null) return null
       const answer = readAnswer(said, some)
       const them = answer.picked.length ? answer.picked : answer.terms.flatMap(t => (find(all, t).length === 1 ? find(all, t) : []))
@@ -355,7 +369,7 @@ async function peopleCall($: EngineInterface, e: ToolCallInput): Promise<ToolCal
   if (missing.length) return { result: `Nothing changed. Nobody matches ${missing.join(', ')}. ${audience === 'private' ? `These can open it now: ${who(now.people)}.` : ''}`.trim() }
   if (!adding.picked.length && !removing.picked.length) return { result: 'Nothing changed.' }
   const { question, header, no, yes } = changeWords(adding.picked, removing.picked)
-  if ((await askUser($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing changed: the user didn't say yes to the question." }
+  if ((await askPerson($, question, [no, yes], header)) !== yes || !s.typed) return { result: "Nothing changed: the user didn't say yes to the question." }
   const done = await engine<{ people: Person[] } | { error: string }>($, 'changePeople', [{ room, add: adding.picked.map(p => p.id), remove: removing.picked.map(p => p.id) }], TRAIL_MS)
   if ('error' in done) return { result: `Trail didn't change it: ${done.error}.` }
   return { result: [adding.picked.length && `Added: ${who(adding.picked)}. Trail tells nobody: the user sends them the link.`, removing.picked.length && `Removed: ${who(removing.picked)}. They are out within 10 minutes.`].filter(Boolean).join('\n') }
@@ -431,13 +445,11 @@ async function stop($: EngineInterface, grant: Grant, why = OUT): Promise<void> 
   s.unsure.delete(grantKey(grant))
   s.stopped.set(grantKey(grant), { grant, kept: s.stopped.get(grantKey(grant))?.kept ?? false })
   const kept = await keepStopped($, grant)
+  await yesStopped($, await session($), grant)
   const running = [...new Set([...kept, ...[...s.works].filter(([, g]) => isSame(g, grant)).map(([id]) => id)])].filter(id => s.works.has(id) && !s.ended.has(id))
   if (from !== null && s.turnId !== null) await $.turn.abort({ turnId: s.turnId }).catch(() => undefined)
-  for (const id of running) {
-    s.ended.add(id)
-    s.stopping.add(id)
-    void $.tool.call({ tool: 'TaskStop', task_id: id }).catch(() => undefined).finally(() => s.stopping.delete(id))
-  }
+  // One that couldn't be stopped still counts as running, and the next look tries again.
+  for (const id of running) if (!isStopping(id)) void stopWork($, id).then(done => void (done && s.ended.add(id)))
   const said = `s ${grantKey(grant)}`
   if (s.said.has(said) || (from === null && !running.length && why === OUT)) return
   s.said.add(said)
@@ -464,6 +476,10 @@ const alive = (): Whose[] => {
 // theirs: with the tools of the only one it can be of, or else none.
 function strangers(): Whose | undefined {
   const spawns = [...s.spawning.values()].filter(w => w !== 'person')
+  // A skill can start one with nothing said of its start. While the person's is
+  // the only call open that could have, it is theirs.
+  const open = [...s.calls.values()].filter(c => c.open && STARTS.test(c.tool))
+  if (!spawns.length && open.length === 1 && open[0]!.tool === 'Skill' && open[0]!.whose === 'person') return 'person'
   const all = spawns.length ? spawns : alive()
   if (all.length) return all.length === 1 ? all[0]! : 'visitor'
   return s.visitor ? 'visitor' : undefined
@@ -489,7 +505,7 @@ const MAY_MS = 45_000
 // asked to come in again after a change to who is let in. No answer is a no.
 async function mayNot($: EngineInterface, e: ToolCallInput, grant: Grant): Promise<string | null> {
   if (s.stopped.has(grantKey(grant))) return SAYS.stopped
-  const may = await engine<boolean>($, 'mayRun', [{ session: await session($), ...grant, given: await given($) }], MAY_MS).catch(() => null)
+  const may = await engine<boolean>($, 'mayRun', [{ session: await session($), ...grant, approved: isForYes(grant), given: await given($) }], MAY_MS).catch(() => null)
   if (s.stopped.has(grantKey(grant))) return SAYS.stopped
   if (may !== true) {
     await stop($, grant)
@@ -512,7 +528,7 @@ async function grantedCall($: EngineInterface, e: ToolCallInput, next: Next, gra
   }
   const no = await mayNot($, e, grant)
   if (no !== null) return { deny: no }
-  if (e.tool_use_id) s.calls.set(e.tool_use_id, { whose: grant, open: true })
+  if (e.tool_use_id) s.calls.set(e.tool_use_id, { tool: e.tool, whose: grant, open: true })
   const done = PUBLISHES.test(e.tool) ? await published($, e, next) : await next(e)
   if (done.deny === undefined) for (const work of workIn(e.tool, done.result)) await noteWork($, work, grant, e.agentId)
   return done
@@ -528,7 +544,14 @@ async function noteWork($: EngineInterface, id: string, grant: Grant, of?: strin
 async function workTurn($: EngineInterface, text: string): Promise<Turn | null> {
   const ids = workEnded(text)
   if (!ids.some(id => s.works.has(id))) return null
-  return engine<Turn | null>($, 'workStarted', [{ session: await session($), ids }]).catch((): Turn => ({ from: 'a visitor', rules: plainRules('a visitor') }))
+  const id = await session($)
+  const turn = await engine<Turn | null>($, 'workStarted', [{ session: id, ids }]).catch((): Turn => ({ from: 'a visitor', rules: plainRules('a visitor') }))
+  const grant = turn && grantOf(turn)
+  if (!turn?.mode || !grant) return turn
+  // Its tools are those of the message this module knows the work by.
+  if (!ids.every(x => isSame(s.works.get(x), grant)) || (turn.mode === 'approved' && !isForYes(grant))) return { from: turn.from, rules: plainRules(turn.from) }
+  await yesTurn($, id, grant, true)
+  return turn
 }
 const grantOf = ({ room, seq }: Turn): Grant | null => (room && typeof seq === 'number' ? { room, seq } : null)
 
@@ -616,7 +639,9 @@ async function poll($: EngineInterface): Promise<void> {
       throw err
     })
   }
-  const now = await engine<Look>($, 'look', [{ session: id, pid: mine, given: await given($), ...(grants.length && { grants }) }])
+  const settled = settledYeses()
+  const yeses = yesesNow()
+  const now = await engine<Look>($, 'look', [{ session: id, pid: mine, given: await given($), ...(yeses.length && { yeses }), ...(grants.length && { grants: grants.map(g => ({ ...g, approved: isForYes(g) })) }) }])
   await stopThoseOut($, now.may)
   if (!s.peopleTool && now.shares.some(x => x.audience === 'private' || x.audience === 'team')) {
     s.peopleTool = true
@@ -632,6 +657,7 @@ async function poll($: EngineInterface): Promise<void> {
       throw err
     })
   }
+  for (const x of await compareYeses($, id, now.shares, settled)) askAnew(x)
   s.shares = now.shares
   shareWaits($, id, now.shares)
   await show($, now)
@@ -655,9 +681,9 @@ const boxEmpty = async ($: EngineInterface) => (await $.prompt.read()).text.trim
 // what runs in it by what the engine noted of it as it was claimed.
 async function wake($: EngineInterface, id: string, room: string): Promise<void> {
   if (!idle() || !(await boxEmpty($))) return
-  const claimed = await engine<{ seq: number; prompt: string } | null>($, 'claimNext', [{ session: id, room, given: await given($) }])
+  const claimed = await claimTurn($, id, room, await given($))
   if (!claimed) return
-  const back = (refused = false) => engine($, 'giveBack', [{ session: id, room, seq: claimed.seq, refused }]).catch(() => undefined)
+  const { back } = claimed
   // The person may have begun to type, or sent something, meanwhile.
   if (!idle() || !(await boxEmpty($)) || (await session($)) !== id) return void (await back())
   s.pendingAt = Date.now()
@@ -720,6 +746,8 @@ export const register: Register = on => {
   Object.assign(s, fresh())
   freshAsking()
   freshConsent()
+  freshStops()
+  freshYeses()
 
   // Typed with nothing after it, the chat is shared at once, with no turn. With
   // more ("with Priya, for an hour") it is Claude's to read, as the skill says.
@@ -751,9 +779,7 @@ export const register: Register = on => {
     if (elsewhere) s.elsewhere = unwrap(e.text)
     else if (from !== null) {
       Object.assign(s, { known: true, typed: false, visitor: { from } })
-      const turn = await started($, e.text).catch(() => null)
-      s.visitor = visitorIn(from, turn)
-      return next({ ...e, context: [...(e.context ?? []), turn?.rules || plainRules(from)] })
+      return next({ ...e, context: [...(e.context ?? []), await begins($, from, e.text)] })
     }
     // Whatever arrives in the middle of a visitor's turn (a task that finished,
     // a teammate's message, the person's own words) leaves it theirs, with no
@@ -824,7 +850,7 @@ export const register: Register = on => {
         // is the visitor's all the same.
         if (!s.visitor) {
           Object.assign(s, { known: true, typed: false, visitor: { from } })
-          s.visitor = visitorIn(from, await started($, e.text).catch(() => null))
+          await begins($, from, e.text)
         }
       } else if (!s.visitor && !(s.typed && s.words === e.text)) {
         // Such work ended while the turn before ran, which was told of it, and
@@ -868,7 +894,7 @@ export const register: Register = on => {
     }
     // Not read, and nothing seen of it here: a visitor's, as far as anyone knows.
     const theirs = (!(await loaded($)) && !s.known) || s.visitor !== null
-    const withTools = s.visitor?.grant !== undefined
+    const grant = s.visitor?.grant
     s.turnId = null
     s.busy = false
     turnOver(shell, e)
@@ -879,7 +905,10 @@ export const register: Register = on => {
     s.known = true
     s.visitor = null
     if (theirs) await engine($, 'turnEnded', [await session($)]).catch(() => undefined)
-    if (withTools) await $.store.delete(turnKey(await session($))).catch(() => undefined)
+    if (grant) {
+      await $.store.delete(turnKey(await session($))).catch(() => undefined)
+      await yesTurn($, await session($), grant, false)
+    }
     // One that can't be made now is made at the next look.
     await lookFull($, !alive().length).catch(() => undefined)
     return next(e)
@@ -891,7 +920,7 @@ export const register: Register = on => {
     // `tool.run` below asks whose a call let through here is.
     const id = e.tool_use_id
     const through: Next = async x => {
-      if (id && !s.calls.has(id)) s.calls.set(id, { whose: 'person', open: true })
+      if (id && !s.calls.has(id)) s.calls.set(id, { tool: e.tool, whose: 'person', open: true })
       try {
         return await below(x)
       } finally {
@@ -910,7 +939,7 @@ export const register: Register = on => {
     }
     // This plugin's own: a question of its own for the person, and stopping what a visitor's turn left.
     if (isOurQuestion(e, below.origin?.plugin, s.visitor !== null)) return through(e)
-    if (e.tool === 'TaskStop' && s.stopping.has(String(callInput(e).task_id))) return through(e)
+    if (isOurStop(e)) return through(e)
     const theirs = await visitorNow($)
     if (e.agentId !== undefined) {
       if (!s.loaded) return { deny: SAYS.unsure }
@@ -949,6 +978,7 @@ export const register: Register = on => {
   // Claude Code has asked the person where it asks, which can take a while: for
   // a visitor's it is asked again, right before it runs, whether it still may.
   on('tool.run', async ($, e, next) => {
+    if (isOurStop(e)) return next(e)
     let whose = e.tool_use_id ? s.calls.get(e.tool_use_id)?.whose : undefined
     if (whose === undefined && !isOurQuestion(e, next.origin?.plugin, s.visitor !== null)) {
       // Let through before this module was loaded again.

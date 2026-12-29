@@ -24,8 +24,12 @@ export type Grant = { room: string; seq: number }
 export type Waiting = { seq: number; from: string; text?: string; owner?: true }
 export type Turn = { from: string; rules: string; mode?: 'suggest' | 'full' | 'approved'; room?: string | null; seq?: number | null; /** It isn't started: the hour has had its turns. */ limit?: true }
 // What waits on the person in a share with permissions (src/share/plugin.ts).
+/** What someone asked for and what Claude would do, as the person is shown it. */
+export type Change = { id: string; seq: number; from: string; text: string; plan: string; owner?: true }
 export type Waits = {
-  suggestions: { id: string; seq: number; from: string; text: string; plan: string; at: number; owner?: true }[]
+  suggestions: (Change & { at: number })[]
+  /** Written down as said yes to (yeses.ts). */
+  approved: Change[]
   asksFull: boolean
   full: 'allowed' | 'waiting' | 'refused'
   requests: { email: string; at: number }[]
@@ -148,7 +152,7 @@ const OUTLASTS = /^(?:SendMessage|ThreadsSendMessage|SendToProject|SendFile|SetG
 export const outlasts = (tool: string): boolean => OUTLASTS.test(tool)
 // Where Trail keeps who is let in, its sign-in and what the person answered:
 // its folder in the person's home, never a repo's own .trail. And its scripts.
-const TRAIL_FILES = /live-shares|full-access\.json|TRAIL_HOME|\b(?:hook|share)\.mjs\b|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b|(?:~[\w.-]*|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|\/(?:Users|home)\/[^/"'\s]+|\/root)["']?\/+["']?\.(?:trail|coffeehouse)\b/i
+const TRAIL_FILES = /live-shares|full-access\.json|TRAIL_HOME|\bserver[\"']?\/+[\"']?(?:hook|share)\.mjs\b|\.(?:trail|coffeehouse)\b[^\n]*\b(?:inbox|cloud\.json)\b|(?:~[\w.-]*|\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE|\/(?:Users|home)\/[^/"'\s]+|\/root)["']?\/+["']?\.(?:trail|coffeehouse)\b/i
 /** Whether a call's words name any of that, or one of `places`. Its slashes are read as one kind, and a quote's own backslash with them. */
 export function namesShares(input: object, places: string[] = []): boolean {
   const text = JSON.stringify(input).replace(/\\+/g, '/').toLowerCase()

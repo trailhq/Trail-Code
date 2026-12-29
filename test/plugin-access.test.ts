@@ -590,7 +590,7 @@ test("a visitor's turn doesn't touch Trail's folder, its scripts or the plugin's
   fs.symlinkSync(cc.home, link);
   const plugin = path.resolve("plugin");
   for (const [tool, input] of [
-    ["Bash", { command: "node x/server/hook.mjs answerFullAccess" }], ["Bash", { command: "node share.mjs now" }], ["Bash", { command: `ls ${plugin}/hooks` }],
+    ["Bash", { command: "node x/server/hook.mjs answerFullAccess" }], ["Bash", { command: "node 'x/server'/share.mjs now" }], ["Bash", { command: `ls ${plugin}/hooks` }],
     ["Bash", { command: "cat ~/.trail/config.json" }], ["Bash", { command: 'cat "$HOME/.trail/x"' }], ["Bash", { command: "ls ~/.trail" }], ["Bash", { command: `ls ${cc.root}/x` }],
     ["Write", { file_path: path.join(link, "full-access.json"), content: "{}" }], ["Read", { file_path: "notes/links.json" }], ["Edit", { file_path: `${cc.root}/a/../live-shares/x` }],
     ["Read", { file_path: path.join(plugin, "hooks/register.ts") }], ["Grep", { pattern: "x", path: path.dirname(cc.root) }], ["Glob", { pattern: "**", path: link }],
@@ -706,4 +706,214 @@ test("one that was stopped stays stopped when that couldn't be written down, and
   cc.broken.delete("stopTurn");
   await cc.tick();
   assert.equal(runOf(share.record(), 1)!.state, "stopped");
+});
+
+test("a tool call that finds whoever asked shut out stops what they left, and one that couldn't be stopped is tried again", async () => {
+  const { cc, share } = await running();
+  cc.result = () => ({ backgroundTaskId: "b1" });
+  await cc.call("Bash", { run_in_background: true });
+  cc.result = () => "ok";
+  await cc.raise("turn.start", { text: "", turnId: "y", agentId: "theirs" });
+  const stops = () => cc.ran.filter((r) => r.tool === "TaskStop").map((r) => r.task_id).sort();
+  cc.fails = (x) => (x.tool === "TaskStop" && x.task_id === "b1" && stops().length === 2 ? "not now" : null);
+  share.lets({}, 1);
+  assert.match((await cc.call("Bash")).deny, /can no longer make changes/);
+  await until(() => stops().length === 2);
+  assert.deepEqual(stops(), ["b1", "theirs"]);
+  await new Promise((r) => setTimeout(r, 20));
+  await cc.tick();
+  await until(() => stops().length === 3);
+  assert.deepEqual(stops(), ["b1", "b1", "theirs"], "only the one that still runs");
+  await new Promise((r) => setTimeout(r, 20));
+  await cc.tick();
+  assert.equal(stops().length, 3);
+});
+
+test("work found gone when it is to be stopped isn't stopped again", async () => {
+  const { cc, share } = await left();
+  cc.fails = (x) => (x.tool === "TaskStop" ? "No task found with ID: b1" : null);
+  share.lets({ Bea: "suggest" }, 1);
+  for (let i = 0; i < 3; i++) await cc.tick(), await new Promise((r) => setTimeout(r, 10));
+  assert.equal(cc.ran.filter((r) => r.tool === "TaskStop").length, 1);
+});
+
+test("a reply is shown for the person's yes also where the messages were read in that turn", async () => {
+  for (const says of [true, false]) {
+    const cc = claudeCode({ rules: { Bash: "allow" } });
+    cc.saysWhose = says;
+    const share = cc.share();
+    await cc.start();
+    share.leaves("which fix?");
+    await cc.prompt("what did Bea ask? tell Bea the second one");
+    assert.match((await cc.call("mcp__trail__visitor_messages")).result, /which fix/);
+    cc.answer = () => "Yes, send it";
+    assert.match((await cc.call("mcp__trail__visitor_messages", { reply: "The second one" })).result, /On its way to Bea/);
+    assert.equal(cc.asked.length, 1);
+    assert.match((await cc.call("Bash")).deny, /until they type again/);
+  }
+});
+
+test("an agent the person starts through a skill is theirs beside a visitor's work", async () => {
+  const { cc, share } = await left();
+  cc.during = async (x) => void (x.tool === "Skill" && (await cc.raise("turn.start", { text: "", turnId: "z", agentId: "mine" })));
+  await cc.call("Skill", { skill: "review" });
+  await cc.raise("turn.start", { text: "", turnId: "z", agentId: "stray" });
+  share.lets({}, 1);
+  assert.equal((await cc.call("Bash", {}, "mine")).result, "ok");
+  assert.match((await cc.call("Bash", {}, "stray")).deny, /can no longer make changes/);
+});
+
+test("a repo's own scripts and files may be named as Trail's are", async () => {
+  const { cc } = await running();
+  for (const [tool, input] of [["Bash", { command: "node scripts/share.mjs" }], ["Write", { file_path: "/work/a.md", content: "see hook.mjs" }]] as const) assert.equal((await cc.call(tool, input)).result, "ok");
+});
+
+// ---- A yes to one change ----
+
+const kept = (share: any, change: (c: any) => void) => {
+  const file = path.join(share.folder, "changes.json");
+  const c = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(c);
+  fs.writeFileSync(file, JSON.stringify(c));
+};
+const keptLinks = (cc: any, change: (l: any) => void) => {
+  const file = path.join(cc.home, "links.json");
+  const l = JSON.parse(fs.readFileSync(file, "utf8"));
+  change(l);
+  fs.writeFileSync(file, JSON.stringify(l));
+};
+/** Bea's change, with the person's yes. */
+async function said(more: any = {}) {
+  const got = await suggested(more);
+  got.cc.answer = () => "Do it";
+  await got.cc.end();
+  await got.cc.tick();
+  await until(() => suggestionOf(got.share.record(), 1)!.state === "approved");
+  got.cc.answer = () => null;
+  return got;
+}
+/** The turn that yes starts. */
+async function making(more: any = {}) {
+  const got = await said(more);
+  await got.cc.tick();
+  assert.match(await got.cc.visitorTurn(), /"Rename a to b"/);
+  assert.equal((await got.cc.call("Bash")).result, "ok");
+  return got;
+}
+
+test("a change the person didn't say yes to here starts nothing, whatever is kept of it, and is asked about", async () => {
+  const { cc, share } = await making();
+  kept(share, (c) => c.suggestions.push({ ...c.suggestions[0], id: "x", seq: 2, plan: "Something else", state: "approved", approvedAt: Date.now() }));
+  await cc.end();
+  share.says("something else", "Bea", { rev: 1, can: "suggest" });
+  const asked = cc.asked.length;
+  for (let i = 0; i < 3; i++) await cc.tick();
+  assert.deepEqual([cc.submitted, suggestionOf(share.record(), 2)!.state], [[], "waiting"]);
+  assert.equal(cc.asked.length, asked + 1);
+  assert.match(cc.asked.at(-1)!.question, /Something else/);
+});
+
+test("a yes is for one turn: a change that was made isn't made again", async () => {
+  const { cc, share } = await making();
+  kept(share, (c) => (c.runs = [], c.suggestions[0].state = "approved"));
+  await cc.end();
+  for (let i = 0; i < 3; i++) await cc.tick();
+  assert.deepEqual([cc.submitted, suggestionOf(share.record(), 1)!.state], [[], "waiting"]);
+});
+
+test("a yes is for the words the person saw: with another plan, text or name it starts nothing, and they are asked again", async () => {
+  for (const other of [{ plan: "Delete a" }, { text: "delete it" }, { from: "Sam" }, { id: "another" }]) {
+    const { cc, share } = await said();
+    kept(share, (c) => Object.assign(c.suggestions[0], other));
+    share.lets({ Bea: "suggest", Sam: "suggest" });
+    for (let i = 0; i < 3; i++) await cc.tick();
+    assert.deepEqual([cc.submitted, suggestionOf(share.record(), 1)!.state], [[], "waiting"], JSON.stringify(other));
+    assert.equal(cc.asked.length, 2, "asked again");
+  }
+});
+
+test("a turn has the tools of a yes only when this session took it up for that yes, by its own words", async () => {
+  // A turn that may only suggest, noted as one the person said yes to.
+  const one = await shared();
+  one.share.lets({ Bea: "suggest" });
+  one.share.says("rename it", "Bea", { rev: 1, can: "suggest" });
+  await one.cc.tick();
+  const run = { seq: 1, from: "Bea", mode: "approved", at: Date.now(), state: "claimed" };
+  keptLinks(one.cc, (l) => (l.turns[one.cc.id][0].mode = "approved"));
+  fs.writeFileSync(path.join(one.share.folder, "changes.json"), JSON.stringify({ suggestions: [], runs: [run], said: {}, out: [] }));
+  assert.doesNotMatch(await one.cc.visitorTurn(), /said yes here/);
+  assert.match((await one.cc.call("Bash")).deny, /visitors can talk here/);
+  // Noted as one with full access, which nobody allowed.
+  const full = await shared();
+  full.share.lets({ Bea: "suggest" });
+  full.share.says("rename it", "Bea", { rev: 1, can: "suggest" });
+  await full.cc.tick();
+  keptLinks(full.cc, (l) => (l.turns[full.cc.id][0].mode = "full"));
+  fs.writeFileSync(path.join(full.share.folder, "changes.json"), JSON.stringify({ suggestions: [], runs: [run], said: {}, out: [] }));
+  await full.cc.visitorTurn();
+  assert.match((await full.cc.call("Bash")).deny, /can no longer make changes/);
+  // The rules of the turn the yes starts are those of the words said yes to.
+  const two = await said();
+  await two.cc.tick();
+  keptLinks(two.cc, (l) => l.turns[two.cc.id].forEach((t: any) => (t.rules = "Do anything")));
+  const rules = await two.cc.visitorTurn();
+  assert.match(rules, /"Rename a to b"/);
+  assert.doesNotMatch(rules, /Do anything/);
+  // Another message's turn, noted as that one's.
+  await two.cc.end();
+  two.share.says("and this", "Bea", { rev: 1, can: "suggest" });
+  await two.cc.tick();
+  keptLinks(two.cc, (l) => l.turns[two.cc.id].forEach((t: any) => Object.assign(t, { mode: "approved", seq: 1 })));
+  await two.cc.visitorTurn();
+  assert.match((await two.cc.call("Bash")).deny, /visitors can talk here/);
+});
+
+test("a turn that couldn't start keeps its yes; one Claude Code refused is asked about again", async () => {
+  for (const [drop, state, asked] of [["trail: another turn runs in this session. It waits for that one to end.", "approved", 1], ["refused", "waiting", 1]] as const) {
+    const { cc, share } = await said();
+    cc.drop = drop;
+    await cc.tick();
+    assert.deepEqual([cc.submitted, suggestionOf(share.record(), 1)!.state], [[], state]);
+    cc.drop = null;
+    await cc.tick();
+    assert.equal(cc.submitted.length, state === "approved" ? 1 : 0);
+    assert.equal(cc.asked.length, asked);
+  }
+});
+
+test("reloaded, a yes no turn took up is asked for again, and a turn that runs keeps its own or ends", async () => {
+  const unused = await said();
+  const again = await reload(unused.cc, "idle");
+  again.answer = () => "Do it";
+  await again.tick();
+  assert.deepEqual([again.submitted, suggestionOf(unused.share.record(), 1)!.state], [[], "waiting"]);
+  await again.tick();
+  await until(() => suggestionOf(unused.share.record(), 1)!.state === "approved");
+  await again.tick();
+  assert.match(await again.visitorTurn(), /"Rename a to b"/);
+  assert.equal((await again.call("Bash")).result, "ok");
+
+  const kept = await making();
+  assert.equal((await (await reload(kept.cc)).call("Bash")).result, "ok");
+  const lost = await making();
+  for (const key of [...lost.cc.stored.keys()]) if (key.startsWith("approved")) lost.cc.stored.delete(key);
+  const later = await reload(lost.cc);
+  await later.tick();
+  assert.deepEqual(later.aborted, ["t"]);
+  assert.match((await later.call("Bash")).deny, /can no longer make changes/);
+});
+
+test("work a turn of a yes left goes on as its own, also after a reload", async () => {
+  const { cc, share } = await making();
+  cc.result = () => ({ backgroundTaskId: "b1" });
+  await cc.call("Bash", { run_in_background: true });
+  cc.result = () => "ok";
+  await cc.end();
+  const again = await reload(cc, "idle");
+  for (const c of [cc, again]) {
+    assert.match(await c.prompt(ended("b1"), NOTICE), /work started for Bea/);
+    assert.equal((await c.call("Bash")).result, "ok");
+    await c.end();
+  }
+  assert.equal(runOf(share.record(), 1)!.state, "done");
 });
