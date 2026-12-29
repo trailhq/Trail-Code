@@ -294,12 +294,18 @@ const MAX_SNAPSHOT = 1_900_000;
 const CLOSED = "this coffeehouse was closed";
 // The same, when a shared session's time was up.
 const EXPIRED = "this shared session expired";
+// What a code says once its room's invite was changed, or it went private.
+const ROTATED = "this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite";
+const MADE_PRIVATE = "this room is now private: ask a member for a new invite";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MESSAGES_PATH = /^\/rooms\/([^/]+)\/messages$/;
-// How much of an ended share's messages is read at a time, as sent: all of
-// them can be more than a Durable Object's memory holds.
+// How much of a room's messages is held at a time, as sent, to be read from an
+// ended share or by a connection catching up: all of them can be more than a
+// Durable Object's memory holds.
 const MESSAGE_BYTES_AT_ONCE = 1_000_000;
-// When a closed share tries again to retire a code it couldn't reach: after a
+// How often a connection catching up is looked at, to send it more.
+const DRAIN_MS = 20;
+// When a code the directory couldn't be told of is tried again: after a
 // minute, then twice as long each time up to a day, for about ten days.
 const RETIRE_AGAIN_MS = 60_000;
 const MAX_RETIRE_TRIES = 20;
@@ -343,6 +349,11 @@ export class Room extends DurableObject {
       cid TEXT NOT NULL UNIQUE,
       payload TEXT NOT NULL
     )`);
+    // Codes that no longer let anyone in, with what they are to say, until the
+    // directory has been told (retireCodes).
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS retiring (lookup TEXT PRIMARY KEY, reason TEXT NOT NULL)`);
+    // Connections catching up: how far each is, by room (catchUp).
+    this.syncing = new WeakMap();
     this.metrics = new Metrics(env.METRICS);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.blockConcurrencyWhile(async () => this.migrate());
@@ -573,11 +584,63 @@ export class Room extends DurableObject {
     }
   }
 
-  // To the connections that asked for rooms and follow this one.
-  sendRoom(rid, wire) {
+  // ---- Catching a connection up ----
+
+  // Sends it every message past one, then the read marks, as fast as it takes
+  // them in. Clients keep only the newest number they have, so it must hear
+  // each message in order: until it has caught up, what is said is left for
+  // this to send (isBehind). Asked again meanwhile, it goes back if it has to.
+  startSync(ws, rid, since) {
+    const key = rid ?? "";
+    const places = this.syncing.get(ws) ?? new Map();
+    this.syncing.set(ws, places);
+    const running = places.has(key);
+    places.set(key, running ? Math.min(places.get(key), since) : since);
+    if (!running) void this.catchUp(ws, rid, places, key);
+  }
+
+  async catchUp(ws, rid, places, key) {
+    try {
+      let row;
+      while ((row = this.messageAfter(places.get(key), rid))) {
+        ws.send(JSON.stringify(toWire(row)));
+        places.set(key, row.seq);
+        if (!(ws.bufferedAmount >= MESSAGE_BYTES_AT_ONCE)) continue;
+        while (ws.bufferedAmount > MESSAGE_BYTES_AT_ONCE / 2) {
+          await new Promise((done) => setTimeout(done, DRAIN_MS));
+          if (!this.maySync(ws, rid)) return;
+        }
+      }
+      const reads = rid === null ? this.sql.exec(`SELECT name, seq FROM reads`) : this.sql.exec(`SELECT name, seq FROM room_reads WHERE rid = ?`, rid);
+      for (const r of reads.toArray()) ws.send(JSON.stringify({ type: "read", ...(rid !== null && { room: rid }), name: r.name, seq: r.seq }));
+    } catch (err) {
+      // Closing, most likely; it asks again on its next connection.
+      console.error(`a sync stopped: ${err?.message ?? err}`);
+    } finally {
+      places.delete(key);
+    }
+  }
+
+  // Whether a connection that was catching up is still here, and still in the
+  // room.
+  maySync(ws, rid) {
+    if (this.stopped() || (ws.readyState ?? 1) !== 1 || !this.live().includes(ws)) return false;
+    return rid === null || (this.innerRoom(rid) !== null && this.follows(rid, nameSkeleton(ws.deserializeAttachment().name)));
+  }
+
+  // Whether a connection is still to be sent this message by its sync, or, with
+  // no seq, whether it has one running, which ends with the read marks.
+  isBehind(ws, rid, seq = Infinity) {
+    const at = this.syncing.get(ws)?.get(rid ?? "");
+    return at !== undefined && seq > at;
+  }
+
+  // To the connections that asked for rooms and follow this one, but for those
+  // whose sync has still to come to it.
+  sendRoom(rid, wire, seq) {
     for (const ws of this.live()) {
       const a = ws.deserializeAttachment();
-      if (a.rooms !== true || !this.follows(rid, nameSkeleton(a.name))) continue;
+      if (a.rooms !== true || !this.follows(rid, nameSkeleton(a.name)) || this.isBehind(ws, rid, seq)) continue;
       try {
         ws.send(wire);
       } catch {
@@ -698,13 +761,7 @@ export class Room extends DurableObject {
     if (!following) return refuse("join that room first");
 
     if (frame.type === "sync") {
-      const rows = this.sql
-        .exec(`SELECT rid, seq, sender, sender_login, ts, cid, payload FROM room_messages WHERE rid = ? AND seq > ? ORDER BY seq`, rid, frame.since)
-        .toArray();
-      for (const row of rows) ws.send(JSON.stringify(toWire(row)));
-      for (const r of this.sql.exec(`SELECT name, seq FROM room_reads WHERE rid = ?`, rid).toArray()) {
-        ws.send(JSON.stringify({ type: "read", room: rid, name: r.name, seq: r.seq }));
-      }
+      this.startSync(ws, rid, frame.since);
       return;
     }
 
@@ -721,7 +778,7 @@ export class Room extends DurableObject {
     // frame.type === "send"
     const dup = this.sql.exec(`SELECT rid, seq, sender, sender_login, ts, cid, payload FROM room_messages WHERE cid = ?`, frame.id).toArray();
     if (dup.length > 0) {
-      ws.send(JSON.stringify(toWire(dup[0])));
+      if (!this.isBehind(ws, rid, dup[0].seq)) ws.send(JSON.stringify(toWire(dup[0])));
       return;
     }
     // A refused send names the message, so the client answers that send
@@ -744,7 +801,7 @@ export class Room extends DurableObject {
         inner.epoch,
       )
       .one();
-    this.sendRoom(rid, JSON.stringify(toWire(row)));
+    this.sendRoom(rid, JSON.stringify(toWire(row)), row.seq);
     // Counted against the coffeehouse and the seat, as a main-room message
     // is: the seat counts never say which room. The install's message_sent
     // does, by the room's hash (see metrics.js).
@@ -925,60 +982,22 @@ export class Room extends DurableObject {
       }
     }
     for (const ws of this.open()) this.drop(ws, 4003, this.closedReason());
-    // Its codes say why, rather than open nothing. The alarm that tries again
-    // is set before the wait, in case this never comes back from it.
-    if (this.hasCodes()) {
-      this.sql.exec(`UPDATE codes SET member = NULL`);
-      this.sql.exec(`INSERT OR IGNORE INTO meta (key, value) VALUES ('retire_at', ?)`, String(Date.now() + RETIRE_AGAIN_MS));
-      await this.setNextAlarm();
-      await this.retireClosed();
-    }
+    // Its codes say why, rather than open nothing, and so do those it hadn't
+    // retired yet.
+    this.sql.exec(`UPDATE retiring SET reason = ?`, this.closedReason());
+    await this.retireCodes(this.closedReason());
     await this.setNextAlarm();
   }
 
-  hasCodes() {
-    return this.sql.exec(`SELECT 1 FROM codes LIMIT 1`).toArray().length > 0;
-  }
-
-  // Retires a closed share's codes. One that can't be reached stays in the
-  // list, its lookup alone, for the alarm to try again.
-  async retireClosed() {
-    for (const { lookup } of this.sql.exec(`SELECT lookup FROM codes`).toArray()) await this.retireCode(lookup, this.closedReason());
-  }
-
-  // The alarm of a closed share, which is set only while it has codes left.
-  async retireAgain() {
-    const tries = Number(this.meta("retire_tries")) + 1;
-    this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('retire_tries', ?), ('retire_at', ?)`, String(tries), String(Date.now() + Math.min(DAY_MS, RETIRE_AGAIN_MS * 2 ** tries)));
-    await this.setNextAlarm();
-    await this.retireClosed();
-    if (tries >= MAX_RETIRE_TRIES && this.hasCodes()) {
-      console.error("gave up retiring a closed share's codes");
-      this.sql.exec(`DELETE FROM codes`);
-    }
-    await this.setNextAlarm();
-  }
-
-  // Retires one code and takes it off the list. Whether it could be reached.
-  async retireCode(lookup, reason) {
-    try {
-      await this.env.DIRECTORY.getByName(`code:${lookup}`).retire(reason);
-    } catch (err) {
-      console.error(`retiring a code failed: ${err?.message ?? err}`);
-      return false;
-    }
-    this.sql.exec(`DELETE FROM codes WHERE lookup = ?`, lookup);
-    return true;
-  }
-
-  // The directory took a code while the share closed or ended, so its maker is
-  // told it wasn't taken. One the share had already stays as it is: in a kept
-  // share it still works. A new one is retired, and is on the list until it is.
-  async dropLateCode(lookup) {
-    const held = this.sql.exec(`SELECT 1 FROM codes WHERE lookup = ? UNION ALL SELECT 1 FROM tickets WHERE lookup = ?`, lookup, lookup).toArray().length > 0;
-    if (!held) this.sql.exec(`INSERT INTO codes (lookup, created_at) VALUES (?, ?)`, lookup, Date.now());
-    await this.finish();
-    if (!held && !this.meta("closed_at")) await this.retireCode(lookup, this.closedReason());
+  // The directory took a code while the room closed, ended, or changed its
+  // invite, so its maker is told it wasn't taken. One a kept share had already
+  // stays as it is: it still works. Any other is retired.
+  async dropLateCode(lookup, reason) {
+    if (this.stopped()) await this.finish();
+    const held = !this.meta("closed_at") && this.sql.exec(`SELECT 1 FROM codes WHERE lookup = ? UNION ALL SELECT 1 FROM tickets WHERE lookup = ?`, lookup, lookup).toArray().length > 0;
+    if (held) return;
+    this.sql.exec(`INSERT OR REPLACE INTO retiring (lookup, reason) VALUES (?, ?)`, lookup, reason);
+    await this.startRetiring();
   }
 
   // The end of a share that is kept for some days more (POST /rooms,
@@ -1089,7 +1108,7 @@ export class Room extends DurableObject {
         const parts = after === 0 ? [encoder.encode(`{"messages":[`)] : [];
         let size = 0;
         let row;
-        while (size < MESSAGE_BYTES_AT_ONCE && (row = this.messagesAfter(after, 1)[0])) {
+        while (size < MESSAGE_BYTES_AT_ONCE && (row = this.messageAfter(after))) {
           parts.push(encoder.encode(`${after === 0 ? "" : ","}${JSON.stringify(toWire(row))}`));
           size += parts.at(-1).length;
           after = row.seq;
@@ -1102,9 +1121,11 @@ export class Room extends DurableObject {
     return new Response(body, { headers: { "Content-Type": "application/json" } });
   }
 
-  // The main room's messages past one, in order. With no limit, all of them.
-  messagesAfter(seq, limit = -1) {
-    return this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE seq > ? ORDER BY seq LIMIT ?`, seq, limit).toArray();
+  // The first message past one, in the main room or one inside, or undefined.
+  messageAfter(seq, rid = null) {
+    return rid === null
+      ? this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE seq > ? ORDER BY seq LIMIT 1`, seq).toArray()[0]
+      : this.sql.exec(`SELECT rid, seq, sender, sender_login, ts, cid, payload FROM room_messages WHERE rid = ? AND seq > ? ORDER BY seq LIMIT 1`, rid, seq).toArray()[0];
   }
 
   // Asked of one that is open: they come over a connection then.
@@ -1234,13 +1255,58 @@ export class Room extends DurableObject {
     }
   }
 
-  // Retires every standing code this room made (a room going private, or
-  // rotated): each keeps its reason, so nobody learns a code never existed
-  // and no other room can claim it. One that can't be reached now is still
-  // forgotten here; the room has moved on either way.
+  // Retires every standing code this room made (it went private, was rotated or
+  // closed): each keeps its reason, so nobody learns a code never existed and
+  // no other room can claim it. The room has moved on either way: one that
+  // can't be reached now is off its list of codes, and tried again by the
+  // alarm. Codes made from here on aren't touched.
   async retireCodes(reason) {
-    for (const { lookup } of this.sql.exec(`SELECT lookup FROM codes`).toArray()) await this.retireCode(lookup, reason);
+    if (!this.sql.exec(`SELECT 1 FROM codes LIMIT 1`).toArray().length) return;
+    this.sql.exec(`INSERT OR REPLACE INTO retiring (lookup, reason) SELECT lookup, ? FROM codes`, reason);
     this.sql.exec(`DELETE FROM codes`);
+    await this.startRetiring();
+  }
+
+  isRetiring() {
+    return this.sql.exec(`SELECT 1 FROM retiring LIMIT 1`).toArray().length > 0;
+  }
+
+  // The first try, and the alarm for the next: set before the wait, in case
+  // this never comes back from it.
+  async startRetiring() {
+    this.retireNext(0);
+    const next = this.nextAlarm();
+    const set = await this.ctx.storage.getAlarm();
+    if (set == null || set > next) await this.ctx.storage.setAlarm(next);
+    await this.retireNow();
+    // With nobody here the alarm may have been for this alone.
+    if (!this.live().length) await this.setNextAlarm();
+  }
+
+  // From the alarm.
+  async retireAgain() {
+    const tries = Number(this.meta("retire_tries")) + 1;
+    this.retireNext(tries);
+    await this.setNextAlarm();
+    await this.retireNow();
+    if (tries < MAX_RETIRE_TRIES || !this.isRetiring()) return;
+    console.error("gave up retiring a room's codes");
+    this.sql.exec(`DELETE FROM retiring`);
+  }
+
+  retireNext(tries) {
+    this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('retire_tries', ?), ('retire_at', ?)`, String(tries), String(Date.now() + Math.min(DAY_MS, RETIRE_AGAIN_MS * 2 ** tries)));
+  }
+
+  async retireNow() {
+    for (const { lookup, reason } of this.sql.exec(`SELECT lookup, reason FROM retiring`).toArray()) {
+      try {
+        await this.env.DIRECTORY.getByName(`code:${lookup}`).retire(reason);
+        this.sql.exec(`DELETE FROM retiring WHERE lookup = ?`, lookup);
+      } catch (err) {
+        console.error(`retiring a code failed: ${err?.message ?? err}`);
+      }
+    }
   }
 
   requireSignIn() {
@@ -1311,15 +1377,17 @@ export class Room extends DurableObject {
   }
 
   // A room with connections checks them every SWEEP_MS; an empty room has no
-  // alarm, so it costs nothing, unless it is a share with an end to keep.
+  // alarm, so it costs nothing, unless it is a share with an end to keep or
+  // has codes still to retire.
   // A room has one alarm, so it is always the next thing due.
   nextAlarm(leaving) {
+    const retire = this.isRetiring() ? Number(this.meta("retire_at")) : null;
     // A closed share is done, but for codes it has still to retire.
-    if (this.meta("closed_at")) return this.hasCodes() ? Number(this.meta("retire_at")) : null;
+    if (this.meta("closed_at")) return retire;
     const end = this.meta("ended_at") ? this.keptUntil() : this.expiresAt();
     const sweep = this.live(leaving).length ? Date.now() + SWEEP_MS : null;
     const passes = this.open(leaving).map((ws) => passDue(ws.deserializeAttachment()));
-    const due = [end, sweep, ...passes].filter((at) => at != null);
+    const due = [end, sweep, retire, ...passes].filter((at) => at != null);
     return due.length ? Math.min(...due) : null;
   }
 
@@ -1336,13 +1404,19 @@ export class Room extends DurableObject {
     if (set == null || set > next) await this.ctx.storage.setAlarm(next);
   }
 
+  // Whatever is due. The codes last: they wait for the directory.
+  async alarm() {
+    if (this.isOver()) await this.finish();
+    else if (!this.meta("closed_at")) this.sweep();
+    if (this.isRetiring() && Number(this.meta("retire_at")) <= Date.now()) await this.retireAgain();
+    await this.setNextAlarm();
+  }
+
   // The sweep. The relay answers pings without waking (the auto-response in
   // the constructor), so nothing else would notice a client that stopped:
   // drop every connection silent for SILENT_MS, and tell the room when that,
   // or time passing since someone's last turn, changed who is here or active.
-  async alarm() {
-    if (this.meta("closed_at")) return this.retireAgain();
-    if (this.isOver()) return this.finish();
+  sweep() {
     try {
       const now = Date.now();
       let dropped = 0;
@@ -1363,7 +1437,6 @@ export class Room extends DurableObject {
       // A throw would be retried a few times and then leave the room unswept.
       console.error("sweep failed:", err?.message ?? err);
     }
-    await this.setNextAlarm();
   }
 
   // Who is active right now, as one string to compare with what the room
@@ -1565,7 +1638,7 @@ export class Room extends DurableObject {
     if (late) return late;
     // A code seals the invite its maker has: with a rotated-away token, it
     // would let nobody in.
-    if (!safeEqual(codeToken, this.meta("token_hash"))) return new Response("this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite", { status: 409 });
+    if (!safeEqual(codeToken, this.meta("token_hash"))) return new Response(ROTATED, { status: 409 });
     if (this.visibility() === "private") {
       // A private room's invite is one-time: a ticket the joiner redeems, and
       // a code that lasts the policy's hours. It is never a standing code.
@@ -1589,7 +1662,7 @@ export class Room extends DurableObject {
       if (!(await this.env.DIRECTORY.getByName(`code:${lookup}`).put({ room, sealed, expiresAt }))) return new Response("that code is taken; make a new one", { status: 409 });
       const late = this.tooLate();
       if (late) {
-        await this.dropLateCode(lookup);
+        await this.dropLateCode(lookup, this.closedReason());
         return late;
       }
       this.sql.exec(
@@ -1623,8 +1696,14 @@ export class Room extends DurableObject {
     if (!(await this.env.DIRECTORY.getByName(`code:${lookup}`).put({ room, sealed, expiresAt: this.keptUntil() }))) return new Response("that code is taken; make a new one", { status: 409 });
     const ended = this.tooLate();
     if (ended) {
-      await this.dropLateCode(lookup);
+      await this.dropLateCode(lookup, this.closedReason());
       return ended;
+    }
+    // Nor does the invite it seals let anyone in if that changed meanwhile.
+    const changed = this.visibility() === "private" ? MADE_PRIVATE : safeEqual(codeToken, this.meta("token_hash")) ? null : ROTATED;
+    if (changed) {
+      await this.dropLateCode(lookup, changed);
+      return new Response(changed, { status: 409 });
     }
     this.sql.exec(`INSERT OR REPLACE INTO codes (lookup, created_at, member) VALUES (?, ?, ?)`, lookup, Date.now(), secretHash);
     return Response.json({ ok: true });
@@ -1670,7 +1749,7 @@ export class Room extends DurableObject {
     if (body.sealed !== undefined && body.sealed !== null) {
       if (visibility === "private") return new Response("a private room's entry can't carry an invite", { status: 400 });
       if (!safeEqual(await sha256(String(body?.token ?? "")), this.meta("token_hash"))) {
-        return new Response("this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite", { status: 409 });
+        return new Response(ROTATED, { status: 409 });
       }
       try {
         sealed = validateSealed(body.sealed);
@@ -1961,10 +2040,7 @@ export class Room extends DurableObject {
     }
 
     if (frame.type === "sync") {
-      for (const row of this.messagesAfter(frame.since)) ws.send(JSON.stringify(toWire(row)));
-      for (const r of this.sql.exec(`SELECT name, seq FROM reads`).toArray()) {
-        ws.send(JSON.stringify({ type: "read", name: r.name, seq: r.seq }));
-      }
+      this.startSync(ws, null, frame.since);
       return;
     }
 
@@ -1977,7 +2053,7 @@ export class Room extends DurableObject {
       if (prev.length && prev[0].seq >= seq) return;
       this.sql.exec(`INSERT OR REPLACE INTO reads (name, seq) VALUES (?, ?)`, name, seq);
       const wire = JSON.stringify({ type: "read", name, seq });
-      this.sendAll(wire);
+      this.sendAll(wire, (s) => !this.isBehind(s, null));
       return;
     }
 
@@ -2042,7 +2118,7 @@ export class Room extends DurableObject {
           this.sql.exec(`INSERT OR IGNORE INTO admitted (secret_hash, via, at) VALUES (?, 'before private', ?)`, secret_hash, now);
         }
       }
-      await this.retireCodes("this room is now private: ask a member for a new invite");
+      await this.retireCodes(MADE_PRIVATE);
       await this.clearRepoInvites();
       for (const peer of this.live()) {
         if (peer.deserializeAttachment().apart) continue;
@@ -2072,7 +2148,7 @@ export class Room extends DurableObject {
       if (!this.meta("badge_key")) this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('badge_key', ?)`, await badgeKey(current));
       this.sql.exec(`INSERT OR IGNORE INTO former_tokens (hash, until) VALUES (?, ?)`, current, Date.now());
       this.sql.exec(`UPDATE meta SET value = ? WHERE key = 'token_hash'`, frame.tokenHash);
-      await this.retireCodes("this room's invite was changed: pull the repo's latest .coffeehouse.json, or ask a member for the new invite");
+      await this.retireCodes(ROTATED);
       try {
         await this.clearRepoInvites();
       } catch (err) {
@@ -2178,7 +2254,7 @@ export class Room extends DurableObject {
     const dup = this.sql.exec(`SELECT seq, sender, sender_login, ts, cid, payload, by_owner, can, rev FROM messages WHERE cid = ?`, frame.id).toArray();
     if (dup.length > 0) {
       // A resend after a reconnect: echo the stored copy so the sender learns its seq.
-      ws.send(JSON.stringify(toWire(dup[0])));
+      if (!this.isBehind(ws, null, dup[0].seq)) ws.send(JSON.stringify(toWire(dup[0])));
       return;
     }
     // One seat sending faster than a person approves messages is a client
@@ -2211,7 +2287,7 @@ export class Room extends DurableObject {
       )
       .one();
     const wire = JSON.stringify(toWire(row));
-    this.sendAll(wire);
+    this.sendAll(wire, (s) => !this.isBehind(s, null, row.seq));
     // A seat that opted out is never counted. Sockets from before the counts
     // carry no room; they're counted once they reconnect.
     if (room && counted !== false) void record(this.metrics.seatActive(room, nameSkeleton(name), { messages: 1 }));
@@ -2312,10 +2388,10 @@ export class Room extends DurableObject {
   }
 
   // What is said, to everyone here to hear it: not to an owner's browser that
-  // came only to manage the share.
-  sendAll(wire) {
+  // came only to manage the share. to: which connections, when not all.
+  sendAll(wire, to = () => true) {
     for (const s of this.live()) {
-      if (s.deserializeAttachment().apart) continue;
+      if (s.deserializeAttachment().apart || !to(s)) continue;
       try {
         s.send(wire);
       } catch {

@@ -417,7 +417,7 @@ test("someone removed before the end stays out after it", opts, async (t) => {
 
 // Nothing anyone wrote, published or was called is left.
 function assertGone(s) {
-  for (const table of ["snapshot", "artifact_list", "artifact_pieces", "messages", "room_messages", "rooms", "members", "reads", "codes", "devices", "member_installs", "member_keys"]) assert.deepEqual(rows(s, table), [], table);
+  for (const table of ["snapshot", "artifact_list", "artifact_pieces", "messages", "room_messages", "rooms", "members", "reads", "codes", "retiring", "devices", "member_installs", "member_keys"]) assert.deepEqual(rows(s, table), [], table);
   assert.doesNotMatch(JSON.stringify(rows(s, "meta")), /pr[il]ya|anay/i);
 }
 
@@ -546,7 +546,7 @@ test("a code that can't be retired when the share is deleted is tried again unti
     dir.down = true;
     assert.equal((await send(s.env, `${s.at}/close`, { member: HOST })).status, 204);
     assert.equal((await code(s)).status, 200, "still answering");
-    assert.equal(rows(s, "codes")[0].member, null);
+    assert.deepEqual([rows(s, "codes"), Object.keys(rows(s, "retiring")[0])], [[], ["lookup", "reason"]]);
     for (const table of ["snapshot", "messages", "artifact_list", "artifact_pieces"]) assert.deepEqual(rows(s, table), [], table);
     const first = s.room.ctx.alarmAt;
     assert.equal(first, START + 60_000);
@@ -564,7 +564,7 @@ test("a code that can't be retired when the share is deleted is tried again unti
     await s.room.alarm();
     const res = await code(s);
     assert.deepEqual([res.status, await res.text()], [410, CLOSED]);
-    assert.deepEqual([rows(s, "codes"), s.room.ctx.alarmAt], [[], null]);
+    assert.deepEqual([rows(s, "retiring"), s.room.ctx.alarmAt], [[], null]);
     t.mock.timers.reset();
   }
 });
@@ -583,7 +583,7 @@ test("a code that can never be retired is given up on in the end", opts, async (
   }
   const days = (Date.now() - START) / DAY;
   assert.ok(days > 7 && days < 30, String(days));
-  assert.deepEqual(rows(s, "codes"), []);
+  assert.deepEqual(rows(s, "retiring"), []);
 });
 
 test("a code stored as the share is deleted, that can't be retired then, is tried again too", opts, async (t) => {
