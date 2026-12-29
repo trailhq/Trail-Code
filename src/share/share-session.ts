@@ -294,6 +294,8 @@ export async function endShare(home: string, s: Share, env: NodeJS.ProcessEnv = 
   if (s.keptUntil) left = await closeBoth(home, s, env);
   else if ((await closeRoom(closeSeat(s))) === 'unsupported') return 'unsupported';
   forgetShare(home, s, null);
+  // Its time may have run out meanwhile, as another process saw it.
+  dropEndedShare(home, s.room);
   if (!s.keptUntil) await closeWithTrail(s, env);
   track('share_closed', {}, { host: 'claude-code' });
   return { left };

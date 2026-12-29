@@ -134,7 +134,7 @@ export async function closeShared($: EngineInterface, room: string, which: Which
     set($, { chats: Object.fromEntries(Object.entries(now.chats).filter(([, x]) => x.room !== room)) })
     return typeof got === 'object' ? got.left : null
   } catch {
-    return 'Couldn’t close it, so its page is still up. Try again.'
+    return 'Trail didn’t hear in time whether it closed. If its page is still up in a few minutes, close it again.'
   } finally {
     set($, { busy: null })
   }

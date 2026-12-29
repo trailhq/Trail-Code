@@ -13,12 +13,12 @@ import { openInvite } from "../src/share/codes.js";
 import { sharePlugin } from "../src/share/plugin.js";
 import { spawnSync } from "node:child_process";
 import { finishClosing } from "../src/share/closing.js";
-import { dropEnded } from "../src/share/ending.js";
+import { dropEnded, endedShares } from "../src/share/ending.js";
 import { saveTitle } from "../src/share/title.js";
 import { saveShare, shareHome, shares, updateShare, type Share } from "../src/share/records.js";
 import { openRoom } from "../src/share/room.js";
 import { ShareRunner } from "../src/share/runner.js";
-import { closeShare, shareSession, type Desk } from "../src/share/share-session.js";
+import { closeShare, endShare, shareSession, type Desk } from "../src/share/share-session.js";
 import { startRelay, startTrail } from "./share-stand-in.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/share/transcript.jsonl", import.meta.url));
@@ -408,6 +408,54 @@ test("an ended one that couldn't be reached stays to be closed, one closed on it
   dropEnded(c.home, later(25 * 3_600_000));
   dropEnded(c.home, later(40 * 86_400_000));
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(c.home, "ended.json"), "utf8")), []);
+});
+
+// --- A close that is cut off ---
+
+test("before the first call of a close there is a note of it, and a close cut off there is finished, here too", async () => {
+  for (const [ended, stopsAt] of [[false, "trail"], [false, "relay"], [true, "relay"]] as const) {
+    reset();
+    const c = computer();
+    await c.share();
+    if (ended) dropEnded(c.home, later(25 * 3_600_000));
+    const held = ["shares.json", "ended.json", "closing.json"].map((f) => path.join(c.home, f));
+    const was = [relay.onCall, trail.onCall] as const;
+    // The files as they are when the process is gone, in the middle of the call.
+    let then: (string | null)[] | null = null;
+    const look = (at: string) => /\/close$/.test(at) && (then = held.map((f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null)));
+    (stopsAt === "trail" ? trail : relay).onCall = look as any;
+    await closeShare(c.desk, {});
+    [relay.onCall, trail.onCall] = was;
+    held.forEach((f, i) => (then![i] === null ? fs.rmSync(f, { force: true }) : fs.writeFileSync(f, then![i]!)));
+    assert.deepEqual(closingOf(c).map((l) => l.left), [["trail", "relay"]], `${ended} ${stopsAt}`);
+    await finishClosing(c.home, c.env, later());
+    assert.deepEqual([closingOf(c), shares(c.home), endedShares(c.home), openRooms(), trail.links.size], [[], [], [], [], 0], `${ended} ${stopsAt}`);
+  }
+});
+
+test("closing gives the relay 15 seconds, so that the pane hears how it went", async (t) => {
+  const c = computer();
+  await c.share();
+  const given: number[] = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, "timeout", (ms: number) => (given.push(ms), timeout(ms)));
+  await closeShare(c.desk, {});
+  assert.ok(given.length >= 2 && given.reduce((a, b) => a + b) <= 25_000, String(given));
+});
+
+test("a share whose time is up is no longer listed as one to read once it is closed, and its old note doesn't close it", async () => {
+  const c = computer();
+  await c.share();
+  const share = shares(c.home)[0]!;
+  const { room, relayUrl, member, cloud, access } = share;
+  dropEnded(c.home, later(25 * 3_600_000));
+  const dead = spawnSync(process.execPath, ["-e", ""]).pid;
+  fs.writeFileSync(path.join(c.home, "closing.json"), JSON.stringify([{ room, relayUrl, member, cloud, access, left: ["trail", "relay"], since: Date.now(), triedAt: 0, making: dead }]));
+  await finishClosing(c.home, c.env, later(10 * 60_000));
+  assert.deepEqual([openRooms().length, trail.links.size, closingOf(c), endedShares(c.home).length], [1, 1, [], 1]);
+  // Another process ended it while this one closes it.
+  await endShare(c.home, share, c.env);
+  assert.deepEqual([openRooms(), endedShares(c.home)], [[], []]);
 });
 
 // --- One whose making stopped half way ---

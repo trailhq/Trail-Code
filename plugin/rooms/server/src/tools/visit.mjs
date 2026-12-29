@@ -178,7 +178,7 @@ export async function joinOnce(code) {
   } catch (err) {
     // The code was used up by now, for a process that ends with this.
     const spent = trail && !err.gone ? " If the code doesn't work again, copy a new prompt from the session's page." : "";
-    return fail(`Couldn't join: ${err.message.replace(/\.$/, "")}.${spent}`);
+    return fail(`Couldn't join: ${overWords(err.message).replace(/\.$/, "")}.${spent}`);
   }
   const { parts, endsAt, keptUntil, owner } = opened;
   if (liveShare(home, parts.room)) return fail("This is a session your user shared from this computer: there's nothing to join.");
@@ -436,8 +436,8 @@ async function readSession({ share, before }) {
       ].join("\n"),
     );
   } catch (err) {
-    if (err.gone) letGo(visit);
-    return fail(`Couldn't read ${host}'s session: ${err.message}.`);
+    if (err.gone) letGo(visit, isOverLine(err.message) ? "closed" : "out");
+    return fail(`Couldn't read ${host}'s session: ${overWords(err.message)}.`);
   }
 }
 

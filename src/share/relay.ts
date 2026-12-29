@@ -10,8 +10,10 @@ import type { Seat } from './room.js';
 /** How every relay, however old, answers an address it doesn't have. */
 const FALLBACK = /relay\. POST \/rooms/i;
 const TIMEOUT_MS = 60_000;
+/** For a close: with Trail asked first (cloud/shares.ts), it answers within what the pane waits for (plugin/hooks/engine.ts). */
+const CLOSE_MS = 15_000;
 
-const ask = (relayUrl: string, path: string, init: RequestInit, fetchImpl: typeof fetch) => fetchImpl(new URL(path, relayUrl), { redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS), ...init });
+const ask = (relayUrl: string, path: string, init: RequestInit, fetchImpl: typeof fetch) => fetchImpl(new URL(path, relayUrl), { redirect: 'error', ...init, signal: init.signal ?? AbortSignal.timeout(TIMEOUT_MS) });
 const post = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 
 /** "ok", or a refusal the caller acts on; any other throws with the relay's words. */
@@ -114,7 +116,7 @@ export const putArtifacts = async (s: Member, { data, keep }: { data: string; ke
 
 /** Ends the share: its page, its messages and its code go. One already closed is closed. */
 export async function closeRoom(s: Member, fetchImpl: typeof fetch = fetch): Promise<'ok' | 'unsupported'> {
-  const how = await said(await ask(s.relayUrl, `/rooms/${s.room}/close`, post({ member: s.member }), fetchImpl));
+  const how = await said(await ask(s.relayUrl, `/rooms/${s.room}/close`, { ...post({ member: s.member }), signal: AbortSignal.timeout(CLOSE_MS) }, fetchImpl));
   return how === 'unsupported' ? how : 'ok';
 }
 

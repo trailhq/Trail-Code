@@ -8,7 +8,7 @@
 
 import { resolveInvite } from "./codes.mjs";
 import { decrypt } from "./crypto.mjs";
-import { NO_ACCESS } from "./live-share.mjs";
+import { NO_ACCESS, isClosedLine } from "./live-share.mjs";
 import { fetchCode } from "./relay-client.mjs";
 import { BUILT_IN_RELAY } from "./relays.mjs";
 import { openSnapshot } from "./share.mjs";
@@ -87,6 +87,8 @@ export async function openShared({ url, token }, { relayUrl = null } = {}) {
     parts = await resolveInvite(said.code, { fetchCode, defaultRelay: relayUrl ?? process.env.COFFEEHOUSE_RELAY_URL ?? BUILT_IN_RELAY });
   } catch (err) {
     // Said without what the invite or the code was.
+    // The relay closed it, whatever Trail still has of it: that is its end.
+    if (!err.transient && isClosedLine(err.message)) throw failure(err.message, { gone: true });
     if (err.transient) throw failure("the relay didn't answer; try again in a moment");
     throw failure(/ (?:closed|expired)$/.test(err.message) ? OVER : "what Trail has of this shared session doesn't open it");
   }
@@ -118,6 +120,8 @@ async function readRelay({ parts, pass }, what, max) {
   } catch {
     throw failure("the relay didn't answer; try again in a moment");
   }
+  const why = res.status === 410 ? await res.text().catch(() => "") : null;
+  if (why !== null && isClosedLine(why)) throw failure(why, { gone: true });
   if (res.status === 404 || res.status === 410) throw failure(OVER);
   if (!res.ok) throw failure(res.status === 401 ? "the relay didn't take your user's pass; try again in a moment" : `the relay answered ${res.status}`);
   try {

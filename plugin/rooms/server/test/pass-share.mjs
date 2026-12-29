@@ -47,6 +47,7 @@ export async function passShare({ by = "Anay", name = "Maint", can = null, owner
     s.seen.http.push(`${req.method} ${req.url}`);
     const answer = (status, body) => (res.writeHead(status, { "content-type": "application/json" }), res.end(typeof body === "string" ? body : JSON.stringify(body)));
     const lookup = req.url.match(/^\/codes\/(.+)$/)?.[1];
+    if (lookup && s.retired) return answer(...s.retired);
     if (lookup) return codes.has(lookup) ? answer(200, { sealed: codes.get(lookup) }) : answer(404, "no");
     const what = req.url.match(new RegExp(`^/rooms/${ROOM}/(snapshot|messages)$`))?.[1];
     if (!what) return answer(404, "no");

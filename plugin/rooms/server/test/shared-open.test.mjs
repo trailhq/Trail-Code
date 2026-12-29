@@ -7,6 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { linkSession, takeEnded } from "../src/session-links.mjs";
 import { onceCode } from "../src/invite.mjs";
 import { trailServer } from "../src/shared-open.mjs";
 import { READ_MAX_CHARS, sessionInWords } from "../src/share-read.mjs";
@@ -474,6 +475,56 @@ test("a before whose place is gone is said, and nothing is given in its stead", 
       const no = await call("read_shared_session", { before });
       assert.equal(no.isError, true);
       assert.match(no.text, /changed since that answer[\s\S]*without before/);
+    });
+  } finally {
+    s.close();
+  }
+});
+
+// --- Closed at the relay, while Trail still gives its code ---
+
+const CLOSED = "this coffeehouse was closed";
+
+test("closed at the relay, a session Trail still gives is dropped as closed, live or ended", async () => {
+  for (const ended of [false, true]) {
+    const s = await passShare({ ended, entries: [ask(1)], messages: [{ from: "Anay", kind: "tell", body: "Anay invited you." }] });
+    const p = person();
+    try {
+      await withServer(p, s, async (call) => {
+        await call("join", { invite: s.code() });
+        linkSession(p.home, "s1", { room: ROOM, role: "visitor" });
+        s.retired = [410, CLOSED];
+        s.over = CLOSED;
+        if (ended) {
+          assert.match((await call("read_shared_session", {})).text, /Couldn't read Anay's session: this shared session was closed\./);
+        } else {
+          // Its own word on the connection was missed: this one only drops.
+          s.shut(4401, "a pass is needed");
+        }
+        await until(() => visits(p.home).length === 0, "the visit is dropped");
+        const asked = s.seen.opens;
+        await new Promise((r) => setTimeout(r, 2500));
+        assert.equal(s.seen.opens, asked, "Trail isn't asked again");
+      });
+      assert.deepEqual(takeEnded(p.home, "s1").map((e) => e.why), ["closed"]);
+    } finally {
+      s.close();
+    }
+  }
+});
+
+test("a relay that can't be reached, or answers anything else, closes nothing", async () => {
+  const s = await passShare({ entries: [ask(1)], messages: [{ from: "Anay", kind: "tell", body: "Anay invited you." }] });
+  const p = person();
+  try {
+    await withServer(p, s, async (call) => {
+      await call("join", { invite: s.code() });
+      for (const retired of [[410, "gone"], [404, CLOSED], [503, CLOSED], [403, "<h1>blocked</h1>"]]) {
+        s.retired = retired;
+        const { isError } = await call("read_shared_session", {});
+        assert.equal(isError, true);
+        assert.equal(visits(p.home).length, 1, String(retired));
+      }
     });
   } finally {
     s.close();

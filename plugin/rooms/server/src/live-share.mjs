@@ -31,6 +31,8 @@ const ENDED = { "this shared session expired": "expired", "this room was closed"
 export const NO_ACCESS = "your user can't open this shared session any more: whoever shared it stopped sharing it or took them off, or its 30 days are over";
 // Whether these are the relay's words for a shared session that is over.
 export const isOverLine = (why) => Object.hasOwn(ENDED, why);
+// Whether they are its words for one that was closed: nothing opens it again.
+export const isClosedLine = (why) => ENDED[why] === "closed";
 // Why nothing went, in words the person knows: what they joined is a shared
 // session, and never was a room or a coffeehouse to them.
 export const overWords = (why) => (ENDED[why] === "closed" ? "this shared session was closed" : why);

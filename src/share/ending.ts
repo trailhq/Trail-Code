@@ -33,7 +33,10 @@ const changeEnded = (home: string, fn: (list: Ended[]) => Ended[]) => locked(end
 
 /** The shares whose time is up and which can still be read. */
 export const endedShares = (home: string, now = Date.now()): Ended[] => allEnded(home).filter((e) => e.keptUntil > now);
-export const dropEndedShare = (home: string, room: string): void => changeEnded(home, (list) => list.filter((e) => e.room !== room));
+export const isEnded = (home: string, room: string): boolean => allEnded(home).some((e) => e.room === room);
+export function dropEndedShare(home: string, room: string): void {
+  if (isEnded(home, room)) changeEnded(home, (list) => list.filter((e) => e.room !== room));
+}
 
 /** Forgets one share. `why`: what its session is told; null when the person closed it there. */
 export function forgetShare(home: string, share: Share, why: Over | null, now = Date.now()): void {
