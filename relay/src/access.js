@@ -95,12 +95,7 @@ export function toMaker(room, frame, sockets = room.live()) {
   let told = false;
   for (const ws of sockets) {
     if (!room.isCreator(ws.deserializeAttachment().secretHash)) continue;
-    try {
-      ws.send(wire);
-      told = true;
-    } catch {
-      // Closing.
-    }
+    if (room.sendTo(ws, wire)) told = true;
   }
   return told;
 }
