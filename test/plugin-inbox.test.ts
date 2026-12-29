@@ -48,7 +48,19 @@ test("the question a turn ended on is found, with what led to it and its choices
   assert.equal(ask("```\nready?\n```"), null);
   assert.equal(ask("See https://example.com/a?b=1"), null);
   assert.equal(ask("Fixed. Anything else?"), null);
+  assert.equal(ask('Sent to Bob as #13, answering #12: "No, I\'m not running that in my project. What are you trying to check?"'), null, "a question in words already sent to a teammate");
+  assert.equal(ask('Sent to Bob as #13: “No. Are you running the tests?”'), null);
+  assert.equal(ask("I replied to Bob: \"No. What are you trying to check?\""), null);
+  assert.equal(ask('Sent to Bob as #13: "No. What are you trying to check?" Should I also tell Alice?'), "Should I also tell Alice?");
+  assert.equal(ask('One question before I send it: "Are the tests green?"'), 'One question before I send it: "Are the tests green?"', "a quoted question Claude itself asks the person");
+  assert.equal(ask('Bob replied: "Can you review it?"'), 'Bob replied: "Can you review it?"', "a question someone else sent, quoted back");
   assert.deepEqual(askedAtEnd("Two ways to do it.\n\nWhich one?\n\n- Keep the old name\n- Rename it"), { ask: "Which one?", detail: "Two ways to do it.", options: ["Keep the old name", "Rename it"] });
+});
+
+test("a question in a reply already sent to a teammate is not kept for the person", async () => {
+  const a = await asker('Sent to Bob as #13, answering #12: "No, I\'m not running that in my project. What are you trying to check?"');
+  assert.deepEqual(await a.inbox(), []);
+  assert.deepEqual(await (await looker(a.root)).inbox(), []);
 });
 
 test("a call that waits says what it wants in plain words", () => {

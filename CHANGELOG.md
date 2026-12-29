@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Your own reply to a teammate is no longer listed as a question for you.**
+  When Claude shows the reply it sent, a question inside the quoted words
+  stays out of Decisions and its count. A question Claude itself asks you
+  about the reply still counts.
+
 ## 0.34.0
 
 - **A shared session is private until you say who can open it.**
