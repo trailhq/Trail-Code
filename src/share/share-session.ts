@@ -258,7 +258,7 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
       at = hits[0]!.relayUrl;
       if ((await endShare(desk.home, hits[0]!, desk.env)) === 'unsupported') return refuse(`The relay at ${at} can't close a share. Nothing changed.`);
       desk.runner.leave(hits[0]!.room);
-      if (hits[0]!.keptUntil) return 'Closed. What its page showed is deleted, and nobody can open, read or ask there again.';
+      if (hits[0]!.keptUntil) return 'Closed for everyone, and deleted: nobody can open, read or ask there again. Encrypted recovery copies can take up to 30 more days to clear.';
       return 'Closed. The page now says the session was closed, and nobody can read or ask there again.';
     },
     (err) => `Couldn't close it: ${at ? relayTrouble(err, at) : (err as Error).message} Nothing changed; its page is still up.`,

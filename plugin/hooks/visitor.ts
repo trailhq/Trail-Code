@@ -254,7 +254,7 @@ const cut = (text: string): boolean => linesOf(text).length > ROWS_MAX || linesO
 
 const dayOf = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
 const endedRow = (topic: string, until: number, page?: string) =>
-  `Your shared session "${topic}" ended. The people you let in can still read it until ${dayOf(until)}, then it's deleted. To delete it now, ${page ? `open ${page} and press Stop sharing` : 'press Stop sharing on its page'}.`
+  `Your shared session "${topic}" ended. The people you let in can still read it until ${dayOf(until)}. To close it for everyone now and delete it, ${page ? `open ${page} and press Stop sharing` : 'press Stop sharing on its page'}.`
 
 // Messages no turn answered, which are the person's: each shown once in their
 // chat, a row a line. Claude doesn't read them. Every row of a visitor's has a

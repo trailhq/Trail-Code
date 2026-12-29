@@ -383,7 +383,7 @@ test("a share whose time is up says once, in the chat, until when it can be read
   fs.writeFileSync(path.join(cc.home, "links.json"), JSON.stringify({ links: [], turns: {}, ended: [ended("the crash", { until, page: "https://site.test/s/?id=c1" }), ended("an older one")] }));
   await cc.tick();
   await cc.tick();
-  assert.deepEqual(cc.logs, [`Your shared session "the crash" ended. The people you let in can still read it until Jan 26, then it's deleted. To delete it now, open https://site.test/s/?id=c1 and press Stop sharing.`]);
+  assert.deepEqual(cc.logs, [`Your shared session "the crash" ended. The people you let in can still read it until Jan 26. To close it for everyone now and delete it, open https://site.test/s/?id=c1 and press Stop sharing.`]);
   assert.deepEqual(cc.toasts, ['Your shared session "an older one" expired.']);
 });
 

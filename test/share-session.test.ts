@@ -277,7 +277,8 @@ for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] a
 
     // Closed: the page is gone, the visitor is told, and nothing of it is left here.
     const closed = await server.call("close_share", {});
-    assert.match(closed.text, /^Closed\./);
+    assert.match(closed.text, /^Closed for everyone, and deleted/);
+    assert.match(closed.text, /recovery copies can take up to 30 more days/);
     assert.equal((await bea.at("/snapshot")).status, 410);
     assert.match(await until("the visitor to be told", () => bea.ended()), /closed/);
     assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
@@ -485,6 +486,24 @@ test("a share that fails half way is undone: its room closed, nothing kept", asy
     assert.match(r.text, /too long to share[\s\S]*Nothing was shared/);
     assert.deepEqual([...own.rooms.values()].map((x) => x.over), ["this coffeehouse was closed"]);
     assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
+  } finally {
+    await server.stop();
+    await own.stop();
+    c.done();
+  }
+});
+
+test("a share that ends while its code is being stored is never shown, and nothing of it stays", async () => {
+  const own = await known();
+  own.onCall = (url) => void (/codes$/.test(url) && own.end([...own.rooms.values()][0]!, EXPIRED));
+  const c = computer(own.url);
+  const server = await c.serve();
+  try {
+    const r = await sharing(c, server);
+    assert.ok(r.isError);
+    assert.match(r.text, /Nothing was shared/);
+    assert.doesNotMatch(r.text, /\/s#/);
+    assert.deepEqual([[...own.rooms.values()].map((x) => x.over), [...trail.shares.values()].at(-1).closed, shares(c.home)], [["this coffeehouse was closed"], "now", []]);
   } finally {
     await server.stop();
     await own.stop();
