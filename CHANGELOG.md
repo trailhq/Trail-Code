@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **The room pane has its Todos and Decisions tabs back,** in place of the one
+  Decisions tab from 0.34.0. Review all, Later, Start session and the pull
+  request links that came with that tab are gone with it. Your todos and
+  decisions are where they were.
+
 ## 0.34.0
 
 - **A shared session is private until you say who can open it.**

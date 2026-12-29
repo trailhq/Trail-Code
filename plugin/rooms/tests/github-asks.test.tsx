@@ -283,10 +283,10 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
 for (const surface of ['desktop', 'terminal'] as const) {
   for (const status of [{ inRoom: false }, ROOM]) {
     const where = status.inRoom ? 'in a room' : 'with no room and no list'
-    test(`${where} it is in Decisions, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
+    test(`${where} it is in Todos, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
       const p = await open($, on, surface, status)
-      await p.press(/^tab-decisions$/)
-      expect(await p.words()).toContain('PR reviews')
+      await p.press(/^tab-todos$/)
+      expect(await p.words()).toContain('Needs your review')
       expect(await p.words()).toContain('Fix the login page')
       await p.press(/^td-ask_.*-q$/)
       expect(await p.words()).toContain('maya asked for your review on GitHub, 2h ago (app PR 12).')
@@ -299,22 +299,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a todo that is theirs again says why, and moved back to Waiting on others it is settled (${surface})`, async ($, on) => {
     const list = { ...feed([WAITING]), sources: [{ id: 'board', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 1, decisions: 0 }] }
     const p = await open($, on, surface, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
-    await p.press(/^tab-decisions$/)
-    expect(await p.words()).toContain('PR reviews')
-    expect(await p.words()).toContain('2 new commits')
+    await p.press(/^tab-todos$/)
+    expect(await p.words()).toContain('Needs your review')
+    expect(await p.words()).toContain(surface === 'desktop' ? '2 new commits' : 'maya pushed 2 commits since your review')
     await p.press(/^td-board_7-q$/)
     expect(await p.words()).toContain('maya pushed 2 commits since your review, 2h ago (app PR 12).')
-    await p.press(/^td-board_7-menu$/)
     await p.press(/^td-board_7-move$/)
     await p.press(/^td-board_7-to-waiting$/)
     expect(p.ran).toEqual([['ask-done', LOGIN.key]])
     expect(await p.words()).toContain('Waiting on others')
-    expect(await p.words()).not.toContain('PR reviews')
+    expect(await p.words()).not.toContain('Needs your review')
   })
   test(`a Done that can’t be kept puts it back, and says why (${surface})`, async ($, on) => {
     const p = await open($, on, surface, ROOM)
     p.answer = { why: 'the disk is full' }
-    await p.press(/^tab-decisions$/)
+    await p.press(/^tab-todos$/)
     await p.press(/^td-ask_.*-q$/)
     await p.press(/^td-ask_.*-done$/)
     expect(p.toasts).toEqual(['Couldn’t take “Fix the login page” off your lists: the disk is full'])

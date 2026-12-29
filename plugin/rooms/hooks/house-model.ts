@@ -117,7 +117,7 @@ export type Actions = {
   toggleRoom: () => void
   // The tabs at the top (Decisions, Activity, Rooms), and the room you're
   // in opened from Rooms.
-  tab: (to: 'decisions' | 'activity' | 'rooms' | 'room') => void
+  tab: (to: 'decisions' | 'todos' | 'activity' | 'rooms' | 'room') => void
   toggleClosed: () => void
   fill: (text: string, about?: { room?: string; seq: number; what: string }) => void
   // Work on it: a session of its own starts on this at once where the app can
@@ -144,8 +144,6 @@ export type Actions = {
   giveTodo: (t: FeedTodo, list: string, who: string[]) => void
   // Part of an opened todo: where to move it, or the box for a new subtask.
   toggleTodoPart: (part: TodoPart, key: string) => void
-  // Puts a row off until then, or brings it back now (null).
-  putOff: (key: string, until: number | null, when?: string) => void
   // The box for a new todo, opened or put away.
   toggleNewTodo: () => void
   setFaces: (style: FaceStyle) => void
@@ -189,7 +187,7 @@ export type Actions = {
   // pressed), or given a draft to change.
   decType: (text: string) => void
   decSendTyped: (key: string, x: Move, typed?: string) => void
-  decEditDraft: (key: string, text: string) => void
+  decEditDraft: (text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
   decUndo: () => void
   // Hide what one of your own sessions waits on, until it asks again.
@@ -204,8 +202,10 @@ export type Actions = {
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
   feedHide: (key: string, last?: string) => void
-  // From a decision to the item it is about, opened.
+  // From a decision to its todo, and from a teammate's ask in Todos to its
+  // decision.
   toTodo: (key: string) => void
+  toDecision: (key: string) => void
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
   // An https link a feed gave, in the person's browser.
@@ -238,11 +238,7 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
-// `later` and `waiting`, with no key, are what is folded at the foot; `later`
-// with one asks when to bring that row back, and `menu` is its More.
-export type TodoPart = 'move' | 'give' | 'sub' | 'done' | 'later' | 'menu' | 'waiting'
-// A row put off, by its key, until then. Kept on this computer.
-export type Later = { key: string; until: number }
+export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
@@ -323,7 +319,6 @@ export type HouseData = {
   boardsOk?: Record<string, boolean>
   boardsHere?: boolean
   todoParts?: string[]
-  later?: Later[]
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
@@ -370,16 +365,6 @@ export type Ctx = {
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
 
-// A name for what shows together under the pointer. The app refuses the whole
-// pane over one of more than 64 characters, so a long key ends in its hash
-// (FNV-1a): two keys alike to the last character still differ.
-export function hoverName(key: string): string {
-  if (key.length <= 60) return `${key}-h`
-  let h = 2166136261
-  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
-  return `${key.slice(0, 48)}-${(h >>> 0).toString(36)}-h`
-}
-
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d
   const screen = d.nav[d.nav.length - 1] ?? HOME
@@ -407,7 +392,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'later' | 'more'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
@@ -807,7 +792,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions with no Activity (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.
