@@ -139,7 +139,7 @@ Before an agent asks you something, it checks your rules, the notes from past de
 | Can this migration lock `refunds`? | No. Use `CREATE INDEX CONCURRENTLY` | Your note, Oct 2 |
 | Raise `MAX_RETRIES` to 5? | Keep 4. Five would wait 31 seconds, and checkout gives up at 30 | Maya's note, Oct 9 |
 
-A note is a markdown file in your repo. This is Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
+A note is a .md file in your repo. This is Maya's, `.trail/learnings/2026-10-09-keep-retries-at-4-maya.md`:
 
 ```markdown
 ---
@@ -162,7 +162,7 @@ Trail-code saves answers, yours or a teammate's, to write notes. Your team revie
 
 Two kinds of question always come to you and never get auto-answered:
 
-- **Anything that can't be undone:** a deploy, a deletion, a payment. Your rules can't say yes to those, and neither can a teammate or another agent. A hook enforces it, not a line in a prompt. You hold the button to approve, because people approve [97% of permission prompts](https://claude.com/blog/auto-mode-default-in-claude-code) in Claude Code, and some of those warrant a second look.
+- **Anything that can't be undone:** a deploy, a deletion, a payment. Your rules can't say yes to those, and neither can a teammate or another agent. A hook enforces it, not a line in a prompt. You hold the button to approve, as people approve [97% of permission prompts](https://claude.com/blog/auto-mode-default-in-claude-code) in Claude Code and some of those warrant a second look.
 - **Anything nobody has settled.** It waits as long as you take. There's no timer, and silence is never a yes.
 
 ## What leaves your computer
