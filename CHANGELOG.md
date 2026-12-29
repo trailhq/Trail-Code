@@ -4,8 +4,7 @@
 
 - **A shared session is private until you say who can open it.**
   `/share-session` and a todo's Share now open the share's page in your
-  browser, where you pick the people, your team or anyone with the link, and
-  save. Until then only you can open it. Say "with Priya" and the page has
+  browser, where you pick people, a team or anyone at your company, and save. Until then only you can open it. Say "with Priya" and the page has
   Priya filled in. It needs a Trail account: without one, the page to sign in
   opens first. Where Trail or the relay can't keep a share private yet,
   nothing is shared and it says why.
