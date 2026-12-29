@@ -1,4 +1,5 @@
 /** How a share ends on this computer: its record, its folder and its tie to a session go, and that session is told why. */
+import { sharePage } from './address.js';
 import type { Over } from './connection.js';
 import { dropShare, removeFolder, shares, type Share } from './records.js';
 import { unlink } from './turns.js';
@@ -17,7 +18,8 @@ export const endedWhy = ({ expiresAt }: Pick<Share, 'expiresAt'>, { open = false
 
 /** Forgets one share. `why`: what its session is told; null when the person closed it there. */
 export function forgetShare(home: string, share: Share, why: Over | null, now = Date.now()): void {
-  unlink(home, share.room, why && { topic: share.topic, why }, now);
+  const kept = why === 'expired' && share.keptUntil && share.cloud ? { until: share.keptUntil, page: sharePage(share.link, share.cloud.id) } : {};
+  unlink(home, share.room, why && { topic: share.topic, why, ...kept }, now);
   dropShare(home, share.room);
   removeFolder(home, share.folder);
 }

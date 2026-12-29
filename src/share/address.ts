@@ -38,6 +38,9 @@ export function relayUrl(env: NodeJS.ProcessEnv = process.env): string {
   return url;
 }
 
+/** Where the people let in open a share after signing in: beside the page its link opens. */
+export const sharePage = (link: string, id: string): string => `${link.slice(0, link.indexOf('#'))}/?id=${encodeURIComponent(id)}`;
+
 function siteUrl(env: NodeJS.ProcessEnv): string {
   const own = env.TRAIL_SITE_URL?.trim();
   return (own && /^https?:\/\//.test(own) ? own : LIVE_SITE).replace(/\/+$/, '');

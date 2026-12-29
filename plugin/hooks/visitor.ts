@@ -38,7 +38,8 @@ export type Waits = {
 export type Look = {
   shares: { room: string; topic: string; audience?: Audience; access?: true; waits?: Waits; repo?: string | null; host: string; link: string; expiresAt: number; next?: boolean; waiting: Waiting[]; todoNews?: NewsLine[]; outdated?: true }[]
   replaced: { room: string; topic: string }[]
-  ended: { topic: string; why: 'expired' | 'closed' }[]
+  /** `until`: whoever was let in can still read it until then. `page`: where its owner stops that. */
+  ended: { topic: string; why: 'expired' | 'closed'; until?: number; page?: string }[]
   notices: string[]
   may?: (Grant & { may: 'yes' | 'wait' | 'no' })[]
 }
@@ -251,12 +252,18 @@ export function shownWords(text: string, max = ROW_MAX, bar = '│ '): string {
 const rowsOf = (text: string): string[] => linesOf(text).slice(0, ROWS_MAX).map(l => (l.length > ROW_MAX ? `${l.slice(0, ROW_MAX)}…` : l))
 const cut = (text: string): boolean => linesOf(text).length > ROWS_MAX || linesOf(text).some(l => l.length > ROW_MAX)
 
+const dayOf = (at: number) => new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+const endedRow = (topic: string, until: number, page?: string) =>
+  `Your shared session "${topic}" ended. The people you let in can still read it until ${dayOf(until)}, then it's deleted. To delete it now, ${page ? `open ${page} and press Stop sharing` : 'press Stop sharing on its page'}.`
+
 // Messages no turn answered, which are the person's: each shown once in their
 // chat, a row a line. Claude doesn't read them. Every row of a visitor's has a
 // bar before it, which no line of Trail's own has: what they write can't pass
 // for what Trail says.
 export function chatRows(now: Look, said: Set<string>): string[] {
   const out: string[] = []
+  // The engine gives each of these once.
+  for (const e of now.ended) if (e.until) out.push(endedRow(e.topic, e.until, e.page))
   for (const s of now.shares) {
     if (s.outdated && !said.has(`outdated ${s.room}`)) {
       said.add(`outdated ${s.room}`)
@@ -312,6 +319,6 @@ export function toasts(now: Look, said: Set<string>): string[] {
   }
   for (const r of now.replaced) once(`replaced ${r.room}`, `This session replaced the one you shared ("${r.topic}"). Resume that one to answer its visitors, or close the share with /trail:close-share.`)
   // The engine gives each of these once.
-  for (const e of now.ended) out.push(`Your shared session "${e.topic}" ${e.why === 'closed' ? 'was closed' : 'expired'}.`)
+  for (const e of now.ended) if (!e.until) out.push(`Your shared session "${e.topic}" ${e.why === 'closed' ? 'was closed' : 'expired'}.`)
   return [...out, ...now.notices]
 }

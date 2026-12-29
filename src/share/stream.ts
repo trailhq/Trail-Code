@@ -199,6 +199,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   save({ ...out.stream, pageDue, size: null });
   await emptyOutbox(share, send);
   // With the stream as it is now: skipping the turn that shared moves its start.
+  if (snapshot.title && snapshot.title !== share.title && share.keptUntil) updateShare(home, share.room, (s) => ({ ...s, title: snapshot.title! }));
   if (pageDue) await freshPage({ ...share, stream: out.stream }, snapshot.title, entries, upload);
   await answerTalk({ share, snapshot, where, send, now });
   const caughtUp = out.stream.sent >= entries.length && whole.length === text.length;

@@ -84,7 +84,7 @@ export interface Look {
   /** Shares of the session this one replaced (/clear). They stay with that one. */
   replaced: { room: string; topic: string }[];
   /** Shares of this session that are over, and lines about who has their context and what was held back from them. Each is given once. */
-  ended: { topic: string; why: 'expired' | 'closed' }[];
+  ended: { topic: string; why: 'expired' | 'closed'; until?: number; page?: string }[];
   notices: string[];
   /** For each turn or work asked about, whether it may go on. */
   may: (Grant & { may: 'yes' | 'wait' | 'no' })[];

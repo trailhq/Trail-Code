@@ -4,6 +4,7 @@
  *
  *   shares.json            one record a share (Share)
  *   links.json             which Claude Code session each belongs to (links.ts)
+ *   closing.json           closed shares whose deletion isn't done everywhere yet (closing.ts)
  *   calls.json             which session a share_session call came from
  *   shown.json, previews/  what a preview showed
  *   share-<topic>-<room>/  one share: its room (room.ts), page.json, artifacts/
@@ -52,6 +53,11 @@ export interface Share {
   link: string;
   createdAt: number;
   expiresAt: number;
+  /** Until when it can be read after that, by whoever is let in. Absent in one that is deleted at its end. */
+  keptUntil?: number;
+  /** What its page is called now, and what Trail was last told it is (title.ts). */
+  title?: string;
+  savedTitle?: string;
   pageKey: string;
   stream: Stream;
   /** When each turn of the last hour was started for a visitor. */
@@ -198,4 +204,4 @@ export function shownPreview(home: string, key: string, session: string, now = D
 }
 
 /** What closing a share needs, from its record: it works with the share's folder gone. */
-export const closeSeat = (s: Share): Pick<Seat, 'relayUrl' | 'room' | 'member'> => ({ relayUrl: s.relayUrl, room: s.room, member: s.member });
+export const closeSeat = (s: Pick<Share, 'relayUrl' | 'room' | 'member'>): Pick<Seat, 'relayUrl' | 'room' | 'member'> => ({ relayUrl: s.relayUrl, room: s.room, member: s.member });

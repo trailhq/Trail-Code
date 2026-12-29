@@ -8,10 +8,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
-import { CantShare, closeWithTrail, makeRoom } from './audience.js';
+import { saveShareLink } from '../cloud/shares.js';
+import { CantShare, cloudOf, closeWithTrail, makeRoom } from './audience.js';
 import { relayUrl, shareLink } from './address.js';
 import { keepPublishes } from './artifact-keep.js';
 import { leftOff } from './artifact-publish.js';
+import { closeBoth } from './closing.js';
 import { codeLookup, newCode, sealInvite } from './codes.js';
 import { forgetShare } from './ending.js';
 import { hostName, isPlainName } from './names.js';
@@ -22,6 +24,7 @@ import { closeRoom, keepsShares, relayConfig, relayTrouble, uploadCode, uploadSn
 import { openRoom, type Seat } from './room.js';
 import type { ShareRunner } from './runner.js';
 import { newKey, sealSnapshot } from './seal.js';
+import { listTitle } from './title.js';
 import { beforeShareTurn, buildSnapshot, dropEntries, firstEntries } from './snapshot.js';
 import { linkSession, sessionsAt, turnOf, unlink } from './turns.js';
 import { DEFAULT_HOURS, MAX_HOURS } from './visitors.js';
@@ -188,9 +191,16 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: Call, n
   const made = await makeRoom({ env: desk.env, cwd: call.cwd, relay, has, hours, name, propose: work.chosen.propose });
   // Proves to the relay who made the room.
   const { member, cloud, ownerKey } = made;
+  const at = { room: made.room, relayUrl: relay, member, cloud, access: true as const };
   const seat: Seat = { relayUrl: relay, room: made.room, token: made.token, key: newKey(), member, name };
   const folder = path.join(home, shareFolderName(topic, made.room));
   try {
+    // Before anything of the session is anywhere: a share Trail can't open for the people let in isn't made.
+    const code = newCode();
+    const title = page.title ?? topic;
+    const savedTitle = listTitle(title);
+    const its = cloudOf(at, desk.env);
+    if (!its || (await saveShareLink(its, cloud.id, { code, title: savedTitle })) !== true) throw new Refusal("Trail couldn't save what opens it. Try again.");
     // The files flagged for the person, and the summary, stay here.
     const { outside: _, ...shown } = page;
     const sealed = await sealSnapshot({ ...shown, by: name });
@@ -202,13 +212,12 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: Call, n
     const conn = runner.join(folder, seat, true);
     await conn.ready();
     await conn.send({ kind: 'tell', body: firstMessage({ name, topic }) });
-    const code = newCode();
     // The relay gives this to anyone with the link, pass or none, so it says neither whose it is nor what about.
     const kept = await uploadCode(seat, { lookup: await codeLookup(code), sealed: await sealInvite(code, seat, { snapshotKey: sealed.key, expiresAt: made.expiresAt }) });
     if (kept !== 'ok') throw new Refusal(`The relay didn't keep the share's code (${kept}).`);
     const record: Share = {
       room: made.room, relayUrl: relay, member, folder, session: call.session, ...(call.app && { app: call.app }), name, topic, link: shareLink({ code, relayUrl: relay, env: desk.env }),
-      createdAt: Date.now(), expiresAt: made.expiresAt, pageKey: sealed.key,
+      createdAt: Date.now(), expiresAt: made.expiresAt, keptUntil: made.keptUntil, title, savedTitle, pageKey: sealed.key,
       access: true, ownerKey, cloud,
       // The rest of the turn that asked (its reply with the link) isn't sent: the stream starts with the turn after it.
       stream: { transcript: call.transcript, repoDir: work.repoDir, start: work.atYes, sent: work.atYes, sentAt: 0, turns: work.turns, skipTurn: !call.pressed, withheld: work.withheld },
@@ -226,8 +235,7 @@ async function share(desk: Desk, { topic, summary, hours }: Asked, call: Call, n
     return sharedText({ snapshot: page, link: record.link, name, hours, account: cloud.account });
   } catch (err) {
     runner.leave(made.room);
-    await closeRoom(seat).catch(() => null);
-    await closeWithTrail({ cloud, access: true }, desk.env);
+    await closeBoth(home, at, desk.env, { always: true });
     unlink(home, made.room, null);
     removeFolder(home, folder);
     throw err instanceof Refusal ? new Refusal(`${err.message} Nothing was shared.`) : err;
@@ -250,17 +258,19 @@ export function closeShare(desk: Desk, args: Record<string, unknown>): Promise<A
       at = hits[0]!.relayUrl;
       if ((await endShare(desk.home, hits[0]!, desk.env)) === 'unsupported') return refuse(`The relay at ${at} can't close a share. Nothing changed.`);
       desk.runner.leave(hits[0]!.room);
+      if (hits[0]!.keptUntil) return 'Closed. What its page showed is deleted, and nobody can open, read or ask there again.';
       return 'Closed. The page now says the session was closed, and nobody can read or ask there again.';
     },
     (err) => `Couldn't close it: ${at ? relayTrouble(err, at) : (err as Error).message} Nothing changed; its page is still up.`,
   );
 }
 
-/** Closes a share at its relay, then forgets it here. In that order: one the relay still has must stay closable. */
+/** Closes a share, then forgets it here. In that order: one that is still up must stay closable. */
 export async function endShare(home: string, s: Share, env: NodeJS.ProcessEnv = process.env): Promise<'closed' | 'unsupported'> {
-  if ((await closeRoom(closeSeat(s))) === 'unsupported') return 'unsupported';
+  if (s.keptUntil) await closeBoth(home, s, env);
+  else if ((await closeRoom(closeSeat(s))) === 'unsupported') return 'unsupported';
   forgetShare(home, s, null);
-  await closeWithTrail(s, env);
+  if (!s.keptUntil) await closeWithTrail(s, env);
   track('share_closed', {}, { host: 'claude-code' });
   return 'closed';
 }

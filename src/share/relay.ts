@@ -38,6 +38,8 @@ export interface RelayConfig {
   passes: boolean;
   /** Whether it reads from a pass what its holder may ask for, and says who is let in. */
   can: boolean;
+  /** For how many days at most it keeps a share to be read after its end; null when it deletes one at its end. */
+  keepDays: number | null;
 }
 
 /**
@@ -56,6 +58,7 @@ export async function relayConfig(relayUrl: string, fetchImpl: typeof fetch = fe
     headers: c?.credentials === 'headers',
     passes: Number.isInteger(c?.rooms?.passes?.maxSeconds),
     can: c?.rooms?.passes?.can === true,
+    keepDays: Number.isInteger(c?.rooms?.keepDays) ? c.rooms.keepDays : null,
   };
 }
 
@@ -74,18 +77,21 @@ interface MadeRoom {
  * Makes a share's room. `member`: its secret, which alone can then change or
  * close the share; the relay gets its hash. `passes`: only people with a
  * signed pass open it. `ownerKey`: the key its owner's passes are signed with.
+ * `keepDays`: for how long it can be read after its end.
  *
  * An older relay leaves out what it doesn't know and makes an open room, so a
  * room that wasn't confirmed as asked for is closed again, and this throws.
  */
-export async function createShareRoom(relayUrl: string, { member, hours, passes = false, ownerKey }: { member: string; hours: number; passes?: boolean; ownerKey?: string }, fetchImpl: typeof fetch = fetch): Promise<MadeRoom> {
+export async function createShareRoom(relayUrl: string, { member, hours, passes = false, ownerKey, keepDays }: { member: string; hours: number; passes?: boolean; ownerKey?: string; keepDays?: number }, fetchImpl: typeof fetch = fetch): Promise<MadeRoom> {
   const creator = createHash('sha256').update(member).digest('base64url');
-  const res = await ask(relayUrl, '/rooms', post({ creator, visibility: 'public', kind: 'share', hours, ...(passes && { passes: true }), ...(ownerKey && { ownerKey }) }), fetchImpl);
+  const res = await ask(relayUrl, '/rooms', post({ creator, visibility: 'public', kind: 'share', hours, ...(passes && { passes: true }), ...(ownerKey && { ownerKey }), ...(keepDays && { keep_days: keepDays }) }), fetchImpl);
   if (!res.ok) throw new Error(`the relay refused it: ${(await res.text()).slice(0, 200) || res.status}`);
-  const made = (await res.json()) as MadeRoom & { passes?: unknown; ownerKey?: unknown };
-  if ((passes && made.passes !== true) || (ownerKey && made.ownerKey !== ownerKey)) {
+  const made = (await res.json()) as MadeRoom & { passes?: unknown; ownerKey?: unknown; keepDays?: unknown };
+  const closed = !passes || made.passes === true;
+  const owned = !ownerKey || made.ownerKey === ownerKey;
+  if (!closed || !owned || (keepDays && made.keepDays !== keepDays)) {
     await closeRoom({ relayUrl, room: made.room, member }, fetchImpl).catch(() => null);
-    throw new Error(passes ? "The relay didn't confirm that only the people you choose can open it." : "The relay didn't confirm the share's owner.");
+    throw new Error(`The relay didn't confirm ${!closed ? 'that only the people you choose can open it' : !owned ? "the share's owner" : 'how long it can be read after its end'}.`);
   }
   return { room: made.room, token: made.token, expiresAt: made.expiresAt };
 }

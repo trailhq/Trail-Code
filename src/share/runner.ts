@@ -13,6 +13,7 @@ import { noteHeld, sendStatuses } from './changes.js';
 import { readRequests } from './requests.js';
 import { sendArtifacts } from './artifact-send.js';
 import { ShareConnection } from './connection.js';
+import { finishClosing } from './closing.js';
 import { dropEnded } from './ending.js';
 import { removeFolder, shareOf, shares, type Share } from './records.js';
 import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js';
@@ -20,10 +21,13 @@ import { sendReplies, waitingMessages } from './replies.js';
 import { sendTodos } from './todos.js';
 import { openRoom, type Seat } from './room.js';
 import { streamShare } from './stream.js';
+import { saveTitle } from './title.js';
 import { linesDue, lineUnsent } from './visitors.js';
 import { noteRemoved, ownerAsked } from './web-owner.js';
 
 const EVERY_MS = 1000;
+/** How long after Trail couldn't be told a title it is told again. */
+const TITLE_AGAIN_MS = 60_000;
 /** A share's folder with no record is one whose making was cut short; by then its room is of no use. */
 const LEFT_BEHIND_MS = 60 * 60_000;
 
@@ -34,6 +38,7 @@ interface Live {
   busy: Set<string>;
   /** The relay said who is let in, on this connection. */
   access: boolean;
+  titleAt?: number;
 }
 
 export class ShareRunner {
@@ -98,7 +103,14 @@ export class ShareRunner {
     this.live.delete(room);
   }
 
+  private closing = false;
   private look(): void {
+    if (!this.closing) {
+      this.closing = true;
+      finishClosing(this.home, this.env)
+        .catch((err) => this.log(`trail share: ${(err as Error).message}`))
+        .finally(() => (this.closing = false));
+    }
     const mine = new Set<string>();
     for (const s of shares(this.home)) {
       const room = openRoom(s.folder);
@@ -120,7 +132,8 @@ export class ShareRunner {
   /** Rooms whose share was on record: one that isn't any more is over, one that never was is being made. */
   private readonly known = new Set<string>();
 
-  private serve(share: Share, { seat, conn, busy, access }: Live): void {
+  private serve(share: Share, live: Live): void {
+    const { seat, conn, busy, access } = live;
     const { home, log } = this;
     const once = (what: string, run: () => Promise<unknown>) => {
       if (busy.has(what)) return;
@@ -146,6 +159,14 @@ export class ShareRunner {
     once('the replies', () => sendReplies(share, (m) => conn.send(m)));
     once('the todos', () => sendTodos(share, (m) => conn.send(m)));
     once('the work', () => streamShare({ home, share, send: (m) => conn.send(m), upload: (data) => uploadSnapshot(seat, data), log }));
+    if (Date.now() >= (live.titleAt ?? 0)) {
+      once('the title', () =>
+        saveTitle(home, share, this.env).catch((err) => {
+          live.titleAt = Date.now() + TITLE_AGAIN_MS;
+          throw err;
+        }),
+      );
+    }
     once('the artifacts', () =>
       sendArtifacts({ share, api: { config: () => relayConfig(seat.relayUrl), putPiece: (file, n, bytes) => putPiece(seat, file, n, bytes), putList: (list) => putArtifacts(seat, list) } }),
     );

@@ -46,6 +46,9 @@ export interface Ended {
   room: string;
   topic: string;
   why: 'expired' | 'closed';
+  /** Until when it can still be read, and the page where its owner opens it. */
+  until?: number;
+  page?: string;
   at: number;
   told?: boolean;
 }

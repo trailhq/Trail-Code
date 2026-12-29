@@ -14,7 +14,7 @@ import { LEI, PRIYA, startRelay, startTrail } from "./share-stand-in.js";
 const SHARE = "mcp__plugin_trail_share__share_session";
 const PEOPLE = "mcp__trail__share_people";
 const TALK = { topic: "the crash", summary: "It indexes an empty string." };
-const HAS = { visibilities: ["public"], shareHours: 24, passes: { maxSeconds: 900, can: true } };
+const HAS = { visibilities: ["public"], shareHours: 24, keepDays: 30, passes: { maxSeconds: 900, can: true } };
 const P = label(PRIYA);
 
 let relay: Awaited<ReturnType<typeof startRelay>>;
