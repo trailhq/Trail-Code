@@ -1,41 +1,12 @@
-// Choosing who can open a share: what the person is asked, and finding the
-// members they mean. Pure: nothing here touches the engine.
+// Changing who can open a share an earlier Trail made, for a team or certain
+// people: finding the members the person means. A share made now is changed on
+// its page. Pure: nothing here touches the engine.
 
 export type Audience = 'private' | 'team' | 'link'
 export type Person = { id: string; name: string; email: string; can_open_repo: boolean | null; shown_as?: string | null }
-export type OnlyLink = 'signed-out' | 'old-trail' | 'trail-down' | 'relay-down' | 'not-yet' | 'not-here'
-export type Choices =
-  | { state: 'out' }
-  | { state: 'link'; why: OnlyLink }
-  | { state: 'choose'; audiences: Audience[]; first: Audience; workspace: string; repo: string | null; noTeam: 'only-here' | 'not-in-workspace' | null }
-
 // A member writes their own name: nothing in it may move or hide the email beside it.
 const clean = (text: string) => text.replace(/\p{C}/gu, '').replace(/[\s<>]+/g, ' ').trim()
 export const label = (p: Person): string => `${clean(p.name)} <${clean(p.email)}>`.trim()
-
-export function audienceWords({ audiences, first, workspace, repo, noTeam }: Extract<Choices, { state: 'choose' }>, wants: Audience | null) {
-  const says: Record<Audience, string> = { team: `Your team (${clean(workspace)})`, private: 'Specific people', link: 'Anyone with the link' }
-  const lead = wants && audiences.includes(wants) ? wants : first
-  const options = [lead, ...audiences.filter(a => a !== lead)]
-  const team = noTeam
-    ? `Your team isn't offered: ${noTeam === 'only-here' ? 'nobody else can open this folder in Trail' : `this repo isn't in ${clean(workspace)}`}. `
-    : repo ? `Your team is everyone in ${clean(workspace)} who can open ${clean(repo)} in Trail. ` : ''
-  return { question: `${team}This can't be changed once it's shared. Who can open this session?`, header: 'Who', options: options.map(a => says[a]), of: (said: string) => options.find(a => says[a] === said) ?? null }
-}
-
-const WHY: Record<OnlyLink, string> = {
-  'signed-out': "Trail no longer accepts this computer's sign-in (`trail login` signs in again)",
-  'old-trail': "your workspace's Trail can't do that yet",
-  'trail-down': "Trail can't be reached",
-  'relay-down': "the relay that carries shares can't be reached",
-  'not-yet': "the relay that carries shares can't check who opens one yet",
-  'not-here': "Trail doesn't offer it here",
-}
-// Someone signed in may think it stays in their workspace: only an open link is possible, so they are told, and choose it.
-export const onlyLinkWords = (why: OnlyLink) => ({
-  question: `This session can't be kept to your team or to certain people: ${WHY[why] ?? WHY['trail-down']}. Anyone who has the link could open it and read all of it. Share it that way?`,
-  header: 'Who', no: "No, don't share", yes: 'Yes, anyone with the link',
-})
 
 const plain = (text: string) => clean(text).normalize('NFKC').toLowerCase()
 // The members a name or email could mean: those it is exactly, else those it is part of.
@@ -60,11 +31,6 @@ export function readAnswer(said: string, shown: Person[]): { picked: Person[]; t
 }
 
 const list = (people: Person[]) => people.map(label).join(', ')
-export function confirmWords(people: Person[]) {
-  const unsure = people.filter(p => p.can_open_repo === false)
-  const note = unsure.length ? ` Trail can't see that ${list(unsure)} can open this repo; they would still see this session.` : ''
-  return { question: `${note} Only these people can open it, and read all of it: ${list(people)}. Is that right?`.trim(), header: 'People', no: 'Change who', yes: 'Yes, share with them' }
-}
 export function changeWords(add: Person[], remove: Person[]) {
   const unsure = add.filter(p => p.can_open_repo === false)
   const parts = [

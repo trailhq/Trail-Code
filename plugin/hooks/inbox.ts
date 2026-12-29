@@ -41,10 +41,11 @@ type State = {
   wroteAt: number
   written: Set<string>
   items: Item[]
+  shares: Item[]
   drawn: string
   ticking: boolean
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], drawn: '', ticking: false })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false })
 const s: State = fresh()
 
 // ---- The files ----
@@ -197,7 +198,14 @@ async function begin($: EngineInterface, id: string): Promise<void> {
 }
 
 /** What waits on the person now, as last read. */
-export const waiting = (): Item[] => s.items
+export const waiting = (): Item[] => [...s.shares, ...s.items]
+/** What this session's shares ask of the person (asking.ts), which is in no file. */
+export function showShareWaits($: EngineInterface, items: Item[]): void {
+  const same = JSON.stringify(items.map(i => ({ ...i, at: 0 }))) === JSON.stringify(s.shares.map(i => ({ ...i, at: 0 })))
+  if (same) return
+  s.shares = items
+  $.ui.invalidate('ui.render')
+}
 /** This session's own question, when it went on without the person and the question scrolled away. */
 export const buriedHere = (): Ask | undefined => s.asked.findLast(a => a.buried)
 export async function dismissHere($: EngineInterface, id: string): Promise<void> {

@@ -115,10 +115,12 @@ A shared session cuts out the middle. Here, Nina's Claude is about to block ever
 </picture>
 </p>
 
-Press **Ask a teammate** on a decision, or type `/share-session`, and send the link. Your teammate opens it in a browser, with nothing to install, reads what was tried and asks your Claude about the rest. Or they carry on in their own Claude Code, with their own files. Either way their answer shows up in your chat, and you still make the call.
+Press **Ask a teammate** on a decision, or type `/share-session`. Pick who can open it on the page that comes up, and send the link. Your teammate opens it in a browser, with nothing to install, reads what was tried and asks your Claude about the rest. Their answer shows up in your chat, and you decide what each person may change.
 
-- **Who can open it.** Anyone with the link, your team, or certain people. You choose. The last two need a Trail account.
-- **What they can do.** Read it, watch it live and ask it questions. Nothing they write can run: while Claude answers them, Trail-code refuses every tool. Their words do stay in your chat, so share with people you trust.
+- **Who can open it.** Only you, until you pick certain people, your team, everyone at your company, or anyone with the link, who can only suggest. You and they sign in to Trail.
+- **What they can do.** Read it, watch it live and ask it questions. For changes, you pick one for each person:
+  - **Can suggest:** what they ask for waits for your yes in Claude Code.
+  - **Full access:** Claude does it at once. Files in the repo change without a question, a file anywhere else always asks you, and commands follow your session's own permission mode. They can run things on your computer, so give it only to people you trust with that. You have it too, when you write on the page yourself. `/share-session stop full access` turns it off, and `/share-session allow full access` turns it on again.
 - **What we can see.** Not the session. It's encrypted on your computer with AES-256 before it's sent, and the key is the part of the link after `#`, which browsers never send:
   ```text
   team.trailhq.com/s#K7QM-4XPA-9RTW-HD3F

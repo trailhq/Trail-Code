@@ -498,6 +498,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const { choices, box } = askingOf('dec', i, act)
   const away = awayOf(i, !choices.length)
   const resume = i.chat ? null : away?.command
+  const share = i.share
   const asks = i.kind === 'asked' ? null : `Claude Code asks for ${SESSION_ASKS[i.kind]} in that session, and only there.`
   const minutes = Math.max(0, Math.floor((now - i.at) / 60_000))
   const first = choices.length ? 'dec-o1' : ended && box ? 'dec-own' : 'dec-hide'
@@ -513,7 +514,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     minutes,
     title: i.ask,
     context: [
-      ended ? (i.here ? 'This is from the chat beside the pane: Claude is stopped until you answer.' : `Your Claude is stopped until you answer, in ${i.where}.`) : null,
+      share ? `From your shared session “${i.where}”.` : ended ? (i.here ? 'This is from the chat beside the pane: Claude is stopped until you answer.' : `Your Claude is stopped until you answer, in ${i.where}.`) : null,
       i.detail ?? null,
       i.options?.length && !choices.length ? `Its choices: ${i.options.join(' · ')}` : null,
       i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null,
@@ -531,11 +532,12 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     ...(i.chat && away ? { where: `${away.line}${away.command ? ` ${away.command}` : ''}` } : {}),
     links: [
       resume ? action('dec-copy', 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(resume)) : null,
-      action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
+      // What visitors wait for has its own no.
+      share ? null : action('dec-hide', 'Hide this until that session asks again', 'Hide', undefined, () => act.decHide(i)),
     ].filter((a): a is Action => a !== null),
     chat: i.chat && !i.here ? action('dec-chat', 'Open the session that asks', 'Open the session', undefined, () => act.openChat(i.chat!)) : null,
     select: action(`${k}-q`, `${who}: ${i.ask}`, 'Open', undefined, () => act.decFocus(key, first)),
-    sub: i.here ? BESIDE : `${who} · ${i.where}`,
+    sub: share ? 'Your shared session' : i.here ? BESIDE : `${who} · ${i.where}`,
     first,
     lane: 'agent',
     ...LOOSE,
@@ -1180,10 +1182,10 @@ function shareOf(c: Ctx, act: Actions, k: string, title: string, sessions: Share
     ? [{ ...action(`${k}-share`, `Share “${title}”. ${why}`, 'Share', undefined, () => act.tell(why)), off: why }]
     : live
       ? [action(`${k}-link`, `Copy the link to the session “${one.name}”`, copied === one.app ? 'Link copied' : 'Copy link', copied === one.app ? 'done' : undefined, press => act.copyShare(one.app, live.link, press)), action(`${k}-unshare`, `Stop sharing the session “${one.name}”`, 'Stop sharing', undefined, () => act.stopSharing(live.room, one.app))]
-      : [action(`${k}-share`, `Share the session “${one.name}”: copies a link to it`, busy === one.app ? 'Sharing…' : 'Share', undefined, press => (busy ? undefined : act.shareSession(one.app, press)))]
+      : [action(`${k}-share`, `Share the session “${one.name}”: opens its page, where you say who can read it`, busy === one.app ? 'Sharing…' : 'Share', undefined, press => (busy ? undefined : act.shareSession(one.app, press)))]
   const beside = acts.findIndex(a => a.id === `${k}-work`)
   acts.splice((beside < 0 ? acts.findIndex(a => a.id === `${k}-again`) : beside) + 1, 0, ...row)
-  return { readers: live ? whoReads(live.audience) : null, session: Boolean(one), last: row.at(-1)!.id }
+  return { readers: live ? whoReads(live) : null, session: Boolean(one), last: row.at(-1)!.id }
 }
 // The same in words, for a line that has no picture of it.
 const saysOf = (s: { readers: string | null; session: boolean }, agent: TodoRow['agent'], by = ' · ') => (s.readers ? `${by}session shared` : s.session && !agent ? `${by}has a session` : '')
@@ -1343,7 +1345,7 @@ function followRow(c: Ctx, act: Actions, i: Item, now: number): TodoRow {
     addSub: null,
     subBox: null,
     main: '',
-    said: open ? (i.here ? 'Claude asked you this in the chat beside the pane.' : `Your Claude asked you this in ${i.where}.`) : null,
+    said: open && !i.share ? (i.here ? 'Claude asked you this in the chat beside the pane.' : `Your Claude asked you this in ${i.where}.`) : null,
     take: open ? lines.map((text, n) => ({ k: `take-${n}`, kind: 'quiet' as const, text })) : [],
     asking,
     acts,

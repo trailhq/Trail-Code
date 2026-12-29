@@ -47,6 +47,14 @@ test("at most one message every five seconds, and one at a turn's end whatever t
   assert.equal(end.upload, true, "the page is brought up to date at a turn's end");
 });
 
+test("a visitor's turn that was stopped is over on the page too, though the transcript ends no turn", () => {
+  const entries = [{ kind: "user", text: "fix it", by: "Priya" }];
+  const at = { entries, stream: { sent: 0, sentAt: 0, turns: 0 }, now: T, turns: 0, roomSeq: 1 };
+  const out = nextWork(<any>{ ...at, stoppedLast: true });
+  assert.deepEqual(bodies(out), [{ entries, end: true }]);
+  assert.deepEqual(nextWork(<any>{ ...at, stoppedLast: true, stream: out.stream, now: T + WORK_EVERY_MS }).bodies, []);
+});
+
 test("a step still running waits for what comes back, until the turn ends", () => {
   const entries = [{ kind: "assistant", text: "running it" }, { kind: "tool", tool: "Bash", input: { command: "npm test" } }];
   const out = nextWork(<any>{ entries, stream: { sent: 0, sentAt: 0, turns: 0 }, now: T, turns: 0, roomSeq: 1 });

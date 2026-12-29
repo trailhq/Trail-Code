@@ -13,6 +13,7 @@
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
+import { answerShare } from '../../hooks/asking'
 import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
@@ -1824,6 +1825,18 @@ async function decHide($: EngineInterface, i: Item): Promise<void> {
 // says the choice itself (../../hooks/inbox.ts). No answer given: the words
 // are those typed in the open decision's box.
 async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
+  if (i.share) {
+    if (typeof given !== 'number') return
+    const next = ringAfter(decKeys, hiddenItem(i))
+    try {
+      await answerShare($, i, given)
+    } catch {
+      return void $.ui.toast('That didn’t go through. Try again.', { timeoutMs: 6000 })
+    }
+    if (i.share.what === 'request') return
+    await update($, decFocusAt, () => null)
+    return void focusFirst($, next)
+  }
   if (!i.dismiss) return
   const { id } = i.dismiss
   const answer = given ?? (await read($, decText))
@@ -2178,7 +2191,7 @@ async function copyShare($: EngineInterface, chat: string, link: string, press?:
 async function shareFrom($: EngineInterface, chat: string, press?: UiPressArgument): Promise<void> {
   const got = await shareSession($, chat, link => putLink($, link, press))
   if ('why' in got) return void $.ui.toast(`Couldn’t share it: ${got.why}`, { timeoutMs: 10000 })
-  if (got.copied && !got.open) $.ui.toast('That session isn’t running, so visitors get answers once you open it.', { timeoutMs: 6000 })
+  if (got.made && !got.open) $.ui.toast('That session isn’t running, so visitors get answers once you open it.', { timeoutMs: 6000 })
 }
 
 async function endSharing($: EngineInterface, room: string, chat: string): Promise<void> {

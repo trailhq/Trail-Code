@@ -22,12 +22,13 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
 import { keepPublishes } from './artifact-keep.js';
+import { runAnswered, runOf, unansweredRuns } from './changes.js';
 import type { Outgoing } from './connection.js';
 import { firstHeard } from './replies.js';
 import { emailsOut, readPage, withoutEmails } from './page.js';
 import { updateShare, type Share, type Stream } from './records.js';
 import type { Said } from './relay.js';
-import { openRoom } from './room.js';
+import { openRoom, type Message } from './room.js';
 import { sealSnapshot } from './seal.js';
 import { asShown, buildSnapshot, deep, type Built, type Entry } from './snapshot.js';
 import { untagged } from './visitor-turn.js';
@@ -107,12 +108,14 @@ export interface Look {
   /** How many turns the session has ended, and how many entries there were at each one's end. */
   turns: number;
   turnEnds?: number[];
+  /** The last entry is a visitor's message whose turn was stopped: no line of the transcript ends that one. */
+  stoppedLast?: boolean;
   /** The room's latest message number. */
   roomSeq: number;
 }
 
 /** What to send now. `upload`: a turn ended, so the page is due. Pure. */
-export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }: Look): { bodies: string[]; stream: Stream; upload: boolean } {
+export function nextWork({ entries, stream, now, turns, turnEnds = [], stoppedLast = false, roomSeq }: Look): { bodies: string[]; stream: Stream; upload: boolean } {
   let s = stream;
   const none = { bodies: [], stream: s, upload: false };
   if (s.stopped) return none;
@@ -135,7 +138,7 @@ export function nextWork({ entries, stream, now, turns, turnEnds = [], roomSeq }
   }
   if (!ended && (!ready.length || now - s.sentAt < WORK_EVERY_MS)) return none;
   const parts = chunk(ready.flatMap(pieces));
-  const bodies = parts.map((p, i) => JSON.stringify({ entries: p, ...(ended && i === parts.length - 1 && { end: true }) }));
+  const bodies = parts.map((p, i) => JSON.stringify({ entries: p, ...((ended || stoppedLast) && i === parts.length - 1 && { end: true }) }));
   return { bodies, stream: { ...s, sent: s.sent + ready.length, sentAt: now, turns }, upload: ended };
 }
 
@@ -189,7 +192,7 @@ export async function streamShare({ home, share, send, upload, log = () => {}, n
   // A visitor's turn goes to the page as its answer goes to them.
   const clean = emailsOut(share.folder);
   const entries = snapshot.entries.slice(0, snapshot.settled).map((e, i) => (snapshot.theirs.has(i) ? deep(e, clean) : e));
-  const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, roomSeq: openRoom(share.folder).state().lastSeq });
+  const out = nextWork({ entries, stream, now, turns: snapshot.turnEnds.length, turnEnds: snapshot.turnEnds, stoppedLast: snapshot.stopped.has(entries.length - 1), roomSeq: openRoom(share.folder).state().lastSeq });
   // Kept before it is sent, so that what fails half way goes on from there.
   const pageDue = out.upload || stream.pageDue === true;
   fillOutbox(share, out.bodies);
@@ -266,23 +269,32 @@ const CLOCK_MS = 1000;
  * person typed into that turn, the answer ends there: the rest answers them.
  * With nothing said before, the question is theirs to answer. So is one whose
  * turn they stopped, and none of what it had said goes to anyone.
+ *
+ * In a share with permissions a turn with tools is answered the same way. The
+ * one that made a change the person said yes to is that message's second, so
+ * its words go as an answer of their own.
  */
 async function answerTalk({ share, snapshot, where, send, now }: { share: Share; snapshot: Built; where: Parameters<typeof asShown>[1]; send: Streaming['send']; now: number }): Promise<void> {
   const room = openRoom(share.folder);
   const asks = room.asked(share.name).flatMap(({ m, answer }) => (answer || room.claimOf(m.seq)?.left ? [] : [m]));
-  if (!asks.length) return;
+  const runs = share.access ? unansweredRuns(share).flatMap((r) => room.messages().find((m) => m.seq === r.seq) ?? []) : [];
+  if (!asks.length && !runs.length) return;
   const { entries, turnEnds, held, typedOver, stopped } = snapshot;
   for (const [i, e] of entries.entries()) {
-    if (e.kind !== 'user' || !e.talk) continue;
+    if (e.kind !== 'user' || (!e.talk && !share.access)) continue;
     // The turn of this question, not of one asked before in the same words.
-    const ask = asks.find((m) => {
-      const claim = room.claimOf(m.seq);
-      return m.from === e.by && claim !== null && (!e.at || Date.parse(e.at) >= claim.at - CLOCK_MS) && asShown(untagged(m.body), where) === e.text;
-    });
+    const its = (since: (m: Message) => number | undefined) => (m: Message) => {
+      const at = since(m);
+      return m.from === e.by && at !== undefined && (!e.at || Date.parse(e.at) >= at - CLOCK_MS) && asShown(untagged(m.body), where) === e.text;
+    };
+    const run = e.talk ? undefined : runs.find(its((m) => runOf(share, m.seq)?.at));
+    const ask = run ?? asks.find(its((m) => (e.talk || runOf(share, m.seq)?.mode === 'full' ? room.claimOf(m.seq)?.at : undefined)));
     if (!ask) continue;
+    const list = run ? runs : asks;
     const leave = () => {
-      asks.splice(asks.indexOf(ask), 1);
-      room.leave(ask.seq, now);
+      list.splice(list.indexOf(ask), 1);
+      if (run) runAnswered(share, ask.seq);
+      else room.leave(ask.seq, now);
     };
     if (stopped.has(i)) {
       leave();
@@ -297,7 +309,8 @@ async function answerTalk({ share, snapshot, where, send, now }: { share: Share;
     // One message holds so much: a longer answer is in the stream whole.
     const answer = withoutEmails(said.map((x) => x.text).join('\n\n'), share.folder);
     const body = bytes(answer) > WORK_MAX_CHARS ? `${splitText(answer)[0]}\n… (the rest is on the page)` : answer;
-    asks.splice(asks.indexOf(ask), 1);
-    await send({ kind: 'answer', body, replyTo: ask.seq, to: [ask.from], id: `answer-${share.room}-${ask.seq}` });
+    list.splice(list.indexOf(ask), 1);
+    await send({ kind: 'answer', body, replyTo: ask.seq, to: [ask.from], id: `${run ? 'did' : 'answer'}-${share.room}-${ask.seq}` });
+    if (run) runAnswered(share, ask.seq);
   }
 }

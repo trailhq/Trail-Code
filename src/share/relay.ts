@@ -36,6 +36,8 @@ export interface RelayConfig {
   headers: boolean;
   /** Whether it can keep a share to people with a signed pass. */
   passes: boolean;
+  /** Whether it reads from a pass what its holder may ask for, and says who is let in. */
+  can: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export async function relayConfig(relayUrl: string, fetchImpl: typeof fetch = fe
     artifacts: Boolean(c?.rooms?.artifacts),
     headers: c?.credentials === 'headers',
     passes: Number.isInteger(c?.rooms?.passes?.maxSeconds),
+    can: c?.rooms?.passes?.can === true,
   };
 }
 
