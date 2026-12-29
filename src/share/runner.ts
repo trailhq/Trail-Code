@@ -8,12 +8,15 @@
  */
 import { readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { forgetAccess, fullAccess, heardRelay, noteAccess } from './access.js';
+import { noteHeld, sendStatuses } from './changes.js';
+import { readRequests } from './requests.js';
 import { sendArtifacts } from './artifact-send.js';
 import { ShareConnection } from './connection.js';
 import { dropEnded } from './ending.js';
 import { removeFolder, shareOf, shares, type Share } from './records.js';
 import { putArtifacts, putPiece, relayConfig, uploadSnapshot } from './relay.js';
-import { sendReplies } from './replies.js';
+import { sendReplies, waitingMessages } from './replies.js';
 import { sendTodos } from './todos.js';
 import { openRoom, type Seat } from './room.js';
 import { streamShare } from './stream.js';
@@ -29,6 +32,8 @@ interface Live {
   conn: ShareConnection;
   /** What is going on for it now, one of each at a time: a video on its way never holds up the work. */
   busy: Set<string>;
+  /** The relay said who is let in, on this connection. */
+  access: boolean;
 }
 
 export class ShareRunner {
@@ -39,6 +44,7 @@ export class ShareRunner {
     private readonly home: string,
     private readonly log: (line: string) => void,
     private readonly pid = process.pid,
+    private readonly env: NodeJS.ProcessEnv = process.env,
   ) {}
 
   start(): void {
@@ -57,7 +63,7 @@ export class ShareRunner {
   /** Lets another server take over at once. */
   stop(): void {
     clearInterval(this.timer);
-    for (const s of shares(this.home)) if (this.live.has(s.room)) openRoom(s.folder).stopListening(this.pid);
+    for (const s of shares(this.home)) if (this.live.has(s.room) && openRoom(s.folder).stopListening(this.pid) && s.access) forgetAccess(s.folder);
     for (const room of [...this.live.keys()]) this.leave(room);
   }
 
@@ -66,7 +72,7 @@ export class ShareRunner {
     const known = this.live.get(seat.room);
     if (known) return known.conn;
     const room = openRoom(folder);
-    room.listen(this.pid);
+    room.listen(this.pid, Date.now(), true);
     const conn: ShareConnection = new ShareConnection({
       seat,
       room,
@@ -76,8 +82,13 @@ export class ShareRunner {
         if (answer) conn.answerOwner(answer);
       },
       onRemoved: (names) => noteRemoved(this.home, seat.room, names),
+      onAccess: (frame) => {
+        live.access = frame !== null && noteAccess(folder, frame);
+        if (frame === null) forgetAccess(folder);
+      },
     });
-    this.live.set(seat.room, { seat, conn, busy: new Set() });
+    const live: Live = { seat, conn, busy: new Set(), access: false };
+    this.live.set(seat.room, live);
     conn.connect();
     return conn;
   }
@@ -91,7 +102,7 @@ export class ShareRunner {
     for (const s of shares(this.home)) {
       const room = openRoom(s.folder);
       const seat = this.live.get(s.room)?.seat ?? room.seat();
-      if (!seat || !room.listen(this.pid)) continue;
+      if (!seat || !room.listen(this.pid, Date.now(), s.access)) continue;
       mine.add(s.room);
       this.join(s.folder, seat);
     }
@@ -108,7 +119,7 @@ export class ShareRunner {
   /** Rooms whose share was on record: one that isn't any more is over, one that never was is being made. */
   private readonly known = new Set<string>();
 
-  private serve(share: Share, { seat, conn, busy }: Live): void {
+  private serve(share: Share, { seat, conn, busy, access }: Live): void {
     const { home, log } = this;
     const once = (what: string, run: () => Promise<unknown>) => {
       if (busy.has(what)) return;
@@ -117,7 +128,14 @@ export class ShareRunner {
         .catch((err) => log(`trail share: ${what} of "${share.topic}": ${(err as Error).message}`))
         .finally(() => busy.delete(what));
     };
-    if (share.ownerKey) conn.sayNobodyMayChange();
+    if (share.access) {
+      if (access) heardRelay(share.folder, conn.heardAt);
+      conn.sayFullAccess(fullAccess(home, share));
+      const room = openRoom(share.folder);
+      noteHeld(home, share, waitingMessages(share).filter((m) => !m.aside && !room.claimOf(m.seq)?.at));
+      once('how messages stand', () => sendStatuses(share, (m) => conn.send(m)));
+      once('the requests for access', () => readRequests(share, this.env));
+    } else if (share.ownerKey) conn.sayNobodyMayChange();
     for (const line of linesDue(home, share.room)) {
       conn.send({ kind: 'tell', ...line }).catch((err) => {
         lineUnsent(home, share.room, line);

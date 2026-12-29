@@ -79,8 +79,8 @@ test("whether a relay keeps shares is asked before anything is made", async () =
   let asked = "";
   await keepsShares("https://relay.example", async (url) => ((asked = String(url)), new Response("bad room id", { status: 400 })));
   assert.match(asked, /\/rooms\/[^/]*[^a-z0-9/][^/]*\/snapshot$/, "a room id no relay takes, so none is made");
-  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true, passes: false });
-  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false, passes: false });
+  assert.deepEqual(await relayConfig("https://relay.example", async () => Response.json({ rooms: { visibilities: ["public"], shareHours: 24, artifacts: { pieceBytes: 1 } }, credentials: "headers" })), { open: true, hours: 24, artifacts: true, headers: true, passes: false, can: false });
+  assert.deepEqual(await relayConfig("https://relay.example", answer(404, OLD)), { open: true, hours: null, artifacts: false, headers: false, passes: false, can: false });
   await assert.rejects(relayConfig("https://relay.example", answer(502, "bad gateway")), /502/, "not taken for an old relay, which gets the secret in the address");
 });
 

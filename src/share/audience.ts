@@ -1,54 +1,41 @@
 /**
- * Who can open a share: the workspace members the person picked, their team,
- * or anyone with the link. Trail signs the passes for the first two, and the
- * relay lets nobody in without one.
- *
- * It never falls back to an open link: what the relay or Trail can't do stops
+ * Who can open a share. A new one is private: Trail signs a pass for its owner
+ * alone until they say on its page who else is let in, and the relay lets
+ * nobody in without one (access.ts). What the relay or Trail can't do stops
  * the share before anything of the session is sent.
+ *
+ * One made by an earlier Trail keeps what it was made with (`audience`: the
+ * members the person picked, their team, or anyone with the link), and who can
+ * open it is still changed from here.
  */
 import { randomBytes } from 'node:crypto';
-import { changePeople, closeRegistered, cloudAt, onlyHere, readShare, registerShare, shareMembers, shareOptions, type Audience, type Options, type Person } from '../cloud/shares.js';
+import { changePeople, closeRegistered, cloudAt, onlyHere, readShare, registerShare, shareMembers, shareOptions, type Options, type Person } from '../cloud/shares.js';
 import { isError, readClouds, type ApiError, type Cloud } from '../cloud/workspace.js';
 import { relayUrl } from './address.js';
 import { isPlainName } from './names.js';
 import { shareOf, updateShare, type Share } from './records.js';
 import { closeRoom, createShareRoom, relayConfig, type RelayConfig } from './relay.js';
 
-/** Why someone signed in can only make an open link: the plugin has the words for each. */
-export type OnlyLink = 'signed-out' | 'old-trail' | 'trail-down' | 'relay-down' | 'not-yet' | 'not-here';
-/** What the person can be asked here. `out`: no Trail account, so nothing. `link`: only an open link, which they are told and have to choose. */
-export type Choices =
-  | { state: 'out' }
-  | { state: 'link'; why: OnlyLink }
-  | { state: 'choose'; audiences: Audience[]; first: Audience; workspace: string; repo: string | null; noTeam: 'only-here' | 'not-in-workspace' | null };
-
 const bare = (url: string) => url.replace(/\/+$/, '');
-/** Whether Trail's passes work on this relay. */
-const signsFor = (may: Options, has: RelayConfig, relay: string) => has.passes && may.relays.some((r) => typeof r === 'string' && bare(r) === bare(relay));
-/** What Trail offers, without a team for a folder only its owner can open, whatever Trail says of it. */
-const offered = (may: Options): Audience[] => (['team', 'private', 'link'] as const).filter((a) => may.audiences.includes(a) && (a !== 'team' || (may.repo !== null && !onlyHere(may.repo.key))));
-const signedOut = (e: ApiError) => e.status === 401 || e.status === 404;
 
-export async function shareChoices(cwd: string, env: NodeJS.ProcessEnv): Promise<Choices> {
+/** Whether a session can be shared from here, and if not why, in words for the person. `out`: they sign in to Trail first. */
+export type Ready = { state: 'ready'; account: string } | { state: 'out' } | { state: 'no'; why: string };
+
+const OLD_RELAY = "The relay that carries shares can't keep one private yet.";
+const OLD_TRAIL = "Your workspace's Trail can't keep a share private yet.";
+const SIGN_IN_AGAIN = "Trail no longer accepts this computer's sign-in. Run `trail logout`, then share again to sign in.";
+/** What Trail or the relay lacks for a share that is private until its page says otherwise, or null. */
+const lacks = (may: Options, has: RelayConfig, relay: string): string | null =>
+  may.access !== true ? OLD_TRAIL : !has.passes || !has.can || !may.relays.some((r) => typeof r === 'string' && bare(r) === bare(relay)) ? OLD_RELAY : null;
+const cantSay = (e: ApiError): string => (e.status === 401 ? SIGN_IN_AGAIN : e.status === 404 ? OLD_TRAIL : "Trail couldn't be reached. Try again.");
+
+export async function shareReady(cwd: string, env: NodeJS.ProcessEnv): Promise<Ready> {
   const at = cloudAt(cwd, env);
   if (!at) return { state: 'out' };
   const relay = relayUrl(env);
   const [may, has] = await Promise.all([shareOptions(at.cloud, at.repo), relayConfig(relay).catch(() => null)]);
-  const link = (why: OnlyLink): Choices => ({ state: 'link', why });
-  if (isError(may)) return link(may.status === 401 ? 'signed-out' : may.status === 404 ? 'old-trail' : 'trail-down');
-  if (!has) return link('relay-down');
-  if (!signsFor(may, has, relay)) return link('not-yet');
-  const audiences = offered(may);
-  if (!audiences.some((a) => a !== 'link')) return link('not-here');
-  const noTeam = audiences.includes('team') ? null : !at.repo || (may.repo && onlyHere(may.repo.key)) ? 'only-here' : 'not-in-workspace';
-  return { state: 'choose', audiences, first: audiences.includes(may.default) ? may.default : audiences[0]!, workspace: may.workspace.name, repo: may.repo?.name ?? null, noTeam };
-}
-
-export async function members(cwd: string, env: NodeJS.ProcessEnv): Promise<{ people: Person[] } | { error: string }> {
-  const at = cloudAt(cwd, env);
-  if (!at) return { error: 'not signed in to Trail' };
-  const people = await shareMembers(at.cloud, at.repo);
-  return isError(people) ? { error: people.error } : { people };
+  const why = isError(may) ? cantSay(may) : has ? lacks(may, has, relay) : "The relay that carries shares couldn't be reached. Try again.";
+  return why ? { state: 'no', why } : { state: 'ready', account: at.cloud.user?.email ?? '' };
 }
 
 // ---- Making the room ----
@@ -58,74 +45,60 @@ export interface Made {
   token: string;
   expiresAt: number;
   member: string;
-  /** Absent in a share Trail knows nothing of. */
-  ownerKey?: string;
-  cloud?: NonNullable<Share['cloud']>;
+  ownerKey: string;
+  cloud: NonNullable<Share['cloud']>;
 }
 export class CantShare extends Error {}
 
-const NOT_YET = "Sharing with only your team or the people you choose isn't available yet.";
-const whyNot = (e: ApiError): string => {
-  if (signedOut(e)) return "This computer isn't signed in to a Trail that can do it.";
-  if (e.code === 'not_a_member') return "Someone picked isn't in the workspace any more.";
-  if (e.code === 'repo_not_in_workspace') return "This repo isn't in the workspace any more.";
-  if (e.code === 'no_people') return 'Nobody was picked.';
-  return `Trail couldn't register it (${e.error}).`;
-};
+const PROPOSED = 20;
+const PROPOSED_CHARS = 100;
 
 /**
- * The share's room, registered with Trail when the person is signed in, before
- * anything of the session is in it. For an open link, whatever Trail or the
- * relay can't do leaves the link as it is without an account; for the others
- * it throws.
+ * The share's room, which nobody enters without a pass Trail signed, and its
+ * registration there as private, before anything of the session is in it.
+ * Whatever Trail or the relay can't do stops the share: there is no other kind
+ * to make instead. `propose`: whom the person named, for its page to fill in.
  */
-export async function makeRoom({ env, cwd, relay, has, hours, name, audience, people }: { env: NodeJS.ProcessEnv; cwd: string; relay: string; has: RelayConfig; hours: number; name: string; audience: Audience; people: string[] }): Promise<Made> {
-  const open = audience === 'link';
-  const make = async (more: { passes?: boolean; ownerKey?: string }): Promise<Made> => {
-    const member = randomBytes(32).toString('base64url');
-    const made = await createShareRoom(relay, { member, hours, ...more }).catch((err) => {
-      throw open || !/refused it|didn't confirm/.test((err as Error).message) ? err : new CantShare(`${NOT_YET} (${(err as Error).message})`);
-    });
-    if (!Number.isFinite(made.expiresAt)) {
-      await closeRoom({ relayUrl: relay, room: made.room, member }).catch(() => null);
-      throw new CantShare("The relay didn't say when the share ends.");
-    }
-    return { ...made, member };
-  };
-  const instead = (why: string) => {
-    if (!open) throw new CantShare(why);
-    return make({});
-  };
-
+export async function makeRoom({ env, cwd, relay, has, hours, name, propose = [] }: { env: NodeJS.ProcessEnv; cwd: string; relay: string; has: RelayConfig; hours: number; name: string; propose?: string[] }): Promise<Made> {
   const at = cloudAt(cwd, env);
-  if (!at) return instead(whyNot({ error: '', status: 401 }));
+  if (!at) throw new CantShare("This computer isn't signed in to Trail.");
+  const names = propose.map((p) => p.trim().slice(0, PROPOSED_CHARS)).filter(Boolean).slice(0, PROPOSED);
   for (let tries = 1; ; tries++) {
     const may = await shareOptions(at.cloud, at.repo);
-    if (isError(may)) return instead(signedOut(may) ? whyNot(may) : `Trail couldn't say who can open it (${may.error}).`);
-    if (!signsFor(may, has, relay)) return instead(NOT_YET);
-    if (!offered(may).includes(audience)) return instead(audience === 'team' ? "This repo isn't in your Trail workspace, so there is no team to share it with." : NOT_YET);
-    const made = open ? await make({ ownerKey: may.key }).catch(() => null) : await make({ passes: true, ownerKey: may.key });
-    if (!made) return make({});
-    const got = await registerShare(at.cloud, {
-      room: made.room, relay: bare(relay), key: may.key, audience, ...(may.repo && !onlyHere(may.repo.key) && { repo: may.repo.key }), name,
-      ends_at: new Date(made.expiresAt).toISOString(), ...(audience === 'private' && { people }),
+    if (isError(may)) throw new CantShare(cantSay(may));
+    const missing = lacks(may, has, relay);
+    if (missing) throw new CantShare(missing);
+    const member = randomBytes(32).toString('base64url');
+    const made = await createShareRoom(relay, { member, hours, passes: true, ownerKey: may.key }).catch((err) => {
+      throw /refused it|didn't confirm/.test((err as Error).message) ? new CantShare(`${OLD_RELAY} (${(err as Error).message})`) : err;
     });
-    if (!isError(got)) return { ...made, ownerKey: may.key, cloud: { id: got.id, url: at.cloud.url, workspace: at.cloud.workspace.id, name: may.workspace.name } };
-    await closeRoom({ relayUrl: relay, room: made.room, member: made.member }).catch(() => null);
+    const undo = () => closeRoom({ relayUrl: relay, room: made.room, member }).catch(() => null);
+    if (!Number.isFinite(made.expiresAt)) {
+      await undo();
+      throw new CantShare("The relay didn't say when the share ends.");
+    }
+    const got = await registerShare(at.cloud, {
+      room: made.room, relay: bare(relay), key: may.key, access: true, ...(may.repo && !onlyHere(may.repo.key) && { repo: may.repo.key }), name,
+      ends_at: new Date(made.expiresAt).toISOString(), ...(names.length && { propose: names }),
+    });
+    if (!isError(got)) return { ...made, member, ownerKey: may.key, cloud: { id: got.id, url: at.cloud.url, workspace: at.cloud.workspace.id, name: may.workspace.name, ...(at.cloud.user?.email && { account: at.cloud.user.email }) } };
+    await undo();
     if (got.code === 'old_key' && tries === 1) continue;
-    return instead(whyNot(got));
+    throw new CantShare(got.status === 401 ? SIGN_IN_AGAIN : `Trail couldn't register it (${got.error}).`);
   }
 }
 
 // ---- One that is open ----
 
-function cloudOf(share: Pick<Share, 'cloud'>, env: NodeJS.ProcessEnv): Cloud | null {
+/** The sign-in to ask Trail about a share with. A new one is its owner's whichever workspace of theirs that is for. */
+export function cloudOf(share: Pick<Share, 'cloud' | 'access'>, env: NodeJS.ProcessEnv): Cloud | null {
   const { cloud } = share;
-  return cloud ? (readClouds(env).find((c) => c.url === cloud.url && c.workspace.id === cloud.workspace) ?? null) : null;
+  const there = cloud ? readClouds(env).filter((c) => c.url === cloud.url) : [];
+  return there.find((c) => c.workspace.id === cloud!.workspace) ?? (share.access ? (there.find((c) => !cloud!.account || c.user?.email === cloud!.account) ?? null) : null);
 }
 
 /** After its relay closed it: off the person's list too. */
-export async function closeWithTrail(share: Pick<Share, 'cloud'>, env: NodeJS.ProcessEnv): Promise<void> {
+export async function closeWithTrail(share: Pick<Share, 'cloud' | 'access'>, env: NodeJS.ProcessEnv): Promise<void> {
   const cloud = cloudOf(share, env);
   if (cloud) await closeRegistered(cloud, share.cloud!.id);
 }

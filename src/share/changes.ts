@@ -1,0 +1,236 @@
+/**
+ * Changes visitors ask for in a share with permissions (access.ts), in the
+ * share's own folder:
+ *
+ *   changes.json
+ *     suggestions  what Claude would do for a message, until the person says
+ *                  yes or no. A yes is for one turn, soon.
+ *     runs         the one turn a message had with tools, and how it stands.
+ *                  A message never gets a second.
+ *     said, out    what the page was last told of each message, and what is on
+ *                  its way there (kind "status").
+ *
+ * The session's hooks write it and the MCP server sends from it, so every
+ * change is made under a lock.
+ */
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import { readJsonSafe, writePrivate } from '../util/private-fs.js';
+import { accessKnown, mayDo, standing } from './access.js';
+import { blank } from './clean.js';
+import type { Outgoing } from './connection.js';
+import { withoutEmails } from './page.js';
+import { locked, type Share } from './records.js';
+import { openRoom, type Message } from './room.js';
+
+export type Status = 'waiting' | 'running' | 'done' | 'declined' | 'held' | 'stopped';
+export type Mode = 'full' | 'approved';
+
+export interface Suggestion {
+  /** Of these very words: the person's yes names it. */
+  id: string;
+  seq: number;
+  from: string;
+  owner?: true;
+  text: string;
+  plan: string;
+  at: number;
+  state: 'waiting' | 'approved' | 'declined' | 'run';
+  approvedAt?: number;
+}
+export interface Run {
+  seq: number;
+  from: string;
+  mode: Mode;
+  at: number;
+  state: 'claimed' | 'running' | 'done' | 'stopped';
+  endedAt?: number;
+  /** What an approved turn said went to whoever asked for it. */
+  answered?: true;
+}
+interface Out {
+  id: string;
+  seq: number;
+  to: string;
+  state: Status;
+  plan?: string;
+}
+interface Changes {
+  suggestions: Suggestion[];
+  runs: Run[];
+  said: Record<string, Status>;
+  out: Out[];
+}
+
+/** A yes that no turn took up by then is asked for again. */
+const APPROVAL_MS = 10 * 60_000;
+export const MAX_PLAN_CHARS = 2000;
+
+const file = (share: Share) => path.join(share.folder, 'changes.json');
+const read = (share: Share): Changes => ({ suggestions: [], runs: [], said: {}, out: [], ...readJsonSafe<Partial<Changes>>(file(share)) });
+/** `fn` changes what it is given; nothing is written when it returns false. */
+const change = (share: Share, fn: (c: Changes) => boolean | void): boolean =>
+  locked(file(share), () => {
+    const c = read(share);
+    if (fn(c) === false) return false;
+    writePrivate(file(share), JSON.stringify(c));
+    return true;
+  });
+const say = (c: Changes, { seq, from }: { seq: number; from: string }, state: Status, plan?: string): void => {
+  if (c.said[seq] === state && state !== 'waiting') return;
+  c.said[seq] = state;
+  c.out.push({ id: `status-${seq}-${randomUUID()}`, seq, to: from, state, ...(plan && { plan }) });
+};
+
+export const suggestionOf = (share: Share, seq: number): Suggestion | null => read(share).suggestions.find((s) => s.seq === seq) ?? null;
+export const runOf = (share: Share, seq: number): Run | null => read(share).runs.find((r) => r.seq === seq) ?? null;
+
+// ---- Suggesting, and the person's answer ----
+
+/** What Claude would do for a message, in its own turn. Why it can't be kept, or null. */
+export function propose(share: Share, m: Message, plan: string, now = Date.now()): string | null {
+  const words = withoutEmails(blank(plan).text.trim(), share.folder).slice(0, MAX_PLAN_CHARS);
+  if (!words) return 'it has to say what you would do';
+  const kept = change(share, (c) => {
+    const was = c.suggestions.find((s) => s.seq === m.seq);
+    if ((was && was.state !== 'waiting') || c.runs.some((r) => r.seq === m.seq)) return false;
+    const one: Suggestion = { id: randomUUID(), seq: m.seq, from: m.from, ...(m.owner && { owner: true as const }), text: m.body, plan: words, at: now, state: 'waiting' };
+    c.suggestions = [...c.suggestions.filter((s) => s !== was), one];
+    say(c, m, 'waiting', words);
+  });
+  return kept ? null : 'the user answered this one already';
+}
+
+/** Whether whoever asked for it can still ask for it now. */
+function canStillAsk(share: Share, s: Pick<Suggestion, 'from' | 'owner'>, now: number): boolean {
+  if (s.owner) return accessKnown(share, now);
+  const is = standing(share, s.from, now);
+  return is.known && is.in && is.can !== undefined;
+}
+/** What to ask the person about: nothing of someone who isn't let in now. */
+export const waitingSuggestions = (share: Share, now = Date.now()): Suggestion[] => read(share).suggestions.filter((s) => s.state === 'waiting' && canStillAsk(share, s, now));
+
+/** The person's answer to one, by the id of the words they saw. False when it isn't theirs to answer any more. */
+export const decide = (share: Share, id: string, yes: boolean, now = Date.now()): boolean =>
+  change(share, (c) => {
+    const s = c.suggestions.find((x) => x.id === id);
+    if (!s || s.state !== 'waiting' || (yes && !canStillAsk(share, s, now))) return false;
+    if (yes) Object.assign(s, { state: 'approved', approvedAt: now });
+    else {
+      s.state = 'declined';
+      say(c, s, 'declined');
+    }
+  });
+
+/** The next change with a yes that still holds. */
+export const approved = (share: Share, now = Date.now()): Suggestion | null =>
+  read(share).suggestions.find((s) => s.state === 'approved' && now - (s.approvedAt ?? 0) < APPROVAL_MS && canStillAsk(share, s, now)) ?? null;
+
+// ---- The turn that makes it ----
+
+/** Takes a message for its one turn with tools. False when it had it. */
+export const claimRun = (share: Share, m: { seq: number; from: string }, mode: Mode, now = Date.now()): boolean =>
+  change(share, (c) => {
+    if (c.runs.some((r) => r.seq === m.seq)) return false;
+    if (mode === 'approved') {
+      const s = c.suggestions.find((x) => x.seq === m.seq && x.state === 'approved');
+      if (!s) return false;
+      s.state = 'run';
+    }
+    c.runs.push({ seq: m.seq, from: m.from, mode, at: now, state: 'claimed' });
+  });
+/** That turn didn't start. `refused`: Claude Code wouldn't, so the person is asked again. */
+export const unclaimRun = (share: Share, seq: number, refused: boolean): boolean =>
+  change(share, (c) => {
+    const run = c.runs.find((r) => r.seq === seq && r.state === 'claimed');
+    if (!run) return false;
+    c.runs = c.runs.filter((r) => r !== run);
+    const s = c.suggestions.find((x) => x.seq === seq && x.state === 'run');
+    if (s) s.state = refused ? 'waiting' : 'approved';
+  });
+/** It started, or work it left running came back. */
+export const runStarted = (share: Share, seq: number): boolean =>
+  change(share, (c) => {
+    const run = c.runs.find((r) => r.seq === seq);
+    if (!run || run.state === 'stopped' || run.state === 'running') return false;
+    run.state = 'running';
+    say(c, run, 'running');
+  });
+/** Its turn is over. For a turn of words, what the page was told of its message is no longer so. */
+export const runEnded = (share: Share, m: { seq: number; from: string }, now = Date.now()): boolean =>
+  change(share, (c) => {
+    const run = c.runs.find((r) => r.seq === m.seq);
+    if (!run) {
+      if (c.said[m.seq] !== 'held') return false;
+      say(c, m, 'done');
+      return;
+    }
+    if (run.state === 'stopped' || run.state === 'done') return false;
+    Object.assign(run, { state: 'done', endedAt: now });
+    say(c, run, 'done');
+  });
+/** Whoever asked for it may no longer. Nothing more of it runs. */
+export const stopRun = (share: Share, seq: number, now = Date.now()): boolean =>
+  change(share, (c) => {
+    const run = c.runs.find((r) => r.seq === seq);
+    if (!run || run.state === 'stopped') return false;
+    Object.assign(run, { state: 'stopped', endedAt: now });
+    say(c, run, 'stopped');
+  });
+
+/** Whether the next tool of a message's turn may run: yes, not (`no`), or not yet known. */
+export function runMay(home: string, share: Share, seq: number, now = Date.now()): 'yes' | 'wait' | 'no' {
+  const run = runOf(share, seq);
+  const m = openRoom(share.folder).messages().find((x) => x.seq === seq);
+  if (!run || run.state === 'stopped' || !m || now >= share.expiresAt || openRoom(share.folder).outdated(true)) return 'no';
+  if (m.owner) return run.mode === 'approved' ? (accessKnown(share, now) ? 'yes' : 'wait') : 'no';
+  if (share.removed?.includes(m.from)) return 'no';
+  const is = standing(share, m.from, now);
+  // After any change to the settings everyone has to come in again, which takes a moment.
+  if (!is.known || !is.in) return 'wait';
+  return (run.mode === 'full' ? mayDo(home, share, m, now) === 'full' : is.can !== undefined) ? 'yes' : 'no';
+}
+
+/** The approved turns whose words haven't gone to whoever asked. Whether one has ended, its transcript says. */
+export const unansweredRuns = (share: Share): Run[] => read(share).runs.filter((r) => r.mode === 'approved' && !r.answered && r.state !== 'stopped');
+export const runAnswered = (share: Share, seq: number): boolean =>
+  change(share, (c) => {
+    const run = c.runs.find((r) => r.seq === seq);
+    if (!run) return false;
+    run.answered = true;
+  });
+
+// ---- What the page is told ----
+
+/**
+ * Brings what the page says of waiting messages up to date with who is let in:
+ * someone who isn't has theirs held, and a yes not yet used is asked for again.
+ * `open`: messages with no answer that no turn was started for.
+ */
+export function noteHeld(home: string, share: Share, open: Message[], now = Date.now()): void {
+  if (!accessKnown(share, now)) return;
+  const held = open.filter((m) => mayDo(home, share, m, now) === 'held');
+  const was = read(share);
+  const lapsed = (s: Suggestion) => s.state === 'approved' && (now - (s.approvedAt ?? 0) >= APPROVAL_MS || !canStillAsk(share, s, now));
+  const due =
+    held.some((m) => was.said[m.seq] !== 'held') ||
+    was.suggestions.some((s) => lapsed(s) || (s.state === 'waiting' && (was.said[s.seq] === 'held') === canStillAsk(share, s, now)));
+  if (!due) return;
+  change(share, (c) => {
+    for (const m of held) say(c, m, 'held');
+    for (const s of c.suggestions) {
+      if (lapsed(s)) s.state = 'waiting';
+      if (s.state !== 'waiting') continue;
+      if (!canStillAsk(share, s, now)) say(c, s, 'held');
+      else if (c.said[s.seq] !== 'waiting') say(c, s, 'waiting', s.plan);
+    }
+  });
+}
+
+/** Sends what is on its way, in order. One that fails goes again under the same id, so the relay keeps it once. */
+export async function sendStatuses(share: Share, send: (m: Outgoing) => Promise<unknown>): Promise<void> {
+  for (const { id, seq, to, state, plan } of read(share).out) {
+    await send({ kind: 'status', body: JSON.stringify({ state, ...(plan && { plan }) }), replyTo: seq, to: [to], id });
+    change(share, (c) => void (c.out = c.out.filter((o) => o.id !== id)));
+  }
+}

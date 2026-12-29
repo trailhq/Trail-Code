@@ -7,13 +7,19 @@
  *          open is a question of time.
  *   turns  by session, the visitor's turn it is in or about to be in.
  *   ended  what a session is told once about a share of its that is over.
+ *   works  what a visitor's turn with tools left running (a command in the
+ *          background, a subagent), by its id: still that visitor's.
+ *   heard  the sessions whose last words were a visitor's, in a share with
+ *          permissions: nothing runs there until the person types.
  *
  * A turn is a visitor's by the line its prompt carries (visitor-turn.ts),
- * whatever is noted here. In any of them they may only talk.
+ * whatever is noted here. They may only talk in it, but for one noted with a
+ * `mode`, in a share with permissions (access.ts).
  */
 import path from 'node:path';
 import { readJsonSafe, writePrivate } from '../util/private-fs.js';
-import { locked } from './records.js';
+import { runEnded, runOf, runStarted, type Mode } from './changes.js';
+import { locked, shareOf } from './records.js';
 import { driveOf, talkRules, unwrapPluginPrompt } from './visitor-turn.js';
 
 /** A session asks every few seconds while it runs; past this it is closed. */
@@ -33,7 +39,7 @@ interface Link {
   pid: number | null;
   seenAt: number;
 }
-/** A visitor's turn. No tool runs in it (plugin/hooks/register.ts). */
+/** A visitor's turn. No tool runs in it but as its mode says (plugin/hooks/register.ts). */
 export interface Turn {
   /** The share and the message; null for a visitor's line nobody claimed. */
   room: string | null;
@@ -41,6 +47,15 @@ export interface Turn {
   from: string;
   /** What the agent is told in it. */
   rules: string;
+  /** `suggest`: it can say what it would change. `full`, `approved`: the session's tools run in it, each only while whoever asked is let in. Absent: words only. */
+  mode?: 'suggest' | Mode;
+}
+/** Something a visitor's turn left running. */
+interface Work {
+  session: string;
+  room: string;
+  seq: number;
+  at: number;
 }
 interface KeptTurn extends Turn {
   prompt: string;
@@ -60,6 +75,8 @@ interface Links {
   links: Link[];
   turns: Record<string, KeptTurn[]>;
   ended: Ended[];
+  works?: Record<string, Work>;
+  heard?: string[];
 }
 
 const file = (home: string) => path.join(home, 'links.json');
@@ -124,19 +141,89 @@ export function startTurn(home: string, session: string, prompt: string, now = D
   const words = unwrapPluginPrompt(prompt);
   const visitor = driveOf(prompt);
   if (!visitor && !turnOf(home, session)) return null;
+  settle(home, session, now);
   change(home, (all) => {
     const waiting = (all.turns[session] ?? []).filter((t) => !t.running);
     const noted = visitor && waiting.find((t) => t.prompt === words && now - t.at < TURN_MS);
     all.turns[session] = waiting.filter((t) => t !== noted);
     if (!visitor) return;
-    const plain = { room: null, seq: null, from: visitor.by, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '' };
+    const plain: Turn & { prompt: string } = { room: null, seq: null, from: visitor.by, rules: talkRules({ from: visitor.by, host: 'the person here', topic: 'this session' }), prompt: '' };
     all.turns[session]!.push({ ...(noted || plain), at: now, running: true });
   });
-  return turnOf(home, session);
+  return begun(home, session);
+}
+/** The turn the session is in now, noted as begun where tools run in it. One that may have none left is words only. */
+function begun(home: string, session: string): Turn | null {
+  const turn = turnOf(home, session);
+  if (!turn || !withTools(turn)) return turn;
+  const share = shareOf(home, turn.room!);
+  if (share) runStarted(share, turn.seq!);
+  return turn;
+}
+/** An earlier Trail kept another `mode` on its turns, which gives nothing. */
+const MODES: readonly string[] = ['suggest', 'full', 'approved'] satisfies Turn['mode'][];
+const withTools = (t: Turn | null): boolean => t?.room != null && t.seq !== null && (t.mode === 'full' || t.mode === 'approved');
+
+/** The visitor's turn a session is in is over: so says its message, in a share with permissions. */
+function settle(home: string, session: string, now: number): void {
+  const turn = turnOf(home, session);
+  const share = turn?.room != null && turn.seq !== null ? shareOf(home, turn.room) : null;
+  if (!share?.access) return;
+  runEnded(share, { seq: turn!.seq!, from: turn!.from }, now);
+  change(home, (all) => {
+    all.heard = [...new Set([...(all.heard ?? []), session])];
+  });
+}
+
+// ---- What a visitor's turn left running ----
+
+/** Notes work by its id, for the message whose turn started it. False when the session is in no such turn, nor is `of` such work. */
+export function noteWork(home: string, session: string, id: string, of?: string, now = Date.now()): boolean {
+  const turn = turnOf(home, session);
+  const known = of !== undefined ? workOf(home, session, of) : turn && withTools(turn) ? { room: turn.room!, seq: turn.seq! } : null;
+  if (!known) return false;
+  change(home, (all) => {
+    const kept = Object.entries(all.works ?? {}).filter(([, w]) => now - w.at < ENDED_MS);
+    all.works = { ...Object.fromEntries(kept), [id]: { session, ...known, at: now } };
+  });
+  return true;
+}
+export function workOf(home: string, session: string, id: string): { room: string; seq: number } | null {
+  const works = read(home).works ?? {};
+  const w = Object.hasOwn(works, id) ? works[id]! : null;
+  return w?.session === session ? { room: w.room, seq: w.seq } : null;
+}
+/** Everything one message's turn left running here. */
+export const worksOf = (home: string, session: string, room: string, seq: number): string[] =>
+  Object.entries(read(home).works ?? {}).flatMap(([id, w]) => (w.session === session && w.room === room && w.seq === seq ? [id] : []));
+
+/** A turn begins because such work ended or spoke up: it is that visitor's, as the turn that left it was. Words only once the share is over, or when it is about anything else too. Null when none of it is such work. */
+export function startWorkTurn(home: string, session: string, ids: string[], rules: (from: string) => string, now = Date.now()): Turn | null {
+  const works = ids.map((id) => workOf(home, session, id));
+  const work = works.find((w) => w !== null);
+  if (!work) return null;
+  const alone = works.every((w) => w?.room === work.room && w.seq === work.seq);
+  const share = shareOf(home, work.room);
+  const run = share && alone ? runOf(share, work.seq) : null;
+  const from = run?.from ?? 'a visitor';
+  settle(home, session, now);
+  change(home, (all) => {
+    all.turns[session] = [...(all.turns[session] ?? []).filter((t) => !t.running), { room: work.room, seq: work.seq, from, ...(run && { mode: run.mode }), rules: rules(from), prompt: '', at: now, running: true }];
+  });
+  return begun(home, session);
+}
+
+/** The person typed here: what runs next is theirs. */
+export function personHere(home: string, session: string): void {
+  if (!read(home).heard?.includes(session)) return;
+  change(home, (all) => {
+    all.heard = all.heard?.filter((s) => s !== session);
+  });
 }
 
 export function endTurn(home: string, session: string): void {
   if (!turnOf(home, session)) return;
+  settle(home, session, Date.now());
   change(home, (all) => {
     all.turns[session] = all.turns[session]!.filter((t) => !t.running);
   });
@@ -145,7 +232,7 @@ export function endTurn(home: string, session: string): void {
 /** The visitor's turn this session is in, or null when it is in none. It has no time limit: it is the visitor's until it ends or the next prompt comes. */
 export function turnOf(home: string, session: string): Turn | null {
   const t = running(read(home), session);
-  return t ? { room: t.room ?? null, seq: t.seq ?? null, from: t.from, rules: t.rules } : null;
+  return t ? { room: t.room ?? null, seq: t.seq ?? null, from: t.from, rules: t.rules, ...(t.mode && MODES.includes(t.mode) && { mode: t.mode }) } : null;
 }
 
 /** A share is over: its session isn't tied to it any more, and will be told why, unless the person closed it there. */
