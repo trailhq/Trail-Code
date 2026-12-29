@@ -324,7 +324,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // For you, with its count, and its items or the line that says there are none.
   const forYouSection = (m: HomeModel, row: (it: MoveItem) => RenderNode) => (
     <Box key="mv-yours" flexDirection="column" gap="sm">
-      {sectionHead('mv-yours-h', 'For you', m.yours.length, true)}
+      {sectionHead('mv-yours-h', 'For you', m.yoursCount, true)}
       {m.yours.length ? m.yours.map(row) : <Box key="mv-none" {...edge}>{small('mv-none-t', 'Nothing for you right now.')}</Box>}
     </Box>
   )

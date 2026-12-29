@@ -474,6 +474,13 @@ export type MoveItem = {
   original: { seq: number; from: string; body: string; open: boolean; toggle: Action } | null
 }
 
+// You replied, so it is theirs now: it isn't counted, though the pane keeps
+// its line on Activity until you leave home. What is left to merge was replied
+// to already: with the review.
+export const youReplied = (c: Ctx, x: Move): boolean => !x.merge && (x.acted ?? []).some(a => a.kind === 'replied' && (a.by === c.me || a.by === 'You'))
+// How many are for you, on Activity's tab and beside For you.
+export const forYouCount = (c: Ctx): number => (c.moves?.yours ?? []).filter(x => !youReplied(c, x)).length
+
 export type HomeModel = {
   reconnecting: boolean
   // Nobody else here: Who's here is the invite.
@@ -484,6 +491,8 @@ export type HomeModel = {
   // The person just joined, and someone else is in: "You're in" shows.
   joined: boolean
   yours: MoveItem[]
+  // Those you haven't replied to.
+  yoursCount: number
   waiting: MoveItem[]
   sent: { seq: number; line: string; ago: string; open: Action; clear: Action }[]
   // How many there are: "5", or "5 of 8" when the list holds only the newest.
@@ -733,6 +742,7 @@ export function homeModel(c: Ctx, act: Actions): HomeModel {
     arriving: arrivalOf(d.view.arrived, d.people, mv, d.view.arrivedAt, d.heard) !== null,
     joined: (joinedOf(d.joinedAt, d.view.invitedBy, d.people, mv, Date.now(), d.heard)?.length ?? 0) > 0,
     yours: mv.yours.map((x, i) => moveItem(c, act, x, false, i === 0)),
+    yoursCount: forYouCount(c),
     waiting: mv.waiting.map(x => moveItem(c, act, x, true)),
     // In auto, what went out today without asking first: who it went to
     // and its first line. A press opens the whole message.

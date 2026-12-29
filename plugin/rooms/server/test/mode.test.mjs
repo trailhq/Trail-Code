@@ -188,6 +188,16 @@ test("a question your Claude only passed to you isn't listed as one you replied 
   assert.equal(listed(), undefined, "their answer closes it");
 });
 
+// A reply counts for the message it answers alone: asked again, it is back.
+test("asked again by the same person after you replied, the new question is listed as not replied to", () => {
+  const r = room();
+  r.store.appendMessage(ask(1));
+  r.store.appendMessage(mine(2, { reply_to: 1 }));
+  r.store.appendMessage(ask(3));
+  const yours = hook(r, "status", ["--pane"]).moves.yours;
+  assert.deepEqual(yours.map((x) => [x.seq, x.acted]), [[3, undefined]]);
+});
+
 test("questions from before auto was chosen are left for the person, and so are review requests", () => {
   const { home, store } = room();
   store.appendMessage(ask(1, { ts: Date.now() - DAY }));
