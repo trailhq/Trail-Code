@@ -449,6 +449,16 @@ test("tokenize emits CJK bigrams so a shorter query phrase matches a longer one"
   assert.deepEqual(tokenize("中文"), ["中文"]);
 });
 
+test("tokenize adds bigrams wherever the CJK text sits, and none without it", () => {
+  const bigrams = ["中文检索", "中文", "文检", "检索"];
+  assert.deepEqual(tokenize("parseQuery 中文检索 handler"), ["parse", "query", ...bigrams, "handler"]);
+  assert.deepEqual(tokenize("中文检索 handler"), [...bigrams, "handler"]);
+  assert.deepEqual(tokenize("handler 中文检索"), ["handler", ...bigrams]);
+  // A decomposed Hangul syllable is CJK too, once normalized.
+  assert.deepEqual(tokenize("한국어".normalize("NFD")), ["한국어", "한국", "국어"]);
+  assert.deepEqual(tokenize("parseQuery handler"), ["parse", "query", "handler"]);
+});
+
 test("tokenize keeps single CJK words", () => {
   assert.deepEqual(tokenize("中 가 ア x Δ"), ["中", "가", "ア"]);
   assert.deepEqual(tokenize("𠮷"), ["𠮷"]);
