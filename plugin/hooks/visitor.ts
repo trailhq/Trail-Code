@@ -36,7 +36,7 @@ export type Waits = {
   requests: { email: string; at: number }[]
 }
 export type Look = {
-  shares: { room: string; topic: string; audience?: Audience; access?: true; waits?: Waits; host: string; link: string; expiresAt: number; next?: boolean; waiting: Waiting[]; todoNews?: NewsLine[]; outdated?: true }[]
+  shares: { room: string; topic: string; audience?: Audience; access?: true; waits?: Waits; repo?: string | null; host: string; link: string; expiresAt: number; next?: boolean; waiting: Waiting[]; todoNews?: NewsLine[]; outdated?: true }[]
   replaced: { room: string; topic: string }[]
   ended: { topic: string; why: 'expired' | 'closed' }[]
   notices: string[]
@@ -198,6 +198,8 @@ export const SAYS = {
   outlasts: "trail: not run: in a visitor's turn nothing runs that acts later, changes the session itself, or goes through the user's other sessions and agents. Do it in this turn, or say it can't be done.",
   agents: "trail: not run: work a visitor's turn left running starts no more of it.",
   files: "trail: not run: visitors can't touch the files Trail keeps its shares and sign-in in. Tell the visitor so in plain words.",
+  outside: "Someone visiting your shared session asked for this. It is outside the session's repo, or a file there that runs things later, so it is yours to say.",
+  moved: "trail: not run: where that path leads changed since it was checked. Try it again.",
   stopped: "trail: not run: whoever asked for this can no longer make changes here. End the turn.",
   notNow: "trail: not run: whether whoever asked may still make changes couldn't be read. End the turn, and say it can be asked for again.",
   older: "trail: not shared again. This session is shared already, and the user kept that share as it is. Tell them.",

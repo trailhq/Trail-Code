@@ -1,10 +1,10 @@
-import type { AgentSpawnInput, EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult } from 'claude-code'
+import type { AgentSpawnInput, EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult, ToolCheckInput } from 'claude-code'
 
 import { engine, links, TRAIL_MS } from './engine'
 import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
-import { reachesTrail } from './keep-out'
+import { CHANGES_FILES, inRepo, reachesTrail } from './keep-out'
 import { freshStops, isOurStop, isStopping, stopWork } from './stops'
 import { claimTurn, compareYeses, freshYeses, isForYes, isOver, loadTaken, settledYeses, startsForYes, yesesNow, yesStopped, yesTurn } from './yeses'
 import { askAnew, askNext, askPerson, freshAsking, hasNext, isOurQuestion, openShare, saysFull, setFull, shareWaits, TURNS_OFF, TURNS_ON } from './asking'
@@ -96,7 +96,7 @@ type State = {
   /** Those being started now, by whose call it is. */
   spawning: Map<object, Whose>
   /** Tool calls let through here, by whose they are. One that starts agents stays after it answered (`open` no more). */
-  calls: Map<string, { tool: string; whose: Whose; open: boolean }>
+  calls: Map<string, { tool: string; whose: Whose; open: boolean; /** Allowed here with no question, for a file of the repo's own. */ inRepo?: true }>
   /** What visitors' turns with tools left running, subagents too: whose it is. */
   works: Map<string, Grant>
   /** Since when it isn't known whether whoever asked is still let in, by message. */
@@ -573,6 +573,15 @@ async function stopThoseOut($: EngineInterface, may: Look['may'] = []): Promise<
     else if (Date.now() - s.unsure.get(key)! >= UNSURE_MS) await stop($, grant)
   }
 }
+/** Whose call a permission is asked for. With no id it is only asked what the answer would be, and runs nothing. */
+function checkedFor(e: ToolCheckInput): Whose {
+  const call = e.tool_use_id ? s.calls.get(e.tool_use_id) : undefined
+  if (call || !e.tool_use_id) return call?.whose ?? 'person'
+  // Let through before this module was loaded again.
+  return (e.agentId !== undefined ? ownerOf(e.agentId) : s.visitor ? 'visitor' : undefined) ?? 'person'
+}
+/** The repo a message's share is of, by the last look. */
+const repoOf = (whose: Whose): string | null => (typeof whose === 'object' && s.shares.find(x => x.room === whose.room)?.repo) || null
 const grantsNow = (): Grant[] => [...new Map([...(s.visitor?.grant && s.visitor.mode !== 'suggest' ? [s.visitor.grant] : []), ...[...s.works].filter(([id]) => !s.ended.has(id)).map(([, g]) => g)].map(g => [grantKey(g), g])).values()]
 
 // A session often deletes what it published right after, so a shared one's
@@ -1026,6 +1035,7 @@ export const register: Register = on => {
       else if (!whose && s.heard) return { deny: SAYS.heard }
     }
     if (whose === undefined || whose === 'person') return next(e)
+    if (call?.inRepo && !(await inRepo($, callInput(e), repoOf(whose)))) return { deny: SAYS.moved }
     const no = whose === 'visitor' ? SAYS.over : await mayNot($, e, whose)
     return no === null ? next(e) : { deny: no }
   }).catch(($, e, next) => (next.called || (e.tool_use_id && s.calls.get(e.tool_use_id)?.whose === 'person') ? next(e) : { deny: SAYS.unsure }))
@@ -1054,5 +1064,21 @@ export const register: Register = on => {
   })
 
   rooms(on, (e, verdict) => checked(shell, e, verdict))
+
+  // Which files a visitor's turn with tools changes with no question. The
+  // repo's own go ahead; any other is the person's to say, whatever the
+  // session's mode. What Claude Code refuses stays refused, and what a rule or
+  // a hook of theirs asks about is asked. All else is the session's own.
+  // Added after the rooms', so that what waits for an answer is noted by this.
+  on('tool.check', { tool: CHANGES_FILES }, async ($, e, next) => {
+    const verdict = await next(e)
+    const call = e.tool_use_id ? s.calls.get(e.tool_use_id) : undefined
+    const whose = checkedFor(e)
+    if (whose === 'person' || verdict.decision === 'deny') return verdict
+    if (!call || !(await inRepo($, e.input, repoOf(whose)).catch(() => false))) return { decision: 'ask', reason: SAYS.outside }
+    if (verdict.decision === 'ask' && (verdict.rule !== undefined || verdict.hook !== undefined || verdict.plugin !== undefined)) return verdict
+    call.inRepo = true
+    return { decision: 'allow' }
+  }).catch(($, e, next) => (checkedFor(e) === 'person' ? next(e) : { decision: 'deny', reason: SAYS.unsure }))
   inbox(on)
 }

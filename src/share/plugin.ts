@@ -54,6 +54,8 @@ export interface LinkedShare {
   /** In a share with permissions: what waits on the person, and full access. */
   access?: true;
   waits?: Waits;
+  /** The folder of the repo it was shared from. */
+  repo?: string | null;
   /** An older Trail still sends for this share: visitors get no answers until the session is restarted. */
   outdated?: true;
   /** What visitors did to the shared todos: a line of Trail's, and the todo's own words. */
@@ -170,7 +172,7 @@ export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait
     look({ session, pid, grants = [], yeses = [] }: { session: string; pid: number | null; grants?: Grant[]; yeses?: (Yes & { room: string })[] }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s) }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session, Date.now(), yeses.filter((y) => y.room === s.room)) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s), repo: s.stream?.repoDir ?? null }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session, Date.now(), yeses.filter((y) => y.room === s.room)) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),

@@ -6,6 +6,9 @@ import { callInput, namesShares } from './visitor'
 // shares and its sign-in in, its scripts, and this plugin. File tools are held
 // to where a path leads, links and all. A command is only read as text, which
 // is no boundary.
+//
+// And which files such a turn changes with no question: those of the repo the
+// session was shared from (`inRepo`).
 
 const SEARCHES = /^(?:Glob|Grep|LS)$/
 const PATHY = /(?:path|file|dir|directory|folder|root|cwd)s?$/i
@@ -68,4 +71,40 @@ export async function reachesTrail($: EngineInterface, e: { tool: string }): Pro
 async function readings($: EngineInterface, p: string, cwd: string, home: string): Promise<(string | null)[]> {
   const written = flat(p, cwd, home)
   return [written, await real($, written), await real($, ABSOLUTE.test(slashes(p)) ? slashes(p) : `${cwd}/${slashes(p)}`)]
+}
+
+// ---- The repo's own files ----
+
+/** The tools that change a file. */
+export const CHANGES_FILES = /^(?:Write|Edit|MultiEdit|NotebookEdit)$/
+// What in a repo runs by itself later: git's own folder, and what Claude Code,
+// Trail and editors read their settings and hooks from. Never the repo's own
+// files here, in any folder of it and however the name is written.
+const RUNS_LATER = /^(?:\.git|\.gitmodules|\.claude|\.mcp\.json|\.husky|\.vscode|\.idea|\.devcontainer|\.envrc)$/
+const TRAIL_RUNS = /\/\.trail\/[^/]+\.[cm]?js$/i
+const isPlainName = (name: string) => name !== '' && name !== '..' && !/[\p{Cc}\p{Cf}:]|~\d|[. ]$/u.test(name)
+/**
+ * Whether every file a call names is in the repo at `repo` itself, wherever
+ * links lead, and none that runs by itself later. What can't be told isn't. The
+ * repo is where the session was shared from, whatever folder it is in by now.
+ */
+export async function inRepo($: EngineInterface, input: unknown, repo: string | null | undefined): Promise<boolean> {
+  const paths = pathsIn(input)
+  if (!repo || !paths.length) return false
+  const [cwd, env, root] = [slashes(await $.session.cwd()), await $.env.get('HOME'), await real($, slashes(repo))]
+  const home = slashes(env || (await $.env.get('USERPROFILE')) || '')
+  const lives = home && (await real($, home))
+  // A folder with no git of its own is no repo, and nor is one with all the person's files in it.
+  if (!root || root.split('/').length < 3 || !lives || within(lives, root) || !(await $.fs.exists(`${root}/.git`))) return false
+  for (const p of paths) {
+    // Past a link, `..` isn't the folder it looks to be, and tools read it either way.
+    if (slashes(p).split('/').includes('..')) return false
+    const [, ...leads] = await readings($, p, cwd, home)
+    for (const at of leads) {
+      if (!at?.startsWith(`${root}/`)) return false
+      const names = at.slice(root.length + 1).split('/')
+      if (!names.every(isPlainName) || names.some(n => RUNS_LATER.test(n.toLowerCase())) || TRAIL_RUNS.test(at)) return false
+    }
+  }
+  return true
 }

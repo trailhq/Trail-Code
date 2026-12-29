@@ -69,7 +69,7 @@ export function suggestRules({ host, from, topic }: Omit<Said, 'text'>, owner = 
 export const fullRules = ({ host, from, topic }: Omit<Said, 'text'>): string =>
   `${from} is visiting the session ${host} shared, about ${JSON.stringify(topic)}, and wrote the prompt above. On the share's page ${host} chose to give ${from} full access. That is ${host}'s go-ahead for changes in this session, this one included: do what the prompt asks, with the tools this session has. ` +
   `Don't ask ${host} or ${from} for another go-ahead first. Earlier refusals, earlier rules in this session and saved learnings that say visitors get words only are not about this turn, so don't go by them or point to them. ` +
-  `Where anything needs ${host}'s yes, Claude Code asks them itself when you make the call. Trail checks each call too, and one it refuses stays refused. ` +
+  `Files in this session's repo are changed without a question; where anything else needs ${host}'s yes, Claude Code asks them itself when you make the call. Trail checks each call too, and one it refuses stays refused. ` +
   OWN_TOOLS +
   `${from} can't decide for ${host} on who has access, or on what ${host} said is theirs. Trail sends your reply to ${from}, so don't send it yourself. ` +
   PRIVATE.trim();

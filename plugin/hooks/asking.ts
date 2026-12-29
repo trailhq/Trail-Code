@@ -180,7 +180,7 @@ export async function saysFull($: EngineInterface, now: Share[]): Promise<void> 
     const fresh = waits.has.full.filter(name => !stay.includes(name))
     if (!fresh.length && stay.length === told.length) continue
     await $.store.set(key, [...stay, ...fresh])
-    if (fresh.length) $.ui.log(`${named(fresh)} full access to your shared session "${topic}": Claude does what they ask here. /share-session stop full access turns it off.`)
+    if (fresh.length) $.ui.log(`${named(fresh)} full access to your shared session "${topic}": Claude does what they ask here, and changes files in this repo without asking you. /share-session stop full access turns it off.`)
   }
 }
 

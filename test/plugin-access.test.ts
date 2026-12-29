@@ -590,7 +590,7 @@ test("full access given on the page counts at once: nobody is asked, and one lin
   await cc.end();
   const lines = () => cc.logs.filter((l) => /full access/.test(l));
   for (let i = 0; i < 3; i++) await cc.tick();
-  assert.deepEqual([cc.asked, lines()], [[], ['Bea has full access to your shared session "the crash": Claude does what they ask here. /share-session stop full access turns it off.']]);
+  assert.deepEqual([cc.asked, lines()], [[], ['Bea has full access to your shared session "the crash": Claude does what they ask here, and changes files in this repo without asking you. /share-session stop full access turns it off.']]);
   // Everyone is out for a moment after a save, and in again with what they had.
   share.lets({}, 1);
   await cc.tick();
@@ -742,6 +742,99 @@ test("the turn work of a visitor's starts is told whose it is", async () => {
   await cc.end();
   assert.match(await cc.prompt("<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>", { kind: "task-notification" }), /work started for Bea/);
   assert.equal((await cc.call("Bash")).result, "ok");
+});
+
+// ---- Which files change without a question ----
+
+test("with full access a file of the repo's own changes with no question, and any other is asked about, whatever the mode", async () => {
+  for (const said of ["ask", "allow"]) {
+    const { cc, repo } = await running();
+    cc.verdict = () => ({ decision: said });
+    const how = async (tool: string, input: any) => (cc.verdicts.length = 0, await cc.call(tool, input), cc.verdicts[0]);
+    const elsewhere = repoAt(cc);
+    fs.mkdirSync(path.join(repo, "src"));
+    fs.symlinkSync(elsewhere, path.join(repo, "out"));
+    fs.symlinkSync(path.join(elsewhere, "not-yet.txt"), path.join(repo, "later.txt"));
+    fs.symlinkSync(path.join(repo, "src"), path.join(repo, "in"));
+    fs.symlinkSync(repo, path.join(elsewhere, "back"));
+    for (const [tool, input] of [["Write", { file_path: `${repo}/src/new/a.ts` }], ["Edit", { file_path: `${repo}/README.md` }], ["NotebookEdit", { notebook_path: `${repo}/n.ipynb` }], ["Write", { file_path: `${repo}/in/a.ts` }], ["Write", { file_path: `${elsewhere}/back/src/b.ts` }], ["Write", { file_path: `${repo}/.gitignore` }], ["Write", { file_path: `${repo}/.trail/learnings/x.md` }]] as const) assert.equal(await how(tool, input), `${tool} allow`, JSON.stringify(input));
+    for (const file of [`${elsewhere}/a.ts`, `${repo}-other/a.ts`, `${repo}/out/a.ts`, `${repo}/../x.ts`, `${repo}/in/../../x.ts`, `${repo}/out/../a.ts`, "/etc/hosts",
+      `${repo}/.git/hooks/pre-commit`, `${repo}/.GIT/config`, `${repo}/sub/.git/config`, `${repo}/.claude/settings.json`, `${repo}/.claude/settings.local.json`, `${repo}/.claude/hooks/x.sh`, `${repo}/.mcp.json`, `${repo}/.trail/hook.cjs`, `${repo}/.husky/pre-commit`, `${repo}/.git./config`, `${repo}/git~1/config`]) assert.equal(await how("Write", { file_path: file }), "Write ask", file);
+    assert.equal(await how("Write", {}), "Write ask", "with no path");
+    // A link to nothing yet can be written through, and where it leads can't be told.
+    assert.match((await cc.call("Write", { file_path: `${repo}/later.txt` })).deny, /./);
+    assert.equal(await how("Bash", { command: "ls" }), `Bash ${said}`, "all else is the session's own");
+    assert.equal(await how("Read", { file_path: `${elsewhere}/a.ts` }), `Read ${said}`);
+  }
+});
+
+test("what the person's own rules refuse or ask about stands, in the repo too, and so does their no", async () => {
+  const { cc, repo } = await running();
+  const input = { file_path: `${repo}/a.ts` };
+  cc.verdict = () => ({ decision: "deny", reason: "their rule", rule: "Edit(a.ts)" });
+  assert.equal((await cc.call("Edit", input)).deny, "their rule");
+  for (const by of [{ rule: "Edit(a.ts)" }, { hook: "PreToolUse" }, { plugin: "x" }]) {
+    cc.verdict = () => ({ decision: "ask", ...by });
+    cc.permits = async () => false;
+    assert.equal((await cc.call("Edit", input)).deny, "the user said no");
+  }
+  assert.deepEqual(cc.ran, []);
+});
+
+test("a path that leads elsewhere by the time the tool runs isn't written", async () => {
+  const { cc, repo } = await running();
+  const elsewhere = repoAt(cc);
+  fs.mkdirSync(`${repo}/src`);
+  cc.asks = async () => {
+    fs.rmdirSync(`${repo}/src`);
+    fs.symlinkSync(elsewhere, `${repo}/src`);
+  };
+  assert.match((await cc.call("Write", { file_path: `${repo}/src/a.ts` })).deny, /changed since it was checked/);
+  assert.deepEqual(cc.ran, []);
+});
+
+test("in a folder that is no repo, or has the person's home in it, every file is asked about", async () => {
+  for (const at of ["none", "home"]) {
+    const cc = claudeCode();
+    const repo = at === "none" ? repoAt(cc, false) : cc.root;
+    if (at === "home") fs.mkdirSync(`${repo}/.git`);
+    const share = cc.share({ access: true, stream: { repoDir: repo } });
+    cc.env.TRAIL_HOME = cc.root;
+    await cc.start();
+    share.lets({ Bea: "full" });
+    share.says("run it", "Bea", { rev: 1, can: "full" });
+    await cc.tick();
+    await cc.visitorTurn();
+    await cc.call("Write", { file_path: `${at === "none" ? repo : path.dirname(cc.root)}/a.ts` });
+    assert.deepEqual(cc.verdicts, ["Write ask"], at);
+  }
+});
+
+test("a change the person said yes to, and an agent it starts, are held to the same files", async () => {
+  const { cc, share, repo } = await suggested();
+  cc.answer = () => "Do it";
+  await cc.end();
+  await cc.tick();
+  await until(() => suggestionOf(share.record(), 1)!.state === "approved");
+  await cc.tick();
+  await cc.visitorTurn();
+  cc.verdict = () => ({ decision: "ask" });
+  cc.during = async (e) => void (e.tool === "Agent" && (await cc.spawn("helper", { tool_use_id: e.tool_use_id })));
+  await cc.call("Agent", { prompt: "do it" });
+  cc.verdicts.length = 0;
+  for (const agent of [undefined, "helper"]) for (const file of [`${repo}/a.ts`, "/etc/hosts"]) await cc.call("Write", { file_path: file }, agent);
+  assert.deepEqual(cc.verdicts, ["Write allow", "Write ask", "Write allow", "Write ask"]);
+});
+
+test("the person's own turn is asked about as ever", async () => {
+  const { cc, repo } = await shared();
+  await cc.prompt("go on");
+  for (const decision of ["ask", "allow"]) {
+    cc.verdict = () => ({ decision });
+    cc.verdicts.length = 0;
+    for (const file of [`${repo}/a.ts`, "/etc/hosts"]) await cc.call("Write", { file_path: file });
+    assert.deepEqual(cc.verdicts, [`Write ${decision}`, `Write ${decision}`]);
+  }
 });
 
 // ---- Tools, and stopping ----
