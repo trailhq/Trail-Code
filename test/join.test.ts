@@ -19,16 +19,27 @@ const CODE = "K7QM-4XPA-9RTW-HD3F";
 const GONE = "G0NE-4XPA-9RTW-HD3F";
 const SHARED = "SHAR-4XPA-9RTW-HD3F";
 const DEAD = "DEAD-4XPA-9RTW-HD3F";
+const ONCE = "TRS-AB12-CD34-EF56-GH78";
+const ENDED = "TRS-ENDD-CD34-EF56-GH78";
+const USED = "TRS-USED-CD34-EF56-GH78";
 
 const SERVER = `
 import { appendFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Store, homeDir } from "../src/store.mjs";
+import { saveVisit } from "../src/visits.mjs";
 const store = new Store(homeDir(process.env), process.env.COFFEEHOUSE_PROJECT_DIR);
 const answer = ({ invite, name, peek }, tool) => {
   if (tool === "read_shared_session") return { good: "Maya's session: asked to fix the login bug." };
   if (invite === "${DEAD}") { console.error("no such file"); process.exit(1); }
   if (invite === "${GONE}") return { bad: "no invite with that code on https://relay.example.com: check it, or ask for a new one" };
+  if (/^TRS-/.test(invite)) {
+    if (peek) return { good: JSON.stringify({ share: true, once: true }) };
+    if (invite === "${USED}") return { bad: "Couldn't join: That code was used already, or is more than 15 minutes old. Copy a new prompt from the session's page." };
+    const ended = invite === "${ENDED}";
+    saveVisit(homeDir(process.env), { room: "a".repeat(24), relayUrl: "https://relay.example.com", folder: "/nowhere", host: "Maya", topic: "Fix the login bug", name: "Bea", expiresAt: Date.now() + 9e8, endsAt: Date.now() + (ended ? -1 : 1e6), ...(ended && { ended }), trail: { url: "https://team.trailhq.com", id: "x", token: "tok_secret" } });
+    return { good: "joined" };
+  }
   const share = invite === "${SHARED}";
   if (peek) return { good: JSON.stringify(share ? { share, by: "Maya", topic: "Fix the login bug", name: null } : { share }) };
   if (share) return { good: "Connected to Maya's session: Fix the login bug." };
@@ -162,6 +173,31 @@ test("an agent that joins a shared session gets its context at once, after what 
   assert.equal(code, 0, said);
   assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Asha\.$[\s\S]*\/reload-plugins here, then \/inbox[\s\S]*new session in this folder instead: it knows of Maya's session\.\n[\s\S]*"I got the context"[\s\S]*send Maya exactly that with Trail's message_session tool \(share: "Fix the login bug"\)[\s\S]*\nMaya's session: asked to fix the login bug\.$/m);
   assert.ok(said.endsWith("fix the login bug."), "last, as what is cut from a long output is its end");
+});
+
+test("the one-time code from a shared session's page connects by the name Trail knows, asking none, and is never said back", async () => {
+  const c = computer();
+  const { code, said } = await c.run(`npx @trailhq/trail-code join ${ONCE}`, {}, { ask: async () => assert.fail("nothing is asked") });
+  assert.equal(code, 0, said);
+  assert.match(said, /^✓ You're connected to Maya's session, Fix the login bug, as Bea\.$/m);
+  assert.doesNotMatch(said, /TRS-|tok_secret/);
+  assert.deepEqual([c.steps()[0], c.steps().at(-1)], ["look", "join as undefined"], "the code is used last");
+});
+
+test("with a one-time code for a session that ended, an agent gets it to read, and nothing to send", async () => {
+  const { code, said } = await computer().run(ENDED);
+  assert.equal(code, 0, said);
+  assert.match(said, /^✓ Maya's session, Fix the login bug, ended\. You can read it until \w+ \d+\.$/m);
+  assert.match(said, /Tell your user in a few lines/);
+  assert.doesNotMatch(said, /I got the context|message_session/);
+  assert.ok(said.endsWith("fix the login bug."));
+});
+
+test("a one-time code used already says to copy a new prompt from the page", async () => {
+  const { code, said } = await computer().run(USED);
+  assert.equal(code, 1);
+  assert.match(said, /used already, or is more than 15 minutes old\. Copy a new prompt from the session's page\./);
+  assert.doesNotMatch(said, /TRS-/);
 });
 
 test("an organization that doesn't allow the plugin leaves the invite unused", async () => {

@@ -6,7 +6,8 @@
  * plugin itself runs (plugin/rooms), so there is nothing else to find.
  *
  * The invite is looked at first, so one that opens nothing installs nothing.
- * The join comes last, as an invite for one person works once. Only the name
+ * The join comes last, as an invite for one person works once, and so does the
+ * code from a shared session's page (TRS-...). Only the name
  * is asked, and only of a person at a terminal: an agent gives --name.
  */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -26,6 +27,9 @@ type Env = NodeJS.ProcessEnv;
 type Said = { text: string; isError: boolean };
 /** What the server saved for a folder in a room. */
 type Room = { name: string; label?: string; invitedBy?: string };
+
+/** What the server saved for a shared session joined (plugin/rooms/server/src/visits.mjs). */
+type Visit = { host: string; topic: string; name: string; expiresAt: number; ended?: boolean };
 
 export interface JoinDeps {
   env?: Env;
@@ -53,14 +57,17 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
   if (!from) return failed("This build of trail has no rooms in it. Run: npx @trailhq/trail-code@latest join <invite>");
   const rooms = (file: string) => import(pathToFileURL(join(from.dir, "rooms", "server", "src", `${file}.mjs`)).href);
 
-  const invite: string = (await rooms("invite")).inviteIn(given);
+  const { inviteIn, onceCode } = await rooms("invite");
+  // From a shared session's page: it works once, so nothing repeats it.
+  const once: string | null = onceCode(given);
+  const invite: string = once ?? inviteIn(given);
   let name = opts.name?.trim();
   if (name !== undefined && !NAME.test(name)) return failed(`${LETTERS}.`);
   if ((await rooms("beside")).besideCoffeehouse({ env, projectDir: cwd })) {
     return failed(
       "You have the Coffeehouse plugin, and only one of it and Trail can be in your rooms. Trail replaces it, and brings your rooms along:",
       "  claude plugin uninstall coffeehouse",
-      `Then run this again. Or join from Coffeehouse for now: type /coffeehouse:join ${invite} in Claude Code here.`,
+      once ? "Then run this again." : `Then run this again. Or join from Coffeehouse for now: type /coffeehouse:join ${invite} in Claude Code here.`,
     );
   }
 
@@ -69,12 +76,13 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
   try {
     const peeked = await server.call("join", { invite, peek: true }, 30_000);
     if (peeked.isError) return failed(...inWords(peeked.text));
-    const opens = JSON.parse(peeked.text) as { share: boolean; by?: string; topic?: string; name?: string };
+    const opens = JSON.parse(peeked.text) as { share: boolean; once?: boolean; by?: string; topic?: string; name?: string };
     // Read once the server has started: it brings Coffeehouse's rooms along.
     const roomHere = (): Room | null => new Store(homeDir(env), cwd).room();
     const already = opens.share ? null : roomHere();
 
-    if (!already && !name) {
+    // A one-time code's name is the one Trail knows its person by.
+    if (!already && !name && !opens.once) {
       const known: string | null = opens.name ?? (await rooms("rooms")).usualName(homeDir(env));
       name = ask ? await askName(ask, say, known ?? gitName(cwd)) : (known ?? undefined);
       if (!name) return failed("Teammates need a name to see you by. Run this again with it:", `  npx ${PACKAGE_FOR.trail} join ${invite} --name "Their Name"`);
@@ -101,8 +109,12 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
       }
       if (joined.isError) return failed(...inWords(joined.text));
       if (opens.share) {
-        const host = opens.by ?? "your teammate";
-        say(`✓ You're connected to ${host}'s session${opens.topic ? `, ${opens.topic}` : ""}, as ${name}.`);
+        // Looking at a one-time code says nothing of what it opens: what was joined does.
+        const visit: Visit | undefined = opens.once ? (await rooms("visits")).visits(homeDir(env)).at(-1) : undefined;
+        const { by, topic } = visit ? { by: visit.host, topic: visit.topic } : opens;
+        const host = by ?? "your teammate";
+        if (visit?.ended) say(`✓ ${host}'s session${topic ? `, ${topic},` : ""} ended. You can read it until ${new Date(visit.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.`);
+        else say(`✓ You're connected to ${host}'s session${topic ? `, ${topic}` : ""}, as ${visit?.name ?? name}.`);
         if (ask) say(`  Next, open a new Claude Code session, in your copy of the project, and say: read ${host}'s shared session.`);
         else {
           for (const l of left.splice(0)) say(l);
@@ -111,8 +123,8 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
           say("");
           say(`Now, for the agent that ran this:`);
           say("1. Tell your user in a few lines what the session below set out to do, what is done and decided, and what is left.");
-          say(`2. Ask them to type /reload-plugins here, then /inbox, which opens Trail's pane. In the desktop app they open a new session in this folder instead: it knows of ${host}'s session.`);
-          say(`3. Ask them to say "I got the context" after that, in the session they go on in. When they say it here, send ${host} exactly that with Trail's message_session tool${opens.topic ? ` (share: ${JSON.stringify(opens.topic)})` : ""}.`);
+          if (!visit?.ended) say(`2. Ask them to type /reload-plugins here, then /inbox, which opens Trail's pane. In the desktop app they open a new session in this folder instead: it knows of ${host}'s session.`);
+          if (!visit?.ended) say(`3. Ask them to say "I got the context" after that, in the session they go on in. When they say it here, send ${host} exactly that with Trail's message_session tool${topic ? ` (share: ${JSON.stringify(topic)})` : ""}.`);
           say("Change nothing until they say what to do.");
           say("");
           say((await server.call("read_shared_session", {}, 30_000)).text);
@@ -316,7 +328,7 @@ export function registerJoin(program: Command): void {
     .summary("join a teammate's room from the invite they sent")
     .description("Join a teammate's room, or a session they shared, from the invite they sent: installs Trail, adds it to Claude Code, and joins in this folder")
     .helpGroup("Setup:")
-    .argument("<invite...>", "the invite: a code like K7QM-4XPA-9RTW-HD3F, or the link or text you were sent")
+    .argument("<invite...>", "the invite: a code like K7QM-4XPA-9RTW-HD3F, the one-time code from a shared session's page, or the link or text you were sent")
     .option("--name <name>", "the name teammates see you by, so nothing is asked")
     .action(async (invite: string[], opts: { name?: string }) => {
       process.exitCode = await runJoin(invite.join(" "), opts);

@@ -17,7 +17,7 @@ import { dropLinks, noteEnded, sessionOpen } from "./session-links.mjs";
 import { SNAPSHOT_FILE } from "./share-answer.mjs";
 import { removeEmails } from "./share.mjs";
 import { dropShare, isPlainName, isVersion, newerVersion, shares, updateShare } from "./store.mjs";
-import { dropVisit, removeOwnFolder, visits } from "./visits.mjs";
+import { dropVisit, endVisit, removeOwnFolder, visits } from "./visits.mjs";
 
 const HOUR_MS = 60 * 60_000;
 export const DEFAULT_HOURS = 3;
@@ -27,6 +27,8 @@ export const PAGE_FILE = "page.json";
 // What the relay says to a connection it ends (relay/src/index.js).
 const ENDED = { "this shared session expired": "expired", "this room was closed": "closed", "this coffeehouse was closed": "closed" };
 
+// Trail lets this person in no more. It doesn't say why.
+export const NO_ACCESS = "your user can't open this shared session any more: whoever shared it stopped sharing it or took them off, or its 30 days are over";
 // Whether these are the relay's words for a shared session that is over.
 export const isOverLine = (why) => Object.hasOwn(ENDED, why);
 // Why nothing went, in words the person knows: what they joined is a shared
@@ -53,7 +55,8 @@ export const isAutomaticLine = (body, name) => body === CLOSED_LINE(name) || bod
 export function forVisitor(store, host) {
   const me = store.room().name;
   const mine = new Set(store.messages().filter((m) => m.from === me).map((m) => m.seq));
-  return (m) => m.from === host && !m.status && (m.to?.length ? m.to.includes(me) : mine.has(m.reply_to));
+  // What the host wrote in a browser isn't the session's word.
+  return (m) => m.from === host && !m.owner && !m.status && (m.to?.length ? m.to.includes(me) : mine.has(m.reply_to));
 }
 
 const lately = (share, now) => (Array.isArray(share?.answered) ? share.answered : []).filter((at) => now - at < HOUR_MS);
@@ -154,7 +157,15 @@ export function dropEnded(home, now = Date.now(), state = () => ({})) {
     dropped.push(s.room);
   }
   for (const v of visits(home)) {
-    const why = endedWhy(v, state(v.room) ?? {}, now);
+    const at = state(v.room) ?? {};
+    // One its page's code opened can be read for a while after its end.
+    const live = v.trail && !v.ended ? endedWhy({ expiresAt: v.endsAt }, at, now) : null;
+    if (live === "expired" && !(now >= v.expiresAt)) {
+      noteEnded(home, v.room, { host: v.host, topic: v.topic, why: "kept", until: v.expiresAt });
+      endVisit(home, v.room);
+      continue;
+    }
+    const why = v.trail ? (at.refused === NO_ACCESS ? "out" : (live ?? (now >= v.expiresAt ? "expired" : null))) : endedWhy(v, at, now);
     if (!why) continue;
     noteEnded(home, v.room, { host: v.host, topic: v.topic, why });
     dropVisit(home, v.room);

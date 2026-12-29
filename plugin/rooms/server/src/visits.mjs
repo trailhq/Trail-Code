@@ -8,6 +8,12 @@
 // joined under, and allow their "Always allow for this shared session". link
 // opens the share's page and holds its code: it goes to the pane and nowhere
 // else.
+//
+// One opened with the one-time code from its page (shared-open.mjs) has trail:
+// { url, id, token }, the token being what Trail opens it for this person
+// with, which goes nowhere but to that Trail; link is then its page there,
+// which opens nothing by itself. It can be read until expiresAt, and is live
+// until endsAt; ended says it isn't any more.
 
 import fs from "node:fs";
 import path from "node:path";
@@ -38,6 +44,11 @@ export function saveVisit(home, visit) {
   update(home, (list) => [...list.filter((v) => v.room !== visit.room), visit]);
 }
 
+// Its time is up: it can be read, and nothing goes there any more.
+export function endVisit(home, room) {
+  if (visits(home).some((v) => v.room === room && !v.ended)) update(home, (list) => list.map((v) => (v.room === room ? { ...v, ended: true } : v)));
+}
+
 // The visits still open, the last joined last.
 export const openVisits = (home, now = Date.now()) => visits(home).filter((v) => !(Number.isFinite(v.expiresAt) && now >= v.expiresAt));
 
@@ -64,7 +75,7 @@ export function alsoIn(home, others) {
 export function pickVisit(home, share, { pid = null, now = Date.now() } = {}) {
   const open = openVisits(home, now).reverse();
   const over = open.length ? null : lastEndedVisit(home, now);
-  if (over) return { why: `Not sent: ${over.host}'s shared session "${over.topic}" ${over.why === "closed" ? "was closed" : "expired"}. To go on there, your user needs a new code from ${over.host}.` };
+  if (over) return { why: `Not sent: ${over.host}'s shared session "${over.topic}" ${over.why === "closed" ? "was closed" : over.why === "out" ? "can't be opened by your user any more" : "expired"}. To go on there, your user needs a new code from ${over.host}.` };
   if (!open.length) return { why: "Not sent: your user isn't in a shared session. They join one with its code or link, from any folder (the join tool)." };
   const asked = String(share ?? "").trim();
   const found = asked ? open.filter((v) => [v.topic, v.host, v.room].some((x) => same(x, asked))) : open;

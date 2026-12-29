@@ -51,7 +51,7 @@ export function heardHere() {
   // (share-work.mjs), among what was said, newest first.
   const visit = visits(homeDir()).find((v) => v.room === room.room);
   if (visit) {
-    const work = workRows(store.work().filter((w) => w.from === visit.host), { me: room.name }).map((r) => ({
+    const work = workRows(store.work().filter((w) => w.from === visit.host && !w.owner), { me: room.name }).map((r) => ({
       seq: r.seq,
       from: r.from,
       kind: "tell",
