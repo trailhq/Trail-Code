@@ -113,7 +113,10 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
         const visit: Visit | undefined = opens.once ? (await rooms("visits")).visits(homeDir(env)).at(-1) : undefined;
         const { by, topic } = visit ? { by: visit.host, topic: visit.topic } : opens;
         const host = by ?? "your teammate";
+        // Joined, and why it isn't connected (plugin/rooms/server/src/tools/visit.mjs, joinOnce).
+        const apart = opens.once ? /^Joined .*?but nothing can be sent there yet: (.+?)\. It can be read:/s.exec(joined.text)?.[1] : undefined;
         if (visit?.ended) say(`✓ ${host}'s session${topic ? `, ${topic},` : ""} ended. You can read it until ${new Date(visit.expiresAt).toLocaleDateString("en-US", { month: "short", day: "numeric" })}.`);
+        else if (apart) say(`✓ You joined ${host}'s session${topic ? `, ${topic}` : ""}, as ${visit?.name ?? name}. You can read it, but nothing can be sent there yet: ${apart}.`);
         else say(`✓ You're connected to ${host}'s session${topic ? `, ${topic}` : ""}, as ${visit?.name ?? name}.`);
         if (ask) say(`  Next, open a new Claude Code session, in your copy of the project, and say: read ${host}'s shared session.`);
         else {
@@ -124,7 +127,7 @@ export async function runJoin(given: string, opts: { name?: string } = {}, deps:
           say(`Now, for the agent that ran this:`);
           say("1. Tell your user in a few lines what the session below set out to do, what is done and decided, and what is left.");
           if (!visit?.ended) say(`2. Ask them to type /reload-plugins here, then /inbox, which opens Trail's pane. In the desktop app they open a new session in this folder instead: it knows of ${host}'s session.`);
-          if (!visit?.ended) say(`3. Ask them to say "I got the context" after that, in the session they go on in. When they say it here, send ${host} exactly that with Trail's message_session tool${topic ? ` (share: ${JSON.stringify(topic)})` : ""}.`);
+          if (!visit?.ended && !apart) say(`3. Ask them to say "I got the context" after that, in the session they go on in. When they say it here, send ${host} exactly that with Trail's message_session tool${topic ? ` (share: ${JSON.stringify(topic)})` : ""}.`);
           say("Change nothing until they say what to do.");
           say("");
           say((await server.call("read_shared_session", {}, 30_000)).text);

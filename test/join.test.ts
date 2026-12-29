@@ -21,6 +21,7 @@ const SHARED = "SHAR-4XPA-9RTW-HD3F";
 const DEAD = "DEAD-4XPA-9RTW-HD3F";
 const ONCE = "TRS-AB12-CD34-EF56-GH78";
 const ENDED = "TRS-ENDD-CD34-EF56-GH78";
+const APART = "TRS-APRT-CD34-EF56-GH78";
 const USED = "TRS-USED-CD34-EF56-GH78";
 
 const SERVER = `
@@ -38,6 +39,7 @@ const answer = ({ invite, name, peek }, tool) => {
     if (invite === "${USED}") return { bad: "Couldn't join: That code was used already, or is more than 15 minutes old. Copy a new prompt from the session's page." };
     const ended = invite === "${ENDED}";
     saveVisit(homeDir(process.env), { room: "a".repeat(24), relayUrl: "https://relay.example.com", folder: "/nowhere", host: "Maya", topic: "Fix the login bug", name: "Bea", expiresAt: Date.now() + 9e8, endsAt: Date.now() + (ended ? -1 : 1e6), ...(ended && { ended }), trail: { url: "https://team.trailhq.com", id: "x", token: "tok_secret" } });
+    if (invite === "${APART}") return { good: 'Joined Maya\\'s session "Fix the login bug", as "Bea", but nothing can be sent there yet: whoever shared it isn\\'t connected yet. It can be read: do that with read_shared_session (share: "Fix the login bug"), and tell your user where it stands.' };
     return { good: "joined" };
   }
   const share = invite === "${SHARED}";
@@ -190,6 +192,14 @@ test("with a one-time code for a session that ended, an agent gets it to read, a
   assert.match(said, /^✓ Maya's session, Fix the login bug, ended\. You can read it until \w+ \d+\.$/m);
   assert.match(said, /Tell your user in a few lines/);
   assert.doesNotMatch(said, /I got the context|message_session/);
+  assert.ok(said.endsWith("fix the login bug."));
+});
+
+test("joined with a one-time code but not connected, it says so and why, and has nothing to send", async () => {
+  const { code, said } = await computer().run(APART);
+  assert.equal(code, 0, said);
+  assert.match(said, /^✓ You joined Maya's session, Fix the login bug, as Bea\. You can read it, but nothing can be sent there yet: whoever shared it isn't connected yet\.$/m);
+  assert.doesNotMatch(said, /You're connected|I got the context/);
   assert.ok(said.endsWith("fix the login bug."));
 });
 

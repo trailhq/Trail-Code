@@ -24,7 +24,6 @@ const EXPIRED = "this shared session expired";
 
 // `gone`: asking again won't help. The rest may pass.
 const failure = (message, more = {}) => Object.assign(new Error(message), more);
-const FINAL = [401, 403, 404, 410];
 
 async function ask(url, { body, token = null }) {
   let res;
@@ -33,11 +32,11 @@ async function ask(url, { body, token = null }) {
   } catch {
     throw failure("Trail didn't answer; try again in a moment");
   }
-  if (res.ok) {
-    const said = await res.json().catch(() => null);
-    if (said && typeof said === "object") return said;
-  }
-  throw failure(res.status === 429 ? "Trail was asked too often; try again in a minute" : `Trail answered ${res.status}; try again in a moment`, { status: res.status });
+  const said = await res.json().catch(() => null);
+  if (res.ok && said && typeof said === "object") return said;
+  // Trail has one refusal. Anything else, like a proxy's 403 or a 404 of a
+  // server that doesn't know the address, says nothing of this session.
+  throw failure(res.status === 429 ? "Trail was asked too often; try again in a minute" : `Trail answered ${res.status}; try again in a moment`, { refused: res.status === 404 && said?.code === "not_found" });
 }
 
 const text = (v) => (typeof v === "string" && v ? v : null);
@@ -52,7 +51,7 @@ export async function claimCode(code, server = trailServer()) {
   try {
     said = await ask(`${server}/api/cli/shared/claim`, { body: { code } });
   } catch (err) {
-    throw err.status >= 400 && err.status < 500 && err.status !== 429 ? failure(USED_CODE, { gone: true }) : err;
+    throw err.refused ? failure(USED_CODE, { gone: true }) : err;
   }
   if (!text(said.token) || !text(said.id)) throw failure("Trail's answer couldn't be read");
   return { url: server, id: said.id, token: said.token };
@@ -77,7 +76,7 @@ export async function openShared({ url, token }, { relayUrl = null } = {}) {
   try {
     said = await ask(`${url}/api/cli/shared/open`, { body: {}, token });
   } catch (err) {
-    throw FINAL.includes(err.status) ? failure(NO_ACCESS, { gone: true }) : err;
+    throw err.refused ? failure(NO_ACCESS, { gone: true }) : err;
   }
   const [endsAt, keptUntil] = [time(said.ends_at), time(said.kept_until)];
   const { name, room, owner } = claimsOf(said.pass);

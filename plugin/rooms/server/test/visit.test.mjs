@@ -118,7 +118,7 @@ test("a share's code joins from a folder with a room, which it leaves alone, and
     assert.equal(said.isError, false, said.text);
     assert.match(said.text, /^Connected to Anay's session: the crash\./);
     assert.match(said.text, /4h 59m/);
-    assert.ok(said.text.includes(FIRST));
+    assert.ok(said.text.includes(FIRST.replaceAll("\n", "\n  ")), said.text);
     assert.match(said.text, /message_session/);
     assert.equal(fs.readFileSync(roomFile, "utf8"), before);
     const [v] = visits(p.home);

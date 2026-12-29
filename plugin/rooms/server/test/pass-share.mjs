@@ -105,9 +105,13 @@ export async function passShare({ by = "Anay", name = "Maint", can = null, owner
     s.seen.auth.push({ url: req.url, authorization: req.headers.authorization ?? null });
     const answer = (status, said) => (res.writeHead(status, { "content-type": "application/json" }), res.end(JSON.stringify(said)));
     if (s.away) return answer(503, { error: "away" });
+    // Something in front of Trail answers for it: a status and what it says.
+    if (s.instead) return answer(...s.instead);
+    // Trail's one refusal, whatever the reason.
+    const refused = () => answer(404, { error: "this shared session can't be opened", code: "not_found" });
     if (req.url === "/api/cli/shared/claim") {
       s.seen.claims++;
-      if (!s.onceCodes.delete(body.code)) return answer(404, { error: "no such code" });
+      if (!s.onceCodes.delete(body.code)) return refused();
       const t = `tok_${randomBytes(12).toString("hex")}`;
       s.tokens.add(t);
       return answer(200, { token: t, id: "share-1", title: s.title, by: account });
@@ -115,7 +119,7 @@ export async function passShare({ by = "Anay", name = "Maint", can = null, owner
     if (req.url === "/api/cli/shared/open") {
       s.seen.opens++;
       const t = /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1];
-      if (!s.access || !s.tokens.has(t)) return answer(404, { error: "no" });
+      if (!s.access || !s.tokens.has(t)) return refused();
       const exp = Date.now() + s.passMs;
       const claims = { room: ROOM, sub: "u1", name: s.name, iat: Math.floor(Date.now() / 1000), exp: Math.floor(exp / 1000), ...(s.owner && { owner: true }), ...(s.can && { can: s.can }), n: s.seen.opens };
       const pass = ["e30", Buffer.from(JSON.stringify(claims)).toString("base64url"), "sig"].join(".");
@@ -142,6 +146,7 @@ export async function passShare({ by = "Anay", name = "Maint", can = null, owner
   s.shut = (code, why) => {
     for (const ws of open) ws.close(code, why);
   };
+  s.connected = () => open.size;
   s.end = () => {
     s.ended = true;
     s.endsAt = Date.now();

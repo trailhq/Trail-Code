@@ -49,6 +49,11 @@ export function endVisit(home, room) {
   if (visits(home).some((v) => v.room === room && !v.ended)) update(home, (list) => list.map((v) => (v.room === room ? { ...v, ended: true } : v)));
 }
 
+// Trail says it is live after all: this computer's clock was fast.
+export function reopenVisit(home, room, endsAt) {
+  update(home, (list) => list.map(({ ended, ...v }) => (v.room === room ? { ...v, endsAt } : { ...v, ...(ended && { ended }) })));
+}
+
 // The visits still open, the last joined last.
 export const openVisits = (home, now = Date.now()) => visits(home).filter((v) => !(Number.isFinite(v.expiresAt) && now >= v.expiresAt));
 

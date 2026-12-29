@@ -584,6 +584,7 @@ export class RelayConnection {
       if (this.ws === ws) this.stopWatching();
       this.admitted = false;
       clearTimeout(this.renewal);
+      clearTimeout(this.passEnd);
       if (!this.stillHere()) return;
       // A write that fails closes this connection only if the folder left the
       // room (see quietly); otherwise it reconnects as for any close.
@@ -684,6 +685,11 @@ export class RelayConnection {
     if (isPlainName(frame.name)) this.goBy(frame.name);
     const left = Number.isFinite(frame.expiresAt) && Number.isFinite(frame.now) ? frame.expiresAt - frame.now : 0;
     clearTimeout(this.renewal);
+    clearTimeout(this.passEnd);
+    // Not renewed by then, it lets them in no longer, whatever the relay does:
+    // closed, it asks Trail again and connects once that says yes.
+    this.passEnd = setTimeout(() => this.ws === ws && ws.close(), Math.max(left, 1000));
+    this.passEnd.unref?.();
     this.renewIn(ws, Math.max(left * RENEW_AT, 1000));
     if (this.admitted) return;
     this.admitted = true;

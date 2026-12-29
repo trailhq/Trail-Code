@@ -254,7 +254,9 @@ export async function roomSettled(rid, maxMs = 4000) {
 export function dropOver() {
   const standing = (room) => {
     const mine = [...others.values()].find((o) => o.store.room()?.room === room);
-    if (mine) return { open: mine.conn.open, refused: mine.conn.refused };
+    // One that connects with passes hears from Trail whether it is still live,
+    // so this computer's clock doesn't end it between two connections.
+    if (mine) return { open: mine.conn.open || (Boolean(mine.conn.passes) && !mine.conn.refused), refused: mine.conn.refused };
     const h = otherHouses(home, null).find((x) => x.store.room()?.room === room);
     return { open: h?.store.state().connected === true };
   };
