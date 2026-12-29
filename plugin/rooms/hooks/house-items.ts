@@ -22,8 +22,9 @@ import type { DoneModel } from './house-done'
 export type Detail = { text: string; tone: 'quiet' | 'hot' | 'needs' | 'working' }
 export type ItemRow = TodoRow & {
   detail: Detail | null
-  // Its action, on the row itself: the app shows it under the pointer. The
-  // same press is in the opened row, which is a terminal's way to it.
+  // Its action, on the row itself: always there on a pull request's, and on
+  // any other the app shows it under the pointer. The same press is in the
+  // opened row, which is a terminal's way to the others.
   quick: Action | null
 }
 export type CardModel = { k: string; title: string; rows: ItemRow[]; all: Action | null }
@@ -169,7 +170,7 @@ export function itemsModel(c: Ctx, act: Actions, now = Date.now()): ItemsModel {
     const its = here.filter(r => r.card === id)
     if (!its.length) return []
     const start = id === 'pr' ? its.flatMap(r => r.acts.filter(a => r.review && a.id === r.main && isStart(a.name))) : []
-    return [{ k: `card-${id}`, title: CARDS[id], rows: its.map(shut), all: start.length > 1 ? action('review-all', `Review all: a new session for each of ${start.length} pull requests. Nothing is posted without you`, 'Review all', undefined, () => start.forEach(a => a.run())) : null }]
+    return [{ k: `card-${id}`, title: CARDS[id], rows: its.map(shut), all: start.length > 1 ? action('review-all', `Review all: ${c.d.can.linksOpen ? 'a new session' : 'your Claude, in the background,'} for each of ${start.length} pull requests. Nothing is posted without you`, 'Review all', undefined, () => start.forEach(a => a.run())) : null }]
   })
   const waits = made.filter(r => r.state === 'waiting')
   // One fold is open at a time. A row open in Waiting on others holds that one

@@ -243,7 +243,10 @@ export type BoardReads = Record<string, { reading?: true; failed?: string }>
 export type TodoPart = 'move' | 'give' | 'sub' | 'done' | 'later' | 'menu' | 'waiting'
 // A row put off, by its key, until then. Kept on this computer.
 export type Later = { key: string; until: number }
-export type WorkStarted = { key: string; chat: string; at: number }
+// `agent`: a review done in the background of this chat, where nothing starts
+// a session (a terminal): it has no chat of its own to open, and `ended` says
+// how it went once it has reported.
+export type WorkStarted = { key: string; chat: string; at: number; agent?: string; ended?: 'completed' | 'failed' }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
   // its size, and where the keyboard is.

@@ -461,7 +461,8 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
   )
   const TONE = { quiet: { dimColor: true }, hot: { color: 'error' }, needs: { color: 'warning' }, working: { color: 'claude' } } as const
   // The line is one press, and its action another beside it, clear until the
-  // pointer is on the row. Its place is kept, between the title and the detail,
+  // pointer is on the row, but for a pull request's: that one always shows, as
+  // Review all does over it. Its place is kept, between the title and the detail,
   // so nothing moves, is covered or gives way to it. Opened, the line reaches back over the card's own padding.
   // The app pads a Box with a frame unless it is given a padding, so a closed
   // row says none: else each is twice as tall as its line.
@@ -516,9 +517,9 @@ export function appItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): Rende
         <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} {...round} paddingX={0} paddingY={0} hover={{ scope, backgroundColor: CARD }}>
           <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{titled(r, line)}</Box>
           {q ? (
-            <Box key={`${q.id}-at`} flexShrink={0}>
+            <Box key={`${q.id}-at`} flexShrink={0} {...(r.card === 'pr' ? { paddingLeft: TODO_X } : {})}>
               <Button key={pressedKey(q.id)} label={q.label} plain onPress={pressing(q.id, q.run)}>
-                <Box><Text size="footnote" weight="medium" color={CLEAR} hover={{ scope, color: 'text' }}>{q.name}</Text></Box>
+                <Box><Text size="footnote" weight="medium" {...(r.card === 'pr' ? { hover: { color: 'claude' } } : { color: CLEAR, hover: { scope, color: 'text' } })}>{q.name}</Text></Box>
               </Button>
             </Box>
           ) : null}

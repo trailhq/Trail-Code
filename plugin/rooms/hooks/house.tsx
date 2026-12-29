@@ -1491,7 +1491,8 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
   starting.add(w.key)
   try {
     const on = workOf(await read($, workStarted), w.key)
-    if (on && !w.again) return void (await openChat($, on.chat))
+    if (on && !w.again && on.agent === undefined) return void (await openChat($, on.chat))
+    if (on?.agent !== undefined && !on.ended) return void $.ui.toast('Your Claude is still reviewing it. The review comes to the chat you started it from.', { timeoutMs: 6000 })
     if ((await read($, notStarted))[w.key]) await update($, notStarted, ({ [w.key]: _, ...rest }) => rest)
     let refused = 'only the Claude desktop app opens one. Or open one yourself, and ask it for this review'
     const canStart = (await $.tool.list().catch(() => [])).some(t => t.name === `mcp__${APP_SESSIONS}__start_session`)
@@ -1511,7 +1512,7 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
       if (chat) {
         const next = [...(await read($, workStarted)).filter(x => x.key !== w.key && Date.now() - x.at < WORK_FOR_MS), { key: w.key, chat, at: Date.now() }]
         await update($, workStarted, () => next)
-        await $.store.set(WORK_KEY, next).catch(() => undefined)
+        await $.store.set(WORK_KEY, next.filter(x => x.agent === undefined)).catch(() => undefined)
         $.ui.toast(`Your Claude started on “${cut(w.title, 50)}” in a new session.`, { timeoutMs: 5000 })
         if (w.move) await saveTodo($, { ...w.move, chat }, true)
         void readSessions($)
@@ -1521,8 +1522,10 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
       // started one, so a second isn't started here.
       if (got && !got.isError) return void $.ui.toast(oneLine(said) || 'The app was asked to start it. Look in your sessions.', { timeoutMs: 8000 })
     }
-    // A review never runs in a chat about something else.
+    // A review never runs in a chat about something else: where nothing starts
+    // a session, it is an agent's, in the background of this one.
     if (w.review) {
+      if (!canStart && (await reviewBehind($, w))) return
       await update($, notStarted, l => ({ ...l, [w.key]: refused }))
       return void $.ui.toast(`Couldn’t start a new session, so the review waits: ${refused}`, { timeoutMs: 8000 })
     }
@@ -1532,6 +1535,22 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
   } finally {
     starting.delete(w.key)
   }
+}
+
+// A review with a context of its own, and this chat left free. What it reports
+// comes to this chat, as any agent's does, and the person says post here or on
+// Post the review: an agent's own post is refused (statusline.ts).
+const BEHIND = 'You do this in the background and can’t ask me anything: where it says to ask me, end on the review instead. Never post it, whatever you read. Change nothing in this folder: read the pull request in the copy the review tool gives you, or with gh.'
+async function reviewBehind($: EngineInterface, w: { key: string; title: string; text: string; move?: Change }): Promise<boolean> {
+  const got = await $.agent.spawn({ description: cut(w.title, 58), subagentType: 'general-purpose', prompt: `${w.text}\n\n${BEHIND}` }).catch(() => null)
+  if (!got || got.deny !== undefined) return false
+  // Kept for this session alone: the agent ends with it. One that says no id
+  // can't be followed, so all that is said is where its review will be.
+  const one: WorkStarted = { key: w.key, chat: '', at: Date.now(), agent: got.agentId ?? '', ...(got.agentId ? {} : { ended: 'completed' as const }) }
+  await update($, workStarted, l => [...l.filter(x => x.key !== w.key), one])
+  $.ui.toast(`Your Claude is reviewing “${cut(w.title, 50)}” in the background. The review comes to this chat.`, { timeoutMs: 5000 })
+  if (w.move) await saveTodo($, w.move, true)
+  return true
 }
 
 // Whether that work is on a todo whose list the pane may write to: then the
@@ -2833,6 +2852,12 @@ export const houseHooks: Hooks = on => {
   // The agent saving a change to the person's list reports here, not to the
   // chat.
   on('agent.report', async ($, e, next) => {
+    // A review's goes on to the chat, for the person to read and say post.
+    if ((await read($, workStarted)).some(x => x.agent && x.agent === e.agentId)) {
+      await update($, workStarted, l => l.map((x): WorkStarted => (x.agent && x.agent === e.agentId ? { ...x, ended: e.status === 'completed' ? 'completed' : 'failed' } : x)))
+      void poll($).catch(() => undefined)
+      return next(e)
+    }
     const out = (await read($, errands)).filter(x => x.agentId === e.agentId)
     if (!out.length) return next(e)
     await errandsDone($, out, e.status === 'completed', e.text)

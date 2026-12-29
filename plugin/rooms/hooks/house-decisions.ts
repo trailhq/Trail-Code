@@ -624,6 +624,8 @@ export const workOf = (list: WorkStarted[] | undefined, key: string, now = Date.
 // Only the app starts a session; elsewhere the same press runs in this chat.
 const START = 'Start session'
 const WORK = 'Work on it'
+// One under way in the background, which has no session to open.
+const REVIEWING = 'Reviewing…'
 const START_AGAIN = 'Start new session'
 const WORK_AGAIN = 'Work on it again'
 const startWord = (c: Ctx) => (c.d.can.linksOpen ? START : WORK)
@@ -634,7 +636,10 @@ const isAgain = (name: string) => name === START_AGAIN || name === WORK_AGAIN
 const waitsToStart = (c: Ctx, x: Move) => x.toStart === true && !x.looksDone && !askIsDoing(c, x)
 export const isReviewAsk = (x: Move) => x.kind === 'review' && !x.merge && Boolean(x.pr)
 const startWords = (c: Ctx, x: Move) => (waitsToStart(c, x) ? startWord(c) : workWords(c, workKey(x)))
-const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? 'Open the session' : startWord(c))
+const workWords = (c: Ctx, key: string) => {
+  const on = workOf(c.d.workStarted, key)
+  return !on || on.ended ? startWord(c) : on.agent === undefined ? 'Open the session' : REVIEWING
+}
 
 // What the person changed here that the feed doesn't show yet, for a day once
 // it is saved: by then its source has it. One not saved is kept until it is,
@@ -1122,7 +1127,7 @@ function reviewOn(c: Ctx, x: Move, now = Date.now()): ReviewNow | null {
   // One started again since is what counts, not what came of the one before.
   const take = x.take && mine && mine.at > (x.take.at ?? 0) && x.take.state !== 'writing' ? null : (x.take ?? null)
   const handed = (x.acted ?? []).find(a => a.kind === 'started' && a.state !== 'finished')?.chat
-  const chat = take?.chat ?? mine?.chat ?? handed ?? null
+  const chat = take?.chat ?? (mine?.chat || undefined) ?? handed ?? null
   const say = (step: ReviewNow['step'], words: string, line: string, yours = false): ReviewNow => ({ step, words, line, yours, chat, take })
   const why = take?.why ? `: ${take.why.replace(/\.$/, '')}.` : '.'
   if (take?.state === 'ready') return say('ready', 'Review ready', take.why ? `Your Claude’s review is written, and isn’t posted${why}` : 'Your Claude’s review is written. Nothing is posted until you say so.', true)
@@ -1133,6 +1138,11 @@ function reviewOn(c: Ctx, x: Move, now = Date.now()): ReviewNow | null {
   if (take?.state === 'moved') return say('again', 'New commits since', 'The pull request has new commits since your Claude reviewed it, so nothing was posted.', true)
   if (take?.state === 'stuck') return say('needs', 'Claude needs you', `Your Claude’s review waits for you in its tmux session${why}`, true)
   if (take?.state === 'failed') return say('again', 'The review failed', `Your Claude’s review didn’t finish${why}`, true)
+  if (mine?.agent !== undefined) {
+    if (!mine.ended) return say('reviewing', 'Claude reviewing', 'Your Claude is reviewing it in the background of the chat you started it from. Nothing is posted without you.')
+    if (mine.ended === 'failed') return say('again', 'The review failed', 'Your Claude’s review didn’t finish. The chat you started it from says why.', true)
+    return say('needs', 'Review in your chat', 'Your Claude’s review is in the chat you started it from. Nothing is posted until you say so there.', true)
+  }
   const s = chat ? sessionOn(c, chat) : null
   const fresh = mine !== undefined && now - mine.at < STARTING_MS
   if (s?.state === 'needs') return say('needs', s.words, `Your Claude needs you${s.ask ? `: ${s.ask}` : ' in that session.'}`, true)
@@ -1226,7 +1236,7 @@ function askRow(c: Ctx, act: Actions, x: Move, now: number): TodoRow {
   const open = d.todoOpen === key
   const review = reviewOn(c, x)
   const doing = review ? review.step === 'reviewing' || review.step === 'posting' : askIsDoing(c, x)
-  const chat = review ? review.chat : workOf(d.workStarted, workKey(x))?.chat ?? (x.acted ?? []).find(a => a.kind === 'started')?.chat
+  const chat = review ? review.chat : (workOf(d.workStarted, workKey(x))?.chat || undefined) ?? (x.acted ?? []).find(a => a.kind === 'started')?.chat
   const on = chat ? sessionOn(c, chat) : null
   const state = on?.state
   const seat = seatOf(d.people, from)
@@ -1448,6 +1458,9 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     const ids = [...(t.sessions ?? []), ...(started && !t.sessions?.some(s => s.id === started) ? [{ id: started, title: t.title }] : [])]
     const byPress = (a: AgentOn, b: AgentOn) => Number(a.past ?? false) - Number(b.past ?? false) || PRESSING.indexOf(a.state) - PRESSING.indexOf(b.state)
     const agents = ids.filter(s => !inSubs.has(s.id)).flatMap((s, i) => on(s.id, s.title, `${k}-chat-${i + 1}`)).sort(byPress)
+    // Its review in the background, which has no session to open.
+    const behind = v.now ? undefined : workOf(d.workStarted, todoWork(t), now)
+    if (behind?.agent !== undefined) agents.push({ state: behind.ended ? 'needs' : 'working', words: !behind.ended ? 'Claude reviewing' : behind.ended === 'failed' ? 'The review failed' : 'Review in your chat', title: '', ask: null, about: null, open: null })
     // The session its review ran in, where its list doesn't have it.
     const reviewer = v.now?.chat ?? v.did?.chat
     if (reviewer && !agents.some(a => a.open?.id === `${k}-chat-r`) && !ids.some(s => s.id === reviewer)) agents.push(v.now && v.now.step !== 'ready' && v.now.step !== 'posted' ? { state: v.now.yours ? 'needs' : 'working', words: v.now.words, title: nameIn(c, reviewer, ''), ask: null, about: null, open: action(`${k}-chat-r`, `${v.now.words}: open the session`, 'Open the session', undefined, () => act.openChat(reviewer)) } : pastOn(c, act, reviewer, '', 'Review', `${k}-chat-r`, 'done'))

@@ -7,6 +7,12 @@
   runs off the card. A question is named by what it asks, never "Can you" or
   "Reply here with your decision", and one that only says what something does
   "now" is no longer marked urgent.
+- **Review one pull request from its row.** Each one under PR reviews has its
+  own Review button, always in sight, in the desktop app and in a terminal.
+- **Reviews start in a terminal too.** Where Claude Code can't open a new
+  session, your Claude does the review in the background of your chat, and
+  Review all starts one for each. The review comes to your chat, and nothing is
+  posted until you say so.
 
 ## 0.34.0
 

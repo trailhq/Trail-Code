@@ -81,10 +81,23 @@ test('Review all starts each review that isn’t started, and is there only for 
   const { did, act } = recorder()
   const m = see(status([review(1), review(2), review(3, { acted: [{ kind: 'started', by: 'You', what: 'review', ago: '1m', chat: 'local_c' }] })]), { sessions: { local_c: 'working' } }, act)
   const card = m.cards[0]!
-  expect([card.rows.length, card.all?.label]).toEqual([3, 'Review all: a new session for each of 2 pull requests. Nothing is posted without you'])
+  expect([card.rows.length, card.all?.label]).toEqual([3, 'Review all: your Claude, in the background, for each of 2 pull requests. Nothing is posted without you'])
   card.all!.run()
   expect(did.map(d => [d[0], (d[1] as { title: string; review?: true }).title, (d[1] as { review?: true }).review])).toEqual([['startWork', 'Review app PR 1', true], ['startWork', 'Review app PR 2', true]])
   expect(see(status([review(1)])).cards[0]!.all).toBe(null)
+})
+
+test('a review in the background says so, starts once, and can be done again when it failed', () => {
+  const [ask] = status([review(1)]).moves!.yours
+  const on = (more: object) => {
+    const { act } = recorder()
+    const key = `mv||${ask!.room ?? ''}|${ask!.key}`
+    return see(status([review(1)]), { workStarted: [{ key, chat: '', agent: 'r1', at: Date.now(), ...more }] }, act)
+  }
+  const shown = (m: ReturnType<typeof see>) => [...m.cards.flatMap(g => g.rows.map(r => r.detail?.text)), ...m.rows.map(r => r.title)]
+  expect([shown(on({})), on({}).cards[0]!.rows[0]!.quick]).toEqual([['Claude reviewing'], null])
+  expect(on({ ended: 'failed' }).cards[0]!.rows[0]!.quick!.name).toBe('Work on it again')
+  expect(on({ ended: 'completed' }).cards[0]!.rows[0]!.detail!.text).toBe('Review in your chat')
 })
 
 test('a merge someone asked for is with the pull requests, and Review all leaves it alone', () => {

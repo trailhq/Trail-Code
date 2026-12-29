@@ -331,6 +331,19 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
     </Box>
   )
   const TONE = { quiet: { dimColor: true }, hot: { color: 'error', weight: 'semibold' }, needs: { color: 'warning' }, working: { color: 'claude' } } as const
+  // A pull request's row has its action on it, as Review all is over them. A
+  // narrow pane has no room beside the title: it goes under it.
+  const beside = (r: ItemRow, line: RenderNode) => {
+    const q = r.card === 'pr' ? r.quick : null
+    if (!q) return line
+    const at = <Box key={`${q.id}-at`} flexShrink={0}>{press(q.id, q.label, q.run, <Text color="claude">{`[${q.name}]`}</Text>)}</Box>
+    return can.narrow ? <Box key={`${r.k}-beside`} flexDirection="column" minWidth={0}>{line}{at}</Box> : (
+      <Box key={`${r.k}-beside`} flexDirection="row" columnGap={2} minWidth={0}>
+        <Box key={`${r.k}-line`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
+        {at}
+      </Box>
+    )
+  }
   const row = (r: ItemRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
@@ -338,12 +351,12 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
     </Box>
   ) : (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      {rowPress(r.select.id, r.select.label, r.select.run, r.open ? <Text weight="semibold" color="claude" wrap="wrap">{r.title}</Text> : (
+      {beside(r, rowPress(r.select.id, r.select.label, r.select.run, r.open ? <Text weight="semibold" color="claude" wrap="wrap">{r.title}</Text> : (
         <Box flexDirection="row" columnGap={2} minWidth={0}>
           <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end">{r.title}</Text></Box>
           {r.detail ? <Box flexShrink={0}><Text size="footnote" {...TONE[r.detail.tone]}>{r.detail.text}</Text></Box> : null}
         </Box>
-      ))}
+      )))}
       {r.open ? (
         <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
           {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}

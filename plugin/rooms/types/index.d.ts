@@ -586,7 +586,7 @@ declare module 'claude-code' {
       // Each board's reading now, or why it couldn't be read, by artifact and
       // collection.
       houseBoardReads: Record<string, { reading?: true; failed?: string }>
-      houseWorkStarted: { key: string; chat: string; at: number }[]
+      houseWorkStarted: { key: string; chat: string; at: number; agent?: string; ended?: 'completed' | 'failed' }[]
       houseDecPending: Shaped<{ token: number; key: string; text: string; done?: boolean } | null>
       houseDecText: string
       houseDecDrawn: string | null

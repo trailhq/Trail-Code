@@ -2749,7 +2749,25 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`Work on it on a review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
+  test(`Work on it on a review is an agent's in the background where the app has no sessions, and nothing in this chat (${surface})`, async ($, on) => {
+    const spawned: { prompt: string }[] = []
+    ;(on as any)('agent.spawn', (_: unknown, e: { prompt: string }) => (spawned.push(e), { model: 'm' }))
+    const { filled, toasts, kept } = await house($, on, surface, true, { ...DECIDING, moves: { ...MOVES, yours: [MOVES.yours[0]!] } } as unknown as Status)
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    await pressKeyed(ui, 'dc-github_com_acme_app_37_Rushabh-q')
+    await pressKeyed(ui, 'dec-o1')
+    expect(spawned).toHaveLength(1)
+    expect(spawned[0]!.prompt).toContain('Never post it')
+    expect(toasts.at(-1)).toContain('in the background. The review comes to this chat')
+    expect(filled).toEqual([])
+    // It ends with this session, so no other is told of it.
+    expect(kept.houseWorkStarted).toBeUndefined()
+    await ui.unmount()
+  })
+
+  test(`Work on it on a review runs nothing in this chat where the app has no sessions and no agent starts, and says so (${surface})`, async ($, on) => {
+    ;(on as any)('agent.spawn', () => ({ deny: 'no agents here' }))
     const { calls, filled, toasts } = await house($, on, surface, true, { ...DECIDING, moves: { ...MOVES, yours: [MOVES.yours[0]!] } } as unknown as Status)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
@@ -3284,6 +3302,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const t = (await texts(ui)).join(' ')
     expect(t).toContain('Couldn’t start a new session here, so the review waits: Not started: too many sessions.')
     expect((await keysOf(ui)).some(k => k.startsWith('td-') && k.endsWith('-work'))).toBe(true)
+    await ui.unmount()
+  })
+
+  test(`a review in the background says so until it reports, and its report goes to the chat (${surface})`, async ($, on) => {
+    ;(on as any)('agent.report', (_: unknown, e: { text: string }) => ({ text: e.text }))
+    await house($, on, surface, true, reviewing(), { ...FIRST_TIME, houseWorkStarted: [{ key: `mv||general|${REVIEW_ASK.key}`, chat: '', at: Date.now(), agent: 'r1' }] })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const all = async () => (await texts(ui)).join(' ')
+    expect(await all()).toContain('Claude reviewing')
+    const report = (agentId: string) => ($ as any).agent.report({ agentId, subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: 'Verdict: fix first.' })
+    await report('other')
+    expect(await all()).toContain('Claude reviewing')
+    expect((await report('r1')).text).toBe('Verdict: fix first.')
+    expect(await all()).not.toContain('Claude reviewing')
     await ui.unmount()
   })
 
