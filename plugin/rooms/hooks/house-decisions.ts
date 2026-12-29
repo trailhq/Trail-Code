@@ -56,7 +56,7 @@ import { holdsUp } from '../../hooks/asks'
 import { whoReads } from '../../hooks/sharing'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
-import { action, backAction, keyOf, mainActOf } from './house-model'
+import { action, backAction, keyOf, mainActOf, youReplied } from './house-model'
 import { initialsOf, seatOf } from './house-scene'
 import { preview } from './room-scene'
 import { githubActs, githubAsks, githubAsksOn, githubChoices, githubLine, githubReview, githubSays, githubShort, githubTwice, onGitHub } from './house-github'
@@ -197,8 +197,7 @@ function handled(c: Ctx, x: Move): boolean {
   const me = c.me
   const acted = x.acted ?? []
   if (startedOn(c, x)) return true
-  // What is left to merge was replied to already: with the review.
-  if (acted.some(a => (a.kind === 'seen' || (a.kind === 'replied' && !x.merge)) && (a.by === me || a.by === 'You'))) return true
+  if (youReplied(c, x) || acted.some(a => a.kind === 'seen' && (a.by === me || a.by === 'You'))) return true
   const n = !x.house && (!x.room || x.room === c.room) ? c.needs.get(x.seq) : undefined
   return n?.mine === 'seen'
 }
@@ -1183,10 +1182,12 @@ const notStarted = (c: Ctx, key: string) => (c.d.notStarted?.[key] ? `Couldn’t
 // by name, in any of their coffeehouses, from the messages themselves. So it
 // is there whichever session read it, it is one however often it is asked,
 // and it goes when it is settled: answered, done, reviewed, merged, or taken
-// back. One about a pull request that is a todo already is that todo's.
+// back. One about a pull request that is a todo already is that todo's. The
+// pane keeps its own copy of one replied to, for Activity (house.tsx's
+// keepReplied): that one is answered too.
 function asksOf(c: Ctx): Move[] {
   const done = c.d.decPending?.done ? c.d.decPending.key : null
-  return askedAll(c).filter(x => x.ask && x.seq > 0 && hiddenAsked(x) !== done && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
+  return askedAll(c).filter(x => x.ask && x.seq > 0 && hiddenAsked(x) !== done && !youReplied(c, x) && !tieOfPull(c, x.pr?.url) && reviewOn(c, x)?.step !== 'posted')
 }
 // Share, on every todo and always next to the press that works on it: its
 // session with one press, open or not, or grey while it has none, saying what

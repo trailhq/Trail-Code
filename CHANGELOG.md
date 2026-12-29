@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **A question you answer in the pane leaves your list.** It moved to Other
+  and was still counted until you went to another screen. Activity keeps its
+  line, marked replied, and no longer counts it.
+
 ## 0.34.0
 
 - **A shared session is private until you say who can open it.**

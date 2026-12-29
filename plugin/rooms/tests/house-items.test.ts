@@ -47,6 +47,17 @@ test('each thing is in one place: a question above, a review in its card, and th
   expect(new Set(all).size).toBe(all.length)
 })
 
+test('what you replied to from the pane is off the list and the count, though the pane keeps its copy', () => {
+  // As keepReplied (house.tsx) leaves it until the person goes elsewhere.
+  const replied = { acted: [{ kind: 'replied', by: 'Shrish', ago: 'just now' }] }
+  const { draft: _sent, ...asked } = QUESTION
+  const m = see(status([{ ...asked, ...replied }, { ...review(37), ...replied }], [todo(1, 'Buy milk')]))
+  expect([m.rows.length, cards(m), m.count]).toEqual([0, [['Other', ['Buy milk']]], 1])
+  // Someone else's reply answers nothing for you.
+  const theirs = see(status([{ ...asked, acted: [{ kind: 'replied', by: 'Ravi', ago: 'just now' }] }]))
+  expect([theirs.rows.map(r => r.title), theirs.count]).toEqual([['Which relay first?'], 1])
+})
+
 test('a todo of yours in review is a row alone, and the row has your word on it', () => {
   const { did, act } = recorder()
   const s = status([], [todo(5, 'Ship the pane', { status: 'review', link: 'https://example.com/5' })])

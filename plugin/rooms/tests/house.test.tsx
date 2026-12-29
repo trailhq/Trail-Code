@@ -786,6 +786,10 @@ test('a For you item you reply to stays, marked replied, until you leave home', 
   const t = await texts(ui)
   expect(t).toContain('Which relay do we deploy first?')
   expect(t.some(x => x.includes('↩ Replied just now'))).toBe(true)
+  // Still on show, and no longer counted: not beside For you, nor on the tab.
+  expect(t[t.indexOf('For you') + 1]).toBe('1')
+  const tab = (await ui.findAll({ type: 'Button' })).find(b => String(b.key).startsWith('tab-activity'))
+  expect(String(tab?.props.label)).toBe('Activity, 1')
   // The box goes once it's sent, and the item is still there to add to.
   expect(await ui.find({ type: 'Input', key: 'reply-150' })).toBeFalsy()
   await pressKeyed(ui, 'mv-seq_150_Prats-t-re')
