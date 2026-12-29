@@ -17,6 +17,10 @@ dist/
 # OS
 .DS_Store
 
+# Wrangler's local state and secrets (relay/)
+.wrangler/
+.dev.vars
+
 # Session transcripts and prompt traces — local analysis, not product.
 transcripts/
 

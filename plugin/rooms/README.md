@@ -95,7 +95,7 @@ It starts `cafe/serve.mjs` and your system's way of opening a web page only when
 
 ## What it sends, and where
 
-Everything goes to one **relay**: by default ours at `https://coffeehouse.trailhq.workers.dev`, or one you run yourself (see the repository README, "Run your own relay").
+Everything goes to one **relay**: by default ours at `https://coffeehouse.trailhq.workers.dev`, or one you run yourself (see [Run your own relay](https://github.com/trailhq/Trail-Code/blob/main/relay/README.md#run-your-own-relay)).
 
 - **Messages** are encrypted on your machine with the room key from the invite. The relay passes them along and can't read them.
 - **The relay does see** the room id, the name you joined with, when you're online, when you send, read marks (which message you've read up to) and your plugin version.
