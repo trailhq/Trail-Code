@@ -135,7 +135,7 @@ export function boardTasks(c: Ctx, act: Actions, now: number): TodoRow[] {
     const chat = workOf(c.d.workStarted, work.key, now)?.chat
     const on = chat ? sessionOn(c, chat) : null
     const acts = [
-      action(`${k}-work`, `Work on “${r.title}” with your Claude`, workWords(c, work.key), chat ? 'chat' : 'work', () => act.startWork(work)),
+      action(`${k}-work`, `${workWords(c, work.key)}: on “${r.title}”, with your Claude`, workWords(c, work.key), chat ? 'chat' : 'work', () => act.startWork(work)),
       r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), undefined, () => act.openLink(r.link!)) : null,
       action(`${k}-board`, `Show “${r.title}” on the Board`, 'Show on Board', undefined, () => act.showRecord(r.id)),
     ].filter((a): a is Action => a !== null)

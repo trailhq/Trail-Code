@@ -152,13 +152,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press(`${k}-q`)
     const its = (await keys()).filter(x => x.startsWith(`${k}-`) && x !== `${k}-q`)
     expect(its).toEqual([`${k}-work`, `${k}-open`, `${k}-board`])
-    expect(await label(`${k}-work`)).toMatch(/^Work on/)
+    expect(await label(`${k}-work`)).toMatch(surface === 'desktop' ? /^Start session/ : /^Start session$/)
     await press(`${k}-work`)
     // A session of its own in the app, this chat in a terminal: as any todo.
     if (surface === 'desktop') {
       expect(String(seen.started[0]!.prompt)).toContain('Fix the login')
       expect(seen.said).toEqual([])
-      expect(await words()).toContain('Open the session')
+      expect(await words()).toContain('View session')
     } else {
       expect(seen.said.length).toBe(1)
       expect(seen.said[0]).toContain('Fix the login')

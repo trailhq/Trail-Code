@@ -2,7 +2,7 @@
 // it to add, and ones it finds in their other tools, now or in a scheduled
 // task (tools/todos.mjs). Nothing here looks in those tools.
 //
-// What others wrote there comes along in a title or a note, and Work on it
+// What others wrote there comes along in a title or a note, and Start session
 // starts Claude on a title. So each is one line, cut short, with nothing in it
 // that doesn't show, and `brought` marks the todo: the pane gives Claude its
 // title as a quote (house-bring.ts).

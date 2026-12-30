@@ -31,6 +31,8 @@ export type Kept = {
   session: string
   /** The desktop app's id for its chat, which a link opens. */
   chat?: string
+  /** It runs in the background, with no window of its own. */
+  bg?: true
   folder: string
   title?: string
   /** What the person last typed there. */
@@ -41,8 +43,8 @@ export type Kept = {
   blocked?: Ask
   /** Its turn ended on these. */
   asked: Ask[]
-  /** The choice the person pressed in another session's pane: which question of `asked`, and which of its options. */
-  answer?: { id: string; n: number }
+  /** What the person answered in another session's pane: which question of `asked`, and which of its options, or the words they typed and when. */
+  answer?: { id: string; n: number } | { id: string; text: string; at: number }
 }
 
 export type Item = {
@@ -64,6 +66,8 @@ export type Item = {
   here: boolean
   /** Whether its session runs now. */
   open: boolean
+  /** It runs with no window, and `claude attach` opens it. */
+  bg?: true
   session: string
   chat?: string
   folder?: string
@@ -83,22 +87,37 @@ export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>):
 
 /**
  * The choices a press in the pane can answer with. Only a question a turn ended
- * on has them, and only while its session runs, to be told. Claude Code's own
- * questions, a permission and a plan are answered in their session alone.
+ * on has them. Its session is told where it runs, and goes on with the answer
+ * where it is closed. Claude Code's own questions, a permission and a plan are
+ * answered in their session alone.
  */
-export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && i.open && !i.before ? (i.options ?? []) : [])
+export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && !(i.open && i.before) ? (i.options ?? []) : [])
+
+/** Whether the person can type an answer to it in the pane: the questions a press can answer, choices or none, and any this chat ended on, as their words go straight into it. */
+export const takesWords = (i: Pick<Item, 'kind' | 'open' | 'before' | 'share'> & { here?: boolean }): boolean => i.kind === 'asked' && (i.here === true || !(i.open && i.before)) && !i.share
+
+/** Words typed in another session's pane count for this long, and up to this many characters. */
+export const TYPED_MS = 60_000
+export const TYPED_MAX = 4_000
 
 /** An answer to a question the session went past says what it answers. */
 export const answering = (ask: Ask, said: string): string => (ask.buried ? `About “${ask.ask}”: ${said}` : said)
 /**
- * What the person answers a question of this session's with, from the number
- * of the choice they pressed. `asked` is the session's own memory: from the file
- * only the two numbers are taken, so no words in it can get into the session. A
- * question known from the file alone (`before`) takes none.
+ * What the person answers a question of this session's with: the choice they
+ * pressed, by its number, or the words they typed. `asked` is the session's own
+ * memory, so a choice's words are never the file's. Typed ones have to be: they
+ * count only as the answer to a question this session waits on, just written,
+ * and once, as the question is gone with its answer. A question known from the
+ * file alone (`before`) takes neither.
  */
-export function answerTo(asked: Ask[], answer: unknown): { ask: Ask; text: string } | null {
-  const { id, n } = (answer ?? {}) as { id?: unknown; n?: unknown }
+export function answerTo(asked: Ask[], answer: unknown, now = Date.now()): { ask: Ask; text: string; typed?: true } | null {
+  const { id, n, text, at } = (answer ?? {}) as { id?: unknown; n?: unknown; text?: unknown; at?: unknown }
   const ask = asked.find((a) => a.id === id)
+  if (ask && typeof text === 'string') {
+    const said = text.trim()
+    const fresh = typeof at === 'number' && now - at >= -5_000 && now - at < TYPED_MS
+    return said && said.length <= TYPED_MAX && fresh && takesWords({ ...ask, open: true }) ? { ask, text: answering(ask, said), typed: true } : null
+  }
   const said = ask && typeof n === 'number' && Number.isInteger(n) ? choicesOf({ ...ask, open: true })[n] : undefined
   return ask && said ? { ask, text: answering(ask, said) } : null
 }
@@ -201,15 +220,19 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
-    const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, folder: short(k.folder, home), you: k.you }
+    const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, ...(k.bg && open && { bg: true as const }), folder: short(k.folder, home), you: k.you }
     const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
-    // One answered from a pane is on its way there.
-    for (const a of k.asked) if (now - a.at < KEPT_MS && !(open && k.answer?.id === a.id)) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
+    // One answered from a pane is on its way there. Where that comes to
+    // nothing, a closed session's shows again.
+    const sent = k.answer && (open || ('at' in k.answer && now - k.answer.at < TYPED_MS)) ? k.answer.id : null
+    for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }
 
+/** What opens a session that runs in the background. */
+export const attachCommand = (session: string): string => `claude attach ${session.slice(0, 8)}`
 /** What takes the person back to a session that is closed. */
 export const resumeCommand = (folder: string, session: string): string => `cd ${/^[\w./~-]+$/.test(folder) ? folder : `'${folder.replace(/'/g, `'\\''`)}'`} && claude --resume ${session}`

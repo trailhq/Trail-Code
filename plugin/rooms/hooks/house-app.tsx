@@ -184,7 +184,7 @@ export function appRooms(el: El, kit: Kit, m: RoomsModel): RenderNode {
 // with its tools on a bar at its top right; the whole pane scrolls.
 export function appMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
   const { Box, Markdown, Text } = el
-  const { face, head, small, edge, round, toolBar, draftBlock, backRow } = kit
+  const { face, head, small, edge, round, toolBar, draftBlock, backRow, originLine } = kit
   const root = m.root
   if (m.gone || !root) return kit.goneMessage()
   const bar = (p: Post) =>
@@ -206,6 +206,7 @@ export function appMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
             {head('msg-head', root.route, root.ago)}
             <Markdown key="msg-body" text={root.body} />
+            {root.trace ? originLine('msg-trace', root.trace, true) : null}
             {root.waiting ? small('msg-wait', '○ No reply yet') : null}
             {root.reacted ? small('msg-react', root.reacted) : null}
             {root.held ? draftBlock(root.held) : null}
@@ -220,6 +221,7 @@ export function appMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
             <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
               {head(`${r.key}-head`, r.route, r.ago, 'footnote', true)}
               <Markdown key={`${r.key}-body`} text={r.body} />
+              {r.trace ? originLine(`${r.key}-trace`, r.trace, true) : null}
               {r.reacted ? small(`${r.key}-react`, r.reacted) : null}
             </Box>
             {bar(r)}
@@ -331,26 +333,10 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 // be done with it; Rules and Answered today are at the foot. The terminal's,
 // terminalDecisions, is the same without the lines.
 export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, asked: RenderNode = null, tasks: RenderNode = null): RenderNode {
-  const { Box, Text, Button } = el
-  const { small, edge, hair, toolWords, pressedKey, pressing, decRow, decisionBody } = kit
+  const { Box, Text } = el
+  const { small, edge, hair, toolWords, decRow, openBody } = kit
   const x = m.focused
-  // The session that asks, opened in the desktop app: only where its links open.
-  const chat = x?.chat && can.linksOpen ? x.chat : null
-  const opened = x ? (
-    <Box key="dec-opened" flexDirection="column" gap="sm" minWidth={0}>
-      {decisionBody(x)}
-      {x.links.length || chat ? (
-        <Box key="dec-more" flexDirection="row" alignItems="center" gap="sm" flexWrap="wrap">
-          {chat ? (
-            <Button key={pressedKey(chat.id)} label={chat.label} variant="secondary" onPress={pressing(chat.id, chat.run)}>
-              <Box flexDirection="row" gap="xs"><Text dimColor size="footnote">{'>_'}</Text><Text size="footnote">{chat.name}</Text></Box>
-            </Button>
-          ) : null}
-          {toolWords('dec-links', x.links)}
-        </Box>
-      ) : null}
-    </Box>
-  ) : null
+  const opened = x ? openBody('dec', x, x.origin.away) : null
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
       {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
@@ -392,7 +378,7 @@ export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX } = kit
+  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX, decRow, openBody, hair } = kit
   const ring = (key: string, state: GroupState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
@@ -415,16 +401,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   // Why a grey one can't be pressed yet. Its line is always there, clear until
   // the pointer is on the button, so nothing moves and nothing covers a row.
   const why = (a: Action) => <Text key={`${a.id}-why`} size="footnote" color={CLEAR} hover={{ scope: WHY, color: 'text' }} wrap="wrap">{a.off}</Text>
-  // A question's choices, each a press that answers it. A long one wraps.
-  const choice = (a: Action) => (
-    <Box key={`${a.id}-chip`} minWidth={0}>
-      <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>
-        <Box key={`${a.id}-in`} borderStyle="round" borderColor={RULE} paddingX="sm" paddingY={0.1} backgroundColor={CHIP} hover={{ borderColor: 'text' }}>
-          <Text size="footnote" weight="medium" wrap="wrap">{a.name}</Text>
-        </Box>
-      </Button>
-    </Box>
-  )
   const quiet = (a: Action, words: string) => press(a.id, a.label, a.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{words}</Text>)
   // A session of the person's on it, and how it is doing.
   const doing = (key: string, a: { state: string; words: string }) => (
@@ -453,10 +429,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       {s.agent ? <Box key={`${s.k}-on`} flexShrink={0} paddingLeft={1}>{s.agent.open ? press(s.agent.open.id, s.agent.open.label, s.agent.open.run, doing(s.k, s.agent)) : doing(s.k, s.agent)}</Box> : null}
     </Box>
   )
-  // The way to the session that asks: its chat, or where that can't be opened,
-  // which session it is.
-  const chatOf = (r: TodoRow) => (can.linksOpen ? (r.asking?.chat ?? null) : null)
-  const awayOf = (r: TodoRow) => (chatOf(r) ? null : (r.asking?.away ?? null))
   const opened = (r: TodoRow) => (
     <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
       {r.agents.flatMap((a, i) => {
@@ -472,9 +444,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       })}
       {r.said ? <Text key={`${r.k}-said`} size="footnote" wrap="wrap">{r.said}</Text> : null}
       {takeView(`${r.k}-take`, r.take)}
-      {r.asking?.choices.length ? <Box key={`${r.k}-choices`} flexDirection="row" flexWrap="wrap" gap="sm" minWidth={0}>{r.asking.choices.map(choice)}</Box> : null}
-      {r.asking?.box && Input ? <Input key={r.asking.box.key} placeholder={r.asking.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => r.asking!.box!.submit(value)} /> : null}
-      {awayOf(r) ? <Text key={`${r.k}-away`} size="footnote" dimColor wrap="wrap">{awayOf(r)!.line}</Text> : null}
       {r.asks ? <Text key={`${r.k}-asks`} size="footnote" wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
       {r.asked ? <Text key={`${r.k}-asked`} size="footnote" dimColor wrap="wrap">{r.asked.line}</Text> : null}
       {!r.asks && !r.subs.length && (r.next || r.note) ? <Text key={`${r.k}-next`} size="footnote" dimColor wrap="wrap">{r.next ?? r.note}</Text> : null}
@@ -487,7 +456,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       {r.live ? <Text key={`${r.k}-live-said`} size="footnote" dimColor wrap="wrap">{r.live}</Text> : null}
       <Box key={`${r.k}-does`} flexDirection="column" gap="xs" minWidth={0}>
         <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">
-          {[chatOf(r), awayOf(r)?.act, ...r.acts].map(a => (a ? chip(a, a.name, a.id === r.main) : null))}
+          {r.acts.map(a => chip(a, a.name, a.id === r.main))}
         </Box>
         {r.acts.filter(a => a.off).map(why)}
       </Box>
@@ -499,6 +468,8 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       ) : null}
     </Box>
   )
+  // A question a session ended on is drawn as a decision is.
+  const question = (r: TodoRow) => (r.question ? decRow({ k: r.k, from: 'claude', face: null, title: r.title, origin: r.question.origin, open: r.open, select: r.select, clear: r.clear ?? null }, r.question.body && openBody(r.k, r.question.body, r.question.origin.away)) : null)
   // The line is one press up to its cross, so what the app lights under
   // the pointer is the whole of it. Opened, it reaches back over the card's
   // own padding to light the same way.
@@ -525,7 +496,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}
           {r.session && !r.live && (r.open || !r.agent) ? <Box key={`${r.k}-has`} flexShrink={0}>{Pic ? <Pic source={toolSvg('claude')} alt="Has a session" width={13} height={13} /> : <Text size="footnote" dimColor>has a session</Text>}</Box> : null}
-          {r.asking ? <Box flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.asking.from}</Text></Box> : null}
           {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
           {r.news && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.news}</Text></Box> : null}
           {r.from ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.from}</Text></Box> : null}
@@ -571,7 +541,11 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             <Text size="footnote" weight="semibold">{g.title}</Text>
             <Text size="footnote" dimColor>{`\u2002${g.rows.length}`}</Text>
           </Box>
-          <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>
+          {g.state === 'follow' ? (
+            <Box key={`${g.k}-rows`} flexDirection="column" gap="sm" paddingTop="xs">
+              {g.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, question(r)])}
+            </Box>
+          ) : <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>}
         </Box>
       ))}
       {m.done ? (

@@ -1,6 +1,6 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, TYPED_MAX, type Ask, type Item, type Kept } from './asks'
 import { callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
@@ -11,11 +11,14 @@ import { callInput } from './visitor'
 // Each session writes what it asks the person in a file of its own,
 // ~/.trail/inbox/<session>.json, and takes it out once they have answered.
 // Any session reads them all. A question a turn ended on can be answered from
-// another session's pane by one of its own choices: that session writes the
-// choice's number in this file, and the one that asked sends itself the words
-// it knows by that number. No words are taken from the file, so whatever else
-// can write there has no say in a session. Anything else is answered in the
-// session that asks. Nothing leaves the computer.
+// another session's pane, by one of its own choices or in the person's words.
+// That session writes the choice's number in this file, and the one that asked
+// sends itself the words it knows by that number; or it writes the words typed,
+// which are taken only as the answer to a question that session waits on, for a
+// minute and once (asks.ts answerTo), and shown there as sent from the pane.
+// Whatever runs as the person can write that file, so permissions, plans and
+// Claude Code's own questions are answered in the session that asks. Nothing
+// leaves the computer.
 
 const TICK_MS = 3_000
 // Permission checks that settle by themselves are over by then.
@@ -36,6 +39,8 @@ type State = {
   box: ReturnType<typeof askedInBox> | undefined
   you: string
   title: string
+  /** The app's id for this chat, as its file had it when this session began. */
+  chat?: string
   /** What this session's file holds, as it was written. */
   wrote: string
   wroteAt: number
@@ -82,8 +87,13 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   if (s.wrote) s.asked = s.asked.filter(a => !s.written.has(a.id) || there?.asked.some(x => x.id === a.id))
   s.asked = s.asked.filter(a => now - a.at < KEPT_MS)
   // One from before this session was resumed is let go: the person is here now.
-  const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer) : null
-  if (pressed) void answerHere($, pressed.ask.id, async () => (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined)
+  const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer, now) : null
+  if (pressed)
+    void answerHere($, pressed.ask.id, async () => {
+      const sent = (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined
+      if (sent && pressed.typed) $.ui.log('Typed in the Trail pane of another session of yours, as the answer to what this one asked.')
+      return sent
+    })
   const blocked = await waitsNow($, now)
   if (!blocked && !s.asked.length) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
@@ -91,8 +101,11 @@ async function keep($: EngineInterface, now: number): Promise<void> {
     return
   }
   s.title = (await nameOf($)) || s.title
-  const chat = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
+  // In the background that id is another chat's: the one Claude Code's
+  // background service was started from.
+  const bg = (await $.env.get('CLAUDE_CODE_SESSION_KIND')) === 'bg'
+  const chat = bg ? s.chat : await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
+  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
   const text = JSON.stringify(kept)
   if (text === s.wrote && now - s.wroteAt < BEAT_MS && !there?.answer) return
   await $.fs.write(file, JSON.stringify({ ...kept, seenAt: now }))
@@ -115,12 +128,16 @@ function offList($: EngineInterface, { session, id }: { session: string; id: str
   $.ui.invalidate('ui.render')
 }
 
-/** Hands choice `n` of another session's question to that session. False where it is closed or asks it no more. */
-export async function answerThere($: EngineInterface, { session, id }: { session: string; id: string }, n: number): Promise<boolean> {
+/** Hands an answer to another session's question to that session: a choice by its number, or what the person typed. False where it is closed or asks it no more. */
+export async function answerThere($: EngineInterface, { session, id }: { session: string; id: string }, answer: number | string): Promise<boolean> {
   const file = fileOf(await folder($), session)
   const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
-  if (!kept || Date.now() - kept.seenAt >= OPEN_MS || !kept.asked.some(a => a.id === id)) return false
-  await $.fs.write(file, JSON.stringify({ ...kept, answer: { id, n } }))
+  const now = Date.now()
+  if (!kept || now - kept.seenAt >= OPEN_MS) return false
+  const given = typeof answer === 'number' ? { id, n: answer } : { id, text: answer.trim(), at: now }
+  // As that session will read it: refused here, the person is told.
+  if (!answerTo(kept.asked, given, now)) return false
+  await $.fs.write(file, JSON.stringify({ ...kept, answer: given }))
   offList($, { session, id })
   return true
 }
@@ -187,14 +204,31 @@ async function tick($: EngineInterface): Promise<void> {
   }
 }
 
+/** Goes on with a closed session, with the person's answer: off the list at once, and back on it if `go` couldn't. */
+export async function answerClosed($: EngineInterface, { session, id }: { session: string; id: string }, answer: number | string, go: (to: { session: string; folder: string; words: string }) => Promise<boolean>): Promise<boolean> {
+  const file = fileOf(await folder($), session)
+  const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
+  const ask = kept?.asked.find(a => a.id === id)
+  const said = typeof answer === 'number' ? ask?.options?.[answer] : answer.trim()
+  if (!kept || !ask || !said || said.length > TYPED_MAX) return false
+  const { answer: _, ...rest } = kept
+  // The words go with the start alone, not in the file.
+  await $.fs.write(file, JSON.stringify({ ...rest, answer: { id, text: '', at: Date.now() } }))
+  offList($, { session, id })
+  if (await go({ session, folder: kept.folder, words: answering(ask, said) }).catch(() => false)) return true
+  await $.fs.write(file, JSON.stringify(rest))
+  await lookAgain($)
+  return false
+}
+
 // A session resumed goes on with the questions it closed on.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', wrote: '', written: new Set() })
+  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set() })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
-  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
+  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
 /** What waits on the person now, as last read. */

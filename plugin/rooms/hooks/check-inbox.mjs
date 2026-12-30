@@ -130,7 +130,7 @@ import { promptNotes, quietPrompt } from "./check-inbox/prompt.mjs";
 import { sessionStart } from "./check-inbox/session-start.mjs";
 import { alsoSay, event, exit, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
 import { afterStop, afterTool, quietStop } from "./check-inbox/tool-and-stop.mjs";
-import { claudeCode, noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
+import { claudeCode, noteQuestion, noteSentFrom, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
 import { onEnd } from "./check-inbox/wakes.mjs";
 import { endLinkTurn, inLinkTurn, linkTurnDue } from "../server/src/session-links.mjs";
 import { takeNotices } from "../server/src/artifact-keep.mjs";
@@ -196,6 +196,7 @@ startHookEvent();
 // A session waiting on the person, in a coffeehouse or not: the pane lists it.
 noteWaitingSession();
 noteQuestion();
+noteSentFrom();
 // What this session published that its shared page doesn't show, and why
 // (server/src/artifact-keep.mjs): told once, to the session itself, with its
 // person there.

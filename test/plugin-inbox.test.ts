@@ -151,10 +151,41 @@ test("a choice pressed in another session's pane hands over its number alone, an
   assert.equal(await cc.answerThere(it, 1), true);
   assert.deepEqual(kept(a.root, "s-asks"), { ...before, answer: { id: it.dismiss!.id, n: 1 } });
   assert.deepEqual(await cc.inbox(), []);
-  // Closed before it could take it: the question is there again, with no choice to press.
+  // Closed before it could take it: the question is there again, and nothing is handed to a session that can't read it.
   age(a.root, "s-asks", 5 * 60_000);
   const back = only(await cc.inbox());
-  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", [], false]);
+  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", ["Post it", "Not now"], false]);
+});
+
+test("a closed session goes on with what is typed or pressed: off the list at once, and back where it couldn't", async () => {
+  for (const [answer, words] of [[" post it tomorrow ", "post it tomorrow"], [1, "Not now"]] as const) {
+    const a = await asker(NOTE);
+    age(a.root, "s-asks", 5 * 60_000);
+    const cc = await looker(a.root);
+    const it = only(await cc.inbox());
+    const before = kept(a.root, "s-asks");
+    const told: unknown[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async (to) => (told.push(to), false)), false);
+    assert.deepEqual([told, kept(a.root, "s-asks")], [[{ session: "s-asks", folder: before.folder, words }], before]);
+    assert.equal(only(await cc.inbox()).key, it.key);
+    let during: Item[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async () => ((during = await cc.inbox()), true)), true);
+    assert.deepEqual([during, await cc.inbox(), JSON.stringify(kept(a.root, "s-asks")).includes("tomorrow")], [[], [], false]);
+    assert.equal(await cc.answerClosed(it, "  ", async () => true), false);
+    // It never came back: the question is theirs again.
+    scribble(a.root, "s-asks", { answer: { ...kept(a.root, "s-asks").answer, at: Date.now() - 61_000 } });
+    assert.equal(only(await cc.inbox()).key, it.key);
+  }
+});
+
+test("a session in the background keeps the chat it was, not the one it was started from", async () => {
+  const a = await asker(NOTE, { env: { CLAUDE_CODE_HOST_SESSION_ID: "local_own" } });
+  const env = { CLAUDE_CODE_HOST_SESSION_ID: "local_other", CLAUDE_CODE_SESSION_KIND: "bg" };
+  for (const [id, chat] of [["s-asks", "local_own"], ["s-new", undefined]] as const) {
+    const again = await asker(NOTE, { id, root: a.root, env });
+    assert.deepEqual([kept(a.root, id).chat, kept(a.root, id).bg], [chat, true], id);
+    assert.equal(only((await again.inbox()).filter((i: Item) => i.session === id)).bg, true);
+  }
 });
 
 test("the session that asked answers itself with the choice it knows by that number, once", async () => {
@@ -167,7 +198,7 @@ test("the session that asked answers itself with the choice it knows by that num
   assert.equal(kept(a.root, "s-asks"), null);
 });
 
-test("no words from the file get into a session: not its choices changed there, not free text, not a number it has no choice for", async () => {
+test("what the file can put in a session is an answer to its question alone: not its choices changed there, not words with no time, not a number it has no choice for", async () => {
   const a = await asker(NOTE);
   const [ask] = kept(a.root, "s-asks").asked;
   const told = async (answer: unknown, more: object = {}) => {
@@ -183,7 +214,37 @@ test("no words from the file get into a session: not its choices changed there, 
   assert.deepEqual(a.submitted, ["Post it"]);
 });
 
-test("a permission or a question of Claude Code's own takes no choice from a file", async () => {
+test("words typed in another session's pane are handed over with the time, and that session answers itself with them, once", async () => {
+  const a = await asker(NOTE);
+  const cc = await looker(a.root);
+  const it = only(await cc.inbox());
+  assert.equal(await cc.answerThere(it, "   "), false);
+  assert.equal(await cc.answerThere(it, "  post it, but tomorrow "), true);
+  const { answer } = kept(a.root, "s-asks");
+  assert.deepEqual([answer.id, answer.text, Math.abs(Date.now() - answer.at) < 5_000], [it.dismiss!.id, "post it, but tomorrow", true]);
+  assert.deepEqual(await cc.inbox(), []);
+});
+
+test("the session that asked takes typed words only as a fresh answer to what it asked, and says in the chat where they came from", async () => {
+  const a = await asker("Which day do we launch?");
+  const [{ id }] = kept(a.root, "s-asks").asked;
+  const now = Date.now();
+  // Of another question, long ago, from the future, or far too long.
+  for (const answer of [{ id: "a1", text: "Monday", at: now }, { id, text: "Monday", at: now - 61_000 }, { id, text: "Monday", at: now + 60_000 }, { id, text: "x".repeat(4_001), at: now }]) {
+    scribble(a.root, "s-asks", { answer });
+    await a.tick();
+    assert.deepEqual(a.submitted, []);
+    assert.equal(kept(a.root, "s-asks").answer, undefined);
+  }
+  scribble(a.root, "s-asks", { answer: { id, text: "Monday", at: Date.now() } });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.submitted, ["Monday"]);
+  assert.ok(a.logs.some((l) => l.includes("Typed in the Trail pane")), a.logs.join("\n"));
+  assert.equal(kept(a.root, "s-asks"), null);
+});
+
+test("a permission or a question of Claude Code's own takes no choice and no words from a file", async () => {
   const a = claudeCode({ id: "s-asks" });
   await a.start();
   await a.prompt("ship it");
@@ -196,6 +257,8 @@ test("a permission or a question of Claude Code's own takes no choice from a fil
       await a.tick();
       during = only(await a.inbox());
       scribble(a.root, "s-asks", { answer: { id: kept(a.root, "s-asks").blocked.id, n: 0 } });
+      await a.tick();
+      scribble(a.root, "s-asks", { answer: { id: kept(a.root, "s-asks").blocked.id, text: "Free", at: Date.now() } });
       await a.tick();
     } finally {
       Date.now = real;

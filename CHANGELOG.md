@@ -14,13 +14,25 @@
   asked you when it finished. Tasks has your todos, as they were: yours, the
   ones Claude added and their sessions.
 - **What's assigned to you on the Board is under Tasks too,** with the same
-  Work on it and Open the session, and a way to show it on the Board. Working
+  Start session and View session, and a way to show it on the Board. Working
   on it there doesn't change the Board.
 - **Claude changes the Board only when you ask it to,** and asks first about
   words you haven't seen.
 - **Every todo and decision has a cross that clears it from Inbox.** It goes
   from there on this computer and stays gone. Nothing is sent, and it stays as
   it is on the list or with the person it came from.
+- **Answer a waiting session without leaving the pane.** Press Type on what
+  Claude asked you in another session, or one of its choices, and that session
+  has your answer. A closed one goes on in the background, in the permission
+  mode it was in, with nothing to open; what it asks next comes to Inbox too.
+  A permission or a plan is still answered in the session that asks.
+- **See which session a message came from.** Open one you sent and it says
+  "You asked this in", with the session's name and folder, and View session
+  takes you back. It is kept on this computer only, for 30 days.
+- **Each decision says what it is about in one title,** and opened, shows only
+  what helps you answer: who asked, a link to the thread, your Claude's draft
+  and the buttons. "Work on it" is now Start session. A row's cross replaces
+  Hide, and people you always allow are under Rules.
 
 ## 0.34.1
 

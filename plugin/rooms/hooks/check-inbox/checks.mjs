@@ -4,7 +4,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { recipientName } from "../../server/src/agent.mjs";
+import { chatHere, recipientName } from "../../server/src/agent.mjs";
 import { noteHandled } from "../../server/src/handled.mjs";
 import { noteAnswered } from "../../server/src/inbox.mjs";
 import { NAMED_AT_ONCE, mayName, whereOf, addPerson, removePerson, answersAsker, answersSomeone, coversName, coversPerson, actsFor, actsMayReply, shownInTurn, shownToActs, actsForNames, logActed, logActedTool } from "../../server/src/people.mjs";
@@ -419,6 +419,6 @@ export function noteWokenAnswer() {
   const sent = JSON.stringify(input.tool_response ?? "").match(/Sent as #(\d+)/);
   if (!sent) return;
   noteAnswered(store, args.reply_to);
-  noteHandled(store, args.reply_to, Date.now(), { chat: /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null });
+  noteHandled(store, args.reply_to, Date.now(), { chat: chatHere() });
   noteSentForYou(store, Number(sent[1]));
 }

@@ -12,6 +12,7 @@ import { reviewLines } from "../../server/src/review-runs.mjs";
 import { isJustMe } from "../../server/src/just-me.mjs";
 import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
+import { tracesIn } from "../../server/src/session-traces.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
 import { boardView } from "../../server/src/board.mjs";
@@ -111,6 +112,16 @@ function questionsAsked(now = Date.now()) {
   try {
     const all = sessionQuestions(homeDir(), now).map((x) => ({ ...x, ago: ago(now - x.at) }));
     return all.length ? { sessionQuestions: all } : {};
+  } catch {
+    return {};
+  }
+}
+
+// Which session of the person's sent each of their messages in the room shown.
+function tracesHere() {
+  try {
+    const traces = tracesIn(homeDir(), room.room, store.roomName());
+    return traces.length ? { traces } : {};
   } catch {
     return {};
   }
@@ -274,6 +285,7 @@ function printStatus() {
       published: isPublished(store),
     },
     ...reviewsFor(room.room),
+    ...tracesHere(),
     // In auto, the newest question put to the person that some session read
     // and left unanswered a while: it wakes an idle session once.
     openAsk: leftOpen ? { seq: leftOpen.seq, from: plain(leftOpen.from), agent: agentName(leftOpen.client) } : null,

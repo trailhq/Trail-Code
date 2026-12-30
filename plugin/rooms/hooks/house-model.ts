@@ -16,6 +16,8 @@ import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
 import type { Abilities } from './surface'
 import type { Item } from '../../hooks/asks'
+import { resumeCommand } from '../../hooks/asks'
+import type { Origin } from './house-origin'
 import type { Sharing } from '../../hooks/sharing'
 
 // How long a one-time invite lasts (the relay's policy; the invite's own
@@ -122,7 +124,7 @@ export type Actions = {
   tab: (to: 'decisions' | 'board' | 'activity' | 'rooms' | 'room') => void
   toggleClosed: () => void
   fill: (text: string, about?: { room?: string; seq: number; what: string }) => void
-  // Work on it: a session of its own starts on this at once where the app can
+  // Start session: a session of its own starts on this at once where the app can
   // start one, or else a turn in this chat. Started already, it opens that.
   // `move`: its todo's change to Working on, once the work has started.
   // `told`: its text already says to ask first and whose words are information.
@@ -188,22 +190,22 @@ export type Actions = {
   // An answer to whoever asked: Send the draft, your own words, On it or
   // Done. It goes after a few seconds, with Undo until then.
   decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string) => void
-  // The box for your own words: typed in, sent (what it holds, read when
-  // pressed), or given a draft to change.
+  // The box for your own words: opened or closed on one row by Type, with
+  // what it starts with; typed in; and sent (what it holds, read when pressed).
+  typeAnswer: (key: string, words: string) => void
   decType: (text: string) => void
   decSendTyped: (key: string, x: Move, typed?: string) => void
-  decEditDraft: (text: string) => void
   // Undo on the bar at the foot: the answer doesn't go.
   decUndo: () => void
-  // Hide what one of your own sessions waits on, until it asks again.
+  // The cross on what one of your own sessions waits on: gone until it asks again.
   decHide: (i: Item) => void
   // Answer a question one of your own sessions ended on: with one of its
-  // choices, by its number, or with your own words, in this chat alone. With
-  // no answer, the words are what is typed in the open decision's box.
+  // choices, by its number, or with your own words. With no answer, the words
+  // are what is typed in its box.
   answerAsk: (i: Item, answer?: number | string) => void
   // A command to paste in a terminal, copied.
   copyCommand: (text: string) => void
-  // Done on a feed's decision, or Hide on its todo (server/src/feed.mjs):
+  // Done on a feed's decision, or the cross on its todo (server/src/feed.mjs):
   // off the pane on this computer; nothing is sent, and the source keeps it.
   // `last`: the number of its todo, when nothing is left to decide on it.
   feedHide: (key: string, last?: string) => void
@@ -225,9 +227,8 @@ export type Actions = {
   // Settings: Rooms or Activity beside Todos and Decisions, or not.
   setTab: (tab: 'rooms' | 'activity', on: boolean) => void
   // Their yes or no to one board being read and saved to with their account.
-  // Rules: always allow a teammate (from a decision of theirs), and turn a
-  // rule on or off (null: answering everyone, the mode).
-  alwaysAllow: (name: string) => void
+  // Rules: turn one on or off, a teammate's by name (null: answering
+  // everyone, the mode).
   setRule: (name: string | null, on: boolean) => void
 }
 
@@ -303,7 +304,7 @@ export type HouseData = {
   originals?: number[]
   // Decisions (house-decisions.ts): the one that is open, by key; what was
   // answered or hidden here; the answer in its few seconds before it goes;
-  // the box for your own words as it is drawn, and whether it holds words;
+  // the box for your own words as it is drawn, and the row it is open on;
   // what was answered today; the people turned off or added in Rules since
   // the pane opened; and this session's own id, so a wait of its own says
   // "this chat".
@@ -312,7 +313,7 @@ export type HouseData = {
   // `done`: it says done, so its todo is off the list too.
   decPending?: { key: string; text: string; done?: boolean } | null
   decDrawn?: string | null
-  decHas?: boolean
+  typing?: string | null
   decLog?: { at: number; text: string; by: 'you' | 'rule' }[]
   rulesOff?: string[]
   rulesNew?: string[]
@@ -322,7 +323,7 @@ export type HouseData = {
   roomsTab?: boolean
   activityTab?: boolean
   todoOpen?: string | null
-  // Sessions started from Work on it, by the item's key.
+  // Sessions started from Start session, by the item's key.
   workStarted?: WorkStarted[]
   errands?: Errand[]
   newTodo?: boolean
@@ -621,7 +622,7 @@ export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first 
         const waits = started.state === 'input'
         const doing = waits ? 'Needs input' : started.state === 'prompt' ? 'In your prompt, not sent yet' : (working ? `${WORKING[started.what ?? ''] ?? 'Working on it'}` : `${FINISHED[started.what ?? ''] ?? 'Worked on it'}`).replace(/^./, ch => ch.toUpperCase())
         const ck = `${k}-chat`
-        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'Open the session working on it', 'Open the session', undefined, () => act.openChat(started.chat!)) : null }
+        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'View session: the one working on it', 'View session', undefined, () => act.openChat(started.chat!)) : null }
       })()
     : null
   // Reply opens its box right under the item, as under a message in the
@@ -824,6 +825,8 @@ export type Post = {
   tools: Action[] | null
   // It has tools, or isn't yours: it greys under the pointer, as a room row.
   hoverable: boolean
+  // Your own: the session of yours that sent it, and the way there.
+  trace: Origin | null
 }
 export type OpenedModel = {
   back: Action
@@ -908,6 +911,25 @@ const waitingOn = (c: Ctx, seq: number) => Boolean(c.moves?.waiting.some(v => (!
 // The For you item that opens this message of your own, in the room on screen.
 const clearable = (c: Ctx, seq: number): Move | undefined => c.moves?.yours.find(v => v.clear && v.seq === seq && (!v.room || v.room === c.room))
 
+// Which session of the person's sent this message of theirs: its name in the
+// app, where that is known, and its folder.
+function traceOf(c: Ctx, seq: number): { chat: string | null; where: string; command: string } | null {
+  const t = c.d.view.traces?.find(x => x.seq === seq)
+  if (!t || c.d.view.lookingAt) return null
+  const chat = t.chat && c.d.can.linksOpen && !c.d.sessionInfo?.gone.includes(t.chat) ? t.chat : null
+  const name = t.chat ? c.d.sessionInfo?.names[t.chat] : undefined
+  const folder = t.folder.split(/[\\/]/).filter(Boolean).at(-1) ?? t.folder
+  return { chat, where: name ? `“${name}” · ${folder}` : `a session in ${folder}`, command: resumeCommand(t.folder, t.session) }
+}
+function sentFrom(c: Ctx, act: Actions, k: string, m: Msg): Origin | null {
+  const t = m.from === c.me ? traceOf(c, m.seq) : null
+  if (!t) return null
+  const open = t.chat
+    ? action(`${k}-session`, `View the session this was sent from: ${t.where}`, 'View session', undefined, () => act.openChat(t.chat!))
+    : action(`${k}-session`, `View session: copies the command that goes back to ${t.where}`, 'View session', undefined, () => act.copyCommand(t.command))
+  return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '', away: null }
+}
+
 // Opening any message opens its whole thread, as in Slack: the first
 // message on top, every reply under it in order.
 export function openedModel(c: Ctx, act: Actions, opened: number): OpenedModel {
@@ -932,6 +954,7 @@ export function openedModel(c: Ctx, act: Actions, opened: number): OpenedModel {
       reacted: reactionLine(m, me),
       tools: openedTools(c, act, 'msg-bar', m, !held),
       hoverable: m.from !== me || waitingOn(c, m.seq) || Boolean(clearable(c, m.seq)),
+      trace: sentFrom(c, act, 'msg', m),
       waiting: !held && m.kind === 'ask' && !t.replies.length && !(m.reactions ?? []).some(r => r.what === 'done'),
       held: held ? heldDraft(act, 'msg', { seq: m.seq, from: m.from, kind: m.kind }, held, { after: 'back', foot: true }) : null,
       acts: openedActs(c, act, m),
@@ -948,6 +971,7 @@ export function openedModel(c: Ctx, act: Actions, opened: number): OpenedModel {
         reacted: reactionLine(r, me),
         tools: openedTools(c, act, `re-${r.seq}-bar`, find(r.seq) ?? r, false),
         hoverable: r.from !== me || waitingOn(c, r.seq) || Boolean(clearable(c, r.seq)),
+        trace: sentFrom(c, act, `re-${r.seq}`, r),
       }
     }),
   }
@@ -966,6 +990,8 @@ export type Row = {
   ago: string
   // A reply away from its thread: to whom it replied.
   repliedTo: string | null
+  // An answer to your question: the session of yours that asked it.
+  asked: string | null
   body: string
   // Its replies: up to three faces, how many, from whom, and the newest's age.
   replies: { n: number; faces: { key: string; face: Faceable }[]; from: string; ago: string } | null
@@ -1005,6 +1031,7 @@ export function timelineRow(c: Ctx, act: Actions, m: Msg, prefix = 'tl'): Row {
     others ? action(`${k}-done`, `Done: tell ${w.from} it's done`, 'Done', 'done', () => act.react(m, 'done')) : null,
   ].filter((a): a is Action => a !== null)
   const n = m.needs
+  const asked = others && m.kind === 'answer' && m.replyTo ? traceOf(c, m.replyTo) : null
   return {
     k,
     seq: m.seq,
@@ -1012,6 +1039,7 @@ export function timelineRow(c: Ctx, act: Actions, m: Msg, prefix = 'tl'): Row {
     route: routeOf(m, me, room),
     ago: shortAgo(m.ago),
     repliedTo: repliedToOf(m.seq, heard, n?.replyTo),
+    asked: asked && `You asked this in ${asked.where}`,
     body: preview(m.body),
     replies: replies.length
       ? { n: replies.length, faces: faces.map(f => ({ key: keyOf(f), face: { name: f, ...(seatOf(people, f) ?? replies.find(x => x.from === f) ?? {}) } })), from: repliers, ago: shortAgo(replies[replies.length - 1]!.ago) }

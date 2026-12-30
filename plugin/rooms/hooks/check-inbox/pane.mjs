@@ -9,6 +9,8 @@ import { clearAnswered, noteAnswered } from "../../server/src/inbox.mjs";
 import { publishRoom, roomsHere, unlistRoom } from "../../server/src/rooms.mjs";
 import { shareCallKey } from "../../server/src/share.mjs";
 import { MAIN_ROOM, isRoomName, roomNameFrom, homeDir, updateSettings, noteShareCall } from "../../server/src/store.mjs";
+import { claudeHere } from "../../server/src/review-runner.mjs";
+import { resumeWith } from "../../server/src/session-resume.mjs";
 import { noteShown } from "./marks.mjs";
 import { listedHere } from "./no-room.mjs";
 import { args, emit, event, house, MINE, room, store } from "./setup.mjs";
@@ -125,6 +127,13 @@ function onLater() {
   setAside(Number(args[1]));
 }
 
+// The person answered a closed session of theirs: args[1] is its id, its
+// folder and their words as JSON.
+async function onResume() {
+  const { session, folder, words } = JSON.parse(String(args[1] ?? "{}"));
+  emit(await resumeWith({ session, folder, words, claude: claudeHere() }));
+}
+
 function onSuggest() {
   suggest(Number(args[1]), args[2]);
 }
@@ -151,7 +160,7 @@ function onClearSent() {
 }
 
 // The events this module answers, for check-inbox.mjs to look up.
-export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
+export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, resume: onResume, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
 
 // A room seen to its last message, as the pane's own mark (lookedSeq).
 function seenAll(s) {
