@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { join, resolve, sep } from 'node:path';
@@ -13,6 +13,8 @@ import {
   parseNpmError,
   clearNpmLeftover,
   noSudoFix,
+  getNpmViewVersion,
+  runUpgrade,
 } from '../src/cli-meta.js';
 
 // --- formatVersionReport: pure formatting, injected npm-view results (no network) ---
@@ -90,6 +92,43 @@ test('isRunningViaNpx is false for a regular global install', () => {
     join(sep, 'usr', 'local', 'lib', 'node_modules', '@nanonets', 'graft', 'dist', 'cli.js'),
   ).href;
   assert.equal(isRunningViaNpx(globalPath), false);
+});
+
+// --- the npm on PATH: a script called `npm`, or on Windows `npm.cmd`, which only a shell can start (#487) ---
+//
+// A stand-in npm in a scratch folder: no network, and no real global install is touched.
+
+const FAKE_NPM = `
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const root = join(import.meta.dirname, 'global');
+const [command, , ...specs] = process.argv.slice(2);
+if (command === 'view') console.log('9.9.9');
+if (command === 'root') console.log(root);
+if (command === 'install') {
+  for (const name of specs.map((s) => s.replace('@latest', ''))) {
+    mkdirSync(join(root, name), { recursive: true });
+    writeFileSync(join(root, name, 'package.json'), JSON.stringify({ name, version: '9.9.9' }));
+  }
+}
+`;
+
+test('the latest version and an upgrade come from the npm on PATH', (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'trail-npm-on-path-'));
+  const path = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = path;
+    rmSync(bin, { recursive: true, force: true });
+  });
+  writeFileSync(join(bin, 'npm.mjs'), FAKE_NPM);
+  if (process.platform === 'win32') writeFileSync(join(bin, 'npm.cmd'), `@"${process.execPath}" "%~dp0npm.mjs" %*\r\n`);
+  else writeFileSync(join(bin, 'npm'), `#!/bin/sh\nexec "${process.execPath}" "\${0%/*}/npm.mjs" "$@"\n`, { mode: 0o755 });
+  process.env.PATH = bin;
+
+  assert.deepEqual(getNpmViewVersion('some-package', 20_000), { ok: true, version: '9.9.9' });
+  const result = runUpgrade(pathToFileURL(resolve(process.cwd(), 'src/cli.ts')).href);
+  assert.equal(result.errorMessage, undefined);
+  assert.equal(result.newVersion, '9.9.9');
 });
 
 // --- npm failures `upgrade` recovers from: parsed from npm's own error block ---
