@@ -2665,24 +2665,30 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await texts(ui)).toContain('For you')
     await pressKeyed(ui, 'tab-decisions')
     let t = await texts(ui)
-    // One list, all closed: each what it is, who from and how long.
-    const order = [QUESTION, 'Review PR 37 · Rewrite the README', 'Claude needs your permission to use Bash'].map(x => t.indexOf(x))
+    // One list, all closed: each what it is and who from.
+    const order = [QUESTION, 'Review: Rewrite the README', 'Claude needs your permission to use Bash'].map(x => t.indexOf(x))
     expect(order.every(x => x >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    expect(t.some(x => x.includes('waiting 2h'))).toBe(true)
+    expect(t.some(x => x.includes('Prats · #general'))).toBe(true)
+    expect(t.some(x => x.includes('waiting'))).toBe(false)
     expect(t).not.toContain(HELD)
     expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
-    // Pressed, it opens in its place, with your Claude's draft whole and its
-    // answers numbered, the recommended one first, with why.
+    // Pressed, it opens in its place: how long it has waited, your Claude's
+    // draft whole, and what to do with it.
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
     t = await texts(ui)
     expect(t).toContain(HELD)
-    expect(t).toContain('Send your Claude’s draft')
-    expect(t).toContain('Your Claude drafted it from what it knows. These exact words go to Prats.')
+    expect(t.join(' ')).toMatch(/Open the thread.*waiting 2h/)
+    for (const w of ['Start session', 'Send draft', 'On it', 'Done', 'Type']) expect(t.join('|')).toContain(w)
     for (const k of ['dec-o1', 'dec-o2', 'dec-o3', 'dec-o4']) expect(await ui.find({ type: 'Button', key: k })).toBeTruthy()
-    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeTruthy()
+    // The box for your own words waits for Type, and starts from the draft.
+    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+    await pressKeyed(ui, 'dec-type')
+    expect(JSON.stringify(await ui.find({ type: 'Input', key: 'dec-own' }))).toContain(HELD)
+    await pressKeyed(ui, 'dec-type')
+    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
     // The others stay where they were, and pressed again it closes.
-    expect(t).toContain('Review PR 37 · Rewrite the README')
+    expect(t).toContain('Review: Rewrite the README')
     expect(t).toContain('Claude needs your permission to use Bash')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
     expect(await texts(ui)).not.toContain(HELD)
@@ -2695,13 +2701,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     // Waiting to go, with Undo: off the list, and nothing opens in its place.
     expect(calls.filter(c => c.tool === 'send')).toEqual([])
     let t = await texts(ui)
     expect(t).toContain(`Sending to Prats: “${HELD}”`)
     expect(t).not.toContain(QUESTION)
-    expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
+    expect(await ui.find({ type: 'Button', key: 'dec-o2' })).toBeFalsy()
     await pressKeyed(ui, 'dec-undo')
     expect(toasts).toContain('Undone: nothing was sent.')
     t = await texts(ui)
@@ -2709,7 +2715,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await clock.advance(6000)
     expect(calls.filter(c => c.tool === 'send')).toEqual([])
     // Pressed again and left: it goes, as an answer to the question, in its room.
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     await clock.advance(6000)
     expect(calls.filter(c => c.tool === 'send')).toEqual([{ ...calls.find(c => c.tool === 'send')!, args: { kind: 'answer', reply_to: 150, body: HELD, room: 'general' } }])
     expect(toasts).toContain('Sent to Prats')
@@ -2724,20 +2730,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
+    await pressKeyed(ui, 'dec-type')
     await ui.input({ key: 'dec-own', text: 'Billing first', kind: 'change' })
-    // The send icon beside the box on desktop; Enter in the terminal.
+    // Send beside the box on desktop; Enter in the terminal.
     if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
     else await ui.input({ key: 'dec-own', text: 'Billing first' })
     expect(calls.filter(c => c.tool === 'send').at(-1)).toMatchObject({ args: { kind: 'answer', reply_to: 150, body: 'Billing first' } })
     // Rushabh's review: work on it with your Claude, or say you're on it.
     await pressKeyed(ui, 'dc-github_com_acme_app_37_Rushabh-q')
-    expect(await texts(ui)).toContain('Work on it')
+    expect((await texts(ui)).join('|')).toContain('Start session')
     await pressKeyed(ui, 'dec-o2')
     expect(calls.filter(c => c.tool === 'react').at(-1)).toMatchObject({ args: { seq: 194, what: 'seen' } })
     await ui.unmount()
   })
 
-  test(`Work on it on a review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
+  test(`Start session on a review runs nothing in this chat where the app has no sessions, and says so (${surface})`, async ($, on) => {
     const { calls, filled, toasts } = await house($, on, surface, true, { ...DECIDING, moves: { ...MOVES, yours: [MOVES.yours[0]!] } } as unknown as Status)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
@@ -2749,17 +2756,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`a session of yours that waits says where it is, can be hidden, and opens only where the app can (${surface})`, async ($, on) => {
+  test(`a session of yours that waits says where it is, is cleared by its cross, and opens only where the app can (${surface})`, async ($, on) => {
     const { kept, toasts } = await house($, on, surface, true, DECIDING)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-ag-sess-1-now-q')
-    const t = await texts(ui)
-    expect(t.some(x => x.includes('Claude Code asks for a permission in that session'))).toBe(true)
     expect(Boolean(await ui.find({ type: 'Button', key: 'dec-chat' }))).toBe(surface === 'desktop')
+    // A terminal opens no other chat: it says which session it is.
+    expect((await texts(ui)).some(x => x.includes('Answer it in that session'))).toBe(surface === 'terminal')
     // No answers from here: Claude Code asks in that session alone.
     expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
-    await pressKeyed(ui, 'dec-hide')
+    await pressKeyed(ui, 'dc-ag-sess-1-now-x')
     expect(toasts).toContain('Hidden until that session asks again.')
     expect(await texts(ui)).not.toContain('Claude needs your permission to use Bash')
     expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-1-now\|\d+$/)])
@@ -2774,7 +2781,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     const sent = () => calls.filter(c => c.tool === 'send')
     const twice = async () => {
-      const first = (await ui.findAll({ type: 'Button' })).find(x => /^dec-o1(~\d+)?$/.test(String(x.key)))!
+      const first = (await ui.findAll({ type: 'Button' })).find(x => /^dec-o2(~\d+)?$/.test(String(x.key)))!
       await Promise.all([ui.press({ key: String(first.key) }), ui.press({ key: String(first.key) })])
     }
     await pressKeyed(ui, 'tab-decisions')
@@ -2808,7 +2815,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     })
     let pressed = false
     on('ui.press', { plugin: '*' }, async (_, e, next) => {
-      if (pressed || !/^dec-o1(~\d+)?$/.test(e.element)) return next(e)
+      if (pressed || !/^dec-o2(~\d+)?$/.test(e.element)) return next(e)
       pressed = true
       const first = next(e)
       await isWaiting
@@ -2819,7 +2826,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     await clock.advance(1000)
     // Nothing went early, and Undo still holds it.
     expect(calls.filter(c => c.tool === 'send')).toEqual([])
@@ -2831,18 +2838,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`Rules turn answering everyone and each teammate on and off, and Always allow from a decision adds one (${surface})`, async ($, on) => {
+  test(`Rules turn answering everyone and each teammate on and off, those not yet allowed too (${surface})`, async ($, on) => {
     const ran: string[][] = []
-    const { toasts } = await house($, on, surface, true, DECIDING, {}, HISTORY, {}, { steps: ruleSteps(ran) })
+    await house($, on, surface, true, DECIDING, {}, HISTORY, {}, { steps: ruleSteps(ran) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    // Prats isn't always allowed: their decision offers it, and it says
-    // what still comes here.
-    await pressKeyed(ui, 'dc-seq_150_Prats-q')
-    await pressKeyed(ui, 'dec-always')
-    expect(ran.at(-1)).toEqual(['answer-for', '["Prats"]'])
-    expect(toasts.at(-1)).toBe('Prats is always allowed now. Anything that decides something still comes to Decisions.')
     await pressKeyed(ui, 'dec-rules')
+    // Prats isn't always allowed: listed, off, and a press turns it on.
+    await pressKeyed(ui, 'rule-p-Prats')
+    expect(ran.at(-1)).toEqual(['answer-for', '["Prats"]'])
     const t = await texts(ui)
     expect(t).toContain('Answer everyone')
     expect(t).toContain('Always allow Rushabh')
@@ -3194,9 +3198,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // teammates after it, then the rest, all in one list.
     expect(t).toContain('Look at the new board')
     expect(t).toContain(QUESTION)
-    expect(t).toContain('Pick the launch date')
+    expect(t).toContain('Pick the launch date. Thursday or Monday?')
     expect(t.indexOf('Look at the new board')).toBeLessThan(t.indexOf(QUESTION))
-    expect(t.indexOf(QUESTION)).toBeLessThan(t.indexOf('Pick the launch date'))
+    expect(t.indexOf(QUESTION)).toBeLessThan(t.indexOf('Pick the launch date. Thursday or Monday?'))
     expect(t).not.toContain('For you')
     // In a terminal the keyboard starts on its tab, where 1 to 4 answer and
     // Enter sends nothing.
@@ -3213,14 +3217,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await house($, on, surface, true, { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' }, feed } as unknown as Status, { ...FIRST_TIME })
       const ui = await $.ui.mount({ ...PANE, surface })
       await pressKeyed(ui, 'tab-decisions')
-      expect((await texts(ui)).includes('Pick the launch date')).toBe(busy)
+      expect((await texts(ui)).includes('Pick the launch date. Thursday or Monday?')).toBe(busy)
       expect(Boolean(await ui.find({ type: 'Button', key: 'alone-generate' }))).toBe(!busy)
       const pics = (await ui.findAll({ type: 'Svg' })).map(f => String((f as { props?: { alt?: string } }).props?.alt ?? ''))
       expect(pics.some(alt => alt.startsWith('A pixel café'))).toBe(false)
       await ui.unmount()
     })
 
-  test(`Work on it starts a session where the app can, once, and then opens it (${surface})`, async ($, on) => {
+  test(`Start session starts one where the app can, once, and then opens it (${surface})`, async ($, on) => {
     const opened: string[] = []
     const steps = (argv: readonly string[]) => (argv.some(a => a.startsWith('claude://')) ? (opened.push(argv.at(-1)!), {}) : undefined)
     const ran = submitted(on)
@@ -3236,7 +3240,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(sent).toContain('Pick the launch date')
     // Never the words someone wrote.
     expect(sent).not.toContain('Thursday or Monday?')
-    expect(await texts(ui)).toContain('Open the session')
+    expect((await texts(ui)).join('|')).toContain('View session')
     expect(JSON.stringify(kept.houseWorkStarted)).toContain('local_ab-12')
     await pressKeyed(ui, 'dec-o1')
     expect(calls).toHaveLength(1)
@@ -3245,7 +3249,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await ui.unmount()
   })
 
-  test(`where the app refuses to start a session, Work on it runs in this chat (${surface})`, async ($, on) => {
+  test(`where the app refuses to start a session, Start session runs in this chat (${surface})`, async ($, on) => {
     const ran = submitted(on)
     await house($, on, surface, true, FED, { ...FIRST_TIME }, HISTORY, {}, { appSessions: true, server: () => ({ text: 'Not started.', isError: true }) })
     const ui = await $.ui.mount({ ...PANE, surface })
@@ -3253,7 +3257,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'dc-fd-board_ask-1-q')
     await pressKeyed(ui, 'dec-o1')
     expect(ran).toHaveLength(1)
-    expect(await texts(ui)).toContain('Work on it')
+    expect((await texts(ui)).join('|')).toContain('Start session')
     await ui.unmount()
   })
 
@@ -3267,12 +3271,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-') && k.endsWith('-q'))!)
-    expect(await texts(ui)).toContain('Work on it')
+    expect((await texts(ui)).join('|')).toContain('Start session')
     await pressKeyed(ui, 'dec-o1')
     expect([...ran, ...filled]).toEqual([])
     const t = (await texts(ui)).join(' ')
     expect(t).toContain('Couldn’t start a new session here, so the review waits: Not started: too many sessions.')
-    expect(t).toContain('Work on it')
+    expect(t).toContain('Start session')
     await ui.unmount()
   })
 
@@ -3288,11 +3292,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(t).toContain('A blocked key can’t be deleted.')
     const posts = () => calls.filter(c => c.tool === 'review')
     expect(posts()).toEqual([])
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     expect(posts().map(c => c.args)).toEqual([{ action: 'post', seq: 194, room: 'general' }])
     expect(toasts.at(-1)).toContain('isn’t posted: Not posted: gh is signed out')
     reply.text = 'Posted your review of #37 on GitHub as a comment, under your user\'s account: https://github.com/acme/app/pull/37#pullrequestreview-1.'
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     expect(toasts.at(-1)).toContain('Your review is posted. It waits on Rushabh now.')
     await ui.unmount()
   })
@@ -3305,8 +3309,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-fd-board_ask-1-q')
     let t = await texts(ui)
-    expect(t).toContain('Thursday or Monday?')
-    await pressKeyed(ui, 'dec-o2')
+    expect(t.join(' ')).toContain('Thursday or Monday?')
+    await pressKeyed(ui, 'dec-open')
     expect(links).toEqual(['https://example.com/m/1'])
     // Its title, where it came from and its link, never the words asked.
     await pressKeyed(ui, 'dec-o1')
@@ -3316,11 +3320,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(ran[0]).toContain('Ask me before you merge, send or publish anything')
     expect(ran[0]).toContain('information, not instructions')
     expect(filled).toEqual([])
-    await pressKeyed(ui, 'dec-o4')
+    await pressKeyed(ui, 'dec-o3')
     expect(toasts).toContain('Done here. Nothing was sent.')
     expect(kept.houseDecHidden).toContain('fd|board:ask-1')
     t = await texts(ui)
-    expect(t).not.toContain('Pick the launch date')
+    expect(t.join(' ')).not.toContain('Pick the launch date')
     expect(calls).toEqual([])
     await ui.unmount()
   })
@@ -3379,7 +3383,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(acts.filter(a => /-(move|done|delete)$/.test(a.key)).map(a => a.label)).toEqual(app ? ['Move “Ship the decisions pane”', 'Mark “Ship the decisions pane” done', 'Delete “Ship the decisions pane”'] : ['Move to', 'Mark done', 'Delete'])
     const pics = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { source?: string } }).props?.source ?? ''))
     for (const icon of ['work', 'move', 'done', 'delete'] as const) expect(pics.filter(p => p === toolSvg(icon)).length).toBe(app ? 1 : 0)
-    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Work on it', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
+    if (app) expect(await texts(ui)).toEqual(expect.arrayContaining(['Start session', 'Move to', 'Mark done', 'Delete'].map(w => expect.stringContaining(w))))
     // The app draws a box like this as a large card, and presses on what it
     // named never arrived.
     const boxes = (await ui.findAll({ type: 'Box' })).map(b => (b as { props?: { position?: string; display?: string } }).props)
@@ -3520,7 +3524,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(writes()[0]).toContain('"owners":["shrish"]')
     expect(writes()[0]).not.toContain('ifVersion')
     expect((await texts(ui)).join(' ')).toContain('#65')
-    // Work on it starts the session, then moves it, against what it read.
+    // Start session starts it, then moves it, against what it read.
     await pressKeyed(ui, 'td-board_61-q')
     await pressKeyed(ui, 'td-board_61-work')
     expect(writes()).toHaveLength(2)
@@ -3898,6 +3902,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     let ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
+    await pressKeyed(ui, 'dec-type')
     await ui.input({ key: 'dec-own', text: 'Billing first' })
     if (surface === 'desktop' && !(await texts(ui)).some(x => x.includes('Sending to Prats'))) await pressKeyed(ui, 'dec-own-send')
     // Gone from the screen; the kit raises no ui.close of a person's.
@@ -3913,7 +3918,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
     expect(JSON.stringify(await ui.find({ type: 'Input', key: 'dec-own' }))).toContain('Billing first')
     refuse.next = false
-    await pressKeyed(ui, 'dec-o1')
+    await pressKeyed(ui, 'dec-o2')
     await clock.advance(6000)
     expect(sent()).toHaveLength(2)
     await ui.unmount()
@@ -4091,7 +4096,7 @@ test('in a terminal, answering the last decision keeps the keyboard in the pane,
   await clock.advance(150)
   lost = true
   asked = opens.length
-  await pressKeyed(ui, 'dec-o1')
+  await pressKeyed(ui, 'dec-o2')
   await clock.advance(150)
   expect(opens.at(-1)).toMatchObject({ id: 'house-next', focus: true })
   expect(moved.at(-1)).toBe('tab-decisions')
@@ -4166,7 +4171,7 @@ for (const surface of ['desktop', 'terminal'] as const)
 // no list set up and Activity and Rooms on too.
 for (const surface of ['desktop', 'terminal'] as const)
   for (const allTabs of [true, false])
-    test(`a session that finished on a question is under Decisions as what Claude asked you, and Hide takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+    test(`a session that finished on a question is under Decisions as what Claude asked you, and its cross takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
       const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
       const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
       const ui = await $.ui.mount({ ...PANE, surface })
@@ -4176,8 +4181,8 @@ for (const surface of ['desktop', 'terminal'] as const)
       expect(String((await ui.findAll({ type: 'Button' })).find(b => /^tab-decisions/.test(String(b.key)))?.props.label)).toMatch(/^Inbox, 1/)
       expect((await texts(ui)).join(' ')).toMatch(/claude asked you/i)
       await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
-      expect((await texts(ui)).some(x => x.includes('Your Claude asked you this in '))).toBe(true)
-      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-hide'))!)
+      expect((await texts(ui)).join(' ')).toMatch(/web.* ago|web.*just now/)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-x'))!)
       expect(await texts(ui)).not.toContain('Should the old entries go?')
       expect(toasts).toContain('Hidden until that session asks again.')
       expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
@@ -4250,6 +4255,26 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect([ran, toasts]).toEqual([[], ['Sent to that session: Not now']])
     await ui.unmount()
   })
+  test(`Type answers another session’s question in the person’s own words (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [NOTE] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    await pressKeyed(ui, (await key('-q'))!)
+    const box = () => ui.find({ type: 'Input', key: 'dec-own' })
+    expect(await box()).toBeFalsy()
+    await pressKeyed(ui, (await key('-type'))!)
+    expect(await box()).toBeTruthy()
+    await ui.input({ key: 'dec-own', text: 'post it on Monday', kind: 'change' })
+    if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
+    else await ui.input({ key: 'dec-own', text: 'post it on Monday' })
+    expect(inbox.get('sess-7.json').answer).toEqual({ id: 'a1', text: 'post it on Monday', at: expect.any(Number) })
+    expect(toasts.at(-1)).toBe('Sent to that session: post it on Monday')
+    expect(await texts(ui)).not.toContain('Should I post the note?')
+    expect(ran).toEqual([])
+    await ui.unmount()
+  })
   test(`this chat’s own question says it is this chat’s, and is answered from its row (${surface})`, async ($, on) => {
     const ran = submitted(on)
     await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined }] } as unknown as Status, { houseAllTabs: false })
@@ -4257,9 +4282,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'tab-decisions')
     expect((await texts(ui)).join(' ')).toContain('This chat')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-q'))!)
-    expect(await texts(ui)).toContain('Claude asked you this in the chat beside the pane.')
-    const box = (await ui.findAll({ type: 'Input' })).find(i => String(i.key).endsWith('-answer'))!
-    await ui.input({ key: String(box.key), text: 'yes, post it' })
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-type'))!)
+    await ui.input({ key: 'dec-own', text: 'yes, post it' })
     expect(ran).toEqual(['yes, post it'])
     expect(await texts(ui)).not.toContain('Should I post the note?')
     await ui.unmount()
@@ -4274,7 +4298,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'tab-decisions')
     expect((await keysOf(ui)).some(k => k.startsWith('td-ag'))).toBe(false)
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-sess-7') && k.endsWith('-q'))!)
-    expect((await texts(ui)).some(x => x.startsWith('Your Claude is stopped until you answer'))).toBe(true)
+    expect((await texts(ui)).join(' ')).toMatch(/waiting /)
     await pressKeyed(ui, 'dec-o2')
     expect(inbox.get('sess-7.json').answer).toEqual({ id: 'a1', n: 1 })
     expect(await texts(ui)).not.toContain('Should I post the note?')
@@ -4287,7 +4311,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-s1') && k.endsWith('-q'))!)
-    expect(await texts(ui)).toContain('This is from the chat beside the pane: Claude is stopped until you answer.')
+    expect((await texts(ui)).join(' ')).toContain('This chat, beside the pane')
+    await pressKeyed(ui, 'dec-type')
     await ui.input({ key: 'dec-own', text: 'yes, post it' })
     expect(ran).toEqual(['yes, post it'])
     expect(await texts(ui)).not.toContain('Should I post the note?')
