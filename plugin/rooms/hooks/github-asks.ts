@@ -12,6 +12,7 @@ export const NO_MESSAGE = Number.MAX_SAFE_INTEGER
 // and a name are others' words, to be read.
 const KEY = /^gh\|[a-z0-9_./-]{1,300}#\d{1,10}@\d{1,16}$/
 const PULL = /^https:\/\/[A-Za-z0-9.-]+\/[A-Za-z0-9_.-]+\/([A-Za-z0-9_.-]+)\/pull\/(\d{1,10})$/
+const count = (v: unknown): v is number => Number.isInteger(v) && (v as number) >= 0
 export function reviewsAskedOf(s: { reviewsAsked?: unknown }): Move[] {
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max) : '')
   return (Array.isArray(s.reviewsAsked) ? (s.reviewsAsked as unknown[]) : []).flatMap(raw => {
@@ -21,7 +22,7 @@ export function reviewsAskedOf(s: { reviewsAsked?: unknown }): Move[] {
     const who = text(x.who, 60)
     const title = text(x.title, 200)
     if (typeof x.key !== 'string' || !KEY.test(x.key) || !repo || !who || !title || typeof x.askedAt !== 'number') return []
-    return [{ key: x.key, seq: NO_MESSAGE, askedOn: 'github', kind: 'review', ask: true, who, from: who, title, line: title, ago: text(x.ago, 20), askedAt: x.askedAt, pr: { url, repo, number: Number(number), state: 'open' }, ...(Number.isInteger(x.pushed) && (x.pushed as number) >= 0 ? { pushed: x.pushed as number } : {}), ...(x.fresh === true ? { fresh: true } : {}), ...(x.onTodo === true ? { onTodo: true } : {}) }]
+    return [{ key: x.key, seq: NO_MESSAGE, askedOn: 'github', kind: 'review', ask: true, who, from: who, title, line: title, ago: text(x.ago, 20), askedAt: x.askedAt, pr: { url, repo, number: Number(number), state: 'open' }, ...(count(x.pushed) ? { pushed: x.pushed } : {}), ...(count(x.reviewed) ? { reviewed: x.reviewed } : {}), ...(x.fresh === true ? { fresh: true } : {}), ...(x.onTodo === true ? { onTodo: true } : {}) }]
   })
 }
 

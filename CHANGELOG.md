@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **A pull request you reviewed isn't a decision again until someone asks.** New
+  commits alone used to put it back under Decisions with Start session, saying
+  no review was started. Now only being asked again does, and the row says you
+  reviewed it and how many commits are new. Open session goes back to the
+  session that reviewed it, and Start another session starts a new one. With
+  Todos on in Settings, one pushed to since is still there under Needs your
+  review.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

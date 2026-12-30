@@ -118,6 +118,9 @@ export type Move = {
   // how many commits, or 0 where the ones there were only written again.
   askedOn?: 'github'
   pushed?: number
+  // Asked for again, on GitHub or in a room, after the person reviewed it: how
+  // many commits are new since, or 0 where none is known of.
+  reviewed?: number
   fresh?: boolean
   onTodo?: boolean
 }

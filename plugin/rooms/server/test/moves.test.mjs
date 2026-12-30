@@ -124,6 +124,22 @@ test("their pull request is my move until I review it on GitHub", () => {
   assert.deepEqual(m.closed.map((x) => x.why), ["you reviewed it"]);
 });
 
+test("asked again after my review, on GitHub or from here, their pull request says I reviewed it", () => {
+  const ask = msg("Rushabh", ["Sam"], `Could you review ${REPO}/12?`, { ts: NOW - 5 * HOUR });
+  const posted = msg("Sam", ["Rushabh"], "Reviewed it: fix first.", { kind: "note", ts: NOW - 3 * HOUR, review: { pr: `${REPO}/12`, commit: "a".repeat(40), kind: "posted" } });
+  const again = msg("Rushabh", ["Sam"], `Could you review ${REPO}/12 again?`, { ts: NOW - HOUR });
+  const listed = (messages, over) => moves(messages, { prs: { "github.com/acme/app#12": pr(over) } }).yours.map((x) => [x.kind, x.reviewed]);
+  const mine = { reviews: [{ login: "sam-gh", state: "CHANGES_REQUESTED", at: new Date(NOW - 3 * HOUR).toISOString() }] };
+  assert.deepEqual(listed([ask]), [["review", undefined]]);
+  assert.deepEqual(listed([ask], mine), []);
+  assert.deepEqual(listed([ask, again], mine), [["review", 0]]);
+  // Someone else's review is none of mine.
+  assert.deepEqual(listed([ask, again], { reviews: [{ ...mine.reviews[0], login: "prats-gh" }] }), [["review", undefined]]);
+  assert.deepEqual(listed([ask, posted, again]), [["review", 0]]);
+  // GitHub not read: from the room alone.
+  assert.deepEqual(moves([ask, posted, again]).yours.map((x) => [x.kind, x.reviewed]), [["review", 0]]);
+});
+
 test("my pull request comes back to me when they review it, and closes when it merges", () => {
   const mine = msg("Sam", ["Rushabh"], `Please review ${REPO}/40`);
   const key = "github.com/acme/app#40";

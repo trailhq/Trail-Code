@@ -1296,6 +1296,19 @@ test('one review two teammates asked for is one row, and an answer goes to both'
   expect(collect(contextOf(data(ready)), act).map(x => [x.title, x.brief])).toEqual([['Review 1 point on PR 37: Rewrite the README', 'Your Claude says “fix first”: The tab needs agreement. Post the review, or change it first?']])
 })
 
+test('a review asked for again in a room says it was reviewed, and the session that did it comes first', () => {
+  const s = asking([{ ...REVIEWS, askedAt: Date.now() - 60_000, reviewed: 0 }])
+  const [one] = collect(contextOf(data(s)), recorder().act)
+  expect([one!.title, one!.brief]).toEqual(['Review PR 37 again: Rewrite the README', 'You reviewed it before, and Rushabh is waiting for another look.'])
+  const { did, act } = recorder()
+  const before = { workStarted: [{ key: `mv||general|${REVIEWS.key}`, chat: 'local_r', at: Date.now() - 3600_000 }], sessions: { local_r: 'idle' } } as Partial<HouseData>
+  const [two] = collect(contextOf(data(s, before)), act)
+  expect(two!.options.map(o => o.act.name)).toEqual(['Open session', 'Start another session', 'On it', 'Done'])
+  two!.options[0]!.act.run()
+  two!.options[1]!.act.run()
+  expect([did[0], (did[1]![1] as { again?: true }).again]).toEqual([['openChat', 'local_r'], true])
+})
+
 test('a pull request’s marks are said in the brief, not at the head', () => {
   const s = asking([{ ...REVIEWS, pr: { ...REVIEWS.pr!, title: '[Do not merge] feat(rooms): add a Board' } }])
   expect(collect(contextOf(data(s)), recorder().act).map(x => [x.title, x.brief])).toEqual([['Review PR 37: Add a Board', 'Rushabh is waiting, and no review is started. Marked “Do not merge”.']])

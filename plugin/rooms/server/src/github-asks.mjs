@@ -75,28 +75,44 @@ export function asksFrom(host, data) {
   });
 }
 
+// The person's last review of one, and the commits since; null with none.
+//
+// Whose commit it is says little: an author's other account and their coding
+// agent both commit for them. So all count but the person's own, a bot's, and
+// merges, which is what Update branch makes.
+function reviewOf(p, me) {
+  const last = p.last?.nodes?.[0];
+  const reviewed = Date.parse(last?.submittedAt ?? "");
+  if (!Number.isFinite(reviewed)) return null;
+  const isNew = (date) => Date.parse(date ?? "") > reviewed;
+  const mine = (who) => sameLogin(who?.user?.login, me);
+  const since = (p.commits?.nodes ?? []).flatMap((n) => (n?.commit ? [n.commit] : [])).filter((c) => isNew(c.committedDate) && !(c.parents?.totalCount > 1) && !mine(c.author) && !mine(c.committer) && !/\[bot\]$/.test(c.author?.name ?? ""));
+  return { state: last.state, since, pushed: since.filter((c) => isNew(c.authoredDate)).length };
+}
+
 // Those pushed to since the person's last review: `by` is the author's login,
 // `at` when the newest commit was made, and `pushed` how many are new, or 0
 // where the ones there were only written again (a rebase, or a fix folded in).
 // Not one they approved, though they commented since, nor one whose review
 // somebody dismissed: a push does that to an approval in some repositories.
-//
-// Whose commit it is says little: an author's other account and their coding
-// agent both commit for them. So all count but the person's own, a bot's, and
-// merges, which is what Update branch makes.
 export function pushedFrom(host, data) {
   return pullsFrom(host, data, (p, me) => {
     const by = p.author?.login;
     if (p.author?.__typename !== "User" || !isLogin(by) || sameLogin(by, me)) return [];
-    const last = p.last?.nodes?.[0];
-    const reviewed = Date.parse(last?.submittedAt ?? "");
-    if (!["CHANGES_REQUESTED", "COMMENTED"].includes(last?.state) || p.verdict?.nodes?.[0]?.state === "APPROVED" || !Number.isFinite(reviewed)) return [];
-    const isNew = (date) => Date.parse(date ?? "") > reviewed;
-    const mine = (who) => sameLogin(who?.user?.login, me);
-    const since = (p.commits?.nodes ?? []).flatMap((n) => (n?.commit ? [n.commit] : [])).filter((c) => isNew(c.committedDate) && !(c.parents?.totalCount > 1) && !mine(c.author) && !mine(c.committer) && !/\[bot\]$/.test(c.author?.name ?? ""));
-    if (!since.length) return [];
-    return [{ by, at: Math.max(...since.map((c) => Date.parse(c.committedDate))), pushed: since.filter((c) => isNew(c.authoredDate)).length }];
+    const review = reviewOf(p, me);
+    if (!review?.since.length || !["CHANGES_REQUESTED", "COMMENTED"].includes(review.state) || p.verdict?.nodes?.[0]?.state === "APPROVED") return [];
+    return [{ by, at: Math.max(...review.since.map((c) => Date.parse(c.committedDate))), pushed: review.pushed }];
   });
+}
+
+// Every one the person reviewed, by its key, and how many commits are new
+// since: for one they are asked for again to say so. Whatever they said then.
+export function reviewedFrom(host, data) {
+  const pulls = pullsFrom(host, data, (p, me) => {
+    const review = reviewOf(p, me);
+    return review ? [{ pushed: review.pushed }] : [];
+  });
+  return pulls && Object.fromEntries(pulls.map((p) => [p.key, p.pushed]));
 }
 
 // The person's Done on one, on this computer: { key: when it was asked, or
@@ -121,11 +137,12 @@ export function noteAskDone(home, key, at) {
 
 // The kept ones that still wait, the newest first. `fresh`: asked for since
 // this computer first looked, so the person is told of it and not only shown.
-// One asked for again as well as pushed to is the ask.
+// One asked for again as well as pushed to is the ask. `reviewed`: the person
+// reviewed that one before, and how many commits are new since.
 export function asksWaiting(cache, { done = {}, now = Date.now() } = {}) {
   const left = (a) => now - a.at <= ASKED_DAYS * DAY && !(done[a.key] >= a.at);
   const asks = Object.entries(cache.asks ?? {})
-    .flatMap(([host, asks]) => asks.map((a) => ({ ...a, fresh: a.at > (cache.asksSince?.[host] ?? Infinity) })))
+    .flatMap(([host, asks]) => asks.map((a) => ({ ...a, fresh: a.at > (cache.asksSince?.[host] ?? Infinity), reviewed: cache.reviewed?.[host]?.[a.key] })))
     .filter(left);
   const pushed = Object.values(cache.pushed ?? {}).flat().filter((a) => left(a) && !asks.some((b) => b.key === a.key));
   return [...asks, ...pushed].sort((a, b) => b.at - a.at);

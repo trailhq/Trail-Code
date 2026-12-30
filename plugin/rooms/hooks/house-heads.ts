@@ -86,6 +86,7 @@ export function askedHead(x: Move, { title, all, review }: Known): Head {
   // Its session's own question, and which pull request where that doesn't say.
   if (review?.asks) return say(review.asks.title, !namesPull(`${review.asks.title} ${review.asks.brief ?? ''}`, x.pr.number) && `${pr}${name ? `: ${ended(name)}` : '.'}`, review.asks.brief)
   if (review?.step === 'needs') return say(`Finish your review of ${pr}${name ? `: ${name}` : ''}`, review.line, mark && `Marked “${mark}”.`)
-  const pushed = x.pushed === undefined ? null : x.pushed > 0 ? `${x.pushed} new ${x.pushed === 1 ? 'commit' : 'commits'} since your review.` : 'Pushed again since your review.'
-  return say(`Review ${pr}${name ? `: ${name}` : ''}`, `${wait}, and no review is started.`, pushed, mark && `Marked “${mark}”.`)
+  // Reviewed before, and asked for again.
+  if (x.reviewed !== undefined) return say(`Review ${pr} again${name ? `: ${name}` : ''}`, `You reviewed it before, and ${wait} for another look.`, x.reviewed > 0 && `${x.reviewed} new ${x.reviewed === 1 ? 'commit' : 'commits'} since your review.`, mark && `Marked “${mark}”.`)
+  return say(`Review ${pr}${name ? `: ${name}` : ''}`, `${wait}, and no review is started.`, mark && `Marked “${mark}”.`)
 }

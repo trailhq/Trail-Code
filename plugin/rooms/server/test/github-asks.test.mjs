@@ -11,7 +11,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newKey } from "../src/crypto.mjs";
-import { asksDone, asksFrom, asksQuery, asksWaiting, noteAskDone, pushedFrom, pushedQuery } from "../src/github-asks.mjs";
+import { asksDone, asksFrom, asksQuery, asksWaiting, noteAskDone, pushedFrom, pushedQuery, reviewedFrom } from "../src/github-asks.mjs";
 import { changeOwnTodos } from "../src/own-todos.mjs";
 import { readCache, refresh } from "../src/pr-state.mjs";
 import { Store } from "../src/store.mjs";
@@ -144,6 +144,14 @@ test("one pushed to more than 14 days ago is left out, none is said to be new, a
   assert.deepEqual(left(), [[1, 1, false], [2, undefined, true]]);
   // Its ask was dealt with before the push.
   assert.deepEqual(left({ "github.com/acme/app#2": NOW - 2 * HOUR }), [[1, 1, false], [2, 1, false]]);
+});
+
+test("one asked for again says I reviewed it, whatever I said then, and how many commits are new since", () => {
+  const before = reviewedFrom("github.com", said(reviewed(1, "CHANGES_REQUESTED", [commit(HOUR), commit(HOUR)]), reviewed(2, "APPROVED", [commit(HOUR)]), reviewed(3, "COMMENTED", []), reviewed(4, "COMMENTED", [], { last: { nodes: [] } })));
+  assert.deepEqual(before, { "github.com/acme/app#1": 2, "github.com/acme/app#2": 1, "github.com/acme/app#3": 0 });
+  assert.equal(reviewedFrom("github.com", null), null);
+  const cache = { asks: { "github.com": asksFrom("github.com", said(pull(1), pull(3), pull(5))) }, reviewed: { "github.com": before } };
+  assert.deepEqual(asksWaiting(cache, { now: NOW }).map((a) => [a.number, a.reviewed]), [[1, 2], [3, 0], [5, undefined]]);
 });
 
 // A gh for refresh(): `on` maps a host to what its search for asks says, or to
@@ -376,7 +384,7 @@ test("the status carries one that is mine again: whose it is, how many commits, 
   // Asked for again as well: one row, and Done on it is for both.
   c.github(asked(12, 2 * HOUR));
   const [y, ...others] = c.hook("status", "--pane").reviewsAsked;
-  assert.deepEqual([y.pushed, y.ago, others], [undefined, "2h ago", []]);
+  assert.deepEqual([x.reviewed, y.pushed, y.reviewed, y.ago, others], [undefined, undefined, 1, "2h ago", []]);
   assert.deepEqual(c.hook("ask-done", y.key), { ok: true });
   assert.deepEqual(c.asks(), []);
   c.pushed(pushedTo(12, 0));

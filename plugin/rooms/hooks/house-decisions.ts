@@ -297,13 +297,16 @@ function askedDecision(c: Ctx, act: Actions, x: Move, also: Move[] = []): Decisi
   const work = { id: 'work', label: startWords(c, x), session: true, says: isReviewAsk(x) ? 'It reviews it, and asks before it posts' : undefined, run: () => act.startWork(workOn(c, x)) }
   const review = reviewOn(c, x)
   const chat = review?.chat && !c.d.sessionInfo?.gone.includes(review.chat) ? review.chat : null
+  const before = review ? null : reviewedIn(c, x)
   const send = (how: 'draft' | 'seen' | 'done', words: string) => () => (also.length ? act.decAnswer(hiddenAsked(x), x, how, words, also.map(o => ({ key: hiddenAsked(o), x: o }))) : act.decAnswer(hiddenAsked(x), x, how, words))
   const all = namesOf([from, ...also.map(o => o.from ?? o.who)])
   // The way into a session is always the first.
   if (review && chat) choices.push({ id: 'chat', label: VIEW, session: true, run: () => act.openChat(chat) })
   if (review?.step === 'again') choices.push({ id: 'work', label: AGAIN, session: true, says: 'It reviews it, and asks before it posts', run: () => act.startWork({ ...workOn(c, x), again: true }) })
   if (review?.step === 'ready') choices.push({ id: 'post', label: 'Post the review', says: `It goes on the pull request as a comment, under your account, and ${from} is told`, run: () => act.postReview(reviewPost(x, askedTitle(x))) })
-  if (!review && (mainActOf(x) || question)) choices.push(work)
+  // Asked again: the session that has its review already, before a new one.
+  if (before) choices.push({ id: 'chat', label: VIEW, session: true, says: 'The session that reviewed it before', run: () => act.openChat(before) }, { ...work, label: AGAIN, run: () => act.startWork({ ...workOn(c, x), again: true }) })
+  else if (!review && (mainActOf(x) || question)) choices.push(work)
   if (!review && question && draft) choices.push({ id: 'send', label: 'Send draft', says: `These exact words go to ${from}`, run: send('draft', draft) })
   // A review of your own pull request opens your own message (`clear`), so
   // there is nobody to tell: Done takes it off For you on this computer, as
@@ -803,9 +806,10 @@ const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] =
   // Someone else asked for the same review, and it is under way, or went up
   // since this one was asked: there is nothing more to do for this one.
   if (sameReview(x) && all.some(o => o !== x && sameReview(o) === sameReview(x) && coversAsk(c, o, x, now))) return false
-  // A review under way comes back once it needs the person.
+  // A review under way comes back once it needs the person. Reviewed by them
+  // and only pushed to since, nobody waits on an answer: Todos has it.
   const review = reviewOn(c, x, now)
-  return review ? review.yours : !handled(c, x)
+  return review ? review.yours : x.pushed === undefined && !handled(c, x)
 })
 // The person's sessions with something for them, but not what they hid, nor
 // what a review's own session waits for: that is said on the review.
@@ -828,7 +832,7 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
   const count = new Map<string, number>()
   for (const num of [...asked.map(x => x.todo?.num), ...feed.map(f => f.todo)]) if (num) count.set(num, (count.get(num) ?? 0) + 1)
   // A todo to review is one more, unless what it waits on is already here.
-  const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !(t.num && count.has(t.num)) && !(!d.tasksHere && githubLeft(c, t).length) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`))
+  const reviews = todosOf(c, now).filter(t => t.mine && t.status === 'review' && !(t.num && count.has(t.num)) && !(!d.tasksHere && githubLeft(c, t).some(x => x.pushed === undefined)) && !didFor(c, t)?.mine && !(isReviewOf(t.title, t.link) && didFor(c, t)?.settled) && !hidden.has(`fd|${reviewId(t)}`))
   const items = itemsLeft(c, hidden, now)
   const later = new Set(items.filter(i => !holdsUp(i)).map(hiddenItem))
   const agents = items.map(i => itemDecision(c, act, i, now))
@@ -1201,7 +1205,21 @@ function reviewOn(c: Ctx, x: Move, now = Date.now()): ReviewNow | null {
   if ((s && ran) || (over && !mine)) return say('needs', s?.words ?? DOING.finished, 'Its session ended its turn with no review handed in.', true)
   // The app hasn't said yet: under way, as far as anyone knows.
   if (mine && !c.d.sessions) return say('reviewing', 'Claude reviewing', 'Your Claude is reviewing it. Nothing is posted without you.')
+  // Asked again, and the session that reviewed it before is at work again.
+  const before = reviewedIn(c, x)
+  if (before && sessionOn(c, before)?.state === 'working') return { ...say('reviewing', 'Claude reviewing', 'Your Claude is reviewing it. Nothing is posted without you.'), chat: before }
   return null
+}
+// The session that reviewed it before, for one asked for again: started from
+// here on the same pull request, whenever and wherever it was asked then, or
+// the one Trail's own review ran in. Null where the app no longer lists it.
+function reviewedIn(c: Ctx, x: Move): string | null {
+  const pull = pullOf(x.pr?.url)
+  if (x.reviewed === undefined || !isReviewAsk(x) || !pull) return null
+  const ref = pull.replace(/^https:\/\//, '').replace(/\/pull\/(\d+)$/, '#$1')
+  const started = (c.d.workStarted ?? []).filter(w => w.key.startsWith('mv|') && (w.key.toLowerCase().includes(`|${ref}@`) || w.key.toLowerCase().includes(`|${ref}|`))).sort((a, b) => b.at - a.at)
+  const did = handledAll(c).find(h => h.review && pullOf(h.url ?? h.pr) === pull)?.chat
+  return [...started.map(w => w.chat), did].find((id): id is string => Boolean(id) && !c.d.sessionInfo?.gone.includes(id!)) ?? null
 }
 const reviewPost = (x: Move, title: string, move?: Change) => ({ seq: x.seq, who: x.from ?? x.who, title, ...(x.room ? { room: x.room } : {}), ...(x.house ? { house: x.house } : {}), ...(move ? { move } : {}) })
 // The review as lines: its verdict, what it found, and what it didn't check.

@@ -468,6 +468,8 @@ export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set
     const toMerge = (at) => {
       yours.push({ ...base, seq: mergeAsk.seq, ...askOf(0), title: `Merge ${name}`, who: it.other, kind: "review", merge: true, pr: prOut, line: `Merge ${name}${pr?.title ? ` · ${pr.title}` : ""}`, ago: ago(now - at), at });
     };
+    // Reviewed before, and theirs again: it is said to be.
+    const before = postedByMe || (pr?.reviews ?? []).some((r) => mineLogin(r.login)) ? { reviewed: 0 } : {};
     const prOut = pr ? { url: it.ref.url, number: it.ref.number, repo: it.ref.repo, ...(pr.title ? { title: pr.title } : {}), state: pr.state === "MERGED" ? "merged" : pr.state === "CLOSED" ? "closed" : "open" } : { url: it.ref.url, number: it.ref.number, repo: it.ref.repo, state: "open" };
     if (!pr) {
       // Not read from GitHub (no sign-in, or not yet): the room alone, for
@@ -478,7 +480,7 @@ export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set
       else if (latest.from === me) waiting.push({ ...item, kind: "waiting" });
       else {
         const review = it.msgs.some((m) => m.review || REVIEW_WORDS.test(m.body));
-        yours.push({ ...item, ...(item.ask && review ? { title: `Review ${name}` } : {}), kind: review ? "review" : "answer" });
+        yours.push({ ...item, ...(review ? before : {}), ...(item.ask && review ? { title: `Review ${name}` } : {}), kind: review ? "review" : "answer" });
       }
       continue;
     }
@@ -515,7 +517,7 @@ export function movesOf({ messages, me, myLogin = null, prs = {}, done = new Set
       if (now - lastTs > PR_DAYS * DAY) continue;
       if (latest.from === me) continue; // I answered in the room; it's theirs now.
       const since = real(theirs.at(-1)).ts;
-      yours.push({ ...base, who: it.other, kind: "review", pr: prOut, line: `Review ${name}${pr.title ? ` · ${pr.title}` : ""}`, ago: ago(now - since), at: since });
+      yours.push({ ...base, ...before, who: it.other, kind: "review", pr: prOut, line: `Review ${name}${pr.title ? ` · ${pr.title}` : ""}`, ago: ago(now - since), at: since });
       continue;
     }
     // My pull request: reviews after my latest message pass the turn back.

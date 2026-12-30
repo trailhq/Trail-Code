@@ -32,7 +32,7 @@ export function reviewsAsked({ moves, feed, names = [] }, now = Date.now()) {
     return {
       reviewsAsked: left.map((a) => {
         const who = nameOfLogin(a.by, { names, signedIn });
-        return { key: `gh|${a.key}@${a.at}`, who, title: a.title, ago: ago(Math.max(0, now - a.at)), askedAt: a.at, pr: { url: a.url, number: a.number, repo: a.repo }, ...(a.pushed !== undefined && { pushed: a.pushed }), ...(a.fresh && { fresh: true }), ...(onTodo.has(a.key) && { onTodo: true }) };
+        return { key: `gh|${a.key}@${a.at}`, who, title: a.title, ago: ago(Math.max(0, now - a.at)), askedAt: a.at, pr: { url: a.url, number: a.number, repo: a.repo }, ...(a.pushed !== undefined && { pushed: a.pushed }), ...(a.reviewed !== undefined && { reviewed: a.reviewed }), ...(a.fresh && { fresh: true }), ...(onTodo.has(a.key) && { onTodo: true }) };
       }),
     };
   } catch {

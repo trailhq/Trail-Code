@@ -12,7 +12,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
-import { asksFrom, asksQuery, pushedFrom, pushedQuery } from "./github-asks.mjs";
+import { asksFrom, asksQuery, pushedFrom, pushedQuery, reviewedFrom } from "./github-asks.mjs";
 
 export const STALE_MS = 5 * 60 * 1000;
 export const MAX = 30;
@@ -119,7 +119,8 @@ export async function myLogin(run = runGh) {
 }
 
 // The kept answers: { hosts, login, loginAt, prs: { key: { ...state, at } },
-// asks: { host: [...] }, pushed: { host: [...] }, asksAt, asksSince: { host:
+// asks: { host: [...] }, pushed: { host: [...] }, reviewed: { host: { key:
+// commits since } }, asksAt, asksSince: { host:
 // when the asks were first read } }.
 export const cacheFile = (home) => path.join(home, "github", "prs.json");
 export function readCache(home) {
@@ -159,7 +160,7 @@ export async function refresh(home, refs, { run = runGh, now = Date.now() } = {}
   // A host that didn't answer may be one they signed out of; one that is only
   // out of reach keeps what it last said.
   if (!(await readAsks(cache, run, now))) await signIn();
-  for (const k of ["asks", "pushed"]) cache[k] = Object.fromEntries(Object.entries(cache[k]).filter(([host]) => cache.hosts.includes(host)));
+  for (const k of ["asks", "pushed", "reviewed"]) cache[k] = Object.fromEntries(Object.entries(cache[k]).filter(([host]) => cache.hosts.includes(host)));
   if (!cache.hosts.length) {
     writeCache(home, cache);
     return cache;
@@ -178,6 +179,7 @@ export async function refresh(home, refs, { run = runGh, now = Date.now() } = {}
 async function readAsks(cache, run, now) {
   cache.asks ??= {};
   cache.pushed ??= {};
+  cache.reviewed ??= {};
   cache.asksAt = now;
   let all = true;
   for (const host of cache.hosts) {
@@ -189,8 +191,9 @@ async function readAsks(cache, run, now) {
     }
     cache.asks[host] = asks;
     cache.asksSince = { [host]: now, ...cache.asksSince };
-    const pushed = pushedFrom(host, await askHost(host, pushedQuery(data.viewer.login, now), run));
-    if (pushed) cache.pushed[host] = pushed;
+    const mine = await askHost(host, pushedQuery(data.viewer.login, now), run);
+    const pushed = pushedFrom(host, mine);
+    if (pushed) Object.assign(cache, { pushed: { ...cache.pushed, [host]: pushed }, reviewed: { ...cache.reviewed, [host]: reviewedFrom(host, mine) } });
   }
   return all;
 }
