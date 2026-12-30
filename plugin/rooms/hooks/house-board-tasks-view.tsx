@@ -48,7 +48,7 @@ export function appBoards(el: El, kit: Kit, m: BoardsModel): RenderNode {
 
 export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
   const { Box, Text, Button } = el
-  const { Pic, edge, round, face, small, press, toolWords, pressedKey, pressing } = kit
+  const { Pic, edge, round, face, small, press, toolWords, pressedKey, pressing, clearX } = kit
   const X = 0.8
   const Y = 0.35
   const ring = (key: string, state: BoardRow['state'], top = false) => (
@@ -102,7 +102,10 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
     if (!r.open) return <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>{line}</Box>
     return (
       <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0} {...round} backgroundColor={CARD} paddingX={X} paddingY={Y}>
-        <Box key={`${r.k}-line`} flexDirection="column" minWidth={0} marginX={-X} marginTop={-Y}>{line}</Box>
+        <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" minWidth={0} marginX={-X} marginTop={-Y}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
+          {r.remove ? <Box key={`${r.k}-remove-at`} flexShrink={0} paddingRight={X} paddingTop={Y}>{clearX(r.remove, 'Remove')}</Box> : null}
+        </Box>
         <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
           {r.lines.map((text, i) => <Text key={`${r.k}-l${i}`} size="footnote" dimColor={i === r.lines.length - 1} wrap="wrap">{text}</Text>)}
           <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">{r.acts.map(a => chip(a, a.id === r.main))}</Box>
@@ -168,7 +171,7 @@ export function terminalBoards(el: El, kit: Kit, can: Abilities, m: BoardsModel)
 
 export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderNode {
   const { Box, Text } = el
-  const { rowPress, toolWords, sectionHead } = kit
+  const { rowPress, toolWords, sectionHead, clearX } = kit
   // What a press asks next, on a task or on the board itself.
   const asking = (key: string, n: Asking) => [
     <Text key={`${key}-ask`} dimColor wrap="wrap">{n.ask}</Text>,
@@ -177,7 +180,12 @@ export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): 
   ]
   const row = (r: BoardRow) => (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      {rowPress(r.select.id, r.select.label, r.select.run, <Text wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{`#${r.num}  ${r.title}${r.who ? `  · ${r.mine ? 'you' : r.who.name}` : ''}`}</Text>)}
+      <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          {rowPress(r.select.id, r.select.label, r.select.run, <Text wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{`#${r.num}  ${r.title}${r.who ? `  · ${r.mine ? 'you' : r.who.name}` : ''}`}</Text>)}
+        </Box>
+        {r.remove ? clearX(r.remove, 'Remove') : null}
+      </Box>
       {r.open ? (
         <Box key={`${r.k}-opened`} flexDirection="column" paddingLeft={2} minWidth={0}>
           {r.lines.map((text, i) => <Text key={`${r.k}-l${i}`} dimColor wrap="wrap">{text}</Text>)}
