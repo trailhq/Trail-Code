@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Closing a shared session no longer ends in an error now and then.** The
+  session was closed, but its folder on your computer was still being written
+  to as it was deleted, so you were told something went wrong. Now it is tried
+  again, and what can't be deleted at once is cleaned up later.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one
