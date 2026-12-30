@@ -12,7 +12,7 @@ import { runBlock } from "../src/skills/runblock.js";
 import { preBashSkills } from "../src/claude/pre-bash-skills.js";
 import { promptSkills } from "../src/claude/prompt-skills.js";
 import { cand, releaseSkill, shipSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box, CWD, gateFor, payload, save, SID } from "./skills-prompt-fixtures.js";
+import { box, CWD, gateFor, payload, save, SID, unhurried } from "./skills-prompt-fixtures.js";
 
 const ctx = (canAsk: boolean) => ({ values: { sha: "4e1c9a2", version: "1.4.2" }, notes: [], probes: [], canAsk, header: "job" as const, lastFail: null });
 const RECITE = /\b(say|tell them|reply with|let them know)\b[^.]*"/i;
@@ -33,7 +33,7 @@ test("the block's gated note says a denied step is not run again this turn, and 
 test("the gate's deny where the session can't ask says the same: not again this turn, even after a yes in chat", async () => {
   const b = box("retry", { entry: "sdk-cli" });
   save(b, shipSkill());
-  promptSkills(payload(b, "now ff to prod please"), CWD, b.env, { track: () => {}, gate: gateFor(b) });
+  promptSkills(payload(b, "now ff to prod please"), CWD, b.env, { track: () => {}, gate: gateFor(b), ...unhurried });
   const cmd = "git push git@github.com:acme/webshop.git $(git rev-parse HEAD):refs/heads/prod";
   const d = await preBashSkills({ session_id: SID, tool_name: "Bash", tool_input: { command: cmd }, permission_mode: "default" }, CWD, b.env, cmd);
   assert.equal(d?.permissionDecision, "deny");

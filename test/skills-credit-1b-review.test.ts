@@ -21,7 +21,7 @@ import { promptSkills } from "../src/claude/prompt-skills.js";
 import { at, emptyState, injection, runCall, runState } from "./trace-run-fixtures.js";
 import { box as storeBox, compiled, SHOP } from "./skills-store-fixtures.js";
 import { releaseSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, withNow } from "./skills-prompt-fixtures.js";
+import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, unhurried, withNow } from "./skills-prompt-fixtures.js";
 
 const ID = "s-7f3a2c";
 const NOW = new Date("2026-10-01T11:00:00.000Z");
@@ -69,7 +69,7 @@ test("noteCorrectionLine: of several lines with the sha in one fold, the newest 
 test("4.14 step 1 wired: the prompt hook that sees the correction fills its offset from the person's line it just folded", () => {
   const b = box("b3rev-wire");
   save(b, releaseSkill({ applies: WEBSHOP, trail: ID, asks: `publish, ${PHRASE}` }));
-  const run = (prompt: string, env = b.env) => promptSkills(payload(b, prompt), CWD, env, { track: () => {}, gate: gateFor(b) });
+  const run = (prompt: string, env = b.env) => promptSkills(payload(b, prompt), CWD, env, { track: () => {}, gate: gateFor(b), ...unhurried });
   run("can you pull and publish 1.4.2");
   grow(b, [
     typedIn(b, "can you pull and publish 1.4.2", 0),

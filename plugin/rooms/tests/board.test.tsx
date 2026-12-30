@@ -119,6 +119,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await keys()).filter(k => k === 'board-rename' || k === 'board-drop')).toEqual([])
   })
 
+  test(`the number on the Boards tab is how many boards there are, not their tasks (${surface})`, async ($, on) => {
+    const w = made(world(['Bea', { id: 'a', title: 'One' }], ['Bea', { id: 'b', title: 'Two' }], ['Bea', { id: 'c', title: 'Three', who: 'Maya', board: 'launch' }]), ['launch', 'Launch', 'Maya'])
+    const { label, press, type } = await open($, on, surface, w)
+    // General and Launch, with three tasks between them.
+    expect(await label('tab-board')).toMatch(/^Boards, 2$/)
+    await press('tab-board')
+    await press('board-make')
+    await type('board-name', 'Bugs')
+    expect(await label('tab-board')).toMatch(/^Boards, 3$/)
+  })
+
   test(`New board makes one and opens it, once however often it is pressed, and what is added there is on it (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'Fix the login' }])
     const { keys, words, press, type, seen } = await open($, on, surface, w)
@@ -225,6 +236,33 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await keys()).toContain('board-new')
   })
 
+  test(`Remove is a cross at the end of an opened task's line, and still asks before it goes for everyone (${surface})`, async ($, on) => {
+    const w = world(['Maya', { id: 'a', title: 'One' }], ['Bea', { id: 'b', title: 'Two' }], ['Maya', { id: 'c', title: 'Three' }])
+    w.rows[2] = { ...w.rows[2]!, state: 'done' }
+    const { keys, label, words, press, openOn } = await open($, on, surface, w)
+    const its = async (n: number) => (await keys()).filter(k => k.startsWith(`bd-${n}-`))
+    await openOn()
+    // Not on one that is closed up: it is a press too many to hit by mistake.
+    expect(await its(1)).toEqual(['bd-1-q'])
+    await press('bd-1-q')
+    // Beside the title, ahead of the buttons, with no word of its own.
+    expect((await its(1)).slice(0, 2)).toEqual(['bd-1-q', 'bd-1-remove'])
+    expect(await label('bd-1-remove')).toBe('Take “One” off its board')
+    expect(` ${await words()} `).not.toContain(' Remove ')
+    if (surface === 'terminal') expect(await words()).toContain('×')
+    await press('bd-1-remove')
+    expect(await words()).toContain('It goes for everyone, for good')
+    expect(tasks(w).length).toBe(3)
+    await press('bd-1-remove-now')
+    expect(tasks(w).map(r => r.title)).toEqual(['Two', 'Three'])
+    // Bea's has none, and one that is done has it in the same place.
+    await press('bd-2-q')
+    expect(await its(2)).not.toContain('bd-2-remove')
+    await press('board-done')
+    await press('bd-3-q')
+    expect((await its(3)).slice(0, 2)).toEqual(['bd-3-q', 'bd-3-remove'])
+  })
+
   test(`someone else claimed it first: the pane says who has it (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'One' }])
     w.before = () => void (w.rows[0]!.version === 1 && put(w, 'Bea', { task: 'a', version: 1, state: 'assigned', assignee: 'Bea' }))
@@ -243,8 +281,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await words()).not.toContain('Fix the login')
     expect(await words()).toContain('Nothing is waiting on you.')
     expect(await keys()).not.toContain('todo-new')
-    // Its number on the tab has what is theirs, and what nobody has.
-    expect(await label('tab-board')).toMatch(/^Boards, 2/)
     await openOn()
     const t = await words()
     const at = ['Assigned to you', 'Fix the login', 'Not mine', 'Theirs'].map(x => t.indexOf(x))
