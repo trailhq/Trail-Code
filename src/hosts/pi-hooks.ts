@@ -98,6 +98,10 @@ export function piHookTargets(home: string, name: Brand = 'graft'): PlannedWrite
  * already understands (so every handler in `hooks.js` runs unchanged) and
  * reshapes the printed `additionalContext` into pi's result shapes:
  *
+ * The node path is resolved when this template is generated, not at run time:
+ * a Bun-compiled pi host reports pi itself as `process.execPath`, so spawning
+ * that at run time would start a nested pi instead of the shim.
+ *
  *   - `session_start` → the `session-start` sub (orientation + housekeeping);
  *     its context is stashed, because session_start itself cannot inject —
  *     pi's injection point is `before_agent_start` (see the docs' events table).
@@ -123,6 +127,7 @@ import { spawn } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 const SHIM = ${JSON.stringify(shimPath)};
+const NODE = ${JSON.stringify(process.execPath)};
 const TIMEOUT_MS: Record<string, number> = { prompt: 15000, "session-start": 10000, "post-edit": 10000, stop: 10000 };
 
 /** Spawn the shim with the payload on stdin; resolve the additionalContext it
@@ -132,7 +137,7 @@ function runHook(sub: string, payload: Record<string, unknown>): Promise<string 
   return new Promise((resolveHook) => {
     let child;
     try {
-      child = spawn(process.execPath, [SHIM, sub], { stdio: ["pipe", "pipe", "ignore"] });
+      child = spawn(NODE, [SHIM, sub], { stdio: ["pipe", "pipe", "ignore"] });
     } catch {
       resolveHook(null);
       return;

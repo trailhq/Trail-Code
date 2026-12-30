@@ -39,6 +39,10 @@ test('writes shim + extension, idempotent on re-run', () => {
   }
   // It spawns the shim it was installed next to, not a hard-coded other path.
   assert.ok(text.includes(JSON.stringify(shim)), 'adapter points at the installed shim');
+  // The node path is captured when the adapter is generated: under a
+  // Bun-compiled pi, process.execPath is pi itself, not node (#915).
+  assert.ok(text.includes(`const NODE = ${JSON.stringify(process.execPath)};`), 'adapter records the generating Node');
+  assert.ok(!text.includes('process.execPath'), 'adapter does not resolve the host executable at run time');
   // Event names mirror the Codex hook set.
   for (const ev of ['session_start', 'before_agent_start', 'tool_result', 'agent_end']) {
     assert.ok(text.includes(`pi.on("${ev}"`), `adapter handles ${ev}`);
@@ -164,6 +168,23 @@ test('before_agent_start delivers orientation once, then the prompt pack', async
   const second = await handlers.get('before_agent_start')!({ prompt: 'and the tokens?' }, ctx);
   assert.ok(!second.message.content.includes('session-start pack'), 'orientation not re-delivered');
   assert.ok(second.message.content.includes('prompt pack'), 'prompt pack still delivered');
+});
+
+test('adapter spawns the Node that generated it, not the host process.execPath (#915)', async () => {
+  const home = fresh();
+  const shim = stubShim(home);
+  const { handlers } = await loadAdapter(home, shim);
+  const realExecPath = process.execPath;
+  // A Bun-compiled pi extension host reports pi itself as process.execPath.
+  Object.defineProperty(process, 'execPath', { value: join(home, 'pi'), configurable: true });
+  try {
+    const ctx = ctxFor(home);
+    await handlers.get('session_start')!({ type: 'session_start' }, ctx);
+    const result = await handlers.get('before_agent_start')!({ prompt: 'hello' }, ctx);
+    assert.ok(result?.message?.content.includes('session-start pack'), 'spawns node captured at generation time');
+  } finally {
+    Object.defineProperty(process, 'execPath', { value: realExecPath, configurable: true });
+  }
 });
 
 test('tool_result appends blast radius for edit/write, ignores other tools', async () => {
