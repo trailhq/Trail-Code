@@ -26,7 +26,7 @@ import { emptyState } from "./trace-run-fixtures.js";
 import type { PendingOffer } from "../src/trace/types.js";
 import { promptSkills } from "../src/claude/prompt-skills.js";
 import { releaseSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box as promptBox, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, withNow } from "./skills-prompt-fixtures.js";
+import { box as promptBox, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, unhurried, withNow } from "./skills-prompt-fixtures.js";
 
 after(cleanup);
 const scratch: string[] = [];
@@ -89,7 +89,7 @@ function promptHookCorrection(correction: string) {
   const b = promptBox("b4rev-wire");
   scratch.push(b.home);
   save(b, releaseSkill({ applies: WEBSHOP, trail: "s-7f3a2c", asks: "publish" }));
-  const run = (p: string, env = b.env) => promptSkills(payload(b, p), CWD, env, { track: () => {}, gate: gateFor(b) });
+  const run = (p: string, env = b.env) => promptSkills(payload(b, p), CWD, env, { track: () => {}, gate: gateFor(b), ...unhurried });
   run("can you pull and publish 1.4.2");
   grow(b, [
     typedIn(b, "can you pull and publish 1.4.2", 0),

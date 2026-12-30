@@ -6,6 +6,10 @@
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
   again, and what can't be deleted at once is cleaned up later.
+- **A slow git no longer reads as uncommitted changes.** When a skill's steps
+  came in, "Uncommitted changes here" could show in a repo where the only new
+  files were the ones `trail init` wrote, because git took too long to list
+  them. Trail now says nothing about it when git can't answer in time.
 
 ## 0.35.1
 

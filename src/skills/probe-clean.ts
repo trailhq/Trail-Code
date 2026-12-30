@@ -24,20 +24,21 @@ function statusPaths(out: string): string[] {
   return paths;
 }
 
-/** Whether every change `git status --porcelain` printed is a path init wrote here and nobody changed since. */
-export function onlyTrailChanges(out: string, checkout: string, git: Git, timeoutMs: number, env: NodeJS.ProcessEnv = process.env): boolean {
+/**
+ * Whether every change `git status --porcelain` printed is a path init wrote here and nobody changed since. Null when
+ * git didn't list an untracked folder (no time, or it failed): whose files are in there isn't known, so say nothing.
+ */
+export function onlyTrailChanges(out: string, checkout: string, git: Git, timeoutMs: number, env: NodeJS.ProcessEnv = process.env): boolean | null {
   const paths = statusPaths(out);
   if (!paths.length) return false;
   const files = readInstallRecord(checkout, env);
   if (!files) return false;
-  for (const p of paths) {
-    if (!p.endsWith('/')) {
-      if (!initLeftIt(files, checkout, p)) return false;
-      continue;
-    }
+  // The files first: one of the person's settles it, whatever git can say about a folder.
+  if (paths.some((p) => !p.endsWith('/') && !initLeftIt(files, checkout, p))) return false;
+  for (const p of paths.filter((x) => x.endsWith('/'))) {
     // An untracked folder is shown whole: list its files as git sees them (ignored ones left out).
     const inside = git(['status', '--porcelain', '--untracked-files=all', '--', p], checkout, timeoutMs);
-    if (inside.timedOut || inside.code !== 0) return false;
+    if (inside.timedOut || inside.code !== 0) return null;
     const rels = statusPaths(inside.out);
     if (!rels.length || rels.length > 64 || rels.some((r) => !initLeftIt(files, checkout, r))) return false;
   }
