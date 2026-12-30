@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Try what's coming, and go back.** `trail use test` moves this computer to
+  the test version, in the terminal and in Claude Code, and says what is in it
+  and where to try each change. `trail use latest` puts the release back.
+  `trail use` says which one you're on.
+
 ## 0.35.0
 
 - **Your team room has boards.** A Boards tab in the pane where everyone in the

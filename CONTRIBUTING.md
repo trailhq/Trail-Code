@@ -26,6 +26,15 @@ npm test
 npm run cli -- build --deep .   # run the CLI from source
 ```
 
+## Where a pull request goes
+
+Open it against `staging`. What is merged there is tried together before it reaches `main`: someone publishes a test version of it, and `trail use test` puts that on your computer ([docs/releasing.md](docs/releasing.md#a-test-version)). `trail use latest` takes you back.
+
+- Write a "Try it" list in the pull request: what to do, and what should happen.
+- If a change isn't ready once people have tried it, revert it from `staging`, so it doesn't hold up the rest.
+- An urgent fix can go straight to `main`. Then merge `main` into `staging`.
+- A test version and the release share the files on your computer. Leave files the release can still read, or going back breaks.
+
 ## Adding a language
 
 Most languages need only a tree-sitter grammar and a `tags.scm` file, added as a row in `src/graph/generic.ts`. That registry decides which languages are supported. See [CREDITS.md](CREDITS.md) for the people who added the current set.
