@@ -1,4 +1,4 @@
-import { seenByPerson, sentByPerson, typedTurn } from './one-yes'
+import { seenByPerson, sentByPerson, toldNotToAdd, typedSoFar, typedTurn } from './one-yes'
 import { coffeehouseTool } from './tool-names'
 
 // Claude's own use of the house's boards (the board tool), held to what the
@@ -38,23 +38,25 @@ const houseOf = (input: unknown) => String((input as Input)?.house ?? '')
 const keyOf = (input: unknown) => JSON.stringify(['number', 'on', 'house', ...CHANGES].map(k => (input as Input)?.[k] ?? null))
 
 // The add the permission check asked about, and the yes it got: for more adds
-// to that house, while the turn it was given in runs.
-let asked: { key: string; turn: object | null; house: string } | null = null
-let yes: { turn: object | null; house: string } | null = null
+// to that house, while the turn it was given in runs and they type nothing
+// after the question (`typed`) that says not to.
+let asked: { key: string; turn: object | null; house: string; typed: number } | null = null
+let yes: { turn: object | null; house: string; typed: number } | null = null
 export function askedToAdd(input: unknown): void {
-  asked = { key: keyOf(input), turn: typedTurn(), house: houseOf(input) }
+  asked = { key: keyOf(input), turn: typedTurn(), house: houseOf(input), typed: typedSoFar() }
 }
 // That add is over (statusline.ts). One asked about that went through got a yes.
 export function added(input: unknown, went: boolean): void {
   if (asked?.key !== keyOf(input)) return
-  if (went) yes = { turn: asked.turn, house: asked.house }
+  if (went) yes = { turn: asked.turn, house: asked.house, typed: asked.typed }
   asked = null
 }
 
-// An add that auto lets go, for the permission check that follows it.
+// An add that auto lets go, unless they said not to add it or to show it first,
+// as for a send, for the permission check that follows it.
 let auto: string | null = null
 export function letAdd(input: unknown): void {
-  auto = keyOf(input)
+  if (!toldNotToAdd(boardWords(input))) auto = keyOf(input)
 }
 export function dropAdd(): void {
   auto = null
@@ -70,6 +72,6 @@ export function boardCheck(input: unknown, agentId: unknown, woken: boolean): 'o
   if (asks(input, 'remove') || asks(input, 'remove_board')) return 'removes'
   if (boardWords(input).every(body => seenByPerson({ body }, true))) return 'on'
   if (!onlyAdds(input)) return 'unseen'
-  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input))) return 'on'
+  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input) && !toldNotToAdd(boardWords(input), yes.typed))) return 'on'
   return 'adds'
 }

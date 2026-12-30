@@ -229,6 +229,18 @@ const notToSend = (s: Said, body: string) => {
   const typed = (s.prompts?.join('\n') ?? '').split(body || '\0').join(' ')
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
 }
+// The same of tasks for a board: not to add them, or to show them first.
+// `words`: the tasks' own, which say nothing about adding them. `from`: how
+// many of the things they typed this turn to leave out, as said before a yes.
+const NOT_TO_ADD =
+  /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
+export function toldNotToAdd(words: readonly string[], from = 0): boolean {
+  const typed = words.reduce((t, w) => t.split(w).join(' '), (said.prompts ?? []).slice(from).join('\n'))
+  return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
+}
+export function typedSoFar(): number {
+  return said.prompts?.length ?? 0
+}
 // A first name as people type it: "anay", "Anay's", or "shubhras" for
 // Shubhra. Nothing looser: one letter out, "any" and "away" are Anay and
 // "within" is Nithin. A misspelt name costs one question. A name under four

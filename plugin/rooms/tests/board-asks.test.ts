@@ -107,6 +107,33 @@ test('in auto, tasks Claude adds are not asked about, but for another team room'
   expect(await c.board(add('Write the post'))).toContain(NOBODY)
 })
 
+test('in auto, tasks they said not to add yet are asked about, once', async ($, on) => {
+  const c = calls($, on, { mode: 'auto' })
+  for (const [i, said] of ["split the launch into tasks but don't add them yet", 'write the tasks and show them to me first', 'draft some launch tasks', 'let me check them before you add any'].entries()) {
+    await c.types(said)
+    for (const x of ['Book a room', 'Open sign-ups']) expect(await c.board(add(x))).toBe('Changed.')
+    expect([said, c.asked.length]).toEqual([said, i + 1])
+    await c.ends()
+  }
+  // A task's own words say nothing about adding it.
+  c.asked.length = 0
+  await c.types("add these to Launch: Draft the post, Don't share the date")
+  expect(await c.board(add('Draft the post', "Don't share the date", 'Book a room'))).toBe('Changed.')
+  expect(c.asked).toEqual([])
+})
+
+test('a yes stops covering adds once they type not to add more', async ($, on) => {
+  const c = calls($, on)
+  await c.types('split the launch into tasks')
+  await c.board(add('Book a room'))
+  await $.prompt.submit({ text: 'and check the dates', wait: false, origin: { kind: 'composer' }, turnId: 't' } as any)
+  await c.board(add('Open sign-ups'))
+  expect(c.asked.length).toBe(1)
+  await $.prompt.submit({ text: "wait, don't add any more", wait: false, origin: { kind: 'composer' }, turnId: 't' } as any)
+  await c.board(add('Record the talks'))
+  expect(c.asked.length).toBe(2)
+})
+
 test("where their own settings ask about the tool, only the first question is Trail's", async ($, on) => {
   const c = calls($, on, { settings: 'ask' })
   await c.types('split the launch into tasks')
