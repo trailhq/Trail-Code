@@ -5,7 +5,7 @@ on:
     branches: [main]
   # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
-    branches: [main, claude/trail-rooms]
+    branches: [main, staging, claude/trail-rooms]
   # The Release workflow runs all of this on the commit it is about to publish.
   workflow_call:
     inputs:

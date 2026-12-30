@@ -46,13 +46,12 @@ export function changelogSection(changelog, version) {
   return lines.slice(start + 1, length === -1 ? undefined : start + 1 + length).join('\n').trim();
 }
 
-export function setVersion(root, bump) {
-  const read = (file) => readFileSync(join(root, file), 'utf8');
-  const pkg = JSON.parse(read('package.json'));
-  const lock = JSON.parse(read('package-lock.json'));
-  const server = JSON.parse(read('server.json'));
-  const version = nextVersion(pkg.version, bump);
-
+/** Writes `version` everywhere but the changelog. */
+export function writeVersion(root, version) {
+  const read = (file) => JSON.parse(readFileSync(join(root, file), 'utf8'));
+  const pkg = read('package.json');
+  const lock = read('package-lock.json');
+  const server = read('server.json');
   pkg.version = version;
   lock.version = version;
   lock.packages[''].version = version;
@@ -62,6 +61,12 @@ export function setVersion(root, bump) {
   for (const [file, value] of [['package.json', pkg], ['package-lock.json', lock], ['server.json', server]]) {
     writeFileSync(join(root, file), `${JSON.stringify(value, null, 2)}\n`);
   }
+}
+
+export function setVersion(root, bump) {
+  const read = (file) => readFileSync(join(root, file), 'utf8');
+  const version = nextVersion(JSON.parse(read('package.json')).version, bump);
+  writeVersion(root, version);
   const changelog = read('CHANGELOG.md');
   if (/^## Unreleased[ \t]*$/m.test(changelog)) {
     writeFileSync(join(root, 'CHANGELOG.md'), changelog.replace(/^## Unreleased[ \t]*$/m, `## ${version}`));

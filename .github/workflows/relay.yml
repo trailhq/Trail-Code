@@ -9,6 +9,10 @@
 #     release: people run both plugins on this relay
 #   → the same to the live Worker, which is then asked for its /config
 #
+# A test release (release.yml) stops after staging, and stays there for
+# people to try. Any other run puts that test version's relay back on staging
+# when it is done.
+#
 # Merging to main deploys nothing. Setup, and going back a version:
 # docs/releasing.md.
 
@@ -28,6 +32,10 @@ on:
         description: The commit to deploy
         type: string
         required: true
+      test:
+        description: A test release, which stops at staging and stays there
+        type: boolean
+        default: false
     # The relay environment's own. A caller has to name them, and passes nothing
     # it can read itself.
     secrets:
@@ -151,7 +159,7 @@ jobs:
   production:
     name: To production
     needs: e2e
-    if: ${{ !inputs.staging_only }}
+    if: ${{ !inputs.staging_only && !inputs.test }}
     runs-on: ubuntu-latest
     environment: relay
     steps:
@@ -190,3 +198,48 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: The live relay answers
         run: curl --fail --silent --show-error --retry 5 --retry-all-errors "$LIVE_URL/config"
+
+  restore:
+    name: The test version's relay back to staging
+    needs: [staging, e2e, production]
+    # Also when the tests or the live deploy failed: staging was replaced by then.
+    if: ${{ !inputs.test && !cancelled() && needs.staging.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # None when a release has passed the last test version: people on it are
+      # told to go back to the release.
+      - name: Find the test version people are on
+        id: test
+        run: |
+          tag=$(node scripts/test-version.mjs --current)
+          echo "${tag:-No test version is out.}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ]; then git checkout -q "$tag"; fi
+      - name: Install wrangler
+        if: steps.test.outputs.tag != ''
+        run: npm ci --ignore-scripts
+        working-directory: relay
+      - name: Apply database migrations
+        if: steps.test.outputs.tag != ''
+        run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy
+        if: steps.test.outputs.tag != ''
+        run: npx --no-install wrangler deploy --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

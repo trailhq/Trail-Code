@@ -31,6 +31,7 @@
   "network": {
     "hosts": [
       "coffeehouse.trailhq.workers.dev",
+      "coffeehouse-staging.trailhq.workers.dev",
       "github.com"
     ]
   },

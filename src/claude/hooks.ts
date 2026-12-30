@@ -15,6 +15,7 @@ import { claudeScriptPath } from './paths.js';
 import { codexPostBashPart, postBashPart, sessionStartPart } from './skills-wiring.js';
 import { handlePrompt } from './prompt-hook.js';
 import { runUpkeep } from '../upkeep-run.js';
+import { sessionTestNotice } from '../test-batch.js';
 import { runningVersion, wiredHostIds } from '../upkeep.js';
 import { hostsWiredForTrail } from '../hosts/registry.js';
 import { isJustMe, JUST_ME_DIRECTIVE } from '../notes/just-me.js';
@@ -604,7 +605,7 @@ export async function main(event: string): Promise<void> {
     // A repo whose team uses a Trail workspace, on a laptop not signed in to it: offered once a session.
     const team = teamSignInLine(dir);
     const out = [upkeep.join('\n'), text, team, skills.context, kept.context].filter(Boolean).join('\n\n');
-    const notice = [skills.notice, kept.notice].filter(Boolean).join('\n') || undefined;
+    const notice = [sessionTestNotice(input.source), skills.notice, kept.notice].filter(Boolean).join('\n') || undefined;
     emitHook('SessionStart', { context: out, notice });
     return;
   }
