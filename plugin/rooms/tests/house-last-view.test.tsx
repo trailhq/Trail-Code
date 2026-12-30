@@ -79,7 +79,8 @@ async function session($: Kit[0], on: Kit[1], surface: Surface, kept: Record<str
   // Which screen it is on.
   const screen = async () => {
     const k = await keys()
-    if (k.includes('board-back')) return 'launch'
+    // Launch's one task shows only while that board is open.
+    if (k.includes('bd-1-q')) return 'launch'
     if (k.includes('bo-launch')) return 'boards'
     if (k.includes('tab-board')) return 'tab'
     const said = [...(await all('Text')), ...(await all('Markdown'))].map(t => String(t.text ?? '')).join(' ')
