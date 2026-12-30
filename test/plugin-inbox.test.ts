@@ -151,10 +151,41 @@ test("a choice pressed in another session's pane hands over its number alone, an
   assert.equal(await cc.answerThere(it, 1), true);
   assert.deepEqual(kept(a.root, "s-asks"), { ...before, answer: { id: it.dismiss!.id, n: 1 } });
   assert.deepEqual(await cc.inbox(), []);
-  // Closed before it could take it: the question is there again, with no choice to press.
+  // Closed before it could take it: the question is there again, and nothing is handed to a session that can't read it.
   age(a.root, "s-asks", 5 * 60_000);
   const back = only(await cc.inbox());
-  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", [], false]);
+  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", ["Post it", "Not now"], false]);
+});
+
+test("a closed session goes on with what is typed or pressed: off the list at once, and back where it couldn't", async () => {
+  for (const [answer, words] of [[" post it tomorrow ", "post it tomorrow"], [1, "Not now"]] as const) {
+    const a = await asker(NOTE);
+    age(a.root, "s-asks", 5 * 60_000);
+    const cc = await looker(a.root);
+    const it = only(await cc.inbox());
+    const before = kept(a.root, "s-asks");
+    const told: unknown[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async (to) => (told.push(to), false)), false);
+    assert.deepEqual([told, kept(a.root, "s-asks")], [[{ session: "s-asks", folder: before.folder, words }], before]);
+    assert.equal(only(await cc.inbox()).key, it.key);
+    let during: Item[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async () => ((during = await cc.inbox()), true)), true);
+    assert.deepEqual([during, await cc.inbox(), JSON.stringify(kept(a.root, "s-asks")).includes("tomorrow")], [[], [], false]);
+    assert.equal(await cc.answerClosed(it, "  ", async () => true), false);
+    // It never came back: the question is theirs again.
+    scribble(a.root, "s-asks", { answer: { ...kept(a.root, "s-asks").answer, at: Date.now() - 61_000 } });
+    assert.equal(only(await cc.inbox()).key, it.key);
+  }
+});
+
+test("a session in the background keeps the chat it was, not the one it was started from", async () => {
+  const a = await asker(NOTE, { env: { CLAUDE_CODE_HOST_SESSION_ID: "local_own" } });
+  const env = { CLAUDE_CODE_HOST_SESSION_ID: "local_other", CLAUDE_CODE_SESSION_KIND: "bg" };
+  for (const [id, chat] of [["s-asks", "local_own"], ["s-new", undefined]] as const) {
+    const again = await asker(NOTE, { id, root: a.root, env });
+    assert.deepEqual([kept(a.root, id).chat, kept(a.root, id).bg], [chat, true], id);
+    assert.equal(only((await again.inbox()).filter((i: Item) => i.session === id)).bg, true);
+  }
 });
 
 test("the session that asked answers itself with the choice it knows by that number, once", async () => {

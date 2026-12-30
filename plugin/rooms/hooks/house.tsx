@@ -17,7 +17,7 @@ import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
 import { answerShare } from '../../hooks/asking'
-import { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
+import { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
@@ -492,7 +492,7 @@ async function projectDir($: EngineInterface): Promise<string> {
   return await $.session.cwd()
 }
 
-async function checkInbox($: EngineInterface, args: string[]): Promise<unknown> {
+async function checkInbox($: EngineInterface, args: string[], timeoutMs = 5000): Promise<unknown> {
   // CLAUDE_PID names this session, so the script reads the folder its hooks
   // recorded for it, the one Coffeehouse's server sends from.
   const pid = await $.process.hookEnv().then(h => h.CLAUDE_PID, () => undefined)
@@ -500,10 +500,10 @@ async function checkInbox($: EngineInterface, args: string[]): Promise<unknown> 
   const script = [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args]
   let ran
   try {
-    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...script], { env, timeoutMs: 5000 })
+    ran = await $.process.run(['sh', `${$.plugin.root}/rooms/scripts/node.sh`, ...script], { env, timeoutMs })
   } catch (err) {
     if (!/ENOENT/.test(err instanceof Error ? err.message : String(err))) throw err
-    ran = await $.process.run(['node', ...script], { env, timeoutMs: 5000 })
+    ran = await $.process.run(['node', ...script], { env, timeoutMs })
   }
   const noNode = noNodeIn(ran)
   if (noNode) throw noNode
@@ -1895,8 +1895,9 @@ async function closeRow($: EngineInterface, key: string): Promise<void> {
 
 // An answer to a question one of the person's sessions ended on. In this chat
 // it is said here. Another session is handed the choice's number, or the words
-// typed, and says them itself (../../hooks/inbox.ts). No answer given: the
-// words are those typed in its box.
+// typed, and says them itself (../../hooks/inbox.ts). A closed one goes on
+// with the answer in the background. No answer given: the words are those
+// typed in its box.
 async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
   if (i.share) {
     if (typeof given !== 'number') return
@@ -1917,7 +1918,9 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-decisions']
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
-  else {
+  else if (!i.here && !i.open) {
+    if (!(await goOnWith($, i, answer)) && typeof answer === 'string') return
+  } else {
     const sent = !i.here && (await answerThere($, i.dismiss, answer).catch(() => false))
     const typed = typeof answer === 'string'
     $.ui.toast(sent ? `Sent to that session: ${typed ? cut(answer.trim(), 60) : i.options?.[answer]}` : `That session isn’t waiting on this any more.${typed ? ' Nothing was sent.' : ''}`, { timeoutMs: 4000 })
@@ -1927,6 +1930,18 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   }
   await closeRow($, hiddenItem(i))
   void focusFirst($, near)
+}
+
+// Nothing opens: what that session asks next comes to Inbox like any other.
+async function goOnWith($: EngineInterface, i: Item, answer: number | string): Promise<boolean> {
+  let why = 'it isn’t waiting on this any more'
+  const went = await answerClosed($, i.dismiss!, answer, async to => {
+    const got = (await checkInbox($, ['resume', JSON.stringify(to)], 40_000).catch(() => ({ why: 'Claude Code didn’t answer' }))) as { ok?: boolean; why?: string }
+    why = got.why ?? why
+    return got.ok === true
+  }).catch(() => false)
+  $.ui.toast(went ? `That session is going on in the background with: ${typeof answer === 'number' ? i.options?.[answer] : cut(answer.trim(), 60)}` : `Nothing was sent: ${why}.`, { timeoutMs: went ? 4000 : 8000 })
+  return went
 }
 
 async function copyCommand($: EngineInterface, text: string, surface: RenderSurface): Promise<void> {

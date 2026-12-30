@@ -22,9 +22,10 @@
   from there on this computer and stays gone. Nothing is sent, and it stays as
   it is on the list or with the person it came from.
 - **Answer a waiting session without leaving the pane.** Press Type on what
-  Claude asked you, in any of your open sessions, and what you write goes to
-  that session as your answer. A permission or a plan is still answered in the
-  session that asks.
+  Claude asked you in another session, or one of its choices, and that session
+  has your answer. A closed one goes on in the background, in the permission
+  mode it was in, with nothing to open; what it asks next comes to Inbox too.
+  A permission or a plan is still answered in the session that asks.
 - **See which session a message came from.** Open one you sent and it says
   "You asked this in", with the session's name and folder, and View session
   takes you back. It is kept on this computer only, for 30 days.

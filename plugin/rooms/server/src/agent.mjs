@@ -240,3 +240,11 @@ export function inviteText(invite, { code = null, house = "", agent = null } = {
     `${JOIN_COMMAND} ${code ?? invite}`,
   ].join("\n");
 }
+
+// The desktop app's id for this chat, or null. A session in the background has
+// that of the chat Claude Code's background service was started from, which
+// isn't its own.
+export function chatHere(env = process.env) {
+  const chat = env.CLAUDE_CODE_HOST_SESSION_ID ?? "";
+  return env.CLAUDE_CODE_SESSION_KIND !== "bg" && /^local_[A-Za-z0-9-]{1,64}$/.test(chat) ? chat : null;
+}

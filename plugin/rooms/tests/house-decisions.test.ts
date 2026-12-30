@@ -1264,9 +1264,9 @@ test('a session that is stopped until you answer what it ended on is a decision,
   expect([mine.origin.words, mine.origin.away, mine.options.length, mine.own!.placeholder, mine.chat]).toEqual(['This chat, beside the pane', null, 2, 'Answer this chat', null])
   const bare = at({ ...stopped, options: undefined }).x
   expect([bare.options, bare.first]).toEqual([[], 'dec-type'])
-  // Closed, it has nothing to answer with, and gives the way back.
+  // Closed, it is answered the same way, and gives the command back to it.
   const closed = at({ ...stopped, open: false, chat: undefined }).x
-  expect([closed.options, closed.own, closed.copy!.name]).toEqual([[], null, 'View session'])
+  expect([closed.options.map(o => o.act.name), closed.own!.type.name, closed.copy!.name]).toEqual([['Merge', 'Wait'], 'Type', 'View session'])
 })
 
 test('what Claude asked is under Decisions in Inbox, counted there, and never under Tasks', () => {
@@ -1287,7 +1287,7 @@ test('a question a session finished on has its choices, Type, the way to that se
   const body = (item: NonNullable<HouseData['items']>[number], over: Partial<HouseData> = {}) => row(item, over)!.question!.body!
   const closed = row(FOLLOW)!
   expect([closed.title, closed.question!.origin.words, closed.question!.origin.wait]).toEqual(['Which copy goes first? Both are written.', 'web', '1m ago'])
-  expect([body(FOLLOW).options, body(FOLLOW).own, body(FOLLOW).chat, body(FOLLOW).copy!.name]).toEqual([[], null, null, 'View session'])
+  expect([body(FOLLOW).options.map(o => o.act.name), body(FOLLOW).own!.type.name, body(FOLLOW).chat, body(FOLLOW).copy!.name]).toEqual([['Short', 'Long'], 'Type', null, 'View session'])
   body(FOLLOW).copy!.run()
   expect(did.at(-1)).toEqual(['copyCommand', 'cd ~/code/web && claude --resume sess-9'])
   closed.clear!.run()
@@ -1307,6 +1307,11 @@ test('a question a session finished on has its choices, Type, the way to that se
   theirs.chat!.run()
   expect(did.at(-1)).toEqual(['openChat', 'local_9'])
   expect(row(other)!.question!.origin).toMatchObject({ words: 'Site copy · web', away: null })
+  // In the background it has no window, so the way to it is a command.
+  const bg = body({ ...other, bg: true as const, session: '79298e92-2d6f' })
+  expect([bg.chat, bg.copy!.name]).toEqual([null, 'View session'])
+  bg.copy!.run()
+  expect(did.at(-1)).toEqual(['copyCommand', 'claude attach 79298e92'])
   // With no choices it can still be answered in words; asked before its session was closed and resumed, only there.
   expect([body({ ...other, options: undefined }).options, body({ ...other, options: undefined }).own!.type.name]).toEqual([[], 'Type'])
   const before = { ...other, before: true }

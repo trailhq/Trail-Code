@@ -5,7 +5,7 @@
 // and takesWords.
 
 import type { Item } from '../../hooks/asks'
-import { choicesOf, cut, resumeCommand, takesWords } from '../../hooks/asks'
+import { attachCommand, choicesOf, cut, resumeCommand, takesWords } from '../../hooks/asks'
 import type { Action, Actions } from './house-model'
 import { action } from './house-model'
 import type { Own } from './house-origin'
@@ -35,7 +35,8 @@ function awayOf(i: Item): string {
 // for typing is open by.
 export function askingOf(k: string, key: string, i: Item, act: Actions, typing: string | null | undefined): Asking {
   const choices = choicesOf(i).map((said, n) => action(`${k}-o${n + 1}`, `Answer “${said}”${i.here ? '' : ' in that session'}`, cut(said, 60), undefined, () => act.answerAsk(i, n)))
-  const command = !i.here && !i.open && i.folder ? resumeCommand(i.folder, i.session) : null
+  // One in the background has no window, in the app or a terminal.
+  const command = i.here ? null : i.open ? (i.bg ? attachCommand(i.session) : null) : i.folder ? resumeCommand(i.folder, i.session) : null
   const own = takesWords(i)
     ? {
         placeholder: i.here ? 'Answer this chat' : 'Answer this session',
@@ -45,8 +46,8 @@ export function askingOf(k: string, key: string, i: Item, act: Actions, typing: 
       }
     : null
   return {
-    chat: i.chat && !i.here ? action(`${k}-chat`, `View the session that asks: ${i.ask}`, 'View session', undefined, () => act.openChat(i.chat!)) : null,
-    copy: command ? action(`${k}-copy`, 'View session: that session is closed, so this copies the command that goes back to it', 'View session', undefined, () => act.copyCommand(command)) : null,
+    chat: i.chat && !i.here && !i.bg ? action(`${k}-chat`, `View the session that asks: ${i.ask}`, 'View session', undefined, () => act.openChat(i.chat!)) : null,
+    copy: command ? action(`${k}-copy`, `View session: that session ${i.open ? 'runs in the background' : 'is closed'}, so this copies the command that opens it`, 'View session', undefined, () => act.copyCommand(command)) : null,
     choices,
     own,
     away: choices.length || own ? null : awayOf(i),

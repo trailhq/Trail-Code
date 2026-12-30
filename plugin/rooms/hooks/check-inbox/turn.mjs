@@ -1,7 +1,7 @@
 // The setup for an agent's own hook events: who is there, whether the turn
 // is the person's, and what is new for this session.
 
-import { declaredFeatures } from "../../server/src/agent.mjs";
+import { chatHere, declaredFeatures } from "../../server/src/agent.mjs";
 import { noteSessionFresh, nobodyThere } from "../../server/src/attended.mjs";
 import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
@@ -106,7 +106,7 @@ export function noteWaitingSession() {
     if (event === "notify") {
       const kind = waitingKind(input.notification_type, input.message);
       if (!kind) return;
-      const chat = /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null;
+      const chat = chatHere();
       noteWaiting(homeDir(), { session: sid, kind, message: input.message, folder: store.projectDir, chat, pid: claudePid });
     } else if (event === "tool") {
       // Only the tool it asked for: another that ran beside the prompt (a
@@ -131,7 +131,7 @@ export function noteSentFrom() {
   const sent = JSON.stringify(input.tool_response ?? "").match(/Sent as #(\d+)/);
   if (!sent) return;
   try {
-    noteTrace(homeDir(), { house: store.room().room, room: asked.room || store.roomName(), seq: Number(sent[1]), session: input.session_id, chat: process.env.CLAUDE_CODE_HOST_SESSION_ID, folder: store.projectDir });
+    noteTrace(homeDir(), { house: store.room().room, room: asked.room || store.roomName(), seq: Number(sent[1]), session: input.session_id, chat: chatHere(), folder: store.projectDir });
   } catch {
     // The answer says less about where it was asked; it still comes.
   }
@@ -143,7 +143,7 @@ export function noteSentFrom() {
 // that no other tool call has to start Node to look for it.
 export function noteQuestion() {
   if (AGENT || FEATURES.serverWake || input.agent_id) return;
-  const chat = process.env.CLAUDE_CODE_HOST_SESSION_ID;
+  const chat = chatHere();
   try {
     if (event === "prompt") promptedIn(homeDir(), chat, String(input.prompt ?? ""));
     else if (event === "box") boxFilled(homeDir(), chat, input.tool_input);

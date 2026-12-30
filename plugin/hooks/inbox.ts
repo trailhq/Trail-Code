@@ -1,6 +1,6 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, type Ask, type Item, type Kept } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, TYPED_MAX, type Ask, type Item, type Kept } from './asks'
 import { callInput } from './visitor'
 
 // What waits on the person, from every Claude Code session of theirs on this
@@ -39,6 +39,8 @@ type State = {
   box: ReturnType<typeof askedInBox> | undefined
   you: string
   title: string
+  /** The app's id for this chat, as its file had it when this session began. */
+  chat?: string
   /** What this session's file holds, as it was written. */
   wrote: string
   wroteAt: number
@@ -99,8 +101,11 @@ async function keep($: EngineInterface, now: number): Promise<void> {
     return
   }
   s.title = (await nameOf($)) || s.title
-  const chat = await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
+  // In the background that id is another chat's: the one Claude Code's
+  // background service was started from.
+  const bg = (await $.env.get('CLAUDE_CODE_SESSION_KIND')) === 'bg'
+  const chat = bg ? s.chat : await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
+  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
   const text = JSON.stringify(kept)
   if (text === s.wrote && now - s.wroteAt < BEAT_MS && !there?.answer) return
   await $.fs.write(file, JSON.stringify({ ...kept, seenAt: now }))
@@ -199,14 +204,31 @@ async function tick($: EngineInterface): Promise<void> {
   }
 }
 
+/** Goes on with a closed session, with the person's answer: off the list at once, and back on it if `go` couldn't. */
+export async function answerClosed($: EngineInterface, { session, id }: { session: string; id: string }, answer: number | string, go: (to: { session: string; folder: string; words: string }) => Promise<boolean>): Promise<boolean> {
+  const file = fileOf(await folder($), session)
+  const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
+  const ask = kept?.asked.find(a => a.id === id)
+  const said = typeof answer === 'number' ? ask?.options?.[answer] : answer.trim()
+  if (!kept || !ask || !said || said.length > TYPED_MAX) return false
+  const { answer: _, ...rest } = kept
+  // The words go with the start alone, not in the file.
+  await $.fs.write(file, JSON.stringify({ ...rest, answer: { id, text: '', at: Date.now() } }))
+  offList($, { session, id })
+  if (await go({ session, folder: kept.folder, words: answering(ask, said) }).catch(() => false)) return true
+  await $.fs.write(file, JSON.stringify(rest))
+  await lookAgain($)
+  return false
+}
+
 // A session resumed goes on with the questions it closed on.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', wrote: '', written: new Set() })
+  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set() })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
-  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
+  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
 /** What waits on the person now, as last read. */

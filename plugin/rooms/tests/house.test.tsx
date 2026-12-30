@@ -4275,6 +4275,38 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(ran).toEqual([])
     await ui.unmount()
   })
+  test(`a closed session goes on with what is typed, and where it can’t the words stay (${surface})`, async ($, on) => {
+    const ran = submitted(on)
+    const asked: unknown[] = []
+    let says: object = { ok: false, why: 'it is open now, so answer it there' }
+    const steps = (argv: readonly string[]) => {
+      const at = argv.indexOf('resume')
+      if (at < 0) return undefined
+      asked.push(JSON.parse(argv[at + 1]!))
+      return says
+    }
+    const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, closed: true }] } as unknown as Status, { houseAllTabs: false }, [], {}, { steps })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    await pressKeyed(ui, (await key('-q'))!)
+    await pressKeyed(ui, (await key('-type'))!)
+    const send = async () => {
+      await ui.input({ key: 'dec-own', text: 'post it on Monday', kind: 'change' })
+      if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
+      else await ui.input({ key: 'dec-own', text: 'post it on Monday' })
+    }
+    await send()
+    expect(toasts.at(-1)).toBe('Nothing was sent: it is open now, so answer it there.')
+    expect([inbox.get('sess-7.json').answer, Boolean(await ui.find({ type: 'Input', key: 'dec-own' }))]).toEqual([undefined, true])
+    says = { ok: true }
+    await send()
+    expect(asked).toEqual(Array(2).fill({ session: 'sess-7', folder: '/home/code/web', words: 'post it on Monday' }))
+    expect(toasts.at(-1)).toBe('That session is going on in the background with: post it on Monday')
+    expect((await texts(ui)).join('\n')).not.toContain('Should I post the note?')
+    expect(ran).toEqual([])
+    await ui.unmount()
+  })
   test(`this chat’s own question says it is this chat’s, and is answered from its row (${surface})`, async ($, on) => {
     const ran = submitted(on)
     await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined }] } as unknown as Status, { houseAllTabs: false })

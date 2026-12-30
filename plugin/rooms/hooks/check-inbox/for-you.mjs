@@ -1,6 +1,7 @@
 // For you: whose move it is, in every room and in the person's other
 // coffeehouses, and the pull request and people reads behind it.
 
+import { chatHere } from "../../server/src/agent.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -156,7 +157,7 @@ export function trackAsks() {
   for (const x of whoseMove([room.name]).yours) {
     if (!Number.isInteger(x.seq) || !(nums.has(x.seq) || (x.pr && nums.has(x.pr.number)))) continue;
     // The desktop app's own id for this chat, so For you can open it.
-    const host = /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null;
+    const host = chatHere();
     kept[`${x.room ?? MAIN_ROOM}#${x.seq}`] = { what, at: now, session: sid, ...(host ? { host } : {}) };
     changed = true;
   }
