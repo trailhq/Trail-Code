@@ -12,7 +12,7 @@
 
 import type { Board } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
-import { taskKey, type BoardPart } from './house-records'
+import { taskKey, type BoardPart } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
@@ -186,7 +186,7 @@ const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] a
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
-// The boards: the record opened, by its id, and what is open there (BoardPart).
+// The boards: the task opened, by its id, and what is open there (BoardPart).
 const boardOpen = atom({ plugin: 'trail', key: 'houseBoardOpen' } as const, null as string | null)
 const boardParts = atom({ plugin: 'trail', key: 'houseBoardParts' } as const, [] as BoardPart[])
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
@@ -1745,15 +1745,15 @@ async function openBoard($: EngineInterface, id: string): Promise<void> {
   await goTo($, { kind: 'board', id })
   scrollSoon($, 'start')
 }
-async function openRecord($: EngineInterface, id: string): Promise<void> {
+async function openBoardTask($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
   await update($, boardOpen, o => (o === id ? null : id))
 }
-async function showRecord($: EngineInterface, id: string): Promise<void> {
+async function showOnBoard($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
   await update($, boardOpen, () => id)
   await showTab($, 'board')
-  const r = ((await read($, view)) as { board?: Board } | null)?.board?.records.find(x => x.id === id)
+  const r = ((await read($, view)) as { board?: Board } | null)?.board?.tasks.find(x => x.id === id)
   // On its board, whose Back is to the list, as from there.
   if (r) await update($, nav, n => go(n, { kind: 'board', id: r.board }))
   openers.length = 1
@@ -3424,11 +3424,11 @@ export const houseHooks: Hooks = on => {
         },
         changeBoard: (ask, said) => void changeBoard($, ask, said),
         openBoard: id => void openBoard($, id),
-        openRecord: id => void openRecord($, id),
+        openBoardTask: id => void openBoardTask($, id),
         toggleBoardPart: part =>
           void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),
-        showRecord: id => void showRecord($, id),
-        showTask: id => void toTodo($, taskKey(id)),
+        showOnBoard: id => void showOnBoard($, id),
+        showInInbox: id => void toTodo($, taskKey(id)),
         openLink: url => void openLink($, url),
         shareSession: (chat, press) => void shareFrom($, chat, press),
         copyShare: (chat, link, press) => void copyShare($, chat, link, press),

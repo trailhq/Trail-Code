@@ -133,7 +133,7 @@ const MANY = {
 } as unknown as Status
 const AS_IT_OPENS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: undefined } } as unknown as Status
 const NONE = { done: 0, closed: 0 }
-const BOARD = { ...AS_IT_OPENS, board: { me: 'Shrish', people: ['Prats'], boards: [{ id: 'general', name: 'General', by: '', mayEdit: false, ended: { done: 30, closed: 0 } }, { id: 'launch', name: 'Launch', by: 'Shrish', mayEdit: true, ended: NONE }, { id: 'bugs', name: 'Bugs', by: 'Prats', mayEdit: false, ended: NONE }], records: [
+const BOARD = { ...AS_IT_OPENS, board: { me: 'Shrish', people: ['Prats'], boards: [{ id: 'general', name: 'General', by: '', mayEdit: false, ended: { done: 30, closed: 0 } }, { id: 'launch', name: 'Launch', by: 'Shrish', mayEdit: true, ended: NONE }, { id: 'bugs', name: 'Bugs', by: 'Prats', mayEdit: false, ended: NONE }], tasks: [
   { num: 4, id: 'd', title: 'Pick a date', board: 'launch', who: '', state: 'open', by: 'Prats', mayEdit: false },
   { num: 1, id: 'a', title: 'Fix the login', note: 'On Safari', link: 'https://example.com/1', who: '', state: 'open', by: 'Shrish', mayEdit: true },
   { num: 2, id: 'b', title: 'Write the notes', link: 'https://example.com/2', who: 'Shrish', state: 'assigned', by: 'Prats', mayEdit: false },

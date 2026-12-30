@@ -58,15 +58,15 @@
 //                                   someone who opted out of the counts
 //   { type: "board" }               ask for the coffeehouse's boards (board.js),
 //                                   and to be told of each change from now
-//   { type: "board_put", id, record, version, state, board?, assignee?, payload?, reason? }
-//                                   add a record (version 0) or change the one
+//   { type: "board_put", id, task, version, state, board?, assignee?, payload?, reason? }
+//                                   add a task (version 0) or change the one
 //                                   with that id, as it was at that version.
 //                                   state: open, assigned (to assignee), done
 //                                   or closed; board: the one it goes on, left
 //                                   out where it stays (a new one: the first);
 //                                   payload: its words, sealed, left out where
 //                                   they stay; reason: why it was closed, sealed
-//   { type: "board_remove", id, record, version }
+//   { type: "board_remove", id, task, version }
 //                                   take one off
 //   { type: "board_name", id, board, version, payload }
 //                                   make a board (version 0) or name one again;
@@ -114,16 +114,16 @@
 //                                   a private room's invites, by name
 //   { type: "pass", expiresAt, now }
 //                                   a pass was taken, and when it ends
-//   { type: "board", first, last, records, boards?, ended? }
+//   { type: "board", first, last, tasks, boards?, ended? }
 //                                   the boards, in parts: every unfinished
-//                                   record and the newest that ended; boards,
+//                                   task and the newest that ended; boards,
 //                                   on the first: all but "general"; ended, on
 //                                   the last: { board: { done, closed } }, how
 //                                   many of each
-//   { type: "board_change", id?, record, ended }, { type: "board_gone", id, record, ended }
+//   { type: "board_change", id?, task, ended }, { type: "board_gone", id, task, ended }
 //                                   one changed or was taken off; id: the
 //                                   request that did it. A refused one is an
-//                                   error with that id, a code, and the record
+//                                   error with that id, a code, and the task
 //                                   (or the board) as it stands when that is why
 //   { type: "board_named", id?, board, ended }, { type: "board_dropped", id, board, ended }
 //                                   a board was made or named again, or taken
@@ -215,10 +215,10 @@ export const GUIDE_EVENTS = Object.freeze({
 // ephemeral public key, an IV, the key and its tag) is about 125 characters.
 export const MAX_SEALED_CHARS = 512;
 export const MAX_BOX_CHARS = 256;
-// A Board record's title, note and link (1,200 characters, up to four bytes
-// each), sealed and encoded.
-export const MAX_RECORD_CHARS = 8 * 1024;
-const RECORD_ID = /^[A-Za-z0-9_-]{1,40}$/;
+// A task's title, note and link on a board (1,200 characters, up to four bytes
+// each), sealed and encoded; and the shape of a board's id, or a task's.
+export const MAX_TASK_CHARS = 8 * 1024;
+const BOARD_ID = /^[A-Za-z0-9_-]{1,40}$/;
 // One member's devices that one frame may carry a wrapped key for, and how
 // many people one room_add may hold (the plugin sends one at a time).
 export const MAX_KEYS_PER_FRAME = 16;
@@ -269,30 +269,30 @@ function boardFrame(frame) {
   if (frame.type === "board") return { type: "board" };
   if (typeof frame.id !== "string" || frame.id.length === 0 || frame.id.length > MAX_ID_CHARS) throw new ProtocolError(`${frame.type} needs a string id of 1 to ${MAX_ID_CHARS} characters`);
   if (!Number.isInteger(frame.version) || frame.version < 0) throw new ProtocolError(`${frame.type} needs the version it was made from`);
-  const { type, id, record, version, state, board } = frame;
-  if (board !== undefined && (typeof board !== "string" || !RECORD_ID.test(board))) throw new ProtocolError("a board's id is 1 to 40 letters, digits, - or _");
+  const { type, id, task, version, state, board } = frame;
+  if (board !== undefined && (typeof board !== "string" || !BOARD_ID.test(board))) throw new ProtocolError("a board's id is 1 to 40 letters, digits, - or _");
   if (type === "board_name" || type === "board_drop") {
     if (board === undefined || board === "general") throw new ProtocolError("the first board keeps its name and stays");
     return { type, id, board, version, ...(type === "board_name" && { payload: sealedString(frame.payload, "a board's name", MAX_SEALED_CHARS) }) };
   }
-  if (typeof record !== "string" || !RECORD_ID.test(record)) throw new ProtocolError("a record's id is 1 to 40 letters, digits, - or _");
-  if (type === "board_remove") return { type, id, record, version };
-  if (!BOARD_STATES.includes(state)) throw new ProtocolError("a record is open, assigned, done or closed");
+  if (typeof task !== "string" || !BOARD_ID.test(task)) throw new ProtocolError("a task's id is 1 to 40 letters, digits, - or _");
+  if (type === "board_remove") return { type, id, task, version };
+  if (!BOARD_STATES.includes(state)) throw new ProtocolError("a task is open, assigned, done or closed");
   const assignee = frame.assignee === undefined || frame.assignee === null ? null : validateName(frame.assignee);
-  if (state === "assigned" && assignee === null) throw new ProtocolError("an assigned record needs who it is for");
-  if (state === "open" && assignee !== null) throw new ProtocolError("an open record is nobody's");
-  if (version === 0 && frame.payload === undefined) throw new ProtocolError("a new record needs its words");
-  if (frame.reason !== undefined && state !== "closed") throw new ProtocolError("only a closed record says why");
+  if (state === "assigned" && assignee === null) throw new ProtocolError("an assigned task needs who it is for");
+  if (state === "open" && assignee !== null) throw new ProtocolError("an open task is nobody's");
+  if (version === 0 && frame.payload === undefined) throw new ProtocolError("a new task needs its words");
+  if (frame.reason !== undefined && state !== "closed") throw new ProtocolError("only a closed task says why");
   return {
     type,
     id,
-    record,
+    task,
     version,
     state,
     assignee,
     ...(board !== undefined && { board }),
-    ...(frame.payload !== undefined && { payload: sealedString(frame.payload, "a record's words", MAX_RECORD_CHARS) }),
-    ...(frame.reason !== undefined && { reason: sealedString(frame.reason, "why it was closed", MAX_RECORD_CHARS) }),
+    ...(frame.payload !== undefined && { payload: sealedString(frame.payload, "a task's words", MAX_TASK_CHARS) }),
+    ...(frame.reason !== undefined && { reason: sealedString(frame.reason, "why it was closed", MAX_TASK_CHARS) }),
   };
 }
 

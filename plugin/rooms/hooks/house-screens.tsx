@@ -49,8 +49,8 @@ import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, termina
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import type { TodosModel } from './house-decisions'
 import { answeredModel, askedModel, decisionsModel, pendingOf, rulesModel, tasksModel } from './house-decisions'
-import { boardModel, boardTasks, boardsModel } from './house-records'
-import { appBoard, appBoards, boardAdd, terminalBoard, terminalBoards } from './house-records-view'
+import { boardModel, boardTodos, boardsModel } from './house-board-tasks'
+import { appBoard, appBoards, boardAdd, terminalBoard, terminalBoards } from './house-board-tasks-view'
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
@@ -664,7 +664,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const toDecide = decisionsModel(c, act).count
     const list = onDecisions ? tasks() : null
     // The boards' count is what nobody has yet, on all of them.
-    const free = view.board?.records.filter(r => r.state === 'open').length ?? 0
+    const free = view.board?.tasks.filter(r => r.state === 'open').length ?? 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions the keyboard starts on their own tab: 1 to 4
@@ -993,7 +993,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
 
   // Inbox, as models drawn for the surface's look: Decisions, with what the
   // person's sessions asked them, then Tasks.
-  const tasks = () => tasksModel(c, act, boardTasks(c, act, Date.now()))
+  const tasks = () => tasksModel(c, act, boardTodos(c, act, Date.now()))
   const decisionsScreen = () => {
     const m = decisionsModel(c, act)
     const asked = askedModel(c, act)

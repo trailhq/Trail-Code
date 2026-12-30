@@ -3,12 +3,12 @@
 // computer's copy (board.json) and sends the changes. The relay decides each
 // (relay/src/board.js); its frames are in relay/src/protocol.js.
 //
-// The words of a record, and a board's name, are sealed with the house's key,
-// bound to the house and to that record or board, so the relay can't pass one's
+// The words of a task, and a board's name, are sealed with the house's key,
+// bound to the house and to that task or board, so the relay can't pass one's
 // words off as another's.
 
 import { randomUUID } from "node:crypto";
-import { GENERAL, boardFrom, recordFrom, sealedName, sealedWords } from "./board.mjs";
+import { GENERAL, boardFrom, taskFrom, sealedName, sealedWords } from "./board.mjs";
 import { decrypt, encrypt } from "./crypto.mjs";
 
 const ANSWER_MS = 10_000;
@@ -20,7 +20,7 @@ export class BoardLink {
   // `conn`: the RelayConnection it is part of.
   constructor(conn) {
     this.conn = conn;
-    this.records = new Map();
+    this.tasks = new Map();
     this.boards = new Map(); // all but General
     this.ended = {}; // board -> { done, closed }
     this.asks = new Map(); // id -> { resolve, reject }
@@ -50,7 +50,7 @@ export class BoardLink {
   }
 
   save() {
-    const board = this.kept ? { records: [...this.records.values()], boards: [...this.boards.values()], ended: this.ended } : null;
+    const board = this.kept ? { tasks: [...this.tasks.values()], boards: [...this.boards.values()], ended: this.ended } : null;
     this.conn.quietly(() => this.conn.store.saveBoard(board));
   }
 
@@ -58,9 +58,9 @@ export class BoardLink {
     const { key, room } = this.conn.room;
     try {
       const words = await decrypt(key, wire.payload, wordsContext(room, wire.id));
-      return recordFrom(wire, words, wire.reason ? await decrypt(key, wire.reason, whyContext(room, wire.id)).catch(() => null) : null);
+      return taskFrom(wire, words, wire.reason ? await decrypt(key, wire.reason, whyContext(room, wire.id)).catch(() => null) : null);
     } catch {
-      this.conn.log("trail: a record on a board couldn't be read, so it isn't shown");
+      this.conn.log("trail: a task on a board couldn't be read, so it isn't shown");
       return null;
     }
   }
@@ -77,7 +77,7 @@ export class BoardLink {
 
   async keep(wire) {
     const r = await this.unseal(wire);
-    if (r && r.version > (this.records.get(r.id)?.version ?? 0)) this.records.set(r.id, r);
+    if (r && r.version > (this.tasks.get(r.id)?.version ?? 0)) this.tasks.set(r.id, r);
   }
   async keepBoard(wire) {
     const b = await this.unsealBoard(wire);
@@ -89,34 +89,34 @@ export class BoardLink {
     if (frame.type === "error") {
       const ask = this.asks.get(frame.id);
       if (!ask) return false;
-      if (frame.record) await this.keep(frame.record);
+      if (frame.task) await this.keep(frame.task);
       if (frame.board) await this.keepBoard(frame.board);
-      if (frame.record || frame.board) this.save();
+      if (frame.task || frame.board) this.save();
       ask.resolve({ refused: String(frame.code ?? ""), error: String(frame.error ?? "") });
       return true;
     }
     if (!["board", "board_change", "board_gone", "board_named", "board_dropped"].includes(frame.type)) return false;
     if (frame.type === "board") {
-      if (frame.first) this.coming = { records: new Map(), boards: new Map() };
+      if (frame.first) this.coming = { tasks: new Map(), boards: new Map() };
       for (const wire of Array.isArray(frame.boards) ? frame.boards : []) {
         const b = await this.unsealBoard(wire);
         if (b) this.coming?.boards.set(b.id, b);
       }
-      for (const wire of Array.isArray(frame.records) ? frame.records : []) {
+      for (const wire of Array.isArray(frame.tasks) ? frame.tasks : []) {
         const r = await this.unseal(wire);
-        if (r) this.coming?.records.set(r.id, r);
+        if (r) this.coming?.tasks.set(r.id, r);
       }
       if (!frame.last || !this.coming) return true;
-      ({ records: this.records, boards: this.boards } = this.coming);
+      ({ tasks: this.tasks, boards: this.boards } = this.coming);
       this.coming = null;
       this.known = true;
-    } else if (frame.type === "board_change") await this.keep(frame.record);
-    else if (frame.type === "board_gone") this.records.delete(frame.record);
+    } else if (frame.type === "board_change") await this.keep(frame.task);
+    else if (frame.type === "board_gone") this.tasks.delete(frame.task);
     else if (frame.type === "board_named") await this.keepBoard(frame.board);
     else {
       // The relay put what was on it on General, at the version it had.
       this.boards.delete(frame.board);
-      for (const r of this.records.values()) if (r.board === frame.board) r.board = GENERAL;
+      for (const r of this.tasks.values()) if (r.board === frame.board) r.board = GENERAL;
     }
     const n = (v) => (Number.isInteger(v) && v >= 0 ? v : 0);
     if (frame.ended && typeof frame.ended === "object") this.ended = Object.fromEntries(Object.entries(frame.ended).map(([id, of]) => [id, { done: n(of?.done), closed: n(of?.closed) }]));
@@ -134,7 +134,7 @@ export class BoardLink {
 
   // Sends one change (boardChange in board.mjs): {} once the relay took it,
   // or { refused: its code, error }.
-  async change({ record, board, version, name, drop, state, assignee, words, why, remove }, timeoutMs = ANSWER_MS) {
+  async change({ task, board, version, name, drop, state, assignee, words, why, remove }, timeoutMs = ANSWER_MS) {
     const { key, room } = this.conn.room;
     const id = randomUUID();
     const frame = drop
@@ -142,17 +142,17 @@ export class BoardLink {
       : name
       ? { type: "board_name", id, board, version, payload: await encrypt(key, sealedName(name), nameContext(room, board)) }
       : remove
-      ? { type: "board_remove", id, record, version }
+      ? { type: "board_remove", id, task, version }
       : {
           type: "board_put",
           id,
-          record,
+          task,
           version,
           state,
           ...(board && { board }),
           ...(assignee && { assignee }),
-          ...(words && { payload: await encrypt(key, sealedWords(words), wordsContext(room, record)) }),
-          ...(why && { reason: await encrypt(key, { v: 1, why }, whyContext(room, record)) }),
+          ...(words && { payload: await encrypt(key, sealedWords(words), wordsContext(room, task)) }),
+          ...(why && { reason: await encrypt(key, { v: 1, why }, whyContext(room, task)) }),
         };
     if (this.conn.ws?.readyState !== 1 /* OPEN */) throw new Error(this.conn.lastError ?? "not connected to the relay");
     return new Promise((resolve, reject) => {

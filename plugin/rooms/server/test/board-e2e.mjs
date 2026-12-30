@@ -45,7 +45,7 @@ const ok = async (p) => {
   assert.equal(got.isError, false, got.text);
   return got.text;
 };
-const row = (p, num) => p.board().records.find((r) => r.num === num);
+const row = (p, num) => p.board().tasks.find((r) => r.num === num);
 
 const ana = await person("ana");
 const bea = await person("bea");
@@ -54,7 +54,7 @@ try {
   await ok(bea.ask("join", { invite, name: "Bea" }));
 
   await ok(ana.ask("board", { add: [{ title: "Fix the login page", note: "It fails on Safari" }, { title: "Write the release notes" }] }));
-  await until("Bea sees both", () => bea.board().records.length === 2);
+  await until("Bea sees both", () => bea.board().tasks.length === 2);
   assert.deepEqual([row(bea, 1).state, row(bea, 1).mayEdit, row(ana, 1).mayEdit], ["open", false, true]);
 
   // Both claim one at the same moment: one has it, and the other is told who.
@@ -76,7 +76,7 @@ try {
 
   // A board of Bea's, with a task on it. Ana moves another there, and both keep
   // their numbers.
-  await ok(bea.ask("board", { new_board: "Launch", add: [{ title: "Record the demo" }] }));
+  await ok(bea.ask("board", { new_board: "Launch", add: [{ title: "Task the demo" }] }));
   await until("Ana sees the board and its task", () => ana.board().boards.length === 2 && row(ana, 4));
   const launch = ana.board().boards[1];
   assert.deepEqual([launch.name, launch.by, launch.mayEdit, row(ana, 4).board], ["Launch", "Bea", true, launch.id]);

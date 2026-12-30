@@ -511,7 +511,7 @@ function waitsOf(s: Status) {
 
 // The boards as the pane may show them, held to the same as the feed is.
 export function boardOf(s: Pick<Status, 'board'>): Board | null {
-  const b = s.board as { me?: unknown; people?: unknown; records?: unknown; boards?: unknown } | undefined
+  const b = s.board as { me?: unknown; people?: unknown; tasks?: unknown; boards?: unknown } | undefined
   if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
   const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
@@ -522,7 +522,7 @@ export function boardOf(s: Pick<Status, 'board'>): Board | null {
     return at && name ? [{ id: at, name, by: text(x.by, 32), mayEdit: x.mayEdit === true, ended: { done: n(ended?.done), closed: n(ended?.closed) } }] : []
   })
   if (!boards.length) return null
-  const records = (Array.isArray(b.records) ? b.records : []).flatMap((x: Record<string, unknown>): Board['records'] => {
+  const tasks = (Array.isArray(b.tasks) ? b.tasks : []).flatMap((x: Record<string, unknown>): Board['tasks'] => {
     const title = text(x?.title, 200)
     const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
     if (!title || !state || !n(x.num) || !id(x.id)) return []
@@ -531,7 +531,7 @@ export function boardOf(s: Pick<Status, 'board'>): Board | null {
     const board = boards.find(k => k.id === x.board) ?? boards[0]!
     return [{ board: board.id, num: n(x.num), id: id(x.id), title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
   })
-  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), boards, records }
+  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), boards, tasks }
 }
 
 export function roomView(s: Status): RoomView {

@@ -7,7 +7,7 @@ export function tableOf({ people, creator }) {
   const boards = new Map();
   let last = 0;
   const left = (s) => s === "open" || s === "assigned";
-  const no = (code, record) => ({ refused: { code, error: code, ...(record && { record: { ...record } }) } });
+  const no = (code, task) => ({ refused: { code, error: code, ...(task && { task: { ...task } }) } });
   const mine = (r, name) => name === creator || r.addedBy === name;
   return {
     rows,
@@ -34,7 +34,7 @@ export function tableOf({ people, creator }) {
       for (const r of rows.values()) if (r.board === id) r.board = "general";
       return { dropped: id };
     },
-    put(name, { record: id, version, state, board, assignee = null, payload, reason }) {
+    put(name, { task: id, version, state, board, assignee = null, payload, reason }) {
       const was = rows.get(id);
       if (version === 0 ? was : was?.version !== version) return was ? no("changed", was) : no("gone");
       if (state === "assigned" && !people.has(assignee)) {
@@ -48,9 +48,9 @@ export function tableOf({ people, creator }) {
       if (state !== "closed") delete r.reason;
       else if (reason) r.reason = reason;
       rows.set(id, r);
-      return { record: { ...r } };
+      return { task: { ...r } };
     },
-    remove(name, { record: id, version }) {
+    remove(name, { task: id, version }) {
       const was = rows.get(id);
       if (was?.version !== version) return was ? no("changed", was) : no("gone");
       if (!mine(was, name)) return no("not_yours");

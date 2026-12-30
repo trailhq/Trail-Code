@@ -4,7 +4,7 @@ import { expect, test } from 'claude-code/testing'
 // The boards in the pane: their tab, one opened, and what is assigned to the
 // person in their Decisions. What it says after a press is the real one's code
 // (server/src/board.mjs), with no files, and the relay's part of it in put().
-import { CHANGES, boardChange, boardView, type BoardAsk, type BoardPut, type BoardRecord, type MadeBoard } from '../server/src/board.mjs'
+import { CHANGES, boardChange, boardView, type BoardAsk, type BoardPut, type BoardTask, type MadeBoard } from '../server/src/board.mjs'
 
 type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>
 type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown> }
@@ -12,24 +12,24 @@ type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 const ROOM = { inRoom: true, name: 'Maya', connected: true, room: 'general', rooms: [{ name: 'general', joined: true, here: true }], elsewhere: [], members: [{ name: 'Maya', me: true, state: 'active' }, { name: 'Bea', state: 'idle' }], people: [], needsYou: [], needsYouCount: 0, fresh: [], freshSeqs: [], freshCount: 0, moves: { yours: [], waiting: [], closed: [], github: 'on' } }
 
-type World = { rows: BoardRecord[]; boards: MadeBoard[]; before?: () => void }
+type World = { rows: BoardTask[]; boards: MadeBoard[]; before?: () => void }
 type Row = { id: string; title: string; note?: string; link?: string; who?: string; board?: string }
 const world = (...rows: [string, Row][]): World => ({ boards: [], rows: rows.map(([by, r], i) => ({ board: 'general', num: i + 1, version: 1, state: r.who ? 'assigned' : 'open', by, at: i, changedBy: by, changedAt: i, ...r, who: r.who ?? '' })) })
 const made = (w: World, ...boards: [string, string, string][]): World => ({ ...w, boards: boards.map(([id, name, by], i) => ({ id, name, by, version: 1, at: i })) })
 const at = (w: World) => ({ me: 'Maya', creator: false, people: ['Maya', 'Bea'], boards: w.boards })
-const records = (w: World) => w.rows
+const tasks = (w: World) => w.rows
 const ended = (w: World) => Object.fromEntries(['general', ...w.boards.map(b => b.id)].map(id => [id, { done: w.rows.filter(r => r.board === id && r.state === 'done').length, closed: w.rows.filter(r => r.board === id && r.state === 'closed').length }]))
 function put(w: World, by: string, p: BoardPut) {
-  if (!('record' in p)) {
+  if (!('task' in p)) {
     if (p.drop) {
       w.boards = w.boards.filter(b => b.id !== p.board)
       w.rows = w.rows.map(r => (r.board === p.board ? { ...r, board: 'general' } : r))
     } else w.boards = p.version ? w.boards.map(b => (b.id === p.board ? { ...b, name: p.name!, version: b.version + 1 } : b)) : [...w.boards, { id: p.board, name: p.name!, by, version: 1, at: w.boards.length }]
     return
   }
-  if (p.remove) return void (w.rows = w.rows.filter(r => r.id !== p.record))
-  const had = w.rows.find(r => r.id === p.record)
-  const next = { ...(had ?? { board: 'general', id: p.record, num: w.rows.length + 1, by, at: 0 }), ...(p.board ? { board: p.board } : {}), ...p.words, version: p.version + 1, state: p.state, who: p.assignee ?? '', changedBy: by, changedAt: Date.now() } as BoardRecord
+  if (p.remove) return void (w.rows = w.rows.filter(r => r.id !== p.task))
+  const had = w.rows.find(r => r.id === p.task)
+  const next = { ...(had ?? { board: 'general', id: p.task, num: w.rows.length + 1, by, at: 0 }), ...(p.board ? { board: p.board } : {}), ...p.words, version: p.version + 1, state: p.state, who: p.assignee ?? '', changedBy: by, changedAt: Date.now() } as BoardTask
   w.rows = had ? w.rows.map(r => (r === had ? next : r)) : [...w.rows, next]
 }
 
@@ -37,7 +37,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const seen = { toasts: [] as string[], asks: [] as object[], started: [] as Record<string, unknown>[], said: [] as string[] }
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
-    if (e.argv.includes('status')) return ran({ ...ROOM, board: boardView({ ...at(w), records: records(w), ended: ended(w) }) })
+    if (e.argv.includes('status')) return ran({ ...ROOM, board: boardView({ ...at(w), tasks: tasks(w), ended: ended(w) }) })
     if (e.argv.includes('history')) return ran({ messages: [] })
     return ran({ ok: true })
   })
@@ -51,7 +51,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     if (e.tool !== 'board') return text('no', true)
     seen.asks.push(e.args)
     w.before?.()
-    const { puts, why } = boardChange(records(w), e.args, at(w), () => `n${w.rows.length + w.boards.length}`)
+    const { puts, why } = boardChange(tasks(w), e.args, at(w), () => `n${w.rows.length + w.boards.length}`)
     if (!puts) return text(`Nothing changed: ${why}.`, true)
     for (const p of puts) put(w, 'Maya', p)
     return text('Changed.')
@@ -99,7 +99,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
 
 for (const surface of ['desktop', 'terminal'] as const) {
   test(`Boards is a tab between Inbox and Rooms, each with its own tasks inside it (${surface})`, async ($, on) => {
-    const w = made(world(['Bea', { id: 'a', title: 'Fix the login', board: 'bugs' }], ['Bea', { id: 'b', title: 'Record the demo', who: 'Maya', board: 'launch' }], ['Bea', { id: 'c', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
+    const w = made(world(['Bea', { id: 'a', title: 'Fix the login', board: 'bugs' }], ['Bea', { id: 'b', title: 'Task the demo', who: 'Maya', board: 'launch' }], ['Bea', { id: 'c', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
     const { keys, words, press } = await open($, on, surface, w)
     expect((await keys()).filter(k => k.startsWith('tab-'))).toEqual(['tab-decisions', 'tab-board', 'tab-rooms'])
     await press('tab-board')
@@ -108,7 +108,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     for (const t of ['General', 'Nothing on it yet', 'Launch', '1 open · 1 assigned', '1 yours', 'Bugs', '1 open']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
     await press('bo-launch')
-    for (const t of ['Launch', 'Open', 'Assigned', 'Record the demo', 'Pick a date']) expect(await words()).toContain(t)
+    for (const t of ['Launch', 'Open', 'Assigned', 'Task the demo', 'Pick a date']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
     await press('board-back')
     await press('bo-bugs')
@@ -127,9 +127,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(w.boards.map(b => [b.name, b.by])).toEqual([['Launch week', 'Maya']])
     expect(await words()).toContain('Nothing on Launch week yet.')
     await press('board-new')
-    await type('board-title', 'Record the demo')
-    expect(seen.asks).toEqual([{ new_board: 'Launch week' }, { on: 'n1', add: [{ title: 'Record the demo' }] }])
-    expect(await words()).toContain('Record the demo')
+    await type('board-title', 'Task the demo')
+    expect(seen.asks).toEqual([{ new_board: 'Launch week' }, { on: 'n1', add: [{ title: 'Task the demo' }] }])
+    expect(await words()).toContain('Task the demo')
     await press('board-back')
     expect((await keys()).filter(k => k.startsWith('bo-'))).toEqual(['bo-general', 'bo-n1'])
     // A second of the same name is refused, and what was typed can be changed.
@@ -192,18 +192,18 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await keys()).not.toContain('bd-1-remove')
     await press('bd-1-claim')
     expect(seen.asks).toEqual([{ number: 1, claim: true }])
-    expect(records(w)[0]!.who).toBe('Maya')
+    expect(tasks(w)[0]!.who).toBe('Maya')
     expect(seen.toasts).toContain('#1 is yours. It’s in your Inbox too.')
     await press('bd-1-give')
     expect((await keys()).filter(k => k.startsWith('bd-1-for-'))).toEqual(['bd-1-for-1', 'bd-1-for-nobody'])
     await press('bd-1-for-1')
-    expect(records(w)[0]!.who).toBe('Bea')
+    expect(tasks(w)[0]!.who).toBe('Bea')
     await press('bd-1-done')
-    expect(records(w)[0]!.state).toBe('done')
+    expect(tasks(w)[0]!.state).toBe('done')
     expect(await keys()).not.toContain('bd-1-q')
     await press('board-done')
     await press('bd-1-reopen')
-    expect([records(w)[0]!.state, records(w)[0]!.who]).toEqual(['assigned', 'Bea'])
+    expect([tasks(w)[0]!.state, tasks(w)[0]!.who]).toEqual(['assigned', 'Bea'])
   })
 
   test(`one that won’t be done is closed, and one added by mistake is taken off only on a second press (${surface})`, async ($, on) => {
@@ -212,27 +212,27 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await openOn()
     await press('bd-1-q')
     await press('bd-1-close')
-    expect(records(w)[0]!.state).toBe('open')
+    expect(tasks(w)[0]!.state).toBe('open')
     await press('bd-1-close-now')
-    expect(records(w)[0]!.state).toBe('closed')
+    expect(tasks(w)[0]!.state).toBe('closed')
     await press('bd-2-q')
     await press('bd-2-remove')
-    expect(records(w).length).toBe(2)
+    expect(tasks(w).length).toBe(2)
     await press('bd-2-remove-now')
-    expect(records(w).length).toBe(1)
+    expect(tasks(w).length).toBe(1)
     expect(seen.asks).toEqual([{ number: 1, state: 'closed' }, { number: 2, remove: true }])
     expect(await keys()).toContain('board-new')
   })
 
   test(`someone else claimed it first: the pane says who has it (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'One' }])
-    w.before = () => void (w.rows[0]!.version === 1 && put(w, 'Bea', { record: 'a', version: 1, state: 'assigned', assignee: 'Bea' }))
+    w.before = () => void (w.rows[0]!.version === 1 && put(w, 'Bea', { task: 'a', version: 1, state: 'assigned', assignee: 'Bea' }))
     const { press, seen, openOn } = await open($, on, surface, w)
     await openOn()
     await press('bd-1-q')
     await press('bd-1-claim')
     expect(seen.toasts.join(' ')).toContain('Bea has #1')
-    expect(records(w)[0]!.who).toBe('Bea')
+    expect(tasks(w)[0]!.who).toBe('Bea')
   })
 
   test(`one assigned to the person is under Tasks in their Inbox, worked on like any todo and never changed (${surface})`, async ($, on) => {

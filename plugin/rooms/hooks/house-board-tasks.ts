@@ -4,16 +4,16 @@
 // done there stays theirs. The rules are the server's (server/src/board.mjs),
 // which every press goes to.
 
-import type { Board, BoardRecord, TeamBoard } from '../types'
+import type { Board, BoardTask, TeamBoard } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
 import type { TodoRow } from './house-decisions'
 import { feedPrompt, openWords, sessionOn, todoKey, workOf, workWords } from './house-decisions'
 import { action, keyOf, type Action, type Actions, type Ctx, type Faceable } from './house-model'
 import { initialsOf, seatOf } from './house-scene'
 
-type State = BoardRecord['state']
-// What is opened: the box for a new board; on a board, the box for a new record
-// or for another name, or its going for good; on a record (`give|<id>`), who it
+type State = BoardTask['state']
+// What is opened: the box for a new board; on a board, the box for a new task
+// or for another name, or its going for good; on a task (`give|<id>`), who it
 // is for, where it goes, its closing or its going for good; and the two folds.
 export type BoardPart = 'new-board' | 'new' | 'rename' | 'drop' | 'done' | 'closed' | `${'give' | 'move' | 'close' | 'remove'}|${string}`
 type Box = { key: string; placeholder: string; submitLabel: string; submit: (text: string) => void }
@@ -59,7 +59,7 @@ const faceOf = (c: Ctx, name: string): Faceable => {
   return { name, colour: seat?.colour, initials: seat?.initials ?? initialsOf(name), look: seat?.look }
 }
 
-function rowOf(c: Ctx, act: Actions, b: Board, r: BoardRecord): BoardRow {
+function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const k = `bd-${r.num}`
   const open = c.d.boardOpen === r.id
   const mine = r.who === b.me
@@ -73,7 +73,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardRecord): BoardRow {
     ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', undefined, () => to({ state: 'open' }, `Reopened #${r.num}.`)), link, remove]
     : [
         r.state === 'open' ? action(`${k}-claim`, `Claim “${r.title}”`, 'Claim', undefined, () => to({ claim: true }, `#${r.num} is yours. It’s in your Inbox too.`)) : null,
-        mine ? action(`${k}-task`, `Show “${r.title}” in Inbox`, 'Show in Inbox', undefined, () => act.showTask(r.id)) : null,
+        mine ? action(`${k}-task`, `Show “${r.title}” in Inbox`, 'Show in Inbox', undefined, () => act.showInInbox(r.id)) : null,
         part('give', `Say who “${r.title}” is for`, r.who ? 'Reassign' : 'Assign', 'give'),
         others.length ? part('move', `Move “${r.title}” to another board`, 'Move', 'move') : null,
         action(`${k}-done`, `Mark “${r.title}” done`, 'Mark done', 'done', () => to({ state: 'done' }, `#${r.num} is done.`)),
@@ -109,7 +109,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardRecord): BoardRow {
     who: r.who ? faceOf(c, r.who) : null,
     mine,
     open,
-    select: action(`${k}-q`, `#${r.num} ${r.title}, ${r.state === 'open' || r.state === 'assigned' ? whose : r.state}`, open ? 'Close' : 'Open', undefined, () => act.openRecord(r.id)),
+    select: action(`${k}-q`, `#${r.num} ${r.title}, ${r.state === 'open' || r.state === 'assigned' ? whose : r.state}`, open ? 'Close' : 'Open', undefined, () => act.openBoardTask(r.id)),
     lines: open ? [r.note ?? '', r.state === 'closed' && r.why ? `Closed: ${r.why}` : '', `${r.by === b.me ? 'You' : r.by} added it.${r.who ? ` ${r.state === 'assigned' ? (mine ? 'You have it.' : `${r.who} has it.`) : `${mine ? 'You' : r.who} had it.`}` : ''}`].filter(Boolean) : [],
     acts: open ? acts : [],
     main: acts[0]!.id,
@@ -119,7 +119,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardRecord): BoardRow {
 
 // What is on one, in a few words: "2 open · 1 assigned · 4 done".
 const onIt = (b: Board, x: TeamBoard): string => {
-  const n = (state: State) => b.records.filter(r => r.board === x.id && r.state === state).length
+  const n = (state: State) => b.tasks.filter(r => r.board === x.id && r.state === state).length
   return ([[n('open'), 'open'], [n('assigned'), 'assigned'], [x.ended.done, 'done'], [x.ended.closed, 'closed']] as const).filter(([k]) => k).map(([k, word]) => `${k} ${word}`).join(' · ')
 }
 
@@ -130,7 +130,7 @@ export function boardsModel(c: Ctx, act: Actions, b: Board): BoardsModel {
     box: (c.d.boardParts ?? []).includes('new-board') ? { key: 'board-name', placeholder: 'Name the board, such as Launch', submitLabel: 'Create', submit: name => (name.trim() ? act.changeBoard({ new_board: name.trim() }, 'Your board is ready. Add what needs doing.') : act.toggleBoardPart('new-board')) } : null,
     boards: b.boards.map(x => {
       const k = `bo-${keyOf(x.id)}`
-      const taken = b.records.filter(r => r.board === x.id && r.state === 'assigned')
+      const taken = b.tasks.filter(r => r.board === x.id && r.state === 'assigned')
       const yours = taken.filter(r => r.who === b.me).length
       const sub = onIt(b, x) || 'Nothing on it yet'
       return { k, name: x.name, sub, yours: yours ? `${yours} yours` : null, faces: [...new Set(taken.map(r => r.who))].map(name => faceOf(c, name)), open: action(k, `Open ${x.name}: ${sub}${yours ? `, ${yours} yours` : ''}`, 'Open', undefined, () => act.openBoard(x.id)) }
@@ -143,8 +143,8 @@ export function boardModel(c: Ctx, act: Actions, b: Board, id: string): BoardMod
   const parts = c.d.boardParts ?? []
   const on = b.boards.find(x => x.id === id) ?? b.boards[0]!
   const { name, ended } = on
-  const all = b.records.filter(r => r.board === on.id && (r.state === 'open' || r.state === 'assigned')).length + ended.done + ended.closed
-  const rows = (state: State) => b.records.filter(r => r.board === on.id && r.state === state).map(r => rowOf(c, act, b, r))
+  const all = b.tasks.filter(r => r.board === on.id && (r.state === 'open' || r.state === 'assigned')).length + ended.done + ended.closed
+  const rows = (state: State) => b.tasks.filter(r => r.board === on.id && r.state === state).map(r => rowOf(c, act, b, r))
   const groups = ([['open', 'Open'], ['assigned', 'Assigned']] as const).map(([state, title]) => ({ k: `board-${state}`, title, state, rows: rows(state) })).filter(g => g.rows.length)
   const folds = ([['done', 'Done'], ['closed', 'Closed']] as const).filter(([state]) => ended[state]).map(([state, title]) => {
     const open = parts.includes(state)
@@ -172,14 +172,14 @@ export function boardModel(c: Ctx, act: Actions, b: Board, id: string): BoardMod
 }
 
 // What a session started on one is kept by.
-const workKey = (r: BoardRecord) => `board|${r.id}`
+const workKey = (r: BoardTask) => `board|${r.id}`
 export const taskKey = (id: string) => `board:${id}`
 
 // What on the boards is the person's, as rows of Tasks in Inbox
 // (house-decisions.ts).
-export function boardTasks(c: Ctx, act: Actions, now: number): TodoRow[] {
+export function boardTodos(c: Ctx, act: Actions, now: number): TodoRow[] {
   const b = c.d.view.board
-  return (b?.records ?? []).filter(r => r.state === 'assigned' && r.who === b!.me).map(r => {
+  return (b?.tasks ?? []).filter(r => r.state === 'assigned' && r.who === b!.me).map(r => {
     const key = taskKey(r.id)
     const k = todoKey({ key })
     const open = c.d.todoOpen === key
@@ -192,7 +192,7 @@ export function boardTasks(c: Ctx, act: Actions, now: number): TodoRow[] {
     const acts = [
       action(`${k}-work`, `${workWords(c, work.key)}: on “${r.title}”, with your Claude`, workWords(c, work.key), chat ? 'chat' : 'work', () => act.startWork(work)),
       r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), undefined, () => act.openLink(r.link!)) : null,
-      action(`${k}-board`, `Show “${r.title}” on its board`, 'Show on board', undefined, () => act.showRecord(r.id)),
+      action(`${k}-board`, `Show “${r.title}” on its board`, 'Show on board', undefined, () => act.showOnBoard(r.id)),
     ].filter((a): a is Action => a !== null)
     return {
       k,

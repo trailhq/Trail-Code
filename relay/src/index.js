@@ -35,7 +35,7 @@ import { Metrics, installFrom, metricsResponse, prResponse } from "./metrics.js"
 import { fullAccess, tellAccess } from "./access.js";
 import { SignInError, admit, checkGitHubUser, claim, githubConfig, isOwner, publicConfig } from "./github.js";
 import { leave } from "./members.js";
-import { boardFrames, createBoardTable, createBoardsTable, dropBoard, endedCounts, freeRecords, nameBoard, putRecord, removeRecord, renameOnBoard } from "./board.js";
+import { boardFrames, createBoardTables, dropBoard, endedCounts, freeTasks, nameBoard, putTask, removeTask, renameOnBoard } from "./board.js";
 import { PASS_HEADER, closeRefusal, dropForPass, guard, isIn, passDue, passFrame, passRefusal, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
 import { hasOwner, mayChange, nameRefusal, noteHost, ownerFrames, ownerHere, removedNames } from "./share-owner.js";
 import { createKeyTables, dropDevice, dropFromRoom, dropName, hasKey, keysOf, publishKey, storeWrapped, wrappedFor } from "./room-keys.js";
@@ -509,15 +509,10 @@ export class Room extends DurableObject {
       createArtifactTables(this.sql);
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '13')`);
     }
-    //  14: board_records, the Board (board.js).
+    //  14: boards, and board_tasks, what is on them (board.js).
     if (version < 14) {
-      createBoardTable(this.sql);
+      createBoardTables(this.sql);
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '14')`);
-    }
-    //  15: boards, and which one each record is on (board.js).
-    if (version < 15) {
-      createBoardsTable(this.sql);
-      this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '15')`);
     }
     // Who made each standing code (their member-secret hash), so a member's
     // newer code takes the place of their older one in the count. Added in
@@ -751,14 +746,14 @@ export class Room extends DurableObject {
     }
     const by = { name: a.name, creator: this.isCreator(a.secretHash) };
     const got = {
-      board_put: () => putRecord(this.sql, frame, by, (name) => this.isMemberNamed(name)),
-      board_remove: () => removeRecord(this.sql, frame, by),
+      board_put: () => putTask(this.sql, frame, by, (name) => this.isMemberNamed(name)),
+      board_remove: () => removeTask(this.sql, frame, by),
       board_name: () => nameBoard(this.sql, frame, by),
       board_drop: () => dropBoard(this.sql, frame, by),
     }[frame.type]();
     if (got.refused) return refuse(got.refused.error, got.refused);
-    const { record, gone, board, dropped } = got;
-    this.sendBoard(record ? { type: "board_change", record } : gone ? { type: "board_gone", record: gone } : board ? { type: "board_named", board } : { type: "board_dropped", board: dropped }, frame.id);
+    const { task, gone, board, dropped } = got;
+    this.sendBoard(task ? { type: "board_change", task } : gone ? { type: "board_gone", task: gone } : board ? { type: "board_named", board } : { type: "board_dropped", board: dropped }, frame.id);
   }
 
   isMemberNamed(name) {
@@ -767,7 +762,7 @@ export class Room extends DurableObject {
 
   // After someone is out of the coffeehouse: theirs are open again.
   freeBoard() {
-    for (const record of freeRecords(this.sql, (name) => this.isMemberNamed(name))) this.sendBoard({ type: "board_change", record });
+    for (const task of freeTasks(this.sql, (name) => this.isMemberNamed(name))) this.sendBoard({ type: "board_change", task });
   }
 
   // To the connections that asked for rooms and follow this one, but for those
@@ -1724,7 +1719,7 @@ export class Room extends DurableObject {
       this.closeWhere((a) => old.includes(nameSkeleton(a.name)), 4001, `${who.login} signed in as ${name}`);
       const kept = renameOnBoard(this.sql, old, name);
       for (const board of kept.boards) this.sendBoard({ type: "board_named", board });
-      for (const record of kept.records) this.sendBoard({ type: "board_change", record });
+      for (const task of kept.tasks) this.sendBoard({ type: "board_change", task });
     }
     // A name taken over from an unsigned holder: drop their connections.
     if (row && row.github_id == null && !safeEqual(row.secret_hash, secretHash)) {

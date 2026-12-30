@@ -8,7 +8,7 @@
 // principle 7).
 
 import type { BoardAsk } from '../server/src/board.mjs'
-import type { BoardPart } from './house-records'
+import type { BoardPart } from './house-board-tasks'
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
 import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
@@ -216,14 +216,14 @@ export type Actions = {
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
   // The house's boards: a change to them (`said` once it is made), a board
-  // opened, a record on it opened, a part of either opened, and a record shown
+  // opened, a task on it opened, a part of either opened, and a task shown
   // there from Decisions, or back.
   changeBoard: (ask: BoardAsk, said: string) => void
   openBoard: (id: string) => void
-  openRecord: (id: string) => void
+  openBoardTask: (id: string) => void
   toggleBoardPart: (part: BoardPart) => void
-  showRecord: (id: string) => void
-  showTask: (id: string) => void
+  showOnBoard: (id: string) => void
+  showInInbox: (id: string) => void
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
   // Settings: Rooms or Activity beside Todos and Decisions, or not.

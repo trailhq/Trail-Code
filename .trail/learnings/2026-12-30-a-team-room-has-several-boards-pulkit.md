@@ -3,33 +3,38 @@ title: "A team room has several boards that anyone can make, and a task keeps on
 author: Pulkit
 date: 2026-12-30
 branch: feature/multiple-boards
-cost: { minutes: 20, tokens: 134429 }
+cost: { minutes: 18, tokens: 97434 }
 id: l-c94fcb98
 scope: repo
 status: active
 src: agent
 touches:
-  - relay/src/board.js
-  - plugin/rooms/server/src/board.mjs
-  - plugin/rooms/hooks/house-records.ts
+  - CHANGELOG.md
+  - plugin/rooms/README.md
+  - plugin/rooms/hooks/board-asks.ts
+  - plugin/rooms/hooks/check-inbox/status.mjs
+  - plugin/rooms/hooks/house-decisions.ts
+  - plugin/rooms/hooks/house-model.ts
+  - plugin/rooms/hooks/house-pictures.ts
+  - plugin/rooms/hooks/house-scene.ts
 ---
 
 ## Decided
-Pulkit asked on 2026-12-30 for several boards in a team room, each with its own tasks, and a way to make one. Claude chose the rest while building it. Pulkit opened it in the app the same day, but hasn't gone through these choices one by one.
+Pulkit asked on 2026-12-30 for several boards in a team room, each with its own tasks, and a way to make one. The same day Pulkit had the tables cut to two, boards and tasks, and the code say "task" where it said "record". Claude chose the rest, and Pulkit hasn't gone through it point by point.
 
 - Anyone can make a board. Whoever made it, or the team room, renames or removes it.
 - General is always there and keeps its name, so a task always has somewhere to be.
 - Removing a board moves its tasks to General and deletes none, because other people's work may be on it.
-- Task numbers run across every board, so "#12" means one task and stays the same when it moves.
+- Task numbers run across every board, so a number means one task and stays the same when it moves.
 
-In the code: relay/src/board.js (schema 15), plugin/rooms/server/src/board.mjs, plugin/rooms/hooks/house-records.ts.
+In the code: `boards` and `board_tasks` in relay/src/board.js (schema 14), plugin/rooms/server/src/board.mjs, plugin/rooms/hooks/house-board-tasks.ts.
 
 ## Tried and ruled out
-- The board's name kept inside each task's encrypted words, with no relay change: an empty board couldn't exist, and renaming one would reword tasks only their authors may reword.
-- The table's existing `room` column for the board: numbers are unique per `room`, so a task would change number when it moves.
+- A table that only remembers the last number given: the task has its number already, and SQLite's AUTOINCREMENT never gives one twice, as the messages table relies on.
+- The board's name kept inside each task's encrypted words, with no table for boards: an empty board couldn't exist, and renaming one would reword tasks only their authors may reword.
 - `on` with a task's number to move it: "claim #3 on Launch" only says where it is, so it could move one by mistake. Moving is `move_to`.
 
 ## Watch out
-- Karthik's learning of the same day says there is one Board for now. Only that part has changed.
+- Karthik's learning of the same day says there is one Board for now, and calls tasks records. Only that has changed.
 - The relay can't read names, so two people making the same name at once get two boards, and one has to be renamed.
 - What Claude may change only when the person typed is listed in the server and in the permission hook. A test compares them: one missing from the hook would go through with nobody there.

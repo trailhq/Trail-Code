@@ -1,11 +1,11 @@
-// The boards (house-records.ts), drawn for the app and for a terminal: the list
+// The boards (house-board-tasks.ts), drawn for the app and for a terminal: the list
 // of them, and one opened. Neither adds or drops a press (AGENTS.md, principle 7).
 
 import type { RenderNode } from 'claude-code'
 import type { Action, El } from './house-model'
 import type { Kit } from './house-kit'
-import type { Asking, BoardModel, BoardRow, BoardsModel } from './house-records'
-import { CARD, CHIP, ICON, RULE, chevronSvg, recordSvg, toolSvg } from './house-pictures'
+import type { Asking, BoardModel, BoardRow, BoardsModel } from './house-board-tasks'
+import { CARD, CHIP, ICON, RULE, chevronSvg, boardTaskSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
 type Box = NonNullable<BoardModel['box']>
@@ -53,7 +53,7 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
   const Y = 0.35
   const ring = (key: string, state: BoardRow['state'], top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
-      {Pic ? <Pic source={recordSvg(state)} alt={state} width={14} height={14} /> : <Text dimColor>{state === 'open' ? '○' : '●'}</Text>}
+      {Pic ? <Pic source={boardTaskSvg(state)} alt={state} width={14} height={14} /> : <Text dimColor>{state === 'open' ? '○' : '●'}</Text>}
     </Box>
   )
   const chip = (a: Action, main = false) => (
@@ -66,7 +66,7 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
       </Button>
     </Box>
   )
-  // What a press asks next, on a record or on the board itself.
+  // What a press asks next, on a task or on the board itself.
   const asking = (key: string, n: Asking) => (
     <Box key={key} flexDirection="column" gap="sm" minWidth={0}>
       {n.box ? boxOf(el, n.box) : null}
@@ -169,7 +169,7 @@ export function terminalBoards(el: El, kit: Kit, can: Abilities, m: BoardsModel)
 export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderNode {
   const { Box, Text } = el
   const { rowPress, toolWords, sectionHead } = kit
-  // What a press asks next, on a record or on the board itself.
+  // What a press asks next, on a task or on the board itself.
   const asking = (key: string, n: Asking) => [
     <Text key={`${key}-ask`} dimColor wrap="wrap">{n.ask}</Text>,
     n.box ? boxOf(el, n.box) : null,
