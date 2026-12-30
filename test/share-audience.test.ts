@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { openInvite } from "../src/share/codes.js";
 import { sharePlugin } from "../src/share/plugin.js";
 import { spawnSync } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import { finishClosing } from "../src/share/closing.js";
 import { dropEnded, endedShares } from "../src/share/ending.js";
 import { saveTitle } from "../src/share/title.js";
@@ -456,6 +457,33 @@ test("a share whose time is up is no longer listed as one to read once it is clo
   // Another process ended it while this one closes it.
   await endShare(c.home, share, c.env);
   assert.deepEqual([openRooms(), endedShares(c.home)], [[], []]);
+});
+
+// The server that keeps a share live is often another process, and still writes there as this one closes it.
+for (const [what, times] of [["once, as its folder is removed", 1], ["for as long as its folder is being removed", Infinity]] as const) test(`a share is closed although another process writes into it ${what}`, async (t) => {
+  const c = computer();
+  await c.share();
+  const { folder, room } = shares(c.home)[0]!;
+  const remove = fs.rmSync;
+  let late = 0;
+  t.mock.method(fs, "rmSync", (at: fs.PathLike, options?: fs.RmOptions) => {
+    remove(at, options);
+    if (at !== folder || late >= times) return;
+    late++;
+    // What Node says when a file came after it had listed the folder.
+    fs.mkdirSync(folder);
+    fs.writeFileSync(path.join(folder, "state.json"), "{}");
+    throw Object.assign(new Error(`ENOTEMPTY: directory not empty, rmdir '${folder}'`), { code: "ENOTEMPTY" });
+  });
+  syncBuiltinESMExports();
+  try {
+    assert.equal(await c.plugin.closeShare(room), "closed");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.ok(late > 0, "it was written to");
+  assert.deepEqual([shares(c.home), openRooms(), closingOf(c), fs.existsSync(folder)], [[], [], [], times === Infinity]);
 });
 
 // --- One whose making stopped half way ---
