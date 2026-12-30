@@ -180,6 +180,9 @@ export type Actions = {
   // Decisions (house-decisions.ts). Open one in the list, by its key, or
   // close it (null), and the keyboard on `first`.
   decFocus: (key: string | null, first: string) => void
+  // The cross on a row of Todos or Decisions: off that tab on this computer
+  // (`id`: clearedId). `near`: where the ring goes, the first there is.
+  clearRow: (id: string, near: string[]) => void
   // An answer to whoever asked: Send the draft, your own words, On it or
   // Done. It goes after a few seconds, with Undo until then.
   decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string) => void
@@ -392,7 +395,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a

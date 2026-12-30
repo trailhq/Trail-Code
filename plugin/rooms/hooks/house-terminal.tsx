@@ -333,7 +333,7 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
 // done from here. Red only for what is due now or late.
 export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Input } = el
-  const { press, rowPress, toolWords, takeView } = kit
+  const { press, rowPress, toolWords, takeView, clearX } = kit
   // The heading's line is dashes, as many as the pane is wide.
   const groupHead = (key: string, title: string, n: number) => {
     const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6))
@@ -371,7 +371,12 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   ) : (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      {rowPress(r.select.id, r.select.label, r.select.run, <Text weight="semibold" wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{r.title}</Text>)}
+      <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          {rowPress(r.select.id, r.select.label, r.select.run, <Text weight="semibold" wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{r.title}</Text>)}
+        </Box>
+        {r.clear ? clearX(r.clear) : null}
+      </Box>
       {r.asks ? <Text key={`${r.k}-asks`} wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
       {r.next && !r.asks && !can.short ? (
         <Text key={`${r.k}-next`} wrap="wrap">
