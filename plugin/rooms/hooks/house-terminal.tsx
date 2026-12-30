@@ -16,8 +16,7 @@ import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomItem,
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { Asking } from './house-asked'
-import type { AgentOn, SubRow } from './house-decisions'
-import type { ItemRow, ItemsModel } from './house-items'
+import type { AgentOn, DecisionsModel, SubRow, TodoRow, TodosModel } from './house-decisions'
 import type { Abilities } from './surface'
 
 // Activity: For you, then who's here (For you first in a short pane, so
@@ -291,23 +290,58 @@ export function terminalRoom(el: El, kit: Kit, can: Abilities, m: RoomModel, fac
   )
 }
 
-// Decisions: what needs an answer, then a heading for each kind of thing with
-// a line an item: its title and one short detail. A title opens it: what was
-// said, its subtasks and what can be done from here. What there is nothing to do
-// about is folded at the foot. Red only for what is due now or late. All of it
-// is what scrolls, so a short pane follows the keyboard down it.
-export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): RenderNode {
+// Decisions: one plain list of all that waits on you. One opens in place
+// under its own row, its answers a Tab apart and numbered for the keys, then
+// what else can be done with it. All of it is what scrolls, so a short pane
+// follows the keyboard down it. A session of yours that waits says where it
+// is: a terminal can't open it.
+export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel): RenderNode {
+  const { Box, Text } = el
+  const { small, edge, toolWords, decRow, decisionBody } = kit
+  const x = m.focused
+  const opened = x ? (
+    <Box key="dec-opened" flexDirection="column" flexShrink={0} minWidth={0}>
+      {decisionBody(x)}
+      {toolWords('dec-links', x.links)}
+      {can.ring ? small('dec-keys', m.keys) : null}
+    </Box>
+  ) : null
+  return (
+    <Box key="decisions" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" paddingRight={can.short ? 0 : 3} {...edge}>
+      {m.empty ? (
+        <Box key="dec-empty" flexDirection="column" flexShrink={0}>
+          <Text weight="semibold">{m.empty.title}</Text>
+          {small('dec-empty-t', m.empty.line)}
+        </Box>
+      ) : null}
+      {m.rows.length ? (
+        <Box key="dec-list" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
+          {m.rows.map(r => decRow(r, opened))}
+        </Box>
+      ) : null}
+      {can.ring && !x && m.rows.length ? small('dec-keys', m.keys) : null}
+      <Box key="dec-foot" flexDirection="row" flexShrink={0}>
+        {toolWords('dec-pages', [m.rules, m.answered])}
+      </Box>
+    </Box>
+  )
+}
+
+// Todos: the person's own list from their feed, grouped by where the work
+// stands. The whole title, what comes next, then its number, how late it is,
+// and how far along. A title opens it: its subtasks left and what can be
+// done from here. Red only for what is due now or late.
+export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Input } = el
-  const { press, rowPress, toolWords, takeView, small, edge, decRow, decisionBody } = kit
+  const { press, rowPress, toolWords, takeView, clearX } = kit
   // The heading's line is dashes, as many as the pane is wide.
-  const groupHead = (key: string, title: string, n: number, all: Action | null = null) => {
-    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6 - (all ? all.name.length + 1 : 0)))
+  const groupHead = (key: string, title: string, n: number) => {
+    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6))
     return (
       <Box key={key} flexDirection="row" alignItems="center" gap={1} minWidth={0}>
         <Text weight="semibold">{title}</Text>
         {dashes ? <Text dimColor>{'─'.repeat(dashes)}</Text> : null}
         <Text dimColor>{String(n)}</Text>
-        {all ? toolWords(`${key}-all`, [all]) : null}
       </Box>
     )
   }
@@ -330,30 +364,33 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
       {x.away ? <Text key={`${k}-away`} dimColor wrap="wrap">{x.away.line}</Text> : null}
     </Box>
   )
-  const TONE = { quiet: { dimColor: true }, hot: { color: 'error', weight: 'semibold' }, needs: { color: 'warning' }, working: { color: 'claude' } } as const
-  const row = (r: ItemRow) => r.undo ? (
+  const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
       {toolWords(`${r.k}-tools`, [r.undo])}
     </Box>
   ) : (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      {rowPress(r.select.id, r.select.label, r.select.run, r.open ? <Text weight="semibold" color="claude" wrap="wrap">{r.title}</Text> : (
-        <Box flexDirection="row" columnGap={2} minWidth={0}>
-          <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end">{r.title}</Text></Box>
-          {r.detail ? <Box flexShrink={0}><Text size="footnote" {...TONE[r.detail.tone]}>{r.detail.text}</Text></Box> : null}
+      <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+          {rowPress(r.select.id, r.select.label, r.select.run, <Text weight="semibold" wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{r.title}</Text>)}
         </Box>
-      ))}
-      {r.open ? (
-        <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
-          {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
-          {r.due ? <Text size="footnote" {...(r.hot ? TONE.hot : TONE.quiet)}>{r.due}</Text> : null}
-          {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
-          {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
-        </Box>
+        {r.clear ? clearX(r.clear) : null}
+      </Box>
+      {r.asks ? <Text key={`${r.k}-asks`} wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
+      {r.next && !r.asks && !can.short ? (
+        <Text key={`${r.k}-next`} wrap="wrap">
+          <Text dimColor>{'Next  '}</Text>
+          <Text>{r.next}</Text>
+        </Text>
       ) : null}
-      {r.open && r.asks ? <Text key={`${r.k}-asks`} wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
-      {r.open && r.next && !r.asks ? <Text key={`${r.k}-next`} wrap="wrap"><Text dimColor>{'Next  '}</Text><Text>{r.next}</Text></Text> : null}
+      <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
+        {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
+        {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
+        {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
+        {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
+        {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
+      </Box>
       {r.open ? (
         <Box key={`${r.k}-opened`} flexDirection="column">
           {r.asked ? <Text key={`${r.k}-asked`} dimColor wrap="wrap">{r.asked.line}</Text> : null}
@@ -376,31 +413,8 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
       ) : null}
     </Box>
   )
-  const back = (r: { k: string; title: string; when: string | null; back: Action }) => (
-    <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      <Text dimColor wrap="truncate-end">{[r.title, r.when].filter(Boolean).join('  ')}</Text>
-      {toolWords(`${r.k}-tools`, [r.back])}
-    </Box>
-  )
-  const fold = (f: { toggle: Action; count: number | string; open: boolean } | null, name: string) =>
-    f ? press(f.toggle.id, f.toggle.label, f.toggle.run, <Text dimColor>{`${name} ${f.count} ${f.open ? '▾' : '▸'}`}</Text>) : null
-  const x = m.focused
-  const answering = x ? (
-    <Box key="dec-opened" flexDirection="column" flexShrink={0} minWidth={0}>
-      {decisionBody(x)}
-      {toolWords('dec-links', x.links)}
-    </Box>
-  ) : null
-  const lead = m.lead.length ? (
-    <Box key="dec-lead-at" flexDirection="column" minWidth={0}>
-      {m.leadSaid.map((line, i) => <Text key={`dec-lead-said-${i}`} dimColor wrap="wrap">{line}</Text>)}
-      {m.leadDraft ? <Text key="dec-lead-draft" wrap="wrap"><Text color="claude">{'Draft  '}</Text>{m.leadDraft}</Text> : null}
-      <Box key="dec-lead" flexDirection="row" flexWrap="wrap" columnGap={2} minWidth={0}>{m.lead.map(a => press(a.id, a.label, a.run, <Text color="claude">{`[${a.name}]`}</Text>))}</Box>
-    </Box>
-  ) : null
-  const folds = [fold(m.waiting, 'Waiting on others'), fold(m.later, 'Later'), fold(m.done, 'Done')].filter(f => f !== null)
   return (
-    <Box key="items" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" flexGrow={1} minHeight={0} paddingRight={can.short ? 0 : 3} {...edge}>
+    <Box key="todos" flexDirection="column" gap="md" overflowY="scroll" flexGrow={1} minHeight={0}>
       {m.create ? (
         <Box key="todos-new" flexDirection="row" flexShrink={0}>
           {press(m.create.id, m.create.label, m.create.run, (
@@ -413,34 +427,31 @@ export function terminalItems(el: El, kit: Kit, can: Abilities, m: ItemsModel): 
       ) : null}
       {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
       {m.empty ? (
-        <Box key="items-empty" flexDirection="column" flexShrink={0}>
+        <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0}>
           <Text weight="semibold">{m.empty.title}</Text>
           <Text size="footnote" dimColor wrap="wrap">{m.empty.line}</Text>
         </Box>
       ) : null}
-      {m.rows.length ? (
-        <Box key="needs" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
-          {groupHead('needs-h', 'Needs your answer', m.rows.length)}
-          {m.rows.map((r, i) => decRow(r, r.open ? answering : null, !r.open && i === 0 ? lead : null))}
-          {can.ring ? small('dec-keys', m.keys) : null}
-        </Box>
-      ) : null}
-      {m.cards.map(g => (
-        <Box key={g.k} flexDirection="column" flexShrink={0}>
-          {groupHead(`${g.k}-h`, g.title, g.rows.length, g.all)}
+      {m.groups.map(g => (
+        <Box key={g.k} flexDirection="column" gap={can.short ? 0 : 1} flexShrink={0}>
+          {groupHead(`${g.k}-h`, g.title, g.rows.length)}
           {g.rows.map(row)}
         </Box>
       ))}
-      {folds.length ? <Box key="folds" flexDirection="row" flexWrap="wrap" columnGap={2} flexShrink={0}>{folds}</Box> : null}
-      {m.waiting?.rows.map(row)}
-      {m.later?.rows.map(back)}
-      {m.done?.rows.map(back)}
-      <Box key="items-foot" flexDirection="column" flexShrink={0}>
-        {m.sources ? <Text key="todos-from" size="footnote" dimColor wrap="wrap">{m.sources}</Text> : null}
-        {m.refresh?.reading ? <Text key="todos-reading" size="footnote" dimColor>Reading…</Text> : m.refresh?.act ? toolWords('todos-refresh-at', [m.refresh.act]) : null}
-        {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}
-        <Box key="dec-foot" flexDirection="row" flexShrink={0}>{toolWords('dec-pages', [m.rules, m.answered])}</Box>
-      </Box>
+      {m.done ? (
+        <Box key="td-g-done" flexDirection="column" flexShrink={0}>
+          {rowPress(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, <Text><Text weight="semibold">Done</Text><Text dimColor>{` ${m.done.count} ${m.done.open ? '▾' : '▸'}`}</Text></Text>)}
+          {m.done.rows.map(r => (
+            <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
+              <Text dimColor wrap="truncate-end">{[r.num ? `#${r.num}` : null, r.title, r.when].filter(Boolean).join('  ')}</Text>
+              {toolWords(`${r.k}-tools`, [r.back])}
+            </Box>
+          ))}
+        </Box>
+      ) : null}
+      {m.sources ? <Text key="todos-from" size="footnote" dimColor wrap="wrap">{m.sources}</Text> : null}
+      {m.refresh?.reading ? <Text key="todos-reading" size="footnote" dimColor>Reading…</Text> : m.refresh?.act ? toolWords('todos-refresh-at', [m.refresh.act]) : null}
+      {m.refresh?.failed ? <Text key="todos-failed" size="footnote" color="warning" wrap="wrap">{m.refresh.failed}</Text> : null}
     </Box>
   )
 }

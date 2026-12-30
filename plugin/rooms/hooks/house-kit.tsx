@@ -13,7 +13,7 @@ import type { Route, Screen } from './house-scene'
 import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, HomeModel, MoveItem, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark } from './house-model'
-import { CHIP, CLEAR, RULE, SEND, faceSvg, sendSvg, toolSvg } from './house-pictures'
+import { CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
 import type { AnsweredModel, DecRow, Pending, RulesModel, Shown, TakeLine } from './house-decisions'
 import { decRowKey } from './house-decisions'
 
@@ -487,11 +487,21 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {x.stub || (x.where && !can.linksOpen) ? <Text key="dec-stub" wrap="wrap">{x.stub ?? x.where}</Text> : null}
     </Box>
   )
-  // `opened`: what is drawn under the row that is open; `lead`: the answers
-  // under the first in line while none is.
-  const decRow = (r: DecRow, opened: RenderNode | null, lead: RenderNode | null = null) => (
+  // The cross at a row's right end.
+  const clearX = (a: Action) => (
+    <Box key={`${a.id}-by`} flexShrink={0}>
+      {press(a.id, a.label, a.run, Pic ? <Pic source={toolSvg('clear')} alt="Clear" width={14} height={14} /> : <Text dimColor>{a.name}</Text>)}
+    </Box>
+  )
+  // `opened`: what is drawn under the row that is open.
+  const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
-      {r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
+      {/* The app says where it came from as an icon; the terminal has the words under the title. */}
+      {Pic ? (
+        <Box key={`${r.k}-from`} flexShrink={0} width={3} alignItems="flex-start" paddingTop={0.1}>
+          <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} />
+        </Box>
+      ) : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
       <Box key={`${r.k}-main`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
         {rowPress(r.select.id, r.select.label, r.select.run, (
           <Box flexDirection="column" minWidth={0}>
@@ -504,8 +514,9 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
             )}
           </Box>
         ))}
-        {r.open ? opened : lead}
+        {r.open ? opened : null}
       </Box>
+      {clearX(r.clear)}
     </Box>
   )
 
@@ -570,5 +581,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, clearX, decRow, decisionBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }
