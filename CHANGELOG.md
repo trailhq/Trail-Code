@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one
