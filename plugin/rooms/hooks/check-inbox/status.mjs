@@ -2,7 +2,7 @@
 
 import path from "node:path";
 import { agentName } from "../../server/src/agent.mjs";
-import { firstWords, headlineItems, needsYou, roomPresence } from "../../server/src/inbox.mjs";
+import { firstWords, headlineItems, needsYou, newMessages, roomPresence } from "../../server/src/inbox.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { rememberHouseName } from "../../server/src/house-name.mjs";
 import { namedOnly, actsFor, actsForNames, listedHere, mayName } from "../../server/src/people.mjs";
@@ -207,8 +207,12 @@ function printStatus() {
     return;
   }
   const s = store.state();
-  const unread = notInBackground(store.unread());
-  const forMe = notInBackground(store.unreadForMe());
+  // A question the person already answered is not still new, however far
+  // back the read mark is (see newMessages).
+  const newOnes = newMessages(store);
+  const ctx = store.forMeContext();
+  const unread = notInBackground(newOnes);
+  const forMe = notInBackground(newOnes.filter((m) => store.forMe(m, ctx)));
   const waitingReviews = reviewAsksWaiting(store);
   const latest = unread.at(-1);
   const pending = store.pending();

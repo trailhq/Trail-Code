@@ -785,7 +785,7 @@ test("the inbox sorts what's new into waiting on me, replies, answered for me an
   assert.deepEqual(seqs(s.waitingOnYou), [2], "the open question asked of me; the one answered for me is closed");
   assert.deepEqual(seqs(s.replies), [6]);
   assert.deepEqual(s.answeredForYou.map((a) => [a.ask.seq, a.answer.seq]), [[7, 8]]);
-  assert.deepEqual(seqs(s.rest), [1, 3, 4, 7, 9], "everything else unread, each message in one section only");
+  assert.deepEqual(seqs(s.rest), [1, 3, 4, 9], "everything else unread, each message in one section only; the question answered for me is not still new");
 
   assert.deepEqual(headlineItems(store, now), {
     waitingOnMe: [{ who: "Prats", quote: "should the page stay up while we move?" }],
@@ -905,7 +905,7 @@ test("the status the headline reads names people and quotes them, and carries no
 
   assert.deepEqual(statusHook(home, dir, "answered", "4"), { ok: true });
   const s = statusHook(home, dir);
-  assert.equal(s.unread, 3, "everything unread, addressed to me or not");
+  assert.equal(s.unread, 2, "everything unread that nobody has answered, addressed to me or not");
   assert.deepEqual(s.waitingOnMe, [{ who: "Prats", quote: "should the page stay up while we move…" }]);
   assert.deepEqual(s.answeredForYou, [{ who: "Revanth", quote: "PR 9 is stacked on PR 8." }]);
   assert.deepEqual(s.replies, []);

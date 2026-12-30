@@ -14,6 +14,10 @@
   was sent for you and what closed on GitHub. If you had Activity on, the pane
   now opens on Home, and its switch is gone from Settings. Home says when Trail
   is reconnecting, so it never looks up to date when it isn't.
+- **An answer you send from the room pane is no longer a question Claude calls
+  still open.** The inbox leaves the question out and says what you answered,
+  and your Claude is told on its next turn, so it doesn't offer to answer it
+  again.
 
 ## 0.35.2
 

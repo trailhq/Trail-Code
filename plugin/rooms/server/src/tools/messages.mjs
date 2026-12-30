@@ -4,7 +4,7 @@ import { z } from "zod";
 import { sendLabelled } from "../wake.mjs";
 import { outgoing } from "../live-share.mjs";
 import { shownInTurn } from "../people.mjs";
-import { clearAnswered, inboxSections, presenceLine, reactTarget, reactionsToTell, roomPresence, sendInviteNote } from "../inbox.mjs";
+import { clearAnswered, inboxSections, presenceLine, reactTarget, reactionsToTell, answersToTell, notePaneAnswer, newMessages, roomPresence, sendInviteNote } from "../inbox.mjs";
 import { REVIEW_KINDS, reviewAsksOpen, reviewLabel, reviewOf, reviewSendError } from "../review.mjs";
 import { LIVE, runsByRequest } from "../review-runs.mjs";
 import { AGENT_LABEL, messageLabel, recipientName } from "../agent.mjs";
@@ -92,11 +92,12 @@ export function registerMessages(tool) {
           .optional()
           .describe("Only for a request to review a pull request (see the rooms skill): kind request, an ask addressed to the reviewer by name. Trail sends the line saying a review is posted itself"),
         passed: z.boolean().optional().describe("true only on an answer that says a teammate's question was passed to your user to decide; the question stays open until they answer"),
+        pane: z.boolean().optional().describe("Set by Trail itself when the user sends from the room pane; leave it out."),
         room: z.string().trim().max(40).optional().describe('Only when the user names another room of this team room that they are in ("main" for its first room). Left out, the message goes to the room the user is in.'),
         house: HOUSE,
       },
     },
-    async ({ kind, body, reply_to, to, review, passed, room: inRoom, house: inHouse }) => {
+    async ({ kind, body, reply_to, to, review, passed, room: inRoom, house: inHouse, pane }) => {
       let view;
       let target;
       try {
@@ -143,6 +144,10 @@ export function registerMessages(tool) {
       } catch (err) {
         return fail(`Not sent: ${err.message}.`);
       }
+      // An answer the person sent from the pane: the conversation beside it
+      // never sees it, so note it for the inbox to tell Claude on its next
+      // read. An answer the agent sends itself is in its own conversation.
+      if (pane === true && kind === "answer" && Number.isInteger(reply_to) && asked) notePaneAnswer(view, reply_to);
       const { others: online } = roomPresence(view.state(), me);
       const forWhom = recipients.length ? ` to ${recipients.join(", ")}` : " to everyone";
       // Anyone it's for who marked themselves away: say so now, so the sender
@@ -236,14 +241,17 @@ export function registerMessages(tool) {
       const also =
         (other.length ? `\n\nIn your other rooms${target.other ? " there" : ""}: ${other.join(", ")}. Read one with the inbox tool and its room name${target.other ? " and the same house" : ""}.` : "") + (target.other ? "" : otherHousesLine());
       const where = `${target.other ? `Trail "${target.other.name}". ` : ""}${view.rid || target.house.rooms().list.some((r) => r.joined) ? `Room "${view.roomName()}". ` : ""}`;
-      const all = view.unread();
+      const all = newMessages(view);
       const unread = marked_only || words_only ? shownInTurn(settings(home), view, words_only === true, all) : all;
       const hidden = all.length - unread.length;
       const others = hidden ? `\n\n${hidden} other message${hidden === 1 ? "" : "s"} to the room, from ${[...new Set(all.filter((m) => !unread.includes(m)).map((m) => m.from))].slice(0, 5).join(", ")}, not shown in this turn.${words_only ? " They get a turn of their own right after this one: leave them." : " Tell your user."}` : "";
-      // What the person marked in the room pane, which Claude can't otherwise
-      // know: a line after the messages.
+      // What the person did in the room pane, which Claude can't otherwise
+      // know: what they marked, and what they answered there. A line after the
+      // messages each, told once.
       const marked = reactionsToTell(view);
-      const withMarked = (said) => text(marked ? `${said}\n\n${marked}` : said);
+      const answered = answersToTell(view);
+      const asides = [marked, answered].filter(Boolean).join("\n\n");
+      const withMarked = (said) => text(asides ? `${said}\n\n${asides}` : said);
       // Review requests already read but not yet reviewed: a request read
       // during a turn is still to do, and the turn Coffeehouse starts for it
       // reads it here.

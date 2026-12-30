@@ -223,6 +223,20 @@ export function answeredForMe(store, now = Date.now()) {
     .filter((a) => a.ask && a.answer);
 }
 
+// What is still new for me to read: everything unread but a question I have
+// already answered. The answer closes it, so it is not still new, however far
+// back my read mark is; the pane says what was answered (answersToTell). An
+// answer that only passes the question (passed) leaves it open, and so new.
+export function newMessages(store) {
+  const room = store.room();
+  if (!room) return [];
+  const messages = store.messages();
+  const answered = new Set(
+    messages.filter((m) => m.from === room.name && m.kind === "answer" && !m.passed && Number.isInteger(m.reply_to)).map((m) => m.reply_to),
+  );
+  return store.unread().filter((m) => !(m.kind === "ask" && answered.has(m.seq)));
+}
+
 // Everything new, in the order /trail:messages shows it:
 //   waitingOnYou    questions asked of me that are still open (read or not), oldest first
 //   replies         unread answers to my messages
@@ -233,7 +247,7 @@ export function inboxSections(store, now = Date.now()) {
   const room = store.room();
   if (!room) return null;
   const ctx = store.forMeContext();
-  const unread = store.unread();
+  const unread = newMessages(store);
   const open = new Set(store.pending(now).toAnswer);
   const waitingOnYou = open.size ? store.messages().filter((m) => open.has(m.seq)) : [];
   const replies = unread.filter((m) => m.kind === "answer" && ctx.mine.has(m.reply_to));
@@ -353,4 +367,56 @@ export function reactionsToTell(store) {
     .filter(([seq]) => bySeq.has(seq))
     .map(([seq, what]) => `#${seq} from ${isPlainName(bySeq.get(seq).from) ? bySeq.get(seq).from : "a teammate"} ${what === "done" ? "✓ done" : what === "seen" ? "👀 on it" : "reaction taken back (it waits on them again)"}`);
   return items.length ? `Your user marked these in the room pane, so don't call them waiting on them: ${items.join("; ")}.` : null;
+}
+
+// What the person answered from the room pane, kept until a turn reads the
+// inbox: the pane sends the answer itself, so the conversation beside it never
+// sees it, and would go on calling the question open. Kept in this room's
+// state (numbers are per room), newest 50, and cleared once told (see
+// answersToTell) or once a working day passes.
+const PANE_ANSWERED_MAX = 50;
+
+// Records that question `replyTo` was answered from the pane, so the next
+// inbox read tells the agent. Called by `send` itself when the pane sends the
+// answer (its `pane` flag), never for an answer the agent sent in a turn it
+// can already see.
+export function notePaneAnswer(store, replyTo, now = Date.now()) {
+  if (!Number.isInteger(replyTo) || replyTo < 1) return;
+  store.updateState((s) => {
+    const list = (Array.isArray(s.paneAnswered) ? s.paneAnswered : []).filter((a) => a && a.replyTo !== replyTo);
+    return { paneAnswered: [...list, { replyTo, ts: now }].slice(-PANE_ANSWERED_MAX) };
+  });
+}
+
+// The answers the person sent from the room pane since Claude last read the
+// inbox, as one line for it, or null: "Your user answered #3 from Omar: Yes,
+// Friday works." A note whose answer hasn't come back from the relay yet is
+// kept for the next read. Told once: what was told is dropped.
+export function answersToTell(store, now = Date.now()) {
+  const room = store.room();
+  if (!room) return null;
+  const noted = (Array.isArray(store.state().paneAnswered) ? store.state().paneAnswered : []).filter(
+    (a) => a && Number.isInteger(a.replyTo) && Number.isFinite(a.ts) && now - a.ts < ANSWERED_MS,
+  );
+  if (!noted.length) return null;
+  const messages = store.messages();
+  const items = [];
+  const told = new Set();
+  for (const { replyTo } of noted) {
+    const ask = messages.find((m) => m.seq === replyTo);
+    const answer = messages.filter((m) => m.from === room.name && m.kind === "answer" && m.reply_to === replyTo).at(-1);
+    if (!ask || !answer) continue;
+    const who = isPlainName(ask.from) ? ask.from : "a teammate";
+    const said = oneLine(answer.body).replace(/[.!?]+$/, "");
+    items.push(`#${replyTo} from ${who}: ${said.length > 200 ? `${said.slice(0, 199)}…` : said}`);
+    told.add(replyTo);
+  }
+  if (!told.size) return null;
+  store.updateState((s) => {
+    const rest = (Array.isArray(s.paneAnswered) ? s.paneAnswered : []).filter(
+      (a) => a && !told.has(a.replyTo) && Number.isFinite(a.ts) && now - a.ts < ANSWERED_MS,
+    );
+    return { paneAnswered: rest };
+  });
+  return `Your user answered these in the room pane, so don't call them open: ${items.join("; ")}.`;
 }

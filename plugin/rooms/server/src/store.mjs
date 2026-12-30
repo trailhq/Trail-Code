@@ -1355,7 +1355,7 @@ export function isRoomId(id) {
 // number, which each room counts on its own.
 // Hook state that counts a room's messages by number (see clearRoomData).
 const HOOK_SEQ_MARKS = ["wakeSeq", "notifiedSeq", "toolNotifiedSeq", "toldFor", "stopToldFor", "lookedSeq", "repliesReadSeq", "pendingWake", "wakeReview", "wakeRulesText"];
-const ROOM_STATE = ["lastSeq", "readSeq", "receiptSeq", "reads", "unreadable", "reactionsTold"];
+const ROOM_STATE = ["lastSeq", "readSeq", "receiptSeq", "reads", "unreadable", "reactionsTold", "paneAnswered"];
 
 export class Store {
   // rid: a room inside this folder's coffeehouse. The store is then that
@@ -1581,7 +1581,7 @@ export class Store {
       // "Online" here means the people who follow this room: they are the
       // ones a message in it reaches.
       // A room's own marks never fall back to main's: numbers are per room.
-      const { unreadable, reactionsTold, ...house } = this.house().state();
+      const { unreadable, reactionsTold, paneAnswered, ...house } = this.house().state();
       const me = this.room()?.name;
       const followers = this.followers();
       const here = (names) => (Array.isArray(names) ? names.filter((n) => n === me || followers.includes(n)) : names);
