@@ -209,8 +209,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     answerShare: (i: Item, n: number): Promise<void> => answerShare($, i, n),
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
-    /** Presses choice `n` of another session's question, as its pane does. */
-    answerThere: (i: Item, n: number): Promise<boolean> => answerThere($, i.dismiss, n),
+    /** Answers another session's question, as its pane does: a choice by its number, or words typed. */
+    answerThere: (i: Item, answer: number | string): Promise<boolean> => answerThere($, i.dismiss, answer),
     /** Answers this session's own question; `went`: whether the chat took it. */
     async answerHere(i: Item, answer: number | string, went = true): Promise<string | null> {
       const said = saysHere(i.dismiss!.id, answer);

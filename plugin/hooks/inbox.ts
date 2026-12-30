@@ -11,11 +11,14 @@ import { callInput } from './visitor'
 // Each session writes what it asks the person in a file of its own,
 // ~/.trail/inbox/<session>.json, and takes it out once they have answered.
 // Any session reads them all. A question a turn ended on can be answered from
-// another session's pane by one of its own choices: that session writes the
-// choice's number in this file, and the one that asked sends itself the words
-// it knows by that number. No words are taken from the file, so whatever else
-// can write there has no say in a session. Anything else is answered in the
-// session that asks. Nothing leaves the computer.
+// another session's pane, by one of its own choices or in the person's words.
+// That session writes the choice's number in this file, and the one that asked
+// sends itself the words it knows by that number; or it writes the words typed,
+// which are taken only as the answer to a question that session waits on, for a
+// minute and once (asks.ts answerTo), and shown there as sent from the pane.
+// Whatever runs as the person can write that file, so permissions, plans and
+// Claude Code's own questions are answered in the session that asks. Nothing
+// leaves the computer.
 
 const TICK_MS = 3_000
 // Permission checks that settle by themselves are over by then.
@@ -82,8 +85,13 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   if (s.wrote) s.asked = s.asked.filter(a => !s.written.has(a.id) || there?.asked.some(x => x.id === a.id))
   s.asked = s.asked.filter(a => now - a.at < KEPT_MS)
   // One from before this session was resumed is let go: the person is here now.
-  const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer) : null
-  if (pressed) void answerHere($, pressed.ask.id, async () => (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined)
+  const pressed = s.wrote && s.wrote !== RESUMED ? answerTo(s.asked, there?.answer, now) : null
+  if (pressed)
+    void answerHere($, pressed.ask.id, async () => {
+      const sent = (await $.prompt.submit({ text: pressed.text, asUser: true }).catch(() => ({ drop: 'not sent' }))).drop === undefined
+      if (sent && pressed.typed) $.ui.log('Typed in the Trail pane of another session of yours, as the answer to what this one asked.')
+      return sent
+    })
   const blocked = await waitsNow($, now)
   if (!blocked && !s.asked.length) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
@@ -115,12 +123,16 @@ function offList($: EngineInterface, { session, id }: { session: string; id: str
   $.ui.invalidate('ui.render')
 }
 
-/** Hands choice `n` of another session's question to that session. False where it is closed or asks it no more. */
-export async function answerThere($: EngineInterface, { session, id }: { session: string; id: string }, n: number): Promise<boolean> {
+/** Hands an answer to another session's question to that session: a choice by its number, or what the person typed. False where it is closed or asks it no more. */
+export async function answerThere($: EngineInterface, { session, id }: { session: string; id: string }, answer: number | string): Promise<boolean> {
   const file = fileOf(await folder($), session)
   const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
-  if (!kept || Date.now() - kept.seenAt >= OPEN_MS || !kept.asked.some(a => a.id === id)) return false
-  await $.fs.write(file, JSON.stringify({ ...kept, answer: { id, n } }))
+  const now = Date.now()
+  if (!kept || now - kept.seenAt >= OPEN_MS) return false
+  const given = typeof answer === 'number' ? { id, n: answer } : { id, text: answer.trim(), at: now }
+  // As that session will read it: refused here, the person is told.
+  if (!answerTo(kept.asked, given, now)) return false
+  await $.fs.write(file, JSON.stringify({ ...kept, answer: given }))
   offList($, { session, id })
   return true
 }

@@ -41,8 +41,8 @@ export type Kept = {
   blocked?: Ask
   /** Its turn ended on these. */
   asked: Ask[]
-  /** The choice the person pressed in another session's pane: which question of `asked`, and which of its options. */
-  answer?: { id: string; n: number }
+  /** What the person answered in another session's pane: which question of `asked`, and which of its options, or the words they typed and when. */
+  answer?: { id: string; n: number } | { id: string; text: string; at: number }
 }
 
 export type Item = {
@@ -88,17 +88,31 @@ export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>):
  */
 export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && i.open && !i.before ? (i.options ?? []) : [])
 
+/** Whether the person can type an answer to it in the pane: the questions a press can answer, choices or none, and any this chat ended on, as their words go straight into it. */
+export const takesWords = (i: Pick<Item, 'kind' | 'open' | 'before' | 'share'> & { here?: boolean }): boolean => i.kind === 'asked' && i.open && (i.here === true || !i.before) && !i.share
+
+/** Words typed in another session's pane count for this long, and up to this many characters. */
+export const TYPED_MS = 60_000
+export const TYPED_MAX = 4_000
+
 /** An answer to a question the session went past says what it answers. */
 export const answering = (ask: Ask, said: string): string => (ask.buried ? `About “${ask.ask}”: ${said}` : said)
 /**
- * What the person answers a question of this session's with, from the number
- * of the choice they pressed. `asked` is the session's own memory: from the file
- * only the two numbers are taken, so no words in it can get into the session. A
- * question known from the file alone (`before`) takes none.
+ * What the person answers a question of this session's with: the choice they
+ * pressed, by its number, or the words they typed. `asked` is the session's own
+ * memory, so a choice's words are never the file's. Typed ones have to be: they
+ * count only as the answer to a question this session waits on, just written,
+ * and once, as the question is gone with its answer. A question known from the
+ * file alone (`before`) takes neither.
  */
-export function answerTo(asked: Ask[], answer: unknown): { ask: Ask; text: string } | null {
-  const { id, n } = (answer ?? {}) as { id?: unknown; n?: unknown }
+export function answerTo(asked: Ask[], answer: unknown, now = Date.now()): { ask: Ask; text: string; typed?: true } | null {
+  const { id, n, text, at } = (answer ?? {}) as { id?: unknown; n?: unknown; text?: unknown; at?: unknown }
   const ask = asked.find((a) => a.id === id)
+  if (ask && typeof text === 'string') {
+    const said = text.trim()
+    const fresh = typeof at === 'number' && now - at >= -5_000 && now - at < TYPED_MS
+    return said && said.length <= TYPED_MAX && fresh && takesWords({ ...ask, open: true }) ? { ask, text: answering(ask, said), typed: true } : null
+  }
   const said = ask && typeof n === 'number' && Number.isInteger(n) ? choicesOf({ ...ask, open: true })[n] : undefined
   return ask && said ? { ask, text: answering(ask, said) } : null
 }
