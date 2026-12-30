@@ -225,7 +225,8 @@ test("the server runs the agent's wake command when a message for me arrives whi
   const { home, folder, store } = room();
   const record = path.join(tmp("coffeehouse-wake-cmd-"), "woken.json");
   const fake = path.join(path.dirname(record), "fake-agent.mjs");
-  fs.writeFileSync(fake, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`);
+  // Written beside it, then renamed: the test reads the record as soon as it exists.
+  fs.writeFileSync(fake, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(`${record}.tmp`)}, JSON.stringify(process.argv.slice(2))); fs.renameSync(${JSON.stringify(`${record}.tmp`)}, ${JSON.stringify(record)});\n`);
   store.updateHookState({ sessions: { s1: Date.now() } });
   bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const { client } = await startServer({

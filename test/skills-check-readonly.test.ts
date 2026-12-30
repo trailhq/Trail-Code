@@ -16,7 +16,7 @@ import { appendLedger } from "../src/skills/ledger.js";
 import { recordUse } from "../src/skills/state.js";
 import type { LedgerUse } from "../src/skills/types.js";
 import { cand, releaseSkill, shipSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, typedIn, withNow, type Box } from "./skills-prompt-fixtures.js";
+import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, typedIn, unhurried, withNow, type Box } from "./skills-prompt-fixtures.js";
 
 const FROM = "[trail] From Trail, the tool this person installed to keep commands that worked as skills.";
 
@@ -31,7 +31,7 @@ const shipProd = () => shipSkill(
     ] },
 );
 
-const deps = (b: Box): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b) });
+const deps = (b: Box): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b), ...unhurried });
 const ask = (b: Box, prompt: string, iso: string) => promptSkills(payload(b, prompt), CWD, withNow(b, iso), deps(b));
 
 test("only a read-only step makes a check line: a push that is the skill's own step does not; a view, a status API read do", () => {

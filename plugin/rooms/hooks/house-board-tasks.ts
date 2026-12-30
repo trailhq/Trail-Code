@@ -32,6 +32,8 @@ export type BoardRow = {
   // Opened: its note, who added it, and why it was closed.
   lines: string[]
   acts: Action[]
+  // Opened, for whoever may: the cross that takes it off for everyone, once asked.
+  remove: Action | null
   // The press that comes first, by its id.
   main: string
   next: Asking | null
@@ -76,10 +78,10 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const to = (ask: BoardAsk, said: string) => act.changeBoard({ number: r.num, ...ask }, said)
   const part = (id: string, label: string, name: string, p: 'give' | 'move' | 'remove') => action(`${k}-${id}`, label, name, undefined, () => act.toggleBoardPart(`${p}|${r.id}`))
   const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), undefined, () => act.openLink(r.link!)) : null
-  const remove = r.mayEdit ? part('remove', `Take “${r.title}” off its board`, 'Remove', 'remove') : null
+  const remove = open && r.mayEdit ? part('remove', `Take “${r.title}” off its board`, '×', 'remove') : null
   const others = b.boards.filter(x => x.id !== r.board)
   const acts = (r.state === 'done' || r.state === 'closed'
-    ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', undefined, () => to({ state: 'open' }, `Reopened #${r.num}.`)), link, remove]
+    ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', undefined, () => to({ state: 'open' }, `Reopened #${r.num}.`)), link]
     : [
         mine ? workFor(c, act, b, r, `${k}-work`).act : null,
         mine && c.d.tasksHere ? action(`${k}-task`, `Show “${r.title}” in Home`, 'Show in Home', undefined, () => act.showInInbox(r.id)) : null,
@@ -87,7 +89,6 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
         others.length ? part('move', `Move “${r.title}” to another board`, 'Move', 'move') : null,
         action(`${k}-done`, `Mark “${r.title}” done`, 'Mark done', 'done', () => to({ state: 'done' }, `#${r.num} is done.`)),
         link,
-        remove,
       ]).filter((a): a is Action => a !== null)
   const give = (id: string, name: string, ask: BoardAsk, said: string) => action(`${k}-for-${id}`, `“${r.title}”: for ${name}`, name, undefined, () => to(ask, said))
   const next = has('give')
@@ -118,6 +119,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
     select: action(`${k}-q`, `#${r.num} ${r.title}, ${r.state === 'open' || r.state === 'assigned' ? whose : r.state}`, open ? 'Close' : 'Open', undefined, () => act.openBoardTask(r.id)),
     lines: open ? [r.note ?? '', r.state === 'closed' && r.why ? `Closed: ${r.why}` : '', `${r.by === b.me ? 'You' : r.by} added it.${r.who ? ` ${r.state === 'assigned' ? (mine ? 'You have it.' : `${r.who} has it.`) : `${mine ? 'You' : r.who} had it.`}` : ''}`].filter(Boolean) : [],
     acts: open ? acts : [],
+    remove,
     main: acts[0]!.id,
     next,
   }

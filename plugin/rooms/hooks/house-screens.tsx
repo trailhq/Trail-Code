@@ -663,8 +663,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onBoard = screen.kind === 'board'
     const toDecide = decisionsModel(c, act).count
     const list = onDecisions && d.tasksHere ? tasks() : null
-    // The boards' count is what is the person's, and what nobody has yet, on all of them.
-    const free = view.board?.tasks.filter(r => r.state === 'open' || (r.state === 'assigned' && r.who === view.board!.me)).length ?? 0
+    // How many boards, not their tasks: each board says what is on it, in the list.
+    const boards = view.board?.boards.length ?? 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions the keyboard starts on their own tab: 1 to 4
@@ -681,7 +681,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {/* Room enough between tabs that one's highlight never meets the next. */}
         <Box key="tabs-list" flexDirection="row" alignItems="center" gap={2} {...(inline ? { flexShrink: 0 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 })} {...PRESS.in} {...PRESS.out}>
           {tab('tab-decisions', 'Home', toDecide, onDecisions, () => act.tab('decisions'))}
-          {view.board ? tab('tab-board', 'Boards', free, onBoard, () => act.tab('board')) : null}
+          {view.board ? tab('tab-board', 'Boards', boards, onBoard, () => act.tab('board')) : null}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
