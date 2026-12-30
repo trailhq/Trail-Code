@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.0
 
 - **Your team room has boards.** A Boards tab in the pane where everyone in the
   room sees what there is to do. Make a board for each thing you're working on,

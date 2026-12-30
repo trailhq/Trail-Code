@@ -9,12 +9,12 @@
     "source": "github",
     "id": "1288325627"
   },
-  "version": "0.34.1",
+  "version": "0.35.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@trailhq/trail-code",
-      "version": "0.34.1",
+      "version": "0.35.0",
       "transport": {
         "type": "stdio"
       },
