@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
 import type { ReadFrom } from './latest'
@@ -124,6 +124,8 @@ export type Status = {
   // here (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Which session of theirs sent each of their messages in this room.
+  traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
   reviewsAsked?: unknown
   rules?: unknown
@@ -339,6 +341,17 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
     const ask = text(q.ask, 200)
     const about = text(q.about, 400)
     return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+  })
+}
+
+// Which session sent each message, held to the same. A folder goes in a command
+// the person pastes, so one with a line break in it is no folder.
+export function tracesOf(s: Pick<Status, 'traces'>): Trace[] {
+  return (Array.isArray(s.traces) ? (s.traces as unknown[]) : []).flatMap(raw => {
+    const t = (raw ?? {}) as Record<string, unknown>
+    if (typeof t.seq !== 'number' || !Number.isInteger(t.seq) || typeof t.session !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(t.session)) return []
+    if (typeof t.folder !== 'string' || !t.folder || t.folder.length > 1000 || /[\u0000-\u001f\u007f]/.test(t.folder)) return []
+    return [{ seq: t.seq, session: t.session, folder: t.folder, ...(typeof t.chat === 'string' && CHAT_ID.test(t.chat) ? { chat: t.chat } : {}) }]
   })
 }
 
@@ -616,6 +629,7 @@ export function roomView(s: Status): RoomView {
     ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
     ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
+    ...(Array.isArray(s.traces) ? { traces: tracesOf(s) } : {}),
     ...(board ? { board } : {}),
     ...(s.rules ? { rules: rulesOf(s) } : {}),
   }

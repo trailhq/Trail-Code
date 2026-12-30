@@ -302,8 +302,8 @@ test("a title leaves out the hello and anything private", () => {
     ["It's Sam's Claude that broke the build, is it fixed?", "It's Sam's Claude that broke the build, is it fixed?"],
     ["It's Sam's Claude.", "It's Sam's Claude."],
   ]) assert.equal(askTitle(body), title);
-  const long = askTitle(`${"word ".repeat(40)}end.`);
-  assert.ok(long.length <= 90 && long.endsWith("word…"));
+  const long = askTitle(`${"word ".repeat(60)}end.`);
+  assert.ok(long.length <= 240 && long.length > 200 && long.endsWith("word…"));
 });
 
 test("a title says what to do: the request, the thing approved before a do this now, or the question as it was asked", () => {
@@ -314,6 +314,9 @@ test("a title says what to do: the request, the thing approved before a do this 
   // Two things named before: "it" could be either.
   says("#12 and #13 are merged. Please make sure it's live everywhere.", "Make sure it's live everywhere");
   says("The tests are red on main. Which relay do we start with?", "The tests are red on main.");
+  // Names nothing by itself: what comes after says what it is.
+  says("Could you review this and try it out? The Board now shows everyone's tasks in one list. No rush.", "Review this and try it out. The Board now shows everyone's tasks in one list.");
+  says("Can you look at it? Thanks!", "Look at it");
   // Turned round, these would say something else.
   says("Could you send me the list?", "Could you send me the list?");
   says("I've approved considering the plan. Could you do this now?", "Could you do this now?");

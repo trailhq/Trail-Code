@@ -140,6 +140,10 @@ export type AgentWaiting = { session: string; kind: 'permission' | 'question'; m
 // chat, with where things stood (server/src/questions.mjs). `woken`: its last
 // turn was one Coffeehouse started.
 export type SessionQuestion = { chat: string; ask?: string; about?: string; woken?: boolean; at: number; ago: string }
+// Which session of the person's sent a message of theirs in the room shown,
+// with its chat in the desktop app where it has one
+// (server/src/session-traces.mjs).
+export type Trace = { seq: number; session: string; folder: string; chat?: string }
 // Todos and what waits on the person from outside Coffeehouse, as the
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
@@ -325,6 +329,7 @@ export type RoomView =
       // what answers for them here. Absent from an older script.
       agentsWaiting?: AgentWaiting[]
       sessionQuestions?: SessionQuestion[]
+      traces?: Trace[]
       // Reviews asked of the person on GitHub, that no message is about.
       reviewsAsked?: Move[]
       feed?: Feed
@@ -601,7 +606,8 @@ declare module 'claude-code' {
       houseDecPending: Shaped<{ token: number; key: string; text: string; done?: boolean } | null>
       houseDecText: string
       houseDecDrawn: string | null
-      houseDecHas: boolean
+      // The row the box for your own words is open on, by its key.
+      houseTyping: string | null
       houseDecLog: Shaped<{ at: number; text: string; by: 'you' | 'rule' }[]>
       houseRulesOff: string[]
       houseRulesNew: string[]

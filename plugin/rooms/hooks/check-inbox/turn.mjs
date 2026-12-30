@@ -7,7 +7,9 @@ import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
 import { bindAgentSession, homeDir, inVisitorTurn, noteSessionStarted, noteVisitorTurn, sessionStarted } from "../../server/src/store.mjs";
 import { boxFilled, promptedIn } from "../../server/src/questions.mjs";
+import { noteTrace } from "../../server/src/session-traces.mjs";
 import { clearWaiting, noteWaiting, waitingKind } from "../../server/src/waiting.mjs";
+import { WOKEN_TOOLS } from "../../server/src/wake.mjs";
 import { heldAs, inThisTurn, noteWokenAnswer } from "./checks.mjs";
 import { trackAsks } from "./for-you.mjs";
 import { AGENT, claudePid, DECLARED, event, FEATURES, input, MINE, session, store } from "./setup.mjs";
@@ -115,6 +117,23 @@ export function noteWaitingSession() {
     }
   } catch {
     // The pane lists one fewer, or one too many until its time is up.
+  }
+}
+
+// A message this session sent to the room, kept by its number there, so its
+// answer can say which conversation asked (server/src/session-traces.mjs). One
+// to another team room has its number there, and isn't kept.
+export function noteSentFrom() {
+  if (AGENT || event !== "tool" || !store.room()) return;
+  const tool = String(input.tool_name ?? "");
+  const asked = input.tool_input ?? {};
+  if (!WOKEN_TOOLS.test(tool) || !tool.endsWith("__send") || asked.house) return;
+  const sent = JSON.stringify(input.tool_response ?? "").match(/Sent as #(\d+)/);
+  if (!sent) return;
+  try {
+    noteTrace(homeDir(), { house: store.room().room, room: asked.room || store.roomName(), seq: Number(sent[1]), session: input.session_id, chat: process.env.CLAUDE_CODE_HOST_SESSION_ID, folder: store.projectDir });
+  } catch {
+    // The answer says less about where it was asked; it still comes.
   }
 }
 
