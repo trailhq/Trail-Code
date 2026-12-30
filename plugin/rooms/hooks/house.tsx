@@ -38,7 +38,7 @@ import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, re
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
+import { DECISION_KEYS, GROUPS, WORK_FOR_MS, clearedId, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
@@ -1658,6 +1658,7 @@ async function decFocus($: EngineInterface, key: string | null, first: string): 
 
 // From a decision to its todo, opened.
 async function toTodo($: EngineInterface, key: string): Promise<void> {
+  await unclear($, clearedId('todos', key))
   await update($, todoOpen, () => key)
   await showTab($, 'todos')
   void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
@@ -1665,6 +1666,7 @@ async function toTodo($: EngineInterface, key: string): Promise<void> {
 
 // From a teammate's ask in Todos to its decision, opened.
 async function toDecision($: EngineInterface, key: string): Promise<void> {
+  await unclear($, clearedId('decisions', key))
   await update($, decFocusAt, () => key)
   await setDec($, unsentWords.get(key) ?? '')
   await showTab($, 'decisions')
@@ -1800,6 +1802,25 @@ async function decSendTyped($: EngineInterface, key: string, x: Move, typed?: st
 async function decEditDraft($: EngineInterface, text: string): Promise<void> {
   await setDec($, text)
   void focusIn($, 'dec-own')
+}
+
+// The cross on a row of Todos or Decisions: off that tab, kept with the waits
+// hidden here. Nothing is sent, and nothing else about it changes.
+async function clearRow($: EngineInterface, id: string, near: string[]): Promise<void> {
+  await update($, decHidden, h => [...h.filter(k => k !== id), id])
+  await update($, decFocusAt, o => (o !== null && clearedId('decisions', o) === id ? null : o))
+  await update($, todoOpen, o => (o !== null && clearedId('todos', o) === id ? null : o))
+  void focusFirst($, near)
+  const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
+  const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
+  await $.store.set(DEC_HIDDEN_KEY, next).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+}
+// Opened from the other tab, one cleared here is back.
+async function unclear($: EngineInterface, id: string): Promise<void> {
+  if (!(await read($, decHidden)).includes(id)) return
+  await update($, decHidden, h => h.filter(k => k !== id))
+  const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
+  if (Array.isArray(stored)) await $.store.set(DEC_HIDDEN_KEY, stored.filter(k => k !== id)).catch(() => undefined)
 }
 
 // Hide: one of your own sessions' waits, until that session asks again.
@@ -3269,6 +3290,7 @@ export const houseHooks: Hooks = on => {
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
         decEditDraft: text => void decEditDraft($, text),
         decUndo: () => void decUndo($),
+        clearRow: (id, near) => void clearRow($, id, near),
         decHide: i => void decHide($, i),
         answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),

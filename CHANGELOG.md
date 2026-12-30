@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Every todo and decision has a cross that clears it from the tab.** It goes
+  from that tab on this computer and stays gone. Nothing is sent, and it stays
+  as it is on the list or with the person it came from.
+
 ## 0.34.1
 
 - **The room pane has its Todos and Decisions tabs back,** in place of the one
