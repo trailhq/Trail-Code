@@ -192,7 +192,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // It is Bea's to reword or take off.
     expect(await keys()).not.toContain('bd-1-remove')
     // One press says who it is for, the person first.
-    expect((await keys()).filter(k => k.startsWith('bd-1-') && k !== 'bd-1-q')).toEqual(['bd-1-give', 'bd-1-done', 'bd-1-close'])
+    expect((await keys()).filter(k => k.startsWith('bd-1-') && k !== 'bd-1-q')).toEqual(['bd-1-give', 'bd-1-done'])
     if (surface === 'desktop') expect(` ${await words()} `).toContain(' Assign ')
     else expect(await label('bd-1-give')).toBe('Assign')
     await press('bd-1-give')
@@ -213,21 +213,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect([tasks(w)[0]!.state, tasks(w)[0]!.who]).toEqual(['assigned', 'Bea'])
   })
 
-  test(`one that won’t be done is closed, and one added by mistake is taken off only on a second press (${surface})`, async ($, on) => {
+  test(`one Claude closed is shown with why, and opens again (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'One' }])
+    w.rows[0] = { ...w.rows[0]!, state: 'closed', why: 'Not this quarter' }
+    const { words, press, seen, openOn } = await open($, on, surface, w)
+    await openOn()
+    await press('board-closed')
+    await press('bd-1-q')
+    expect(await words()).toContain('Closed: Not this quarter')
+    await press('bd-1-reopen')
+    expect([seen.asks, tasks(w)[0]!.state]).toEqual([[{ number: 1, state: 'open' }], 'open'])
+  })
+
+  test(`one added by mistake is taken off only on a second press (${surface})`, async ($, on) => {
     const w = world(['Maya', { id: 'a', title: 'One' }], ['Maya', { id: 'b', title: 'Two' }])
     const { keys, press, seen, openOn } = await open($, on, surface, w)
     await openOn()
-    await press('bd-1-q')
-    await press('bd-1-close')
-    expect(tasks(w)[0]!.state).toBe('open')
-    await press('bd-1-close-now')
-    expect(tasks(w)[0]!.state).toBe('closed')
     await press('bd-2-q')
     await press('bd-2-remove')
     expect(tasks(w).length).toBe(2)
     await press('bd-2-remove-now')
     expect(tasks(w).length).toBe(1)
-    expect(seen.asks).toEqual([{ number: 1, state: 'closed' }, { number: 2, remove: true }])
+    expect(seen.asks).toEqual([{ number: 2, remove: true }])
     expect(await keys()).toContain('board-new')
   })
 
@@ -268,7 +275,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const at = ['Assigned to you', 'Fix the login', 'Not mine', 'Theirs'].map(x => t.indexOf(x))
     expect([at.every(x => x >= 0), at]).toEqual([true, [...at].sort((x, y) => x - y)])
     await press('bd-2-q')
-    expect((await keys()).filter(k => k.startsWith('bd-2-') && k !== 'bd-2-q')).toEqual(['bd-2-work', 'bd-2-give', 'bd-2-done', 'bd-2-close'])
+    expect((await keys()).filter(k => k.startsWith('bd-2-') && k !== 'bd-2-q')).toEqual(['bd-2-work', 'bd-2-give', 'bd-2-done'])
     await press('bd-2-work')
     if (surface === 'desktop') expect([String(seen.started[0]!.prompt).includes('Fix the login'), await label('bd-2-work')]).toEqual([true, expect.stringMatching(/^Open session/)])
     else expect(seen.said[0]).toContain('Fix the login')

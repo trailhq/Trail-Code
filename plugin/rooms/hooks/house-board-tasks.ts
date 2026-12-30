@@ -14,8 +14,8 @@ import { initialsOf, seatOf } from './house-scene'
 type State = BoardTask['state']
 // What is opened: the box for a new board; on a board, the box for a new task
 // or for another name, or its going for good; on a task (`give|<id>`), who it
-// is for, where it goes, its closing or its going for good; and the two folds.
-export type BoardPart = 'new-board' | 'new' | 'rename' | 'drop' | 'done' | 'closed' | `${'give' | 'move' | 'close' | 'remove'}|${string}`
+// is for, where it goes or its going for good; and the two folds.
+export type BoardPart = 'new-board' | 'new' | 'rename' | 'drop' | 'done' | 'closed' | `${'give' | 'move' | 'remove'}|${string}`
 type Box = { key: string; placeholder: string; submitLabel: string; submit: (text: string) => void }
 // What a press asks next: its question, the presses that answer it, and a box
 // where words can.
@@ -72,9 +72,9 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const k = `bd-${r.num}`
   const open = c.d.boardOpen === r.id
   const mine = r.who === b.me
-  const has = (part: 'give' | 'move' | 'close' | 'remove') => open && (c.d.boardParts ?? []).includes(`${part}|${r.id}`)
+  const has = (part: 'give' | 'move' | 'remove') => open && (c.d.boardParts ?? []).includes(`${part}|${r.id}`)
   const to = (ask: BoardAsk, said: string) => act.changeBoard({ number: r.num, ...ask }, said)
-  const part = (id: string, label: string, name: string, p: 'give' | 'move' | 'close' | 'remove') => action(`${k}-${id}`, label, name, undefined, () => act.toggleBoardPart(`${p}|${r.id}`))
+  const part = (id: string, label: string, name: string, p: 'give' | 'move' | 'remove') => action(`${k}-${id}`, label, name, undefined, () => act.toggleBoardPart(`${p}|${r.id}`))
   const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), undefined, () => act.openLink(r.link!)) : null
   const remove = r.mayEdit ? part('remove', `Take “${r.title}” off its board`, 'Remove', 'remove') : null
   const others = b.boards.filter(x => x.id !== r.board)
@@ -86,12 +86,10 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
         part('give', `Say who “${r.title}” is for`, r.who ? 'Reassign' : 'Assign', 'give'),
         others.length ? part('move', `Move “${r.title}” to another board`, 'Move', 'move') : null,
         action(`${k}-done`, `Mark “${r.title}” done`, 'Mark done', 'done', () => to({ state: 'done' }, `#${r.num} is done.`)),
-        part('close', `Close “${r.title}”: it won’t be done`, 'Won’t do', 'close'),
         link,
         remove,
       ]).filter((a): a is Action => a !== null)
   const give = (id: string, name: string, ask: BoardAsk, said: string) => action(`${k}-for-${id}`, `“${r.title}”: for ${name}`, name, undefined, () => to(ask, said))
-  const close = (why: string) => to({ state: 'closed', ...(why.trim() ? { why: why.trim() } : {}) }, `Closed #${r.num}.`)
   const next = has('give')
     ? {
         ask: 'It’s for',
@@ -105,11 +103,9 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
       }
     : has('move') && others.length
       ? { ask: 'Move it to', acts: others.map((x, i) => action(`${k}-to-${i + 1}`, `“${r.title}”: to ${x.name}`, x.name, undefined, () => to({ move_to: x.id }, `Moved #${r.num} to ${x.name}.`))), box: null }
-    : has('close')
-      ? { ask: 'It won’t be done', acts: [action(`${k}-close-now`, `Close “${r.title}”`, 'Close it', undefined, () => close(''))], box: { key: `${k}-why`, placeholder: 'Why? You can leave this empty', submitLabel: 'Close it', submit: close } }
-      : has('remove')
-        ? { ask: 'It goes for everyone, for good', acts: [action(`${k}-remove-now`, `Take “${r.title}” off for everyone`, 'Remove it', undefined, () => to({ remove: true }, `#${r.num} is gone.`))], box: null }
-        : null
+    : has('remove')
+      ? { ask: 'It goes for everyone, for good', acts: [action(`${k}-remove-now`, `Take “${r.title}” off for everyone`, 'Remove it', undefined, () => to({ remove: true }, `#${r.num} is gone.`))], box: null }
+      : null
   const whose = r.state === 'open' ? 'nobody has it' : `${mine ? 'you have' : `${r.who} has`} it`
   return {
     k,
