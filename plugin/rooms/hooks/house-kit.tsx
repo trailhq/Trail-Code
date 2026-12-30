@@ -540,9 +540,9 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     )
   }
   // The cross at a row's right end.
-  const clearX = (a: Action) => (
+  const clearX = (a: Action, alt = 'Clear') => (
     <Box key={`${a.id}-by`} flexShrink={0}>
-      {press(a.id, a.label, a.run, Pic ? <Pic source={toolSvg('clear')} alt="Clear" width={14} height={14} /> : <Text dimColor>{a.name}</Text>)}
+      {press(a.id, a.label, a.run, Pic ? <Pic source={toolSvg('clear')} alt={alt} width={14} height={14} /> : <Text dimColor>{a.name}</Text>)}
     </Box>
   )
   // One of the person's sessions stands still until they answer.
