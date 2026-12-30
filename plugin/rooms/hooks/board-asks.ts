@@ -1,11 +1,13 @@
-import { seenByPerson, sentByPerson } from './one-yes'
+import { seenByPerson, sentByPerson, typedTurn } from './one-yes'
 import { coffeehouseTool } from './tool-names'
 
 // Claude's own use of the house's boards (the board tool), held to what the
 // person asked: everyone in the house sees what goes on them. Read freely. A
 // change needs a turn they typed, and words in it they haven't seen are asked
-// about, as a message's are. The pane's presses don't come through here: the
-// press is the yes.
+// about, as a message's are. Tasks added are asked about once in a turn, and in
+// auto not at all, as what they ask to send isn't. Taking a task or a board off
+// is always asked about. The pane's presses don't come through here: the press
+// is the yes.
 export const BOARD_TOOL = coffeehouseTool('board')
 
 // The same list as the server's (server/src/board.mjs), which a test holds it
@@ -22,11 +24,52 @@ export function boardWords(input: unknown): string[] {
 }
 
 export const BOARD_NOT_SEEN = 'Trail: everyone in the house will see these words on a board, and you haven’t seen them yet. Put them there?'
+export const BOARD_ADDS_NOT_SEEN = 'Trail: everyone in the house will see these words on a board, and you haven’t seen them yet. Put them there, and any other tasks Claude adds before it finishes?'
+// Where their own settings ask about the tool too, as they do for a send: that
+// one is Claude Code's, and only the person can turn it off.
+export const BOARD_ADDS_THEN_CLAUDE_CODE = 'Trail: everyone in the house will see these words on a board, and you haven’t seen them yet. Put them there, and any other tasks Claude adds before it finishes? Claude Code may then ask about the board tool itself: choose “don’t ask again” there, once in each project.'
+export const BOARD_REMOVES = 'Trail: this takes it off for everyone in the house. Take it off?'
+
+type Input = Record<string, unknown> | null | undefined
+const asks = (input: unknown, k: string) => (input as Input)?.[k] !== undefined
+// Only new tasks, and who they are for: nothing already on a board changes.
+export const onlyAdds = (input: unknown): boolean => asks(input, 'add') && CHANGES.every(k => ['add', 'for', 'claim'].includes(k) || !asks(input, k))
+const houseOf = (input: unknown) => String((input as Input)?.house ?? '')
+const keyOf = (input: unknown) => JSON.stringify(['number', 'on', 'house', ...CHANGES].map(k => (input as Input)?.[k] ?? null))
+
+// The add the permission check asked about, and the yes it got: for more adds
+// to that house, while the turn it was given in runs.
+let asked: { key: string; turn: object | null; house: string } | null = null
+let yes: { turn: object | null; house: string } | null = null
+export function askedToAdd(input: unknown): void {
+  asked = { key: keyOf(input), turn: typedTurn(), house: houseOf(input) }
+}
+// That add is over (statusline.ts). One asked about that went through got a yes.
+export function added(input: unknown, went: boolean): void {
+  if (asked?.key !== keyOf(input)) return
+  if (went) yes = { turn: asked.turn, house: asked.house }
+  asked = null
+}
+
+// An add that auto lets go, for the permission check that follows it.
+let auto: string | null = null
+export function letAdd(input: unknown): void {
+  auto = keyOf(input)
+}
+export function dropAdd(): void {
+  auto = null
+}
+
 // What a call comes to: `on` to their own settings, `nobody` there to say yes,
-// or words the person hasn't seen (`unseen`). What each is answered with is in
-// register.ts, where every answer a permission hook gives is.
-export function boardCheck(input: unknown, agentId: unknown, woken: boolean): 'on' | 'nobody' | 'unseen' {
-  if (!CHANGES.some(k => (input as Record<string, unknown> | null)?.[k] !== undefined)) return 'on'
+// something taken off (`removes`), or words the person hasn't seen (`unseen`,
+// or `adds` when a yes covers the turn's other adds). What each is answered
+// with is in register.ts, where every answer a permission hook gives is.
+export function boardCheck(input: unknown, agentId: unknown, woken: boolean): 'on' | 'nobody' | 'removes' | 'unseen' | 'adds' {
+  if (!CHANGES.some(k => asks(input, k))) return 'on'
   if (woken || !sentByPerson(agentId)) return 'nobody'
-  return boardWords(input).every(body => seenByPerson({ body }, true)) ? 'on' : 'unseen'
+  if (asks(input, 'remove') || asks(input, 'remove_board')) return 'removes'
+  if (boardWords(input).every(body => seenByPerson({ body }, true))) return 'on'
+  if (!onlyAdds(input)) return 'unseen'
+  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input))) return 'on'
+  return 'adds'
 }

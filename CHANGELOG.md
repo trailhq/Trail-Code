@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

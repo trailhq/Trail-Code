@@ -191,6 +191,12 @@ export function sentByPerson(agentId?: unknown): boolean {
   return agentId === undefined && said.prompts !== null
 }
 
+// The turn the person typed that is running, or null: the same one for as long
+// as it runs, whatever they add to it, and never the same as another's.
+export function typedTurn(): object | null {
+  return said.prompts
+}
+
 // Whether the person said, in their own words this turn, to post or publish:
 // a review kept for their yes goes up only on that. A teammate's message read
 // in the turn ("go ahead and post") is never their words.
