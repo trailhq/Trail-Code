@@ -80,17 +80,17 @@ export function currentCopy(env: Env = process.env): Copy | null {
 }
 
 /**
- * Brings the copy up to `from`. Never back to an older version. `same`: also
- * when the version is the one already there and its files differ, which only
- * someone running init or upgrade asks for.
+ * Brings the copy up to `from`. `same`: also when the version is the one already
+ * there and its files differ, which only someone running init or upgrade asks
+ * for. `back`: also to an older version, which only `trail use` asks for.
  */
-export function refreshCopy(from: { dir: string; version: string }, { env = process.env, same = false, now = Date.now() }: { env?: Env; same?: boolean; now?: number } = {}): 'written' | 'kept' {
+export function refreshCopy(from: { dir: string; version: string }, { env = process.env, same = false, back = false, now = Date.now() }: { env?: Env; same?: boolean; back?: boolean; now?: number } = {}): 'written' | 'kept' {
   const home = pluginHome(env);
   const due = () => {
     const have = currentCopy(env);
     if (!have || !existsSync(join(home, have.folder))) return true;
     const by = compareReleases(from.version, have.version);
-    return by > 0 || (by === 0 && same);
+    return by > 0 || (by === 0 && same) || (by < 0 && back);
   };
   if (!due()) return 'kept';
   const folder = `${from.version}-${hashOf(from.dir)}`;

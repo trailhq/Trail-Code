@@ -724,18 +724,23 @@ function readSession(home, id) {
   }
 }
 
-// Plugin versions ("0.1.28"): what a message's sender ran, and compare.
-const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+// Plugin versions ("0.1.28", or a test one, "0.1.29-test.3"): what a message's
+// sender ran, and compare. A test version is older than its release.
+const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}(-test\.\d{1,4})?$/;
 export function isVersion(v) {
   return typeof v === "string" && VERSION.test(v);
 }
 export function newerVersion(a, b) {
-  const x = a.split(".").map(Number);
-  const y = b.split(".").map(Number);
+  const parts = (v) => {
+    const [main, test] = v.split("-test.");
+    return { main: main.split(".").map(Number), test: test === undefined ? Infinity : Number(test) };
+  };
+  const { main: x, test: xTest } = parts(a);
+  const { main: y, test: yTest } = parts(b);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
     if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   }
-  return false;
+  return xTest > yTest;
 }
 
 // This plugin's own version, from its manifest; null if it can't be read.
