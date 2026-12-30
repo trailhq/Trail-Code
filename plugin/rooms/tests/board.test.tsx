@@ -119,6 +119,17 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await keys()).filter(k => k === 'board-rename' || k === 'board-drop')).toEqual([])
   })
 
+  test(`the number on the Boards tab is how many boards there are, not their tasks (${surface})`, async ($, on) => {
+    const w = made(world(['Bea', { id: 'a', title: 'One' }], ['Bea', { id: 'b', title: 'Two' }], ['Bea', { id: 'c', title: 'Three', who: 'Maya', board: 'launch' }]), ['launch', 'Launch', 'Maya'])
+    const { label, press, type } = await open($, on, surface, w)
+    // General and Launch, with three tasks between them.
+    expect(await label('tab-board')).toMatch(/^Boards, 2$/)
+    await press('tab-board')
+    await press('board-make')
+    await type('board-name', 'Bugs')
+    expect(await label('tab-board')).toMatch(/^Boards, 3$/)
+  })
+
   test(`New board makes one and opens it, once however often it is pressed, and what is added there is on it (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'Fix the login' }])
     const { keys, words, press, type, seen } = await open($, on, surface, w)
@@ -243,8 +254,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await words()).not.toContain('Fix the login')
     expect(await words()).toContain('Nothing is waiting on you.')
     expect(await keys()).not.toContain('todo-new')
-    // Its number on the tab has what is theirs, and what nobody has.
-    expect(await label('tab-board')).toMatch(/^Boards, 2/)
     await openOn()
     const t = await words()
     const at = ['Assigned to you', 'Fix the login', 'Not mine', 'Theirs'].map(x => t.indexOf(x))
