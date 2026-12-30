@@ -262,7 +262,23 @@ test("a coffeehouse from before the boards gets them the next time it is opened,
   const again = new Room(room.ctx, room.env);
   assert.equal(again.meta("schema"), "14");
   assert.equal(again.sql.exec(`SELECT COUNT(*) AS n FROM members`).one().n, 3);
+  assert.deepEqual(again.sql.exec(`SELECT id, payload FROM boards`).toArray().map((b) => [b.id, b.payload]), [[GENERAL, null]]);
   assert.deepEqual([(await add(again, alice, "t1")).num, (await name(again, alice, "launch")).type], [1, "board_named"]);
+});
+
+test("every task is on a board that has a row, the first one too, whatever becomes of its own", opts, async () => {
+  const { room, alice, bob } = await setup();
+  const lost = () => room.sql.exec(`SELECT COUNT(*) AS n FROM board_tasks WHERE board_id NOT IN (SELECT id FROM boards)`).one().n;
+  const on = () => room.sql.exec(`SELECT num, board_id FROM board_tasks ORDER BY num`).toArray().map((t) => [t.num, t.board_id]);
+  await name(room, bob, "launch");
+  await add(room, alice, "t1");
+  await add(room, alice, "t2", { board: "launch" });
+  assert.deepEqual([on(), lost()], [[[1, GENERAL], [2, "launch"]], 0]);
+  await drop(room, bob, "launch");
+  assert.deepEqual([on(), lost()], [[[1, GENERAL], [2, GENERAL]], 0]);
+  // It has no name to give, and isn't among the boards people made.
+  assert.deepEqual((await list(room, alice)).boards, []);
+  for (const frame of [{ type: "board_name", version: 1, payload: "x" }, { type: "board_drop", version: 1 }]) await assert.rejects(async () => parseClientFrame(JSON.stringify({ ...frame, id: "a", board: GENERAL })), /stays/);
 });
 
 test("a number is never given twice, not even the last one after its task is taken off", opts, async () => {

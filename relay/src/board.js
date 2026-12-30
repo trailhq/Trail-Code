@@ -6,8 +6,8 @@
 // title, note, link; reason: why it was closed) are sealed by the clients like
 // any message, and so is a board's name.
 //
-// The first board, GENERAL, is always there and has no row. Anyone adds more.
-// A task's number is its own across all of them, so moving it keeps it.
+// The first board, GENERAL, is always there. It has a row like any other, but no
+// name: the clients know it by its id. Anyone adds more. A task's number is its own across all of them, so moving it keeps it.
 //
 // `room` is '' for the coffeehouse's boards, and `epoch` 0, its key. A room
 // inside it may have boards of its own one day: its id, and its key's epoch.
@@ -30,26 +30,30 @@ export const BOARDS_MAX = 50;
 export const GENERAL = "general";
 const HOUSE = "";
 const LEFT = "state IN ('open', 'assigned')";
+// The boards people made: all but GENERAL.
+const MADE = `id != '${GENERAL}'`;
 
-// Every board but the first, and every task on any of them. SQLite gives a task
-// its number and never gives it again, even once that one is taken off, as it
-// does for the messages.
-export function createBoardTables(sql) {
+// Every board, and every task on one: its board_id is the id of a row in boards.
+// SQLite gives a task its number and never gives it again, even once that one
+// is taken off, as it does for the messages. A board's id and a task's are made
+// by whoever adds them, as their words are sealed to it.
+export function createBoardTables(sql, now = Date.now()) {
   sql.exec(`CREATE TABLE IF NOT EXISTS boards (
     id TEXT PRIMARY KEY,
     version INTEGER NOT NULL,
     added_by TEXT NOT NULL,
     changed_by TEXT NOT NULL,
-    payload TEXT NOT NULL,
+    payload TEXT,
     epoch INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`);
+  sql.exec(`INSERT OR IGNORE INTO boards (id, version, added_by, changed_by, created_at, updated_at) VALUES (?, 1, '', '', ?, ?)`, GENERAL, now, now);
   sql.exec(`CREATE TABLE IF NOT EXISTS board_tasks (
     num INTEGER PRIMARY KEY AUTOINCREMENT,
     id TEXT NOT NULL UNIQUE,
     room TEXT NOT NULL DEFAULT '',
-    board TEXT NOT NULL DEFAULT '${GENERAL}',
+    board_id TEXT NOT NULL DEFAULT '${GENERAL}',
     version INTEGER NOT NULL,
     state TEXT NOT NULL,
     assignee TEXT,
@@ -65,7 +69,7 @@ export function createBoardTables(sql) {
 
 const wireOf = (r) => ({
   id: r.id,
-  board: r.board,
+  board: r.board_id,
   num: r.num,
   version: r.version,
   state: r.state,
@@ -83,21 +87,21 @@ const countOf = (sql, where) => sql.exec(`SELECT COUNT(*) AS n FROM board_tasks 
 // How many have ended on each board that has any: { board: { done, closed } }.
 export function endedCounts(sql) {
   const counts = {};
-  for (const { board, state, n } of sql.exec(`SELECT board, state, COUNT(*) AS n FROM board_tasks WHERE room = ? AND state IN ('done', 'closed') GROUP BY board, state`, HOUSE).toArray()) (counts[board] ??= { done: 0, closed: 0 })[state] = n;
+  for (const { board, state, n } of sql.exec(`SELECT board_id AS board, state, COUNT(*) AS n FROM board_tasks WHERE room = ? AND state IN ('done', 'closed') GROUP BY board_id, state`, HOUSE).toArray()) (counts[board] ??= { done: 0, closed: 0 })[state] = n;
   return counts;
 }
 
 const boardWire = (b) => ({ id: b.id, version: b.version, addedBy: b.added_by, changedBy: b.changed_by, payload: b.payload, epoch: b.epoch, createdAt: b.created_at, updatedAt: b.updated_at });
 const boardRow = (sql, id) => sql.exec(`SELECT * FROM boards WHERE id = ?`, id).toArray()[0] ?? null;
 
-// Every board as frames, for someone who asked: the boards' names on the first
+// Every board as frames, for someone who asked: those people made on the first
 // of them, and `last` on the last. What ended is the newest of each board, so
 // that a busy one doesn't leave a quiet one with none.
 export function boardFrames(sql) {
   const left = sql.exec(`SELECT * FROM board_tasks WHERE room = ? AND ${LEFT}`, HOUSE).toArray();
   const ended = sql
     .exec(
-      `SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY board, state ORDER BY updated_at DESC, num DESC) AS nth FROM board_tasks WHERE room = ? AND state IN ('done', 'closed'))
+      `SELECT * FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY board_id, state ORDER BY updated_at DESC, num DESC) AS nth FROM board_tasks WHERE room = ? AND state IN ('done', 'closed'))
        WHERE nth <= ? ORDER BY updated_at DESC, num DESC LIMIT ?`,
       HOUSE, BOARD_ENDED_SENT, BOARD_ENDED_ALL,
     )
@@ -105,7 +109,7 @@ export function boardFrames(sql) {
   const tasks = [...left, ...ended].sort((a, b) => a.num - b.num).map(wireOf);
   const parts = [];
   for (let i = 0; i === 0 || i < tasks.length; i += BOARD_PART) parts.push({ type: "board", first: i === 0, last: i + BOARD_PART >= tasks.length, tasks: tasks.slice(i, i + BOARD_PART) });
-  Object.assign(parts[0], { boards: sql.exec(`SELECT * FROM boards ORDER BY created_at, id`).toArray().map(boardWire) });
+  Object.assign(parts[0], { boards: sql.exec(`SELECT * FROM boards WHERE ${MADE} ORDER BY created_at, id`).toArray().map(boardWire) });
   Object.assign(parts.at(-1), { ended: endedCounts(sql) });
   return parts;
 }
@@ -131,21 +135,21 @@ export function putTask(sql, frame, by, isMember, now = Date.now()) {
   }
   if (was && frame.payload !== undefined && frame.payload !== was.payload && !mine(was)) return no("not_yours", `only ${was.added_by} or whoever made this team room can reword it`);
   // Left out, it stays on its board. A new one is on the first.
-  const board = frame.board ?? was?.board ?? GENERAL;
-  if (board !== GENERAL && board !== was?.board && !boardRow(sql, board)) return no("board_gone", "that board was taken off");
+  const board = frame.board ?? was?.board_id ?? GENERAL;
+  if (!boardRow(sql, board)) return no("board_gone", "that board was taken off");
   const unfinished = (s) => s === "open" || s === "assigned";
   if (unfinished(state) && !(was && unfinished(was.state)) && countOf(sql, LEFT) >= BOARD_OPEN_MAX) return no("full", `the boards hold ${BOARD_OPEN_MAX} unfinished tasks between them`);
   if (!was) {
     if (countOf(sql, "1 = 1") >= BOARD_MAX) return no("full", `the boards hold ${BOARD_MAX} tasks between them`);
     sql.exec(
-      `INSERT INTO board_tasks (room, id, version, board, state, assignee, added_by, changed_by, payload, reason, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO board_tasks (room, id, version, board_id, state, assignee, added_by, changed_by, payload, reason, created_at, updated_at) VALUES (?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       HOUSE, frame.task, board, state, assignee, by.name, by.name, frame.payload, frame.reason ?? null, now, now,
     );
   } else {
     // Why it was closed stays while it is: another change to it leaves it out.
     const reason = state !== "closed" ? null : (frame.reason ?? (was.state === "closed" ? was.reason : null));
     sql.exec(
-      `UPDATE board_tasks SET version = version + 1, board = ?, state = ?, assignee = ?, payload = ?, reason = ?, changed_by = ?, updated_at = ? WHERE room = ? AND id = ?`,
+      `UPDATE board_tasks SET version = version + 1, board_id = ?, state = ?, assignee = ?, payload = ?, reason = ?, changed_by = ?, updated_at = ? WHERE room = ? AND id = ?`,
       board, state, assignee, frame.payload ?? was.payload, reason, by.name, now, HOUSE, frame.task,
     );
   }
@@ -172,7 +176,7 @@ export function nameBoard(sql, frame, by, now = Date.now()) {
   if (frame.version === 0) {
     // Sent again after a lost answer: the one it made.
     if (was) return was.version === 1 && !notTheirs(was, { name: by.name }) && was.payload === frame.payload ? { board: boardWire(was) } : boardChanged(was);
-    if (sql.exec(`SELECT COUNT(*) AS n FROM boards`).one().n >= BOARDS_MAX) return no("boards_full", `this team room holds ${BOARDS_MAX} boards beside the first`);
+    if (sql.exec(`SELECT COUNT(*) AS n FROM boards WHERE ${MADE}`).one().n >= BOARDS_MAX) return no("boards_full", `this team room holds ${BOARDS_MAX} boards beside the first`);
     sql.exec(`INSERT INTO boards (id, version, added_by, changed_by, payload, created_at, updated_at) VALUES (?, 1, ?, ?, ?, ?, ?)`, frame.board, by.name, by.name, frame.payload, now, now);
   } else {
     if (!was || was.version !== frame.version) return boardChanged(was);
@@ -188,7 +192,7 @@ export function dropBoard(sql, frame, by) {
   const was = boardRow(sql, frame.board);
   if (!was || was.version !== frame.version) return boardChanged(was);
   if (notTheirs(was, by)) return no("not_yours", `only ${was.added_by} or whoever made this team room can take it off`);
-  sql.exec(`UPDATE board_tasks SET board = ? WHERE room = ? AND board = ?`, GENERAL, HOUSE, frame.board);
+  sql.exec(`UPDATE board_tasks SET board_id = ? WHERE room = ? AND board_id = ?`, GENERAL, HOUSE, frame.board);
   sql.exec(`DELETE FROM boards WHERE id = ?`, frame.board);
   return { dropped: frame.board };
 }
