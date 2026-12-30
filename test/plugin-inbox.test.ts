@@ -478,6 +478,40 @@ test("a job that runs a while is described by its session, again only as it move
   assert.equal((await at(1_000)).headline, undefined, "another job, not described yet");
 });
 
+test("a job is described while a command of its runs, not while one waits for the person's yes, and tried again where that fails", async () => {
+  const real = Date.now;
+  const a = claudeCode({ id: "s-asks", env: CHAT }) as any;
+  let asked = 0;
+  let answers = false;
+  a.fork = () => (asked++, answers ? { isAnswered: true, text: '{"headline":"Fix the login page"}' } : { isAnswered: false });
+  await a.start();
+  const at = async (ms: number) => {
+    Date.now = () => real() + ms;
+    try {
+      for (let i = 0; i < 3; i++) {
+        await a.tick();
+        await new Promise((r) => setImmediate(r));
+      }
+    } finally {
+      Date.now = real;
+    }
+    return kept(a.root, "s-asks")?.doing?.headline;
+  };
+  await a.prompt("fix the login page");
+  // Checked and running: it stands as pending until it ends.
+  await a.raise("tool.check", { tool: "Bash", input: { command: "x", description: "Run the tests" }, tool_use_id: "u1" }, () => ({ decision: "ask" }));
+  a.state = { status: "waiting" };
+  await at(20_000);
+  assert.equal(asked, 0, "it waits on the person");
+  a.state = { status: "busy" };
+  assert.equal(await at(23_000), undefined);
+  await at(40_000);
+  assert.equal(asked, 1, "not again at once");
+  answers = true;
+  assert.equal(await at(90_000), "Fix the login page");
+  assert.equal(asked, 2);
+});
+
 const LETTER = "What’s the letter about? For example, it could be a leave request or an apology.\n\nIt would also help to know:\n\n- **Who you are:** student or parent\n- **Names:** the school’s, or I can leave blanks\n\nA line or two is enough. I’ll write the full letter from that and leave blanks for anything missing.";
 test("a question a turn opens with is the person’s to answer once its session says so, and one it answered itself is not", async () => {
   assert.equal(askedAtEnd(LETTER), null, "its last words ask nothing");

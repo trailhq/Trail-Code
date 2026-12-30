@@ -1,7 +1,7 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
 import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
-import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
+import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, JOB_RETRY_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
 import { callInput } from './visitor'
 import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
 
@@ -254,16 +254,20 @@ async function headline($: EngineInterface, now: number): Promise<void> {
 // run a while, and again now and then as the work moves on. Where that comes to
 // nothing Home has its name and its steps.
 async function describe($: EngineInterface, now: number): Promise<void> {
-  if (!s.running || s.theirs() || s.pending.size || now - s.since < JOB_AFTER_MS || (s.jobAt && now - s.jobAt < JOB_AGAIN_MS)) return
+  if (!s.running || s.theirs() || now - s.since < JOB_AFTER_MS || (s.jobAt && now - s.jobAt < JOB_AGAIN_MS)) return
+  // A call that runs stands in `pending` too: only one stopped for their yes waits.
+  if (await waitsNow($, now)) return
   const at = doingNow()
   const on = JSON.stringify([at?.now, at?.did])
   if (s.jobAt && on === s.jobOn) return
   const { session, since } = s
   Object.assign(s, { jobAt: now, jobOn: on })
-  const said = await $.model.fork({ prompt: jobPrompt(at?.now, s.job?.headline) })
-  const wrote = said.isAnswered ? briefIn(said.text) : null
+  const was = s.job?.headline
+  const said = await $.model.fork({ prompt: jobPrompt(at?.now, was) }).catch(() => null)
+  const wrote = said?.isAnswered ? briefIn(said.text) : null
   // Another job, or none, by now.
-  if (!wrote || s.session !== session || !s.running || s.since !== since) return
+  if (s.session !== session || !s.running || s.since !== since) return
+  if (!wrote) return void Object.assign(s, { jobAt: now - JOB_AGAIN_MS + JOB_RETRY_MS, jobOn: '' })
   s.job = { headline: wrote.headline, ...(wrote.brief && { brief: wrote.brief }) }
 }
 

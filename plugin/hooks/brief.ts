@@ -2,6 +2,7 @@
 // for the person to decide from in Home without reading the conversation.
 // The session is asked in the background ($.model.fork): with its own
 // conversation, no tools, and nothing shown there. Pure: inbox.ts asks.
+// And the same two for a job it is at work on.
 
 export const HEADLINE_MAX = 90
 export const BRIEF_MAX = 320
@@ -41,11 +42,14 @@ export const JOB_AFTER_MS = 15_000
 /** What it says of where the job stands is written again this often at most, and only once the work has moved on. */
 export const JOB_AGAIN_MS = 5 * 60_000
 
+/** Asked again this soon where no answer came. */
+export const JOB_RETRY_MS = 60_000
+
 /** For a turn still running: what the job is and where it stands, in the shape briefIn reads. `was` is the headline it has, which stays. */
 export const jobPrompt = (now: string | undefined, was?: string): string => `You are in the middle of a job for your user, who is looking at a list of all their sessions at work.${now ? ` Your last step: <step>${now}</step>` : ''} Say what this one is, to someone who hasn't read this conversation. Don't go on with the job here. Reply with one JSON object and nothing else: {"headline": "...", "brief": "..."}
 
 headline: ${was ? `exactly this, unless the job is another one now: ${JSON.stringify(was)}` : 'the job itself, at most 70 characters. Start with the verb, as in "Fix the login redirect on Safari". Name the thing: the pull request with its number, the file, the screen. Never "this" or "it" alone, and no question.'}
-brief: two or three short sentences, 240 characters in all. First, what they asked for and why, if they said. Then what is done and what you are doing now. Don't repeat the headline, and don't promise a time.
+brief: two or three short sentences, 240 characters in all. First, what they asked for and why, if they said. Then what is done and what is being done now. Don't repeat the headline, and don't promise a time.
 
 Use only what this conversation established. Plain words, no markdown. No passwords, keys or other secrets.`
 
