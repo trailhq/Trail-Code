@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Pi hooks work when pi is a Bun-compiled binary.** The generated extension
+  starts its shim with the Node that ran `trail init`, not `process.execPath`
+  (which inside pi is pi itself), so pi no longer opens nested sessions that
+  never answer (#915).
 - **Every todo and decision has a cross that clears it from the tab.** It goes
   from that tab on this computer and stays gone. Nothing is sent, and it stays
   as it is on the list or with the person it came from.
