@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one
   row on Home with a long name, such as a review asked for in another folder's
