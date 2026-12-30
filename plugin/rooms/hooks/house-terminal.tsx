@@ -299,7 +299,7 @@ export function terminalRoom(el: El, kit: Kit, can: Abilities, m: RoomModel, fac
 // is: a terminal can't open it.
 export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
-  const { small, edge, decRow, openBody } = kit
+  const { small, edge, decRow, homeList, openBody } = kit
   const x = m.focused
   const opened = x ? (
     <Box key="dec-opened" flexDirection="column" flexShrink={0} minWidth={0}>
@@ -316,42 +316,24 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
           {small('dec-empty-t', m.empty.line)}
         </Box>
       ) : null}
-      {m.rows.length ? (
-        <Box key="dec-list" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
-          {m.rows.map(r => decRow(r, opened))}
-        </Box>
-      ) : null}
+      {m.rows.length ? homeList('dec-list', m.rows.map(r => ({ k: r.k, row: decRow(r, opened) }))) : null}
       {can.ring && !x && m.rows.length ? small('dec-keys', m.keys) : null}
       {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
-      {m.running.rows.length ? (
-        <Box key="dec-running" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
-          {m.running.rows.map(r => decRow(r, m.running.focused ? openBody('dec', m.running.focused, null) : null))}
-        </Box>
-      ) : null}
+      {m.running.rows.length ? homeList('dec-running', m.running.rows.map(r => ({ k: r.k, row: decRow(r, m.running.focused ? openBody('dec', m.running.focused, null) : null) }))) : null}
       {tasks}
       {kit.decFoot(m)}
     </Box>
   )
 }
 
-// Todos: the person's own list from their feed, grouped by where the work
-// stands. The whole title, what comes next, then its number, how late it is,
-// and how far along. A title opens it: its subtasks left and what can be
-// done from here. Red only for what is due now or late.
+// Todos: the person's own list from their feed, under Decisions and in the same
+// rows (house-kit.tsx's homeRow): its title, what comes next, then its number,
+// where it stands and how far along it is, with how late it is at the right.
+// A title opens it: its subtasks left and what can be done from here. Red only
+// for what is due now or late.
 export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Input } = el
-  const { press, rowPress, toolWords, takeView, clearX } = kit
-  // The heading's line is dashes, as many as the pane is wide.
-  const groupHead = (key: string, title: string, n: number) => {
-    const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6))
-    return (
-      <Box key={key} flexDirection="row" alignItems="center" gap={1} minWidth={0}>
-        <Text weight="semibold">{title}</Text>
-        {dashes ? <Text dimColor>{'─'.repeat(dashes)}</Text> : null}
-        <Text dimColor>{String(n)}</Text>
-      </Box>
-    )
-  }
+  const { press, rowPress, toolWords, takeView, face, todoLine, homeRow, homeList } = kit
   const label = (key: string, text: string) => <Text key={key} size="footnote" dimColor weight="semibold">{text}</Text>
   // [ ] ticks it off, [x] unticks it.
   // What a session needs the person for, under it.
@@ -362,57 +344,42 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   ) : null)
   const sub = (s: SubRow) => rowPress(s.toggle.id, s.toggle.label, s.toggle.run, <Text wrap="wrap" dimColor={s.done}>{`${s.done ? '[x]' : '[ ]'} ${s.title}`}</Text>)
+  const opened = (r: TodoRow) => (
+    <Box key={`${r.k}-opened`} flexDirection="column" paddingBottom={1}>
+      {r.asks ? <Text key={`${r.k}-asks`} wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
+      {r.asked ? <Text key={`${r.k}-asked`} dimColor wrap="wrap">{r.asked.line}</Text> : null}
+      {r.agents.flatMap((a, i) => {
+        const line = `✻ ${a.words}${a.title ? ` · ${a.title}` : ''}`
+        return [a.open ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a)]
+      })}
+      {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
+      {takeView(`${r.k}-take`, r.take)}
+      {r.subs.length ? label(`${r.k}-lh`, 'Subtasks') : null}
+      {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
+      {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
+      {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
+      {r.live ? <Text key={`${r.k}-live-said`} dimColor wrap="wrap">{r.live}</Text> : null}
+      {toolWords(`${r.k}-tools`, r.acts)}
+      {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
+      {toolWords(`${r.k}-moves`, r.moves)}
+    </Box>
+  )
   const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
       {toolWords(`${r.k}-tools`, [r.undo])}
     </Box>
   ) : (
-    <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
-      <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-          {rowPress(r.select.id, r.select.label, r.select.run, <Text weight="semibold" wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{r.title}</Text>)}
-        </Box>
-        {r.clear ? clearX(r.clear) : null}
-      </Box>
-      {r.asks ? <Text key={`${r.k}-asks`} wrap="wrap">{`Waiting on you: ${r.asks}`}</Text> : null}
-      {r.next && !r.asks && !can.short ? (
-        <Text key={`${r.k}-next`} wrap="wrap">
-          <Text dimColor>{'Next  '}</Text>
-          <Text>{r.next}</Text>
-        </Text>
-      ) : null}
-      <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
-        {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
-        {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
-        {r.stands ? <Text size="footnote" dimColor>{r.stands}</Text> : null}
-        {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
-        {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
-        {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
-      </Box>
-      {r.open ? (
-        <Box key={`${r.k}-opened`} flexDirection="column">
-          {r.asked ? <Text key={`${r.k}-asked`} dimColor wrap="wrap">{r.asked.line}</Text> : null}
-          {r.agents.flatMap((a, i) => {
-            const line = `✻ ${a.words}${a.title ? ` · ${a.title}` : ''}`
-            return [a.open ? rowPress(a.open.id, a.open.label, a.open.run, <Text wrap="wrap">{a.past ? `${line} · ${a.open.name}` : line}</Text>) : <Text key={`${r.k}-past-${i}`} dimColor wrap="wrap">{line}</Text>, need(a.open?.id ?? `${r.k}-past-${i}`, a)]
-          })}
-          {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
-          {takeView(`${r.k}-take`, r.take)}
-          {r.subs.length ? label(`${r.k}-lh`, 'Subtasks') : null}
-          {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
-          {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
-          {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
-          {r.live ? <Text key={`${r.k}-live-said`} dimColor wrap="wrap">{r.live}</Text> : null}
-          {toolWords(`${r.k}-tools`, r.acts)}
-          {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
-          {toolWords(`${r.k}-moves`, r.moves)}
-        </Box>
-      ) : null}
-    </Box>
+    homeRow(
+      { ...r, brief: r.next && !r.asks ? `Next: ${r.next}` : null },
+      r.asked && r.others[0] ? face(`${r.k}-face`, r.others[0], 20) : <Text key={`${r.k}-face`} dimColor>[○]</Text>,
+      // In a short pane a row is its title, but for what can't wait.
+      !r.open && can.short && !r.hot && r.agent?.state !== 'needs' && r.agent?.state !== 'stopped' ? null : todoLine(r, [r.sub, r.saving && 'Still saving…']),
+      r.open ? opened(r) : null,
+    )
   )
   return (
-    <Box key="todos" flexDirection="column" gap="md" flexShrink={0}>
+    <Box key="todos" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexShrink={0}>
       {m.create ? (
         <Box key="todos-new" flexDirection="row" flexShrink={0}>
           {press(m.create.id, m.create.label, m.create.run, (
@@ -430,12 +397,10 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           <Text size="footnote" dimColor wrap="wrap">{m.empty.line}</Text>
         </Box>
       ) : null}
-      {m.groups.map(g => (
-        <Box key={g.k} flexDirection="column" gap={can.short ? 0 : 1} flexShrink={0}>
-          {groupHead(`${g.k}-h`, g.title, g.rows.length)}
-          {g.rows.map(row)}
-        </Box>
-      ))}
+      {m.groups.flatMap(g => [
+        kit.sectionHead(`${g.k}-h`, g.title, g.rows.length, false),
+        homeList(g.k, g.rows.map(r => ({ k: r.k, row: row(r) }))),
+      ])}
       {m.done ? (
         <Box key="td-g-done" flexDirection="column" flexShrink={0}>
           {rowPress(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, <Text><Text weight="semibold">Done</Text><Text dimColor>{` ${m.done.count} ${m.done.open ? '▾' : '▸'}`}</Text></Text>)}

@@ -12,6 +12,7 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
 import { keyOf, scopeOf } from './house-model'
 import type { Kit } from './house-kit'
+import { LEAD } from './house-kit'
 import type { AgentOn, DecisionsModel, DecRow, SubRow, TodoRow, TodosModel, TodoState } from './house-decisions'
 import { GROUPS } from './house-decisions'
 import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
@@ -334,14 +335,10 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 // terminalDecisions, is the same without the lines.
 export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
-  const { small, edge, hair, decRow, openBody } = kit
+  const { small, decRow, homeList, openBody } = kit
   const x = m.focused
   const opened = x ? openBody('dec', x, x.origin.away) : null
-  const list = (key: string, rows: DecRow[], body: RenderNode | null) => (
-    <Box key={key} flexDirection="column" gap="sm" {...edge}>
-      {rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, body)])}
-    </Box>
-  )
+  const list = (key: string, rows: DecRow[], body: RenderNode | null) => homeList(key, rows.map(r => ({ k: r.k, row: decRow(r, body) })))
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
       {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
@@ -360,16 +357,13 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
   )
 }
 
-// Todos: a list to scan, one line a todo. A shaded heading for each group,
-// then where it stands as a ring, its number, its title cut to the line,
-// and at the right how far along it is, when it's due and who else is on
-// it. A press opens it in place: the whole title, its subtasks left (or,
-// with none, what comes next) and what can be done.
+// Todos, under Decisions and in the same rows (house-kit.tsx's homeRow): where
+// it stands as a ring, its title, and under it its number, how far along it
+// is, who else is on it and when it's due. A press opens it in place: its
+// subtasks left (or, with none, what comes next) and what can be done.
 const STATE_WORDS: Record<TodoState, string> = GROUPS
-// A row's own padding, in cells: the heading's and the opened card's too, so
-// all start at one edge.
-const TODO_X = 0
-const TODO_Y = 0.35
+// The room over and under a row of one line, in cells.
+const LINE_Y = 0.35
 // A grey button and why it is grey light together: one todo is open at a time.
 const WHY = 'todo-why'
 // New todo, at the end of the tabs (house-screens.tsx), or in the middle of an
@@ -378,12 +372,8 @@ export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX } = kit
-  const ring = (key: string, state: TodoState, top = false) => (
-    <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
-      {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
-    </Box>
-  )
+  const { Pic, edge, round, face, small, press, pressedKey, pressing, takeView, doing, todoLine, homeRow, homeList } = kit
+  const ring = (state: TodoState) => (Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={16} height={16} /> : <Text dimColor>○</Text>)
   // A small outlined press, lit under the pointer. Always with its name in it:
   // the desktop app draws a name box that shows on hover as a large card of its
   // own, and presses on a picture that had one never arrived.
@@ -402,13 +392,6 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
   // the pointer is on the button, so nothing moves and nothing covers a row.
   const why = (a: Action) => <Text key={`${a.id}-why`} size="footnote" color={CLEAR} hover={{ scope: WHY, color: 'text' }} wrap="wrap">{a.off}</Text>
   const quiet = (a: Action, words: string) => press(a.id, a.label, a.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{words}</Text>)
-  // A session of the person's on it, and how it is doing.
-  const doing = (key: string, a: { state: string; words: string }) => (
-    <Box key={`${key}-doing`} flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
-      {Pic ? <Pic source={toolSvg('claude')} alt="Claude" width={12} height={12} /> : null}
-      <Text size="footnote" {...(a.state === 'needs' || a.state === 'stopped' ? { color: 'warning' } : a.state === 'working' ? { color: 'claude' } : { dimColor: true })}>{Pic ? a.words : `✻ ${a.words}`}</Text>
-    </Box>
-  )
   // What a session needs the person for, under it: its question, then where
   // things stood when it asked, so it can be answered without looking for it.
   const need = (key: string, a: AgentOn) => (a.ask ? (
@@ -430,7 +413,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     </Box>
   )
   const opened = (r: TodoRow) => (
-    <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
+    <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingTop="xs" minWidth={0}>
       {r.agents.flatMap((a, i) => {
         const key = a.open?.id ?? `${r.k}-past-${i}`
         const line = (
@@ -469,63 +452,38 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     </Box>
   )
 
-  // The line is one press up to its cross, so what the app lights under
-  // the pointer is the whole of it. Opened, it reaches back over the card's
-  // own padding to light the same way.
   const row = (r: TodoRow) => {
     if (r.undo) {
       return (
-        <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
+        <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0}>
           <Box flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text></Box>
           {chip(r.undo, r.undo.name)}
         </Box>
       )
     }
-    const words = (
-      <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
-        <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} gap="sm" minWidth={0} paddingX={TODO_X} paddingY={TODO_Y}>
-          <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} flexGrow={1} flexShrink={1} minWidth={0}>
-            {ring(`${r.k}-state`, r.state, r.open)}
-            {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
-            {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={16} height={16} /> : null}</Box> : null}
-            <Box flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
-          </Box>
-          {r.stands ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.stands}</Text></Box> : null}
-          {r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null}
-          {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
-          {r.agent && !r.open ? doing(r.k, r.agent) : null}
-          {r.session && !r.live && (r.open || !r.agent) ? <Box key={`${r.k}-has`} flexShrink={0}>{Pic ? <Pic source={toolSvg('claude')} alt="Has a session" width={13} height={13} /> : <Text size="footnote" dimColor>has a session</Text>}</Box> : null}
-          {r.asked && !r.open && !r.agent ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.asked.short}</Text></Box> : null}
-          {r.news && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.news}</Text></Box> : null}
-          {r.from ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.from}</Text></Box> : null}
-          {r.priority !== null ? <Box flexShrink={0}><Text size="footnote" dimColor>{`P${r.priority}`}</Text></Box> : null}
-          {r.steps && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>{`${r.steps.done}/${r.steps.total}`}</Text></Box> : null}
-          {r.due ? <Box flexShrink={0}><Text size="footnote" {...(r.hot ? { color: 'error' } : { dimColor: true })}>{r.due}</Text></Box> : null}
-          {r.shared && !r.open ? <Box flexShrink={0}><Text size="footnote" dimColor>shared</Text></Box> : null}
-          {r.state === 'waiting' && r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>{`on ${r.others[0]!.name}`}</Text></Box> : null}
-          {r.state === 'waiting' && !r.others.length ? <Box flexShrink={0}><Text size="footnote" dimColor>nobody named</Text></Box> : null}
-          {r.others.slice(0, 2).map((o, i) => face(`${r.k}-with-${i}`, o, 18))}
-          {r.others.length > 2 ? <Box flexShrink={0}><Text size="footnote" dimColor>{`+${r.others.length - 2}`}</Text></Box> : null}
-        </Box>
-      </Button>
-    )
-    const line = (
-      <Box key={`${r.k}-press`} flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} minWidth={0}>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{words}</Box>
-        {r.clear ? <Box key={`${r.k}-clear`} flexShrink={0} paddingRight={TODO_X} {...(r.open ? { paddingTop: TODO_Y } : {})}>{clearX(r.clear)}</Box> : null}
-      </Box>
-    )
-    if (!r.open) return <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>{line}</Box>
-    return (
-      <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
-        <Box key={`${r.k}-line`} flexDirection="column" minWidth={0} marginX={-TODO_X} marginTop={-TODO_Y}>{line}</Box>
-        {opened(r)}
-      </Box>
-    )
+    // What a teammate asked for has where it came from, as it had in Decisions.
+    const lead = Pic && r.asked ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={18} height={18} /> : ring(r.state)
+    const words = [
+      !r.open && !r.agent && r.asked?.short,
+      !r.open && r.news,
+      r.from,
+      r.priority !== null && `P${r.priority}`,
+      !r.open && r.steps && `${r.steps.done}/${r.steps.total}`,
+      !r.open && r.shared && 'shared',
+      r.state === 'waiting' && (r.others.length ? `on ${r.others[0]!.name}` : 'nobody named'),
+      r.saving && 'Still saving…',
+    ]
+    const marks = [
+      r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null,
+      r.session && !r.live && (r.open || !r.agent) ? <Box key={`${r.k}-has`} flexShrink={0}>{Pic ? <Pic source={toolSvg('claude')} alt="Has a session" width={13} height={13} /> : <Text size="footnote" dimColor>has a session</Text>}</Box> : null,
+      ...r.others.slice(0, 2).map((o, i) => face(`${r.k}-with-${i}`, o, 16)),
+      r.others.length > 2 ? <Box key={`${r.k}-with-more`} flexShrink={0}><Text size="footnote" dimColor>{`+${r.others.length - 2}`}</Text></Box> : null,
+    ]
+    return homeRow(r, lead, todoLine(r, words, marks), r.open ? opened(r) : null)
   }
   return (
-    <Box key="todos" flexDirection="column" gap="md" paddingTop="xs" {...edge}>
-      {m.box && Input ? <Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /> : null}
+    <Box key="todos" flexDirection="column" gap="md">
+      {m.box && Input ? <Box key="todo-title-at" flexDirection="column" {...edge}><Input key="todo-title" placeholder={m.box.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => m.box!.submit(value)} /></Box> : null}
       {m.empty ? (
         <Box key="todos-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
@@ -533,27 +491,17 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {newTodo(el, kit, m)}
         </Box>
       ) : null}
-      {m.groups.map(g => (
-        <Box key={g.k} flexDirection="column" gap="xs" flexShrink={0}>
-          {kit.sectionHead(`${g.k}-h`, g.title, g.rows.length, false)}
-          <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-rule`} flexDirection="row">{kit.hair(`${r.k}-hair`)}</Box> : null, row(r)])}</Box>
-        </Box>
-      ))}
+      {m.groups.flatMap(g => [
+        kit.sectionHead(`${g.k}-h`, g.title, g.rows.length, false),
+        homeList(g.k, g.rows.map(r => ({ k: r.k, row: row(r) }))),
+      ])}
       {m.done ? (
-        <Box key="td-g-done" flexDirection="column" gap="xs" flexShrink={0}>
-          {press(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, (
-            <Box key="td-g-done-h" flexDirection="row" alignItems="center" minWidth={0} backgroundColor={CARD} paddingX={TODO_X} paddingY={0.2} {...round}>
-              <Box width={3} flexShrink={0} alignItems="center">{Pic ? <Pic source={tickSvg(true)} alt="Done" width={14} height={14} /> : <Text dimColor>●</Text>}</Box>
-              <Text size="footnote" weight="semibold">Done</Text>
-              <Text size="footnote" dimColor>{`\u2002${m.done.count}`}</Text>
-              <Box flexGrow={1} />
-              {Pic ? <Pic source={chevronSvg(m.done.open, m.done.open)} alt="" width={ICON} height={ICON} /> : <Text dimColor>{m.done.open ? '▴' : '▾'}</Text>}
-            </Box>
-          ))}
+        <Box key="td-g-done" flexDirection="column" gap="xs" flexShrink={0} {...edge}>
+          {press(m.done.toggle.id, m.done.toggle.label, m.done.toggle.run, kit.sectionHead('td-g-done-h', 'Done', m.done.count, false, Pic ? <Pic source={chevronSvg(m.done.open, m.done.open)} alt="" width={ICON} height={ICON} /> : <Text dimColor>{m.done.open ? '▴' : '▾'}</Text>))}
           {m.done.rows.length ? <Box key="td-g-done-rows" flexDirection="column">{m.done.rows.map(r => (
-            <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
+            <Box key={`${r.k}-row`} flexDirection="row" alignItems="center" gap="sm" minWidth={0} flexShrink={0} paddingY={LINE_Y}>
               <Box flexDirection="row" alignItems="center" flexGrow={1} flexShrink={1} minWidth={0}>
-                <Box width={3} flexShrink={0} />
+                <Box width={LEAD + 1} flexShrink={0} />
                 {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
                 <Box flexGrow={1} flexShrink={1} minWidth={0}><Text dimColor wrap="truncate-end">{r.title}</Text></Box>
               </Box>
@@ -564,7 +512,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         </Box>
       ) : null}
       {m.sources ? (
-        <Box key="todos-from-row" flexDirection="column" flexShrink={0}>
+        <Box key="todos-from-row" flexDirection="column" flexShrink={0} {...edge}>
           <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
             {small('todos-from', m.sources)}
             {m.refresh?.reading ? small('todos-reading', 'Reading…') : m.refresh?.act ? chip(m.refresh.act, m.refresh.act.name) : null}

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
+  and each todo is a title with its number, where it stands and how far along
+  it is on a line under it, and when it's due at the right. Those details no
+  longer squeeze or cover the title in a narrow pane.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

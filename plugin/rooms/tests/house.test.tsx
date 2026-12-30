@@ -3388,11 +3388,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(under('Ship the decisions pane')).toBeLessThan(under('Write the release notes'))
     expect(under('Write the release notes')).toBeLessThan(under('Legal signs the order form'))
     expect(t.some(x => /\d days late/.test(x))).toBe(true)
-    // Its number and how far along it is; in the terminal what comes next
-    // too, which the app's one-line row leaves for when it opens.
-    expect(t).toContain('#61')
-    for (const x of surface === 'desktop' ? ['P1', '2/5'] : ['P1 · 2 of 5 done', 'Look at the new board']) expect(t).toContain(x)
-    if (surface === 'desktop') expect(t.slice(tasks)).not.toContain('Look at the new board')
+    // Its number, where it stands and how far along it is, on the line under
+    // its title; in the terminal what comes next too, which the app leaves for
+    // when it opens.
+    for (const x of surface === 'desktop' ? ['#61 · Needs your review · P1 · 2/5'] : ['#61 · Needs your review · P1 · 2 of 5 done', 'Next: Look at the new board']) expect(t).toContain(x)
+    if (surface === 'desktop') expect(under('Look at the new board')).toBe(-1)
     expect(t).not.toContain('Write the guide')
     expect(t.some(x => x.includes('From Todo board, 5m ago'))).toBe(true)
     // Closed, a todo is one press; opened, its actions show under it.
@@ -4245,6 +4245,61 @@ for (const surface of ['desktop', 'terminal'] as const)
     expect((kept.houseDecHidden as string[]).length).toBe(2)
     // Nothing is sent.
     expect(calls).toEqual([])
+    await ui.unmount()
+  })
+
+// Decisions and Todos are one screen, so they are one look: the same heading,
+// and rows drawn the same way but for what each says.
+for (const [surface, bodyRows] of [['desktop', 60], ['terminal', 60], ['terminal', 20]] as const)
+  test(`Decisions and Todos have the same heading and the same kind of row (${surface}, ${bodyRows} rows)`, async ($, on) => {
+    await house($, on, surface, true, { ...FED, feed: { ...FEED, done: [{ key: 'board:50', source: 'Todo board', num: '50', title: 'Send the invoice', at: 1 }] } } as unknown as Status, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, scroll: { offset: 0, bodyRows } }, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const named = new Map<string, Node>()
+    const look = async () => {
+      named.clear()
+      walk(await ui.drawn(), n => void (keyOfNode(n) && named.set(keyOfNode(n).replace(/~\d+$/, ''), n)))
+    }
+    // How a piece is drawn, without its key and its words. A count is orange
+    // only over what waits on the person.
+    const drawn = (n: Node | undefined) => {
+      expect(n).toBeTruthy()
+      const { key: _, children: __, hover: ___, ...rest } = n!.props ?? {}
+      return { type: n!.type, ...rest }
+    }
+    const kids = (n: Node | undefined) => (n?.children ?? []).filter((c): c is Node => Boolean(c) && typeof c === 'object')
+    const heading = (key: string) => [drawn(named.get(key)), drawn(kids(named.get(key))[0])]
+    const titleOf = (k: string) => {
+      const found: Node[] = []
+      walk(named.get(`${k}-title`), n => void (n.type === 'Text' && found.push(n)))
+      return found.at(-1)
+    }
+    const row = (k: string, under: string) => ({
+      row: drawn(named.get(`${k}-row`)),
+      lead: surface === 'desktop' ? drawn(named.get(`${k}-from`)) : null,
+      main: drawn(named.get(`${k}-main`)),
+      title: drawn(titleOf(k)),
+      under: named.has(`${k}-${under}`) ? drawn(named.get(`${k}-${under}`)) : null,
+    })
+    await look()
+    const decision = [...named.keys()].find(k => /^dc-.+-row$/.test(k))!.replace(/-row$/, '')
+    expect(heading('td-g-tasks-h')).toEqual(heading('dec-needs-h'))
+    expect(drawn(named.get('td-g-tasks'))).toEqual(drawn(named.get('dec-list')))
+    // A todo's title has its line to itself, as a decision's has.
+    expect(String((titleOf('td-board_62') as { text?: unknown }).text ?? kids(titleOf('td-board_62'))[0] ?? titleOf('td-board_62')!.children?.[0])).toBe('Write the release notes')
+    expect(row('td-board_62', 'meta')).toEqual(row(decision, 'origin'))
+    // One that is late still says so in a short terminal, where a row is its title.
+    expect(named.has('td-board_61-meta')).toBe(true)
+    // What is done folds under a heading like theirs, with no bar behind it.
+    if (surface === 'desktop') expect(drawn(kids(named.get('td-g-done-h'))[0])).toEqual(drawn(kids(named.get('dec-needs-h'))[0]))
+    if (surface === 'desktop') expect(named.get('td-g-done-h')?.props?.backgroundColor).toBeUndefined()
+    // Opened, too.
+    await pressKeyed(ui, `${decision}-q`)
+    await look()
+    const open = row(decision, 'origin')
+    await pressKeyed(ui, 'td-board_62-q')
+    await look()
+    expect(row('td-board_62', 'meta')).toEqual(open)
     await ui.unmount()
   })
 

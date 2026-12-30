@@ -14,7 +14,7 @@ import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, HomeModel, MoveItem, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark, scopeOf } from './house-model'
 import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
-import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, RulesModel, TakeLine } from './house-decisions'
+import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, RulesModel, TakeLine, TodoRow } from './house-decisions'
 import type { Origin } from './house-origin'
 import { decRowKey } from './house-decisions'
 
@@ -23,6 +23,10 @@ import { decRowKey } from './house-decisions'
 export type Tool = Action
 
 export type Kit = ReturnType<typeof kitOf>
+// What every row of Home has, whichever list it is in.
+type HomeRow = Pick<DecRow, 'k' | 'title' | 'open' | 'select'> & Partial<Pick<DecRow, 'blocked' | 'brief' | 'more' | 'clear'>>
+// The column at a row's left in the app, in cells.
+export const LEAD = 3
 
 export function kitOf(el: El, c: Ctx, act: Actions) {
   const { Box, Text, Button, Input, Svg } = el
@@ -255,10 +259,12 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Button>
     </Box>
   )
-  const sectionHead = (key: string, title: string, n: number | string, lit: boolean) => (
-    <Box key={key} flexDirection="row" alignItems="center" gap="xs" {...edge}>
+  // `fold`: what ends the heading of a list that folds.
+  const sectionHead = (key: string, title: string, n: number | string, lit: boolean, fold: RenderNode = null) => (
+    <Box key={key} flexDirection="row" alignItems="center" gap="xs" {...(fold ? {} : edge)}>
       <Text size="footnote" weight="semibold">{title}</Text>
       {n ? <Text size="footnote" weight="semibold" {...(lit ? { color: 'claude' } : { dimColor: true })}>{String(n)}</Text> : null}
+      {fold}
     </Box>
   )
 
@@ -513,6 +519,17 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {away && !(x.chat && can.linksOpen) && !x.start ? <Text key={`${key}-away`} size="footnote" dimColor wrap="wrap">{away}</Text> : null}
     </Box>
   )
+  // The line under a row's title, in every list of Home: what is said of it,
+  // cut where it runs out of room until the row is open, and one thing at the
+  // right end that is never cut.
+  const underLine = (key: string, open: boolean, said: RenderNode[], end: RenderNode) => (
+    <Box key={key} flexDirection="row" alignItems="center" gap={cards ? 'sm' : 1} minWidth={0} {...(cards ? { paddingTop: 0.2 } : {})}>
+      <Box flexDirection="row" flexWrap={open ? 'wrap' : 'nowrap'} alignItems="center" gap={cards ? 'sm' : 1} flexGrow={1} flexShrink={1} minWidth={0}>
+        {said}
+      </Box>
+      {end ? <Box flexShrink={0}>{end}</Box> : null}
+    </Box>
+  )
   // Where a row is from, under it: the session and its folder in pale italics,
   // each with its mark, so that they read as where and not as what. The
   // session's name jumps to it. Opened, a link to the message follows; how
@@ -527,17 +544,30 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     )
     const m = o.meta
     const session = m ? pale(`${key}-session`, Pic ? SESSION_SVG : null, m.session) : null
-    return (
-      <Box key={`${key}-origin`} flexDirection="row" alignItems="center" gap={cards ? 'sm' : 1} minWidth={0} {...(cards ? { paddingTop: 0.2 } : {})}>
-        <Box flexDirection="row" flexWrap={open ? 'wrap' : 'nowrap'} alignItems="center" gap={cards ? 'sm' : 1} flexGrow={1} flexShrink={1} minWidth={0}>
-          {m?.go && can.linksOpen ? <Button key={pressedKey(m.go.id)} label={m.go.label} plain onPress={pressing(m.go.id, m.go.run)}>{session}</Button> : session}
-          {m?.folder ? pale(`${key}-folder`, Pic ? FOLDER_SVG : null, cards ? m.folder : `in ${m.folder}`) : null}
-          {o.words ? <Text size="footnote" dimColor wrap={open ? 'wrap' : 'truncate-end'}>{o.words}</Text> : null}
-          {link ? <Button key={pressedKey(link.id)} label={link.label} plain onPress={pressing(link.id, link.run)}><Text size="footnote" color="suggestion">{link.name}</Text></Button> : null}
-        </Box>
-        {o.wait ? <Box flexShrink={0}><Text size="footnote" dimColor>{o.wait}</Text></Box> : null}
-      </Box>
-    )
+    return underLine(`${key}-origin`, open, keep([
+      m?.go && can.linksOpen ? <Button key={pressedKey(m.go.id)} label={m.go.label} plain onPress={pressing(m.go.id, m.go.run)}>{session}</Button> : session,
+      m?.folder ? pale(`${key}-folder`, Pic ? FOLDER_SVG : null, cards ? m.folder : `in ${m.folder}`) : null,
+      o.words ? <Text key={`${key}-words`} size="footnote" dimColor wrap={open ? 'wrap' : 'truncate-end'}>{o.words}</Text> : null,
+      link ? <Button key={pressedKey(link.id)} label={link.label} plain onPress={pressing(link.id, link.run)}><Text size="footnote" color="suggestion">{link.name}</Text></Button> : null,
+    ]), o.wait ? <Text size="footnote" dimColor>{o.wait}</Text> : null)
+  }
+  // A session of the person's on a todo, and how it is doing.
+  const doing = (key: string, a: { state: string; words: string }) => (
+    <Box key={`${key}-doing`} flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
+      {Pic ? <Pic source={toolSvg('claude')} alt="Claude" width={12} height={12} /> : null}
+      <Text size="footnote" {...(a.state === 'needs' || a.state === 'stopped' ? { color: 'warning' } : a.state === 'working' ? { color: 'claude' } : { dimColor: true })}>{Pic ? a.words : `✻ ${a.words}`}</Text>
+    </Box>
+  )
+  // Under a todo's title: its number and where it stands, then what its
+  // session is doing, with when it is due at the right end. `words` and
+  // `marks` are what else each surface says of it.
+  const todoLine = (r: TodoRow, words: (string | null | undefined | false)[], marks: (RenderNode | null)[] = []) => {
+    const said = [r.num ? `#${r.num}` : null, r.stands, ...words].filter(Boolean).join(' · ')
+    return underLine(`${r.k}-meta`, r.open, keep([
+      said ? <Box key={`${r.k}-words`} flexShrink={1} minWidth={0}><Text size="footnote" dimColor wrap={r.open ? 'wrap' : 'truncate-end'}>{said}</Text></Box> : null,
+      r.agent && !r.open ? doing(r.k, r.agent) : null,
+      ...marks,
+    ]), r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null)
   }
   // The cross at a row's right end.
   const clearX = (a: Action) => (
@@ -560,12 +590,12 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   const TITLE_CHARS = 45
   // Beside the row's press: the app draws nothing at all of a pane that has a
   // box shown on hover inside a button.
-  const titleTip = (r: DecRow) => (cards && r.title.length > TITLE_CHARS ? (
+  const titleTip = (r: HomeRow) => (cards && r.title.length > TITLE_CHARS ? (
     <Box key={`${r.k}-title-whole`} position="absolute" top={1.5} left={0} display="none" hover={{ display: 'flex', scope: scopeOf(`${r.k}-t`) }} backgroundColor="inverseText" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY="xs">
       <Text size="footnote" wrap="wrap">{r.title}</Text>
     </Box>
   ) : null)
-  const beside = (r: DecRow, row: RenderNode) => (cards && r.more ? (
+  const beside = (r: HomeRow, row: RenderNode) => (cards && r.more ? (
     <Box key={`${r.k}-lines`} flexDirection="row" alignItems="flex-end" gap="sm" minWidth={0}>
       <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{row}</Box>
       <Box flexShrink={0}>
@@ -575,15 +605,12 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     </Box>
   ) : row)
-  // `opened`: what is drawn under the row that is open.
-  const decRow = (r: DecRow, opened: RenderNode | null) => (
+  // A row of Home, the one way every list there draws one: what it is from or
+  // how it stands at the left (`lead`), its title, the line under it (`under`),
+  // and its cross. `opened`: what is drawn under the row that is open.
+  const homeRow = (r: HomeRow, lead: RenderNode, under: RenderNode, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
-      {/* The app says where it came from as an icon; the terminal has the words under the title. */}
-      {Pic ? (
-        <Box key={`${r.k}-from`} flexShrink={0} width={3} alignItems="flex-start" paddingTop={0.1}>
-          <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} />
-        </Box>
-      ) : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
+      {cards ? <Box key={`${r.k}-from`} flexShrink={0} width={LEAD} alignItems="flex-start" paddingTop={0.1}>{lead}</Box> : lead}
       <Box key={`${r.k}-main`} {...(cards ? { position: 'relative' as const } : {})} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
         {/* Show more does what the row's own press does, at the end of the brief's line. */}
         {beside(r, rowPress(r.select.id, r.select.label, r.select.run, (
@@ -600,12 +627,31 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
         )))}
         {titleTip(r)}
         {/* Beside the row's own press, not in it: the session's name is a press too. */}
-        {!r.open && can.short ? null : originLine(r.k, r.origin, r.open)}
+        {under}
         {r.open ? opened : null}
       </Box>
       {r.clear ? clearX(r.clear) : null}
     </Box>
   )
+  // The app says where it came from as an icon; the terminal has the words under the title.
+  const decRow = (r: DecRow, opened: RenderNode | null) =>
+    homeRow(
+      r,
+      Pic ? <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} /> : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24),
+      !r.open && can.short ? null : originLine(r.k, r.origin, r.open),
+      opened,
+    )
+  // The rows of one list, set apart: by a line in the app, by a space in a
+  // terminal with room for one.
+  const homeList = (key: string, rows: { k: string; row: RenderNode }[]) => (cards ? (
+    <Box key={key} flexDirection="column" gap="sm" {...edge}>
+      {rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, r.row])}
+    </Box>
+  ) : (
+    <Box key={key} flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
+      {rows.map(r => r.row)}
+    </Box>
+  ))
 
   // Rules: answering everyone (the mode) and each teammate always allowed,
   // each with its switch, then what no rule ever answers.
@@ -669,5 +715,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, doing, todoLine, homeRow, homeList, openBody, takeView, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }
