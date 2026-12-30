@@ -395,6 +395,16 @@ export type Ctx = {
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
 
+// A key as a hover scope. Claude Code draws nothing at all of a pane holding a
+// scope past 64 characters, and a row's key can be longer. A long one is cut
+// and ends in a hash of the whole, so rows that start alike stay apart.
+export function scopeOf(key: string): string {
+  if (key.length <= 64) return key
+  let h = 5381
+  for (let i = 0; i < key.length; i++) h = ((h * 33) ^ key.charCodeAt(i)) >>> 0
+  return `${key.slice(0, 56)}-${h.toString(36)}`
+}
+
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d
   const screen = d.nav[d.nav.length - 1] ?? HOME
