@@ -75,7 +75,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
   ;(on as any)('ui.copy', (_: unknown, e: { text: string }) => (seen.copied.push(e.text), { value: { isCopied: true } }))
   on('ui.toast', (_, e) => (seen.toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: (e as unknown as { key: string }).key === 'houseTasksHere' ? true : undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   ;(on as any)('tool.register', () => ({ value: { tool: 'mcp__trail__x' } }))
@@ -153,7 +153,7 @@ test('with more after it, it is Claude’s to read, and nothing is shared by its
 })
 
 const opened = async (x: Awaited<ReturnType<typeof open>>) => {
-  await x.press('tab-todos')
+  await x.press('tab-decisions')
   await x.press((await x.keys()).find(k => /^td-.*-q$/.test(k))!)
 }
 const button = async (x: Awaited<ReturnType<typeof open>>, end: string) => (await x.keys()).find(k => k.startsWith('td-') && k.endsWith(end))
@@ -189,7 +189,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a todo Claude hasn’t started has Share all the same, and it says what to do first (${surface})`, { timeoutMs: 25000 }, async ($, on) => {
     const x = await open($, on, surface, { status: { ...ROOM, feed: feed(TODO) }, app: true, chats: { local_z: 'idle' } })
     await opened(x)
-    const FIRST = 'Press Work on it first. Then you can share it.'
+    const FIRST = 'Press Start session first. Then you can share it.'
     if (surface === 'desktop') {
       // Grey, and why is in its place, clear until the pointer is on the button.
       type Drawn = { type?: string; props?: { color?: string; dimColor?: boolean }; hover?: { scope?: string; color?: string }; children?: unknown[] }

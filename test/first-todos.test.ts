@@ -106,7 +106,7 @@ test("it starts once per person, in the background, and says it only reads", { s
   assert.match(FIRST_TODOS_LINE, /for your open todos in the Slack and email.*only reading/);
   await until(() => existsSync(join(c.home, "started")));
   assert.equal(readFileSync(join(c.home, "started"), "utf8"), "_first-todos");
-  assert.deepEqual(did!.ending(), ["· still looking for your open todos: they'll be in Trail, under Todos"]);
+  assert.deepEqual(did!.ending(), ["· still looking for your open todos: they'll be in Trail, in Inbox"]);
   // The next init, in any repo.
   assert.equal(await beginFirstTodos(opts), null);
 });
@@ -322,7 +322,7 @@ test("init from the signup prompt says it is looking, doesn't wait for it, and t
   const c = computer({ ms: 9000 });
   const said = await init(c);
   assert.ok(said.includes(`${FIRST_TODOS_LINE}\n`), said);
-  assert.match(said, /\n· still looking.* for your open todos: they'll be in Trail, under Todos\n\nNext: start a new Claude Code session here/);
+  assert.match(said, /\n· still looking.* for your open todos: they'll be in Trail, in Inbox\n\nNext: start a new Claude Code session here/);
   assert.deepEqual(c.todos(), []);
   await until(() => Boolean(c.look()?.endedAt), 30_000);
   assert.deepEqual(c.todos(), FOUND.map((t) => t.title));
@@ -335,7 +335,7 @@ test("init's end lists them for the person when they are there already, and tell
     const c = computer();
     const did = (await beginFirstTodos({ asked: true, person, cliPath: starts(c), env: c.env }))!;
     await findFirstTodos(c.env);
-    assert.deepEqual(did.ending(), ["✓ found 2 open todos in Slack and Gmail: they're in Trail, under Todos", ...(person ? ["    Send Dana the launch date · due 2026-12-30", "    Review Priya's draft"] : [])]);
+    assert.deepEqual(did.ending(), ["✓ found 2 open todos in Slack and Gmail: they're in Trail, in Inbox", ...(person ? ["    Send Dana the launch date · due 2026-12-30", "    Review Priya's draft"] : [])]);
   }
   const none = computer({ todos: [] });
   const did = (await beginFirstTodos({ asked: true, person: true, cliPath: starts(none), env: none.env }))!;

@@ -190,7 +190,7 @@ export function terminalRooms(el: El, kit: Kit, can: Abilities, m: RoomsModel): 
 // one never pushes the box below out of sight.
 export function terminalMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
   const { Box, Markdown } = el
-  const { face, head, small, edge, toolWords, draftBlock, backRow } = kit
+  const { face, head, small, edge, toolWords, draftBlock, backRow, originLine } = kit
   const root = m.root
   if (m.gone || !root) return kit.goneMessage()
   const bar = (p: Post) => (p.tools ? toolWords(`${p.key}-bar-tools`, p.tools) : null)
@@ -203,6 +203,7 @@ export function terminalMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0} gap="xs">
             {head('msg-head', root.route, root.ago)}
             <Markdown key="msg-body" text={root.body} />
+            {root.trace ? originLine('msg-trace', root.trace, true) : null}
             {root.waiting ? small('msg-wait', '○ No reply yet') : null}
             {root.reacted ? small('msg-react', root.reacted) : null}
             {root.held ? draftBlock(root.held) : null}
@@ -216,6 +217,7 @@ export function terminalMessage(el: El, kit: Kit, m: OpenedModel): RenderNode {
             <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
               {head(`${r.key}-head`, r.route, r.ago, 'footnote', true)}
               <Markdown key={`${r.key}-body`} text={r.body} />
+              {r.trace ? originLine(`${r.key}-trace`, r.trace, true) : null}
               {r.reacted ? small(`${r.key}-react`, r.reacted) : null}
               {bar(r)}
             </Box>
@@ -295,19 +297,19 @@ export function terminalRoom(el: El, kit: Kit, can: Abilities, m: RoomModel, fac
 // what else can be done with it. All of it is what scrolls, so a short pane
 // follows the keyboard down it. A session of yours that waits says where it
 // is: a terminal can't open it.
-export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel): RenderNode {
+export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
-  const { small, edge, toolWords, decRow, decisionBody } = kit
+  const { small, edge, decRow, openBody } = kit
   const x = m.focused
   const opened = x ? (
     <Box key="dec-opened" flexDirection="column" flexShrink={0} minWidth={0}>
-      {decisionBody(x)}
-      {toolWords('dec-links', x.links)}
+      {openBody('dec', x, x.origin.away)}
       {can.ring ? small('dec-keys', m.keys) : null}
     </Box>
   ) : null
   return (
     <Box key="decisions" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" paddingRight={can.short ? 0 : 3} {...edge}>
+      {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" flexShrink={0}>
           <Text weight="semibold">{m.empty.title}</Text>
@@ -320,9 +322,14 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
         </Box>
       ) : null}
       {can.ring && !x && m.rows.length ? small('dec-keys', m.keys) : null}
-      <Box key="dec-foot" flexDirection="row" flexShrink={0}>
-        {toolWords('dec-pages', [m.rules, m.answered])}
-      </Box>
+      {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
+      {m.running.rows.length ? (
+        <Box key="dec-running" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
+          {m.running.rows.map(r => decRow(r, m.running.focused ? openBody('dec', m.running.focused, null) : null))}
+        </Box>
+      ) : null}
+      {tasks}
+      {kit.decFoot(m)}
     </Box>
   )
 }
@@ -355,15 +362,6 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   ) : null)
   const sub = (s: SubRow) => rowPress(s.toggle.id, s.toggle.label, s.toggle.run, <Text wrap="wrap" dimColor={s.done}>{`${s.done ? '[x]' : '[ ]'} ${s.title}`}</Text>)
-  // A question a session ended on: its choices, one a line, then which session
-  // it is, as a terminal opens no other chat.
-  const asking = (k: string, x: Asking) => (
-    <Box key={`${k}-asking`} flexDirection="column" minWidth={0}>
-      {x.choices.map(a => rowPress(a.id, a.label, a.run, <Text wrap="wrap" color="claude">{`[${a.name}]`}</Text>))}
-      {x.box && Input ? <Input key={x.box.key} placeholder={x.box.placeholder} rows={1} submitLabel="Send" onSubmit={value => x.box!.submit(value)} /> : null}
-      {x.away ? <Text key={`${k}-away`} dimColor wrap="wrap">{x.away.line}</Text> : null}
-    </Box>
-  )
   const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
@@ -387,6 +385,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
       <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
         {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
         {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
+        {r.stands ? <Text size="footnote" dimColor>{r.stands}</Text> : null}
         {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
         {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
         {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
@@ -400,13 +399,12 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
           })}
           {r.said ? <Text key={`${r.k}-said`} wrap="wrap">{r.said}</Text> : null}
           {takeView(`${r.k}-take`, r.take)}
-          {r.asking ? asking(r.k, r.asking) : null}
           {r.subs.length ? label(`${r.k}-lh`, 'Subtasks') : null}
           {r.subs.flatMap(s => [sub(s), s.agent ? (s.agent.open ? rowPress(s.agent.open.id, s.agent.open.label, s.agent.open.run, <Text>{`    ✻ ${s.agent.words}`}</Text>) : <Text key={`${s.k}-past`} dimColor>{`    ✻ ${s.agent.words}`}</Text>) : null, s.agent ? need(s.k, s.agent) : null])}
           {r.subBox && Input ? <Input key={r.subBox.key} placeholder={r.subBox.placeholder} autoFocus rows={1} submitLabel="Add" onSubmit={value => r.subBox!.submit(value)} /> : null}
           {toolWords(`${r.k}-more`, [r.subBox ? null : r.addSub])}
           {r.live ? <Text key={`${r.k}-live-said`} dimColor wrap="wrap">{r.live}</Text> : null}
-          {toolWords(`${r.k}-tools`, [r.asking?.away?.act ?? null, ...r.acts])}
+          {toolWords(`${r.k}-tools`, r.acts)}
           {r.moves.length && r.moveTo && r.moveTo !== 'Move to' ? label(`${r.k}-mh`, r.moveTo) : null}
           {toolWords(`${r.k}-moves`, r.moves)}
         </Box>
@@ -414,7 +412,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   )
   return (
-    <Box key="todos" flexDirection="column" gap="md" overflowY="scroll" flexGrow={1} minHeight={0}>
+    <Box key="todos" flexDirection="column" gap="md" flexShrink={0}>
       {m.create ? (
         <Box key="todos-new" flexDirection="row" flexShrink={0}>
           {press(m.create.id, m.create.label, m.create.run, (

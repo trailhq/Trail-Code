@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { collect, decisionsModel, todosModel } from '../hooks/house-decisions'
+import { collect, decisionsModel, tasksModel, todosModel } from '../hooks/house-decisions'
 import { NO_MESSAGE, notStartedOf, reviewToasts, reviewsAskedOf } from '../hooks/github-asks'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom } from '../hooks/house-scene'
@@ -21,7 +21,7 @@ const feed = (todos: object[], decisions: object[] = []) => ({ sources: [{ id: '
 function ctx(status: object, over: Partial<HouseData> = {}) {
   const view = roomView({ ...ROOM, ...status } as unknown as Status) as InRoom
   const can = abilitiesOf({ surface: 'terminal', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, { Box: 'Box', Text: 'Text', Button: 'Button' } as never)
-  return contextOf({ can, nav: [{ kind: 'room' }], view, heard: [], people: peopleOf(view, []), me: 'Sam', items: [], ...over } as unknown as HouseData)
+  return contextOf({ can, nav: [{ kind: 'room' }], view, heard: [], people: peopleOf(view, []), me: 'Sam', items: [], tasksHere: true, ...over } as unknown as HouseData)
 }
 function recorder() {
   const did: unknown[][] = []
@@ -35,14 +35,26 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
   const [group, ...more] = todosModel(ctx({ reviewsAsked: [LOGIN] }, { todoOpen: TODO }), act).groups
   expect([group!.title, more.length]).toEqual(['Needs your review', 0])
   const [row] = group!.rows
-  expect([row!.title, row!.sub, row!.open]).toEqual(['Fix the login page', 'from maya in app · 2h', true])
+  expect([row!.title, row!.sub, row!.open]).toEqual(['Review: Fix the login page', 'from maya in app · 2h', true])
   expect(row!.asked).toEqual({ on: 'github', short: 'app · 2h', line: 'maya asked for your review on GitHub, 2h ago (app PR 12).' })
   // What needs a message in a room isn't offered.
-  expect(row!.acts.map(a => a.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
+  expect(row!.acts.map(a => a.name)).toEqual(['Start session', 'Open in GitHub', 'Done'])
   for (const a of row!.acts) a.run()
   expect(did.map(d => d[0])).toEqual(['startWork', 'openLink', 'askDone'])
   expect(did[1]![1]).toBe('https://github.com/acme/app/pull/12')
   expect((did[2]![2] as { key: string }).key).toBe(LOGIN.key)
+})
+
+test('it is under Decisions while it waits on the person, and under Tasks once their Claude is on it: never both', () => {
+  const both = (over: object, d: Partial<HouseData> = {}) => {
+    const c = ctx({ reviewsAsked: [{ ...LOGIN, ...over }] }, d)
+    return [collect(c, recorder().act).length, tasksModel(c, recorder().act, []).groups.flatMap(g => g.rows).length]
+  }
+  expect(both({})).toEqual([1, 0])
+  const started = { workStarted: [{ key: 'mv|||gh|github.com/acme/app#12@1012', chat: 'local_ab-12', at: Date.now() - 10 * 60_000 }] }
+  expect(both({}, { ...started, sessions: { 'local_ab-12': 'working' } })).toEqual([0, 1])
+  // Finished, it waits on the person again.
+  expect(both({}, { ...started, sessions: { 'local_ab-12': 'finished' } })).toEqual([1, 0])
 })
 
 test('in Decisions it is answered the same ways, with no box to reply in and no thread', () => {
@@ -50,10 +62,12 @@ test('in Decisions it is answered the same ways, with no box to reply in and no 
   const { did, act } = recorder()
   const [one, ...more] = collect(c, act)
   expect(more).toEqual([])
-  expect([one!.from, one!.title, one!.sub, one!.wait]).toEqual(['github', 'Fix the login page', 'maya · app', 'waiting 2h'])
-  expect(one!.options.map(o => o.act.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
-  expect([one!.own, one!.goesTo, one!.links]).toEqual([null, null, []])
-  one!.options[2]!.act.run()
+  expect([one!.from, one!.title, one!.origin.words, one!.origin.wait]).toEqual(['github', 'Review app PR 12: Fix the login page', 'maya', 'waiting 2h'])
+  expect(one!.options.map(o => o.act.name)).toEqual(['Start session', 'Done'])
+  expect([one!.own, one!.origin.open!.name]).toEqual([null, 'Open in GitHub'])
+  one!.origin.open!.run()
+  expect(did.at(-1)).toEqual(['openLink', 'https://github.com/acme/app/pull/12'])
+  one!.options[1]!.act.run()
   expect(did.at(-1)!.slice(0, 2)).toEqual(['askDone', one!.key])
   // It counts on the tab, and once Done is pressed it is off both at once.
   expect(decisionsModel(c, act).count).toBe(1)
@@ -83,14 +97,16 @@ test('once your Claude is on it the row says so, and then that its review is in 
   const over = rowNow('finished')
   expect(over.title).toBe('Needs your review')
   expect(over.rows[0]!.said).toBe('Its session ended its turn. Its review is there: nothing is posted until you say so in it.')
-  expect(over.rows[0]!.acts.map(a => a.name)).toEqual(['Open the session', 'Open in GitHub', 'Done'])
+  expect(over.rows[0]!.acts.map(a => a.name)).toEqual(['Open session', 'Open in GitHub', 'Done'])
 })
 
 test('one a todo is about has no second row: it puts that todo under Needs your review, and marking it done settles it', () => {
   const todo = { key: 'board:7', source: 'Todo board', num: '7', title: 'Look at the login page', status: 'todo', mine: true, link: 'https://github.com/acme/app/pull/12/files' }
   const s = { reviewsAsked: [{ ...LOGIN, onTodo: true }, ask(13)], feed: feed([todo]) }
-  expect(todos(s)).toEqual([['Needs your review', ['Change 13', 'Look at the login page']]])
-  expect(collect(ctx(s), recorder().act).map(x => x.title)).toEqual(['Change 13'])
+  expect(todos(s)).toEqual([['Needs your review', ['Review: Change 13', 'Look at the login page']]])
+  expect(collect(ctx(s), recorder().act).map(x => x.title)).toEqual(['Review app PR 13: Change 13'])
+  // With the todos put away in Settings, it has a row of its own.
+  expect(collect(ctx(s, { tasksHere: false }), recorder().act).map(x => x.title).sort()).toEqual(['Review app PR 12: Fix the login page', 'Review app PR 13: Change 13'])
   const { did, act } = recorder()
   const row = todosModel(ctx(s, { todoOpen: 'board:7' }), act).groups[0]!.rows[1]!
   expect([row.sub, row.said, row.news]).toEqual(['maya asked for your review on GitHub', 'maya asked for your review on GitHub, 2h ago (app PR 12).', 'asked on GitHub'])
@@ -115,7 +131,7 @@ test('a todo that waited on others is back under Needs your review once its auth
   const { row } = rowOf(s, {}, act)
   expect([row.sub, row.news, row.said, row.asks]).toEqual(['maya pushed 2 commits since your review', '2 new commits', 'maya pushed 2 commits since your review, 2h ago (app PR 12).', null])
   // The second look, and where it goes back to once it is posted is its list's.
-  expect([row.acts[0]!.name, row.main]).toEqual(['Work on it', row.acts[0]!.id])
+  expect([row.acts[0]!.name, row.main]).toEqual(['Start session', row.acts[0]!.id])
   row.acts[0]!.run()
   const work = did[0]![1] as { key: string; title: string; text: string; review?: true; move?: unknown }
   expect([work.title, work.review, work.move]).toEqual(['Review app PR 12 again', true, undefined])
@@ -173,17 +189,18 @@ test('the review you posted from here waits on its author, and is yours again on
   // A todo with no number of its own too.
   expect(todos(room([{ ...todo, num: undefined }], [{ ...PUSHED, onTodo: true }]))).toEqual([['Needs your review', ['Review the login page']]])
   const { row } = rowOf(room([todo], [{ ...PUSHED, onTodo: true }]))
-  expect([row.agent, row.acts[0]!.name, row.acts.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Work on it', true])
+  expect([row.agent, row.acts[0]!.name, row.acts.some(a => a.name === 'Open in GitHub')]).toEqual([null, 'Start session', true])
   expect(todos(room([], []))).toEqual([['Waiting on others', ['Review PR 12']]])
-  expect(todos(room([], [PUSHED]))).toEqual([['Needs your review', ['Fix the login page']]])
+  expect(todos(room([], [PUSHED]))).toEqual([['Needs your review', ['Review: Fix the login page (2 new commits)']]])
 })
 
 test('with no todo it is the row an ask gets, with what happened in place of the ask, here and in Decisions', () => {
   const c = ctx({ reviewsAsked: [PUSHED] }, { todoOpen: TODO })
   const row = todosModel(c, recorder().act).groups[0]!.rows[0]!
-  expect([row.title, row.asked!.line]).toEqual(['Fix the login page', 'maya pushed 2 commits since your review, 2h ago (app PR 12).'])
-  expect(row.acts.map(a => a.name)).toEqual(['Work on it', 'Open in GitHub', 'Done'])
-  expect(collect(c, recorder().act)[0]!.context[0]).toBe('maya pushed 2 commits since your review.')
+  expect([row.title, row.asked!.line]).toEqual(['Review: Fix the login page (2 new commits)', 'maya pushed 2 commits since your review, 2h ago (app PR 12).'])
+  expect(row.acts.map(a => a.name)).toEqual(['Start session', 'Open in GitHub', 'Done'])
+  const one = collect(c, recorder().act)[0]!
+  expect([one.title, one.brief]).toEqual(['Review app PR 12: Fix the login page', 'maya is waiting, and no review is started. 2 new commits since your review.'])
 })
 
 test('what starts a second look says so, and none of the words written there', () => {
@@ -202,7 +219,7 @@ test('one the person’s own tools put in Decisions already is there once', () =
   const said = { key: 'digest:1', source: 'Digest', title: 'Review the login page', link: 'https://github.com/acme/app/pull/12' }
   const s = { reviewsAsked: [LOGIN], feed: feed([], [said]) }
   expect(collect(ctx(s), recorder().act).map(x => x.title)).toEqual(['Review the login page'])
-  expect(todos(s)).toEqual([['Needs your review', ['Fix the login page']]])
+  expect(todos(s)).toEqual([['Needs your review', ['Review: Fix the login page']]])
 })
 
 test('the pane takes only plain words and pull request links', () => {
@@ -260,7 +277,8 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
     }
     return out(e.argv.includes('history') ? { messages: [] } : { ok: true })
   })
-  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.get', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
+  ;(on as any)('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'houseTasksHere' ? true : undefined }))
+  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
   for (const [name, value] of quiet) (on as any)(name, () => ({ value }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))
@@ -283,14 +301,12 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
 for (const surface of ['desktop', 'terminal'] as const) {
   for (const status of [{ inRoom: false }, ROOM]) {
     const where = status.inRoom ? 'in a room' : 'with no room and no list'
-    test(`${where} it is in Todos, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
+    test(`${where} it is in Decisions, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
       const p = await open($, on, surface, status)
-      await p.press(/^tab-todos$/)
-      expect(await p.words()).toContain('Needs your review')
-      expect(await p.words()).toContain('Fix the login page')
-      await p.press(/^td-ask_.*-q$/)
-      expect(await p.words()).toContain('maya asked for your review on GitHub, 2h ago (app PR 12).')
-      await p.press(/^td-ask_.*-done$/)
+      await p.press(/^tab-decisions$/)
+      expect((await p.words()).match(/Fix the login page/g)).toHaveLength(1)
+      await p.press(/^dc-.*-q$/)
+      await p.press(/^dec-o2$/)
       expect(p.ran).toEqual([['ask-done', LOGIN.key]])
       expect(await p.words()).not.toContain('Fix the login page')
       expect(p.toasts).toEqual([])
@@ -299,7 +315,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a todo that is theirs again says why, and moved back to Waiting on others it is settled (${surface})`, async ($, on) => {
     const list = { ...feed([WAITING]), sources: [{ id: 'board', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 1, decisions: 0 }] }
     const p = await open($, on, surface, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
-    await p.press(/^tab-todos$/)
+    await p.press(/^tab-decisions$/)
     expect(await p.words()).toContain('Needs your review')
     expect(await p.words()).toContain(surface === 'desktop' ? '2 new commits' : 'maya pushed 2 commits since your review')
     await p.press(/^td-board_7-q$/)
@@ -313,9 +329,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a Done that can’t be kept puts it back, and says why (${surface})`, async ($, on) => {
     const p = await open($, on, surface, ROOM)
     p.answer = { why: 'the disk is full' }
-    await p.press(/^tab-todos$/)
-    await p.press(/^td-ask_.*-q$/)
-    await p.press(/^td-ask_.*-done$/)
+    await p.press(/^tab-decisions$/)
+    await p.press(/^dc-.*-q$/)
+    await p.press(/^dec-o2$/)
     expect(p.toasts).toEqual(['Couldn’t take “Fix the login page” off your lists: the disk is full'])
     expect(await p.words()).toContain('Fix the login page')
   })

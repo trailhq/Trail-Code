@@ -81,6 +81,11 @@ export const toolSvg = (path: ToolIcon) =>
   path === 'claude' ? CLAUDE_SVG :
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">${TOOL_PATHS[path]}</g></svg>`
 
+// Which session a row is from, and its folder: small and pale, beside words.
+const meta = (paths: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="#a9a69d" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${paths}</g></svg>`
+export const SESSION_SVG = meta('<rect x="1.75" y="2.75" width="12.5" height="10.5" rx="2"/><path d="m4.5 6 2 2-2 2M8.5 10h3"/>')
+export const FOLDER_SVG = meta('<path d="M1.75 12V4.25c0-.55.45-1 1-1h3.1l1.5 1.75h5.9c.55 0 1 .45 1 1V12c0 .55-.45 1-1 1H2.75c-.55 0-1-.45-1-1Z"/>')
+
 // Send: a round button, orange once there's something to send.
 export const SEND = 28
 export const sendSvg = (ready: boolean) =>
@@ -105,9 +110,16 @@ export function fromSvg(from: keyof typeof FROM_WORDS): string {
   }[from]
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn}</svg>`
 }
+// A session stands still for the person: a red dot that glows, still for
+// anyone who asks for less motion.
+export const BLOCKED_DOT =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="14" height="14">' +
+  '<style>.g{animation:g 1.6s ease-in-out infinite;transform-origin:7px 7px}@keyframes g{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:.5;transform:scale(1)}}' +
+  '@media (prefers-reduced-motion:reduce){.g{animation:none;opacity:.35}}</style>' +
+  '<circle class="g" cx="7" cy="7" r="6.5" fill="#e5484d"/><circle cx="7" cy="7" r="3.5" fill="#e5484d"/></svg>'
 // Where a todo stands, as a ring that fills: empty to do, half full under
 // way, nearly full in review, and dashed while it waits on others.
-export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting' | 'follow') => {
+export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting') => {
   const pie = (colour: string, end: string, large: 0 | 1) => `<circle cx="8" cy="8" r="6.25" fill="none" stroke="${colour}" stroke-width="1.5"/><path d="M8 8V4.25A3.75 3.75 0 ${large} 1 ${end}Z" fill="${colour}"/>`
   const drawn = {
     todo: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/>',
@@ -115,10 +127,12 @@ export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting' | 'follo
     review: pie('#2EA043', '4.25 8', 1),
     waiting: '<circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5" stroke-dasharray="2.2 1.73"/>',
     // An arrow back: to the session that asked.
-    follow: '<path d="M6.5 3 3 6.5 6.5 10M3 6.5h6a4 4 0 0 1 4 4V13" fill="none" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>',
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn[state]}</svg>`
 }
+// A task on a board: open, someone has it, done, or it won't be done.
+export const boardTaskSvg = (state: 'open' | 'assigned' | 'done' | 'closed') =>
+  state === 'done' ? tickSvg(true) : state === 'closed' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/><path d="M5.5 8h5" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round"/></svg>` : stateSvg(state === 'open' ? 'todo' : 'doing')
 // A todo's session is shared now: it goes out both ways, in green.
 export const LIVE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="1.7" fill="#2EA043"/><path d="M5.2 10.8a4 4 0 0 1 0-5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.05 12.95a7 7 0 0 1 0-9.9M12.95 3.05a7 7 0 0 1 0 9.9" fill="none" stroke="#2EA043" stroke-width="1.4" stroke-linecap="round"/></svg>'
 // A subtask's circle: empty, or filled with a tick.

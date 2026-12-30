@@ -1,45 +1,59 @@
-// A question one of the person's sessions ended on, as its row in the pane has
-// it: whose chat it is from, its choices as presses that answer it, and the
-// way to the session itself. What a press does is house.tsx's answerAsk; which
-// questions can be answered from here is ../../hooks/asks.ts's choicesOf.
+// A question from one of the person's sessions, as its row in the pane has it:
+// the way into that session, its choices as presses that answer it, and the
+// box for the person's own words. What a press does is house.tsx's answerAsk;
+// which questions can be answered from here is ../../hooks/asks.ts's choicesOf
+// and takesWords.
 
 import type { Item } from '../../hooks/asks'
-import { choicesOf, cut, resumeCommand } from '../../hooks/asks'
+import { choicesOf, cut, takesWords } from '../../hooks/asks'
 import type { Action, Actions } from './house-model'
 import { action } from './house-model'
+import type { Own } from './house-origin'
 
 export type Asking = {
-  // The chat it is from, for its line in the list.
-  from: string
+  // Open session: only where links to it open.
+  chat: Action | null
+  // Where it is closed and can't be opened: a session of its own on what it
+  // asked, or the way to the one started before.
+  start: Action | null
   // Its choices, each a press that answers with it.
   choices: Action[]
-  // The box for an answer in this chat, to a question with no choices.
-  box: { key: string; placeholder: string; submit: (text: string) => void } | null
-  // Open the session that asks: only where links to it open.
-  chat: Action | null
-  // Where that can't be done, which session it is, and the command back to a
-  // closed one.
-  away: { line: string; act: Action | null } | null
+  // An answer in the person's own words.
+  own: Own | null
+  // Where neither can be pressed, which session to answer it in.
+  away: string | null
 }
 
-// Which session this is, by its name and folder: said where its chat can't be
-// opened from the pane, as in a terminal. `answer`: it can only be answered there.
-export function awayOf(i: Item, answer: boolean): { line: string; command: string | null } | null {
-  if (i.here) return null
+// Which session to answer it in, by its name and folder.
+function awayOf(i: Item): string {
+  if (i.here) return 'Answer it in this chat, beside the pane.'
   const at = i.folder ?? i.where
   const named = i.title ? `“${i.title}”, in ${at}` : null
-  if (!i.open && i.folder) return { line: `That session is closed: ${named ?? at}. The command takes you back to it.`, command: resumeCommand(i.folder, i.session) }
-  return { line: answer ? `Answer it in that session: ${named ?? at}.` : `That session is ${named ?? `in ${at}`}.`, command: null }
+  return `Answer it in that session: ${named ?? at}.`
 }
 
-export function askingOf(k: string, i: Item, act: Actions): Asking {
+// `k`: what its buttons' keys start with; `key`: the row's own, which the box
+// for typing is open by. `gone`: the app doesn't list its chat any more.
+// `work`: what a session started on it is given, and `words` that press's name.
+type About = { typing: string | null | undefined; gone: boolean; words: string; work: { key: string; title: string; text: string } }
+export function askingOf(k: string, key: string, i: Item, act: Actions, { typing, gone, words, work }: About): Asking {
   const choices = choicesOf(i).map((said, n) => action(`${k}-o${n + 1}`, `Answer “${said}”${i.here ? '' : ' in that session'}`, cut(said, 60), undefined, () => act.answerAsk(i, n)))
-  const away = awayOf(i, !choices.length)
+  const own = takesWords(i)
+    ? {
+        placeholder: i.here ? 'Answer this chat' : 'Answer this session',
+        sends: 'Send to session',
+        edit: null,
+        typing: typing === key,
+        send: (typed?: string) => act.answerAsk(i, typed),
+      }
+    : null
   return {
-    from: i.here ? 'This chat' : i.where,
+    chat: i.chat && !gone && !i.here && !i.bg ? action(`${k}-chat`, `View the session that asks: ${i.ask}`, 'Open session', undefined, () => act.openChat(i.chat!)) : null,
+    // One that still runs is answered from here or in its own window: a second
+    // on the same work would only get in its way.
+    start: i.here || i.open || i.share ? null : action(`${k}-start`, `${words}: on “${work.title}”`, words, undefined, () => act.startWork(work)),
     choices,
-    box: i.here && !choices.length ? { key: `${k}-answer`, placeholder: 'Your answer, sent to this chat', submit: text => act.answerAsk(i, text) } : null,
-    chat: i.chat && !i.here ? action(`${k}-chat`, `Open the session that asked: ${i.ask}`, 'Open the session', 'chat', () => act.openChat(i.chat!)) : null,
-    away: away && { line: away.line, act: away.command === null ? null : action(`${k}-copy`, 'Copy the command that resumes that session', 'Copy the command', undefined, () => act.copyCommand(away.command!)) },
+    own,
+    away: choices.length || own ? null : awayOf(i),
   }
 }

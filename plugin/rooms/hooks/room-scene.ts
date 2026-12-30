@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
 import type { ReadFrom } from './latest'
@@ -124,12 +124,16 @@ export type Status = {
   // here (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Which session of theirs sent each of their messages in this room.
+  traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
   reviewsAsked?: unknown
   rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
+  // The house's boards (server/src/board.mjs); absent from older scripts.
+  board?: unknown
   // That session, or the one of someone else's that coffeehouse is; and every
   // session shared or visited.
   share?: unknown
@@ -336,7 +340,18 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
     if (typeof q.chat !== 'string' || !CHAT_ID.test(q.chat) || typeof q.at !== 'number' || !Number.isFinite(q.at)) return []
     const ask = text(q.ask, 200)
     const about = text(q.about, 400)
-    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(ask && q.blocked === true ? { blocked: true } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+  })
+}
+
+// Which session sent each message, held to the same. A folder goes in a command
+// the person pastes, so one with a line break in it is no folder.
+export function tracesOf(s: Pick<Status, 'traces'>): Trace[] {
+  return (Array.isArray(s.traces) ? (s.traces as unknown[]) : []).flatMap(raw => {
+    const t = (raw ?? {}) as Record<string, unknown>
+    if (typeof t.seq !== 'number' || !Number.isInteger(t.seq) || typeof t.session !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(t.session)) return []
+    if (typeof t.folder !== 'string' || !t.folder || t.folder.length > 1000 || /[\u0000-\u001f\u007f]/.test(t.folder)) return []
+    return [{ seq: t.seq, session: t.session, folder: t.folder, ...(typeof t.chat === 'string' && CHAT_ID.test(t.chat) ? { chat: t.chat } : {}) }]
   })
 }
 
@@ -494,6 +509,31 @@ function waitsOf(s: Status) {
   }
 }
 
+// The boards as the pane may show them, held to the same as the feed is.
+export function boardOf(s: Pick<Status, 'board'>): Board | null {
+  const b = s.board as { me?: unknown; people?: unknown; tasks?: unknown; boards?: unknown } | undefined
+  if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
+  const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
+  const id = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '')
+  const boards = (Array.isArray(b.boards) ? b.boards : []).flatMap((x: Record<string, unknown>): Board['boards'] => {
+    const [at, name] = [id(x?.id), text(x?.name, 40)]
+    const ended = x?.ended as { done?: unknown; closed?: unknown } | undefined
+    return at && name ? [{ id: at, name, by: text(x.by, 32), mayEdit: x.mayEdit === true, ended: { done: n(ended?.done), closed: n(ended?.closed) } }] : []
+  })
+  if (!boards.length) return null
+  const tasks = (Array.isArray(b.tasks) ? b.tasks : []).flatMap((x: Record<string, unknown>): Board['tasks'] => {
+    const title = text(x?.title, 200)
+    const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
+    if (!title || !state || !n(x.num) || !id(x.id)) return []
+    const [note, why] = [text(x.note, 500), text(x.why, 120)]
+    const link = typeof x.link === 'string' && /^https:\/\/[^\s@]+$/.test(x.link) ? x.link : ''
+    const board = boards.find(k => k.id === x.board) ?? boards[0]!
+    return [{ board: board.id, num: n(x.num), id: id(x.id), title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
+  })
+  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), boards, tasks }
+}
+
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
   if (!s.inRoom) {
@@ -514,6 +554,7 @@ export function roomView(s: Status): RoomView {
     active: Array.isArray(s.active) ? new Set(s.active) : null,
   }
   const seated = others.filter(p => !asking.has(p.name))
+  const board = boardOf(s)
   return {
     kind: 'room',
     title: named(s.roomName) ?? named(s.folder),
@@ -596,6 +637,8 @@ export function roomView(s: Status): RoomView {
     ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
     ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
+    ...(Array.isArray(s.traces) ? { traces: tracesOf(s) } : {}),
+    ...(board ? { board } : {}),
     ...(s.rules ? { rules: rulesOf(s) } : {}),
   }
 }

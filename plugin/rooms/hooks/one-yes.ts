@@ -759,6 +759,8 @@ export const OWN_DENY = "trail: not changed. Your user's own settings refuse thi
 // from the room reaches a refusal or a prompt.
 export const NOBODY_TYPED =
   "trail: not sent. This turn wasn't started by your user typing (a background task finished, a schedule or a script ran, or a subagent made the call), so nobody is there to see the message. Tell your user what you would send and to whom, and send it from the main conversation once they answer."
+export const NOBODY_TYPED_BOARD =
+  "trail: the boards weren't changed. This turn wasn't started by your user typing, so nobody is there to say yes. Tell your user what you would change, and do it from the main conversation once they answer."
 export const ASK_SECRET =
   'Trail: this message looks like it holds a password, key or token, and everyone in the room can read it. Send it anyway?'
 export const ASK_DECISION =

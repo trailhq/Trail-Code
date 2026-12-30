@@ -33,6 +33,9 @@ const APP_ONLY: { id: RegExp; why: string }[] = [
 const NO_ICONS_ONLY = /^tl-\d+-reply$/
 // Not actions of a model: the reply box's field and its send icon, and
 // Decisions' box for your own words and its send icon.
+// A row's session name jumps to that session, by a link only the app opens;
+// Show more is the app's, as a terminal has the whole brief once a row is open.
+const GO = /^dc-.+-(go|more)$/
 const FIELD = /^(input:reply-\d+|reply-\d+-send|input:dec-own|dec-own-send)$/
 
 const msg = (seq: number, from: string, kind: string, to: string[], body: string, extra: Partial<Heard> = {}): Heard => ({ seq, from, kind, to, ago: `${seq % 60}m ago`, minutes: seq % 60, body, reactions: [], agent: 'Claude', ...extra })
@@ -99,6 +102,12 @@ const deciding = (status: Status, over: Partial<HouseData> = {}): Partial<HouseD
   const view = roomView(status) as InRoom
   return { view, people: peopleOf(view, HISTORY), nav: [{ kind: 'room' }, { kind: 'decisions' }] as Screen[], items: status === NOTHING ? [] : ITEMS, ...over }
 }
+
+// Which session of Shrish's sent #190, and one that says it sent Prats's #200.
+const traced = (more: object = {}): Partial<HouseData> => ({
+  view: roomView({ ...STATUS, traces: [{ seq: 190, session: 'sess-1', folder: '/work/web', chat: 'local_def-456' }, { seq: 200, session: 'sess-1', folder: '/work/web' }], ...more } as unknown as Status) as InRoom,
+  sessionInfo: { names: { 'local_def-456': 'Invite links' }, gone: [] },
+})
 
 const EL = { Box: 'Box', Text: 'Text', Button: 'Button', Markdown: 'Markdown', Input: 'Input' } as unknown as El
 const APP_EL = { ...EL, Svg: 'Svg' } as unknown as El
@@ -203,6 +212,13 @@ const SCREENS: Screen_[] = [
     app: (d: HouseData, m: never) => appMessage(APP_EL, kitOf(APP_EL, contextOf(d), ACT), m),
   })),
   {
+    name: 'message 190, opened, with the session that sent it',
+    over: { ...traced(), nav: [{ kind: 'room' }, { kind: 'message', seq: 190 }] as Screen[] },
+    model: d => openedModel(contextOf(d), ACT, 190),
+    terminal: (d, m) => terminalMessage(EL, kitOf(EL, contextOf(d), ACT), m),
+    app: (d, m) => appMessage(APP_EL, kitOf(APP_EL, contextOf(d), ACT), m),
+  },
+  {
     name: 'rooms',
     over: { nav: [{ kind: 'room' }, { kind: 'rooms' }] as Screen[] },
     model: d => roomsModel(contextOf(d), ACT),
@@ -214,7 +230,7 @@ const SCREENS: Screen_[] = [
     { name: 'decisions, a question with a draft open', over: deciding(DECIDING, { decFocus: DRAFTED }) },
     { name: 'decisions, a review open', over: deciding(DECIDING, { decFocus: 'dc-github_com_acme_app_41_Prats#215' }) },
     { name: 'decisions, your session open', over: deciding(DECIDING, { decFocus: hiddenItem(ITEMS[0]!) }) },
-    { name: 'decisions, changing the draft', over: deciding(DECIDING, { decFocus: DRAFTED, decDrawn: 'Yes, it is up on staging.', decHas: true }) },
+    { name: 'decisions, typing over the draft', over: deciding(DECIDING, { decFocus: DRAFTED, decDrawn: 'Yes, it is up on staging.', typing: DRAFTED }) },
     { name: 'decisions, nothing waits', over: deciding(NOTHING) },
   ].map(x => ({
     ...x,
@@ -260,9 +276,10 @@ for (const screen of SCREENS) {
       const d = data(s, screen.over)
       const m = screen.model(d) as never
       const model = modelIds(m)
-      expect(model.length).toBeGreaterThan(0)
+      // With nothing waiting, Home has nothing to press.
+      if (screen.name !== 'decisions, nothing waits') expect(model.length).toBeGreaterThan(0)
       const drawn = drawnIds(s === APP ? screen.app(d, m) : screen.terminal(d, m))
-      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s !== APP && APP_ONLY.some(a => a.id.test(id))))
+      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s !== APP && (GO.test(id) || APP_ONLY.some(a => a.id.test(id)))))
       expect(leftOut).toEqual([])
       const added = drawn.filter(id => !model.includes(id) && !FIELD.test(id))
       expect(added).toEqual([])
@@ -275,4 +292,35 @@ test('the actions one look leaves out are ones a model really has, so the lists 
   for (const a of APP_ONLY) expect(home.some(id => a.id.test(id))).toBe(true)
   const room = modelIds(roomModel(contextOf(data(APP, { roomOpen: true })), ACT))
   expect(room.some(id => NO_ICONS_ONLY.test(id))).toBe(true)
+})
+
+test('a message of yours says which session sent it, and goes back there: its chat in the app, its command in a terminal', () => {
+  const did: unknown[][] = []
+  const act = new Proxy({}, { get: (_, name) => (...args: unknown[]) => void did.push([name, ...args]) }) as Actions
+  const at = (s: Surface, seq: number, more: Partial<HouseData> = {}, status: object = {}) => {
+    const m = openedModel(contextOf(data(s, { ...traced(status), ...more })), act, seq)
+    return m.root!.trace
+  }
+  const app = at(APP, 190)!
+  expect([app.words, app.open!.name]).toEqual(['You asked this in “Invite links” · web', 'Open session'])
+  app.open!.run()
+  expect(did.at(-1)).toEqual(['openChat', 'local_def-456'])
+  at(TERMINALS[0]!, 190)!.open!.run()
+  expect(did.at(-1)).toEqual(['copyCommand', 'cd /work/web && claude --resume sess-1'])
+  // Not in the app any more: the command, and its folder where it has no name.
+  const gone = at(APP, 190, { sessionInfo: { names: {}, gone: ['local_def-456'] } })!
+  expect(gone.words).toBe('You asked this in a session in web')
+  gone.open!.run()
+  expect(did.at(-1)![0]).toBe('copyCommand')
+  // Never on a teammate's message, nor in another room, nor from a folder with a line break in it.
+  expect(at(APP, 200)).toBe(null)
+  expect(at(APP, 190, {}, { lookingAt: 'pricing' })).toBe(null)
+  expect(at(APP, 190, {}, { traces: [{ seq: 190, session: 'sess-1', folder: '/work\nrm' }] })).toBe(null)
+})
+
+test('a reply to what you asked says where you asked it, where your question is too old to be over it', () => {
+  const heard = [msg(208, 'Prats', 'answer', ['Shrish'], 'The link works', { replyTo: 190 }), ...HISTORY.filter(m => m.seq !== 190)]
+  const asked = (more: Partial<HouseData>) => roomModel(contextOf(data(APP, { heard, ...more })), ACT)
+  expect(JSON.stringify(asked(traced()))).toContain('You asked this in “Invite links” · web')
+  expect(JSON.stringify(asked({}))).not.toContain('You asked this in')
 })

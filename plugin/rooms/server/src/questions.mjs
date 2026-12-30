@@ -82,7 +82,7 @@ export function boxFilled(home, chat, box, now = Date.now()) {
   const ask = line(box?.ask, 200);
   if (!ask && !was) return;
   const about = line(box?.recap, 400);
-  keep(home, chat, () => (ask ? { ask, ...(about ? { about } : {}), at: now } : null), now);
+  keep(home, chat, () => (ask ? { ask, ...(about ? { about } : {}), ...(box?.blocked === true ? { blocked: true } : {}), at: now } : null), now);
 }
 
 // Every chat's question still open, by chat; and the chats whose last turn
@@ -90,5 +90,5 @@ export function boxFilled(home, chat, box, now = Date.now()) {
 export function sessionQuestions(home, now = Date.now()) {
   return Object.entries(readAll(home))
     .filter(([id, v]) => CHAT.test(id) && Number.isFinite(v?.at) && now - v.at < QUESTION_MS && (v.ask || v.woken))
-    .map(([chat, v]) => ({ chat, ...(v.ask ? { ask: line(v.ask, 200) } : {}), ...(v.ask && v.about ? { about: line(v.about, 400) } : {}), ...(v.woken ? { woken: true } : {}), at: v.at }));
+    .map(([chat, v]) => ({ chat, ...(v.ask ? { ask: line(v.ask, 200) } : {}), ...(v.ask && v.about ? { about: line(v.about, 400) } : {}), ...(v.ask && v.blocked === true ? { blocked: true } : {}), ...(v.woken ? { woken: true } : {}), at: v.at }));
 }

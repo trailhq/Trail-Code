@@ -1797,6 +1797,22 @@ export class Store {
     return this.appendApart("work.jsonl", { seq: work.seq, from: work.from, ts: work.ts, body: String(work.body), ...(work.owner && { owner: true }) });
   }
 
+  // The house's boards as the relay last sent them (board-link.mjs): { tasks,
+  // boards, ended }, or null where the relay keeps none. board() is null too
+  // before any came, or when the copy can't be read or is from before there
+  // could be several: the next connection writes it.
+  saveBoard(board) {
+    this.house().writeJson("board.json", { board });
+  }
+  board() {
+    try {
+      const { board } = this.house().readJson("board.json", {});
+      return Array.isArray(board?.tasks) && Array.isArray(board.boards) && board.ended ? board : null;
+    } catch {
+      return null;
+    }
+  }
+
   // And what it says became of a message someone asked it (reply_to).
   appendStatus(status) {
     return this.appendApart("statuses.jsonl", { seq: status.seq, from: status.from, ts: status.ts, body: String(status.body), reply_to: status.reply_to, ...(status.owner && { owner: true }) });

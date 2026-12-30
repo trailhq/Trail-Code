@@ -28,9 +28,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare } = await import(pathToFileURL(built).href);
+const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare } = await import(pathToFileURL(built).href);
 
 /** Who raised an event: Claude Code itself, or this plugin's own call. */
 const CORE = { plugin: "engine", tier: "core" };
@@ -106,6 +106,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         return { decision: cc.rules[tool] ?? "ask" };
       },
     },
+    // A question put to the session in the background: `cc.fork`, where a test answers it.
+    model: { fork: async ({ prompt }: any) => (cc.fork ? cc.fork(prompt) : { isAnswered: false }) },
     prompt: {
       read: async () => ({ text: cc.box, cursor: 0 }),
       fill: async ({ text }: any) => void (cc.box = text),
@@ -209,8 +211,9 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     answerShare: (i: Item, n: number): Promise<void> => answerShare($, i, n),
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
-    /** Presses choice `n` of another session's question, as its pane does. */
-    answerThere: (i: Item, n: number): Promise<boolean> => answerThere($, i.dismiss, n),
+    /** Answers another session's question, as its pane does: a choice by its number, or words typed. */
+    answerThere: (i: Item, answer: number | string): Promise<boolean> => answerThere($, i.dismiss, answer),
+    answerClosed: (i: Item, answer: number | string, go: (to: { session: string; folder: string; words: string }) => Promise<boolean>): Promise<boolean> => answerClosed($, i.dismiss, answer, go),
     /** Answers this session's own question; `went`: whether the chat took it. */
     async answerHere(i: Item, answer: number | string, went = true): Promise<string | null> {
       const said = saysHere(i.dismiss!.id, answer);

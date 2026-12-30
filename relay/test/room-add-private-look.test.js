@@ -248,8 +248,8 @@ test("the rooms frame lists what this relay takes", opts, async () => {
   const { join, say } = await setup();
   const asha = join("Asha");
   await say(asha, { type: "rooms" });
-  assert.deepEqual(asha.last("rooms").features, ["add", "private", "look", "events"]);
-  assert.deepEqual(FEATURES, ["add", "private", "look", "events"]);
+  assert.deepEqual(asha.last("rooms").features, ["add", "private", "look", "events", "board"]);
+  assert.deepEqual(FEATURES, ["add", "private", "look", "events", "board"]);
 });
 
 test("the new frames are checked", () => {

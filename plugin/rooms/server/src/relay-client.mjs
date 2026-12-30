@@ -11,6 +11,7 @@ import { WebSocket as WsWebSocket } from "ws";
 // it runs on Node 18, and its error for a refused upgrade carries the HTTP
 // status, which tells "name taken" apart from a network failure.
 const WebSocketImpl = WsWebSocket;
+import { BoardLink } from "./board-link.mjs";
 import { decrypt, encrypt, isKeyPair, keyId, newKey, newKeyPair, unwrapKey, wrapKey } from "./crypto.mjs";
 import { nameSkeleton, plainLook } from "./badge.mjs";
 import { signInToRelay } from "./github.mjs";
@@ -378,6 +379,7 @@ export class RelayConnection {
     // Private rooms' keys, unwrapped with this device's key pair: rid -> key.
     this.roomKeys = new Map();
     this.keysWaiters = new Map(); // name skeleton -> [resolve], answers to "keys"
+    this.board = new BoardLink(this); // the house's boards (board-link.mjs)
     this.checkingLeft = false; // noteLeft is asking the relay
     this.checkLeftAgain = false; // and presence changed meanwhile
     this.sentKey = false; // this device's public key went out on this connection
@@ -630,6 +632,7 @@ export class RelayConnection {
     this.roomsSupported = false;
     this.synced = new Set();
     this.features = new Set();
+    this.board.reset();
     this.sentKey = false;
     this.sentLook = undefined;
     if (!this.quietly(() => this.mayOwnState() && this.store.updateState({ connected: true, presenceKnown: false, owner: this.instance, ownerPid: process.pid }))) return;
@@ -743,6 +746,7 @@ export class RelayConnection {
       this.noteLeft().catch((err) => this.log(`Couldn't see who left the room: ${err.message}`));
       return;
     }
+    if (await this.board.took(frame)) return;
     if (frame.type === "error") {
       frame.error = relayWords(frame.error);
       this.lastError = frame.error;
@@ -1246,6 +1250,7 @@ export class RelayConnection {
     if (this.features.has("look")) await this.sendLook();
     await this.sendGuideEvents();
     if (this.ws?.readyState !== 1 /* OPEN */) return;
+    this.board.begin();
     for (const r of list) {
       if (!r.joined) {
         this.synced.delete(r.id);

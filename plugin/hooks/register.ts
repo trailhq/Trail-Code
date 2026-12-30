@@ -883,7 +883,7 @@ export const register: Register = on => {
     if (e.agentId === undefined) {
       Object.assign(s, { busy: true, pendingAt: 0, turnId: e.turnId })
       s.previewed = false
-      turnBegan()
+      turnBegan(() => s.visitor !== null)
       // Typed while the turn before ran, it was told of then, and that turn's
       // end cleared it: it is the person's all the same.
       if (typedEarlier(e.text)) {

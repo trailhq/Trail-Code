@@ -1,5 +1,6 @@
 // Tool: review, for a pull request a teammate asked this user to review.
 
+import { chatHere } from "../agent.mjs";
 import fs from "node:fs";
 import { z } from "zod";
 import { postedReviewFor, prShort, plainReview, reviewAskFor } from "../review.mjs";
@@ -20,7 +21,6 @@ import { houseTarget, roomStore } from "../houses.mjs";
 const HEADS_FILE = "review-heads.json";
 
 // The desktop app's id of the session this server is for, where it has one.
-const chatHere = () => (/^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null);
 async function headFor(view, seq, asked) {
   const kept = view.readJson(HEADS_FILE, {})[seq];
   const known = kept && plainReview({ ...kept, pr: asked.pr, kind: asked.kind });
