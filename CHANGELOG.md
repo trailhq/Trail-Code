@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **One button says who a board task is for.** An open task had both Claim and
+  Assign. Now it has Assign, and You is the first name under it. If someone
+  took it before you, you're still told who.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

@@ -183,7 +183,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   test(`a task on a board is claimed, given and finished there (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'Fix the login', note: 'It fails on Safari' }], ['Bea', { id: 'b', title: 'Write the notes', who: 'Bea' }])
-    const { keys, words, press, seen, openOn } = await open($, on, surface, w)
+    const { keys, label, words, press, seen, openOn } = await open($, on, surface, w)
     await openOn()
     for (const t of ['Open', 'Assigned', 'Fix the login', 'Write the notes']) expect(await words()).toContain(t)
     await press('bd-1-q')
@@ -191,7 +191,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await words()).toContain('It fails on Safari')
     // It is Bea's to reword or take off.
     expect(await keys()).not.toContain('bd-1-remove')
-    await press('bd-1-claim')
+    // One press says who it is for, the person first.
+    expect((await keys()).filter(k => k.startsWith('bd-1-') && k !== 'bd-1-q')).toEqual(['bd-1-give', 'bd-1-done', 'bd-1-close'])
+    if (surface === 'desktop') expect(` ${await words()} `).toContain(' Assign ')
+    else expect(await label('bd-1-give')).toBe('Assign')
+    await press('bd-1-give')
+    expect((await keys()).filter(k => k.startsWith('bd-1-for-'))).toEqual(['bd-1-for-me', 'bd-1-for-1'])
+    await press('bd-1-for-me')
     expect(seen.asks).toEqual([{ number: 1, claim: true }])
     expect(tasks(w)[0]!.who).toBe('Maya')
     expect(seen.toasts).toContain('#1 is yours.')
@@ -231,9 +237,21 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { press, seen, openOn } = await open($, on, surface, w)
     await openOn()
     await press('bd-1-q')
-    await press('bd-1-claim')
+    await press('bd-1-give')
+    await press('bd-1-for-me')
     expect(seen.toasts.join(' ')).toContain('Bea has #1')
     expect(tasks(w)[0]!.who).toBe('Bea')
+  })
+
+  test(`one a teammate has can still be taken over (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'One', who: 'Bea' }])
+    const { press, seen, openOn } = await open($, on, surface, w)
+    await openOn()
+    await press('bd-1-q')
+    await press('bd-1-give')
+    await press('bd-1-for-me')
+    expect(seen.asks).toEqual([{ number: 1, for: 'me' }])
+    expect(tasks(w)[0]!.who).toBe('Maya')
   })
 
   test(`one assigned to the person is first on its board and not in Home, and is worked on from there (${surface})`, async ($, on) => {

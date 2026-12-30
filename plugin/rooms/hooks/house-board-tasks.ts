@@ -82,7 +82,6 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
     ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', undefined, () => to({ state: 'open' }, `Reopened #${r.num}.`)), link, remove]
     : [
         mine ? workFor(c, act, b, r, `${k}-work`).act : null,
-        r.state === 'open' ? action(`${k}-claim`, `Claim “${r.title}”`, 'Claim', undefined, () => to({ claim: true }, `#${r.num} is yours.${c.d.tasksHere ? ' It’s on your Home tab too.' : ''}`)) : null,
         mine && c.d.tasksHere ? action(`${k}-task`, `Show “${r.title}” in Home`, 'Show in Home', undefined, () => act.showInInbox(r.id)) : null,
         part('give', `Say who “${r.title}” is for`, r.who ? 'Reassign' : 'Assign', 'give'),
         others.length ? part('move', `Move “${r.title}” to another board`, 'Move', 'move') : null,
@@ -91,15 +90,16 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
         link,
         remove,
       ]).filter((a): a is Action => a !== null)
-  const give = (id: string, name: string, who: string, said: string) => action(`${k}-for-${id}`, `“${r.title}”: for ${name}`, name, undefined, () => to({ for: who }, said))
+  const give = (id: string, name: string, ask: BoardAsk, said: string) => action(`${k}-for-${id}`, `“${r.title}”: for ${name}`, name, undefined, () => to(ask, said))
   const close = (why: string) => to({ state: 'closed', ...(why.trim() ? { why: why.trim() } : {}) }, `Closed #${r.num}.`)
   const next = has('give')
     ? {
         ask: 'It’s for',
         acts: [
-          ...(mine ? [] : [give('me', 'You', 'me', `#${r.num} is yours.${c.d.tasksHere ? ' It’s on your Home tab too.' : ''}`)]),
-          ...b.people.flatMap((n, i) => (n === r.who ? [] : [give(String(i + 1), n, n, `Assigned #${r.num} to ${n}.`)])),
-          ...(r.who ? [give('nobody', 'Nobody', 'nobody', `#${r.num} is open again.`)] : []),
+          // One nobody has is claimed, so it isn't taken from whoever was first.
+          ...(mine ? [] : [give('me', 'You', r.who ? { for: 'me' } : { claim: true }, `#${r.num} is yours.${c.d.tasksHere ? ' It’s on your Home tab too.' : ''}`)]),
+          ...b.people.flatMap((n, i) => (n === r.who ? [] : [give(String(i + 1), n, { for: n }, `Assigned #${r.num} to ${n}.`)])),
+          ...(r.who ? [give('nobody', 'Nobody', { for: 'nobody' }, `#${r.num} is open again.`)] : []),
         ],
         box: null,
       }
