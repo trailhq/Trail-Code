@@ -118,6 +118,16 @@ const line = (text: string): string => plain(text).replace(/\s+/g, ' ').trim()
 // ---- What is asked ----
 
 const LIST = /^\s*(?:[-*•]|\d+[.)])\s/
+// A question inside words Claude reports sending to someone else is theirs to
+// answer ("Sent to Bob as #13, answering #12: "…?"), not one for the person.
+// A question it quotes while asking the person itself still counts.
+const SENT = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|already\s+)?(?:sent|replied|answered|told|messaged|forwarded|shared|wrote|posted)\b|^(?:(?:then|and|so)\s+)?(?:sent|replied|answered|told|messaged|forwarded|shared|wrote|posted)\b|\b(?:reply|message|answer)\s+(?:was\s+|has been\s+)?(?:sent|delivered|posted|forwarded|shared)\b/i
+const ASKING = /(?:^|\s)(?:should|could|would|can|will|shall|may|might|do|does|did|have|has|had|is|are|was|were)\s+(?:i|we|you|he|she|they|it)\b|\?\s*$/i
+const withoutSent = (text: string): string =>
+  text.replace(/"[^"]*"|“[^”]*”/g, (whole, offset: number, all: string) => {
+    const clause = (all.slice(0, offset).split(/(?:[.!?]\s+|\n+)/).at(-1) ?? '').trimStart()
+    return SENT.test(clause) && !ASKING.test(clause) ? '. ' : whole
+  })
 /**
  * The question a turn ended on, or null. Only its last words count: a question
  * further up was the agent's own, or has been answered since. A list of choices
@@ -132,7 +142,7 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
     last = parts.pop()
   }
   if (!last) return null
-  const said = line(last)
+  const said = withoutSent(line(last))
   const sentences = said.match(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g)?.map((x) => x.trim()).filter(Boolean) ?? []
   const at = sentences.findLastIndex((x) => /\?["')\]]*$/.test(x))
   // A sentence or so may follow ("I'd go with the first."); more than that and it was only passed on the way.

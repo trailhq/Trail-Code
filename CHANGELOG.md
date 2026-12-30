@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Your own reply to a teammate is no longer listed as a question for you.**
+  When Claude shows the reply it sent, a question inside the quoted words
+  stays out of Decisions and its count. A question Claude itself asks you
+  about the reply still counts.
 - **Every todo and decision has a cross that clears it from the tab.** It goes
   from that tab on this computer and stays gone. Nothing is sent, and it stays
   as it is on the list or with the person it came from.
