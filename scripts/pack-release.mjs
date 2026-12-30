@@ -3,20 +3,24 @@
  * @nanonets/graft, and checks each file is fit to publish.
  *
  *   GRAFT_POSTHOG_KEY=… npm ci     # builds, and stamps the telemetry key
- *   node scripts/pack-release.mjs release-packs
+ *   node scripts/pack-release.mjs release-packs [--only trail]
  *
  * Writes trail-code.tgz and graft.tgz into the folder. Refuses a package that
  * has another version, carries no telemetry key (a later build wipes the
- * stamp, silently), or whose command doesn't start once installed.
+ * stamp, silently), or whose command doesn't start once installed. A test
+ * version is packed with --only trail: graft has none. It has to say what it
+ * holds (scripts/test-batch.mjs), and a release must not.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = resolve(process.argv[2] ?? join(root, 'build', 'release'));
+const { values: options, positionals } = parseArgs({ allowPositionals: true, options: { only: { type: 'string' } } });
+const out = resolve(positionals[0] ?? join(root, 'build', 'release'));
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
 
 function fail(why) {
@@ -36,7 +40,10 @@ run(process.execPath, [join(root, 'scripts', 'pack-trail.mjs')]);
 const packages = [
   { name: '@trailhq/trail-code', command: 'trail', from: join(root, 'build', 'trail'), file: 'trail-code.tgz' },
   { name: '@nanonets/graft', command: 'graft', from: root, file: 'graft.tgz' },
-];
+].filter((p) => !options.only || p.command === options.only);
+if (!packages.length) fail(`--only ${options.only}: it is trail or graft`);
+const isTest = /-test\.\d+$/.test(version);
+if (isTest !== existsSync(join(root, 'dist', 'test-batch.json'))) fail(isTest ? `${version} doesn't say what it holds: run scripts/test-batch.mjs after the build` : `dist/test-batch.json is left from a test version: build again`);
 
 for (const { name, command, from, file } of packages) {
   // No lifecycle scripts: `prepare` would build again, over the stamped key.

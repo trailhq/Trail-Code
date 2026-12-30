@@ -8,8 +8,11 @@
 // deployed. The relay's README, licence and tests aren't part of what runs.
 // With no such tag there is nothing to compare with, and the answer is true.
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
-const DEPLOYED = ["relay/src", "relay/migrations", "relay/wrangler.trailhq.jsonc", "relay/package.json", "relay/package-lock.json"];
+/** What goes into the relay that runs. */
+export const DEPLOYED = ["relay/src", "relay/migrations", "relay/wrangler.trailhq.jsonc", "relay/package.json", "relay/package-lock.json"];
 
 const git = (...args) => spawnSync("git", args, { encoding: "utf8" });
 const fail = (why) => {
@@ -17,18 +20,20 @@ const fail = (why) => {
   process.exit(1);
 };
 
-const commit = process.argv[2];
-if (!commit || git("rev-parse", "-q", "--verify", `${commit}^{commit}`).status !== 0) fail(`Not a commit: ${commit ?? "(none given)"}`);
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const commit = process.argv[2];
+  if (!commit || git("rev-parse", "-q", "--verify", `${commit}^{commit}`).status !== 0) fail(`Not a commit: ${commit ?? "(none given)"}`);
 
-const tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit);
-if (tag.status !== 0) {
-  console.error("No release before this one: deploying the relay.");
-  console.log("true");
-} else {
-  const last = tag.stdout.trim();
-  const diff = git("diff", "--name-only", last, commit, "--", ...DEPLOYED);
-  if (diff.status !== 0) fail(diff.stderr);
-  const files = diff.stdout.trim();
-  console.error(files ? `The relay changed since ${last}:\n${files}` : `The relay hasn't changed since ${last}.`);
-  console.log(files ? "true" : "false");
+  const tag = git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit);
+  if (tag.status !== 0) {
+    console.error("No release before this one: deploying the relay.");
+    console.log("true");
+  } else {
+    const last = tag.stdout.trim();
+    const diff = git("diff", "--name-only", last, commit, "--", ...DEPLOYED);
+    if (diff.status !== 0) fail(diff.stderr);
+    const files = diff.stdout.trim();
+    console.error(files ? `The relay changed since ${last}:\n${files}` : `The relay hasn't changed since ${last}.`);
+    console.log(files ? "true" : "false");
+  }
 }

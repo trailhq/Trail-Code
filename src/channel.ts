@@ -12,10 +12,11 @@
  * than `trail use`.
  */
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { PACKAGE_FOR } from './brand.js';
 import { channelOf, globalRoot, installedWithBun, npmInstallGlobal, npmTags, type Channel } from './cli-meta.js';
 import { addPlugin, compareReleases, currentCopy, refreshCopy } from './claude/share-plugin.js';
+import { formatTestBatch, readTestBatch } from './test-batch.js';
 import { readJsonSafe } from './util/private-fs.js';
 
 export { channelOf, type Channel };
@@ -59,5 +60,6 @@ export function useChannel(to: Channel, { env = process.env, current }: { env?: 
   const { lines } = addPlugin({ env, from: plugin });
   const copy = currentCopy(env);
   if (copy && copy.version !== plugin.version) return { ok: false, version: plugin.version, lines: [`✗ The trail command is on ${plugin.version}, but Claude Code's plugin is still ${copy.version}. To try again: trail use ${to}`] };
-  return { ok: true, version: plugin.version, lines: [`✓ You're on Trail ${plugin.version} (${to}).`, ...lines, '  Start a new Claude session to use it. Restart any that are open.'] };
+  const batch = readTestBatch(dirname(plugin.dir));
+  return { ok: true, version: plugin.version, lines: [batch ? formatTestBatch(batch) : `✓ You're on Trail ${plugin.version} (${to}).`, '', ...lines, '  Start a new Claude session to use it. Restart any that are open.'] };
 }

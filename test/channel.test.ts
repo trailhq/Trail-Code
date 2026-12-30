@@ -39,6 +39,7 @@ function computer({ installed = "0.35.0", tags = { latest: "0.35.0", test: "0.35
   fs.cpSync(${JSON.stringify(plugin)}, path.join(at, "plugin"), { recursive: true });
   fs.writeFileSync(path.join(at, "plugin", "server", "share.mjs"), "// " + version);
   fs.writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: ${JSON.stringify(PKG)}, version }));
+  if (version.includes("-test.")) { fs.mkdirSync(path.join(at, "dist")); fs.writeFileSync(path.join(at, "dist", "test-batch.json"), JSON.stringify({ version, prs: [{ number: 1058, title: "New Inbox layout", relay: false }] })); }
 };
 `;
   command("npm", `${put}
@@ -76,6 +77,7 @@ test("use test installs the test version and moves the plugin", () => {
   assert.ok(c.asked().includes(`npm install -g ${PKG}@test`), c.asked().join("\n"));
   assert.equal(c.onDisk(), "0.35.1-test.2");
   assert.equal(currentCopy(c.env)?.version, "0.35.1-test.2");
+  assert.match(did.lines.join("\n"), /#1058 New Inbox layout/, "what to try, from the version just installed");
   assert.match(did.lines.join("\n"), /Start a new Claude session to use it\. Restart any that are open\./);
 });
 
