@@ -44,3 +44,6 @@ transcripts/
 # Types Claude Code writes beside a plugin it loads from a folder.
 /plugin/.claude-plugin/types/
 /plugin/tsconfig.json
+
+# Plans and specs the superpowers skills write while working: each person's own.
+/docs/superpowers/
