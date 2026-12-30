@@ -49,6 +49,11 @@ test("the question a turn ended on is found, with what led to it and its choices
   assert.equal(ask("```\nready?\n```"), null);
   assert.equal(ask("See https://example.com/a?b=1"), null);
   assert.equal(ask("Fixed. Anything else?"), null);
+  assert.equal(ask('Sent to Bob as #13, answering #12: "No, I\'m not running that in my project. What are you trying to check?"'), null, "a question in a sent message isn't Claude asking the person");
+  assert.equal(ask('Sent to Bob: "Are we shipping Friday?"'), null, "a sent message that is only a question");
+  assert.equal(ask('Done. I\'ve just sent Bob: "Are we shipping Friday?"'), null);
+  assert.equal(ask('Sent to Bob: "No, I\'m not running that in my project. What are you trying to check?" Should I also tell Alice?'), "Should I also tell Alice?", "a question after the sent message still counts");
+  assert.equal(ask('Should I tell Bob "Are we shipping Friday?"'), 'Should I tell Bob "Are we shipping Friday?"', "a quoted question Claude asks the person still counts");
   assert.deepEqual(askedAtEnd("Two ways to do it.\n\nWhich one?\n\n- Keep the old name\n- Rename it"), { ask: "Which one?", detail: "Two ways to do it.", options: ["Keep the old name", "Rename it"] });
 });
 
@@ -518,7 +523,7 @@ test("a question a turn opens with is the person’s to answer once its session 
   assert.equal(askedAtEnd(LETTER), null, "its last words ask nothing");
   assert.equal(mayAsk(LETTER), "What’s the letter about?");
   assert.equal(mayAsk("Send me the size and I'll redo the table. The rest stands."), "Send me the size and I'll redo the table.");
-  for (const none of ["Done. All 12 tests pass.", "```\nready?\n```\nIt runs.", "> which one?\nThat is what they wrote.", "Fixed. Anything else? I am here."]) assert.equal(mayAsk(none), null, none);
+  for (const none of ["Done. All 12 tests pass.", "```\nready?\n```\nIt runs.", "> which one?\nThat is what they wrote.", "Fixed. Anything else? I am here.", 'Sent to Bob as #13, answering #12: "No, I\'m not running that in my project. What are you trying to check?"']) assert.equal(mayAsk(none), null, none);
   const real = Date.now;
   const asks = async (says: object | null) => {
     const a = claudeCode({ id: "s-asks", env: CHAT }) as any;

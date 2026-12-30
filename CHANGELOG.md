@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A reply you sent to a teammate no longer comes back as a question for you
+  to answer.** When Claude quotes the message it sent, a question in it isn't
+  listed or counted on Home.
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,
