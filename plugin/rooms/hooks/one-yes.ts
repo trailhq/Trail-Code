@@ -230,13 +230,25 @@ const notToSend = (s: Said, body: string) => {
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
 }
 // The same of tasks for a board: not to add them, or to show them first.
-// `words`: the tasks' own, which say nothing about adding them. `from`: how
-// many of the things they typed this turn to leave out, as said before a yes.
 const NOT_TO_ADD =
-  /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
+  /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/gi
+// `words`: the tasks' own. Typed as an item of its own ("add: Draft the post,
+// Don't share the date"), one says nothing about adding it. Claude writes them,
+// so they are never taken out of what was typed: only a phrase that is wholly
+// inside such an item is passed over, or a task called "add" would hide "don't
+// add them". `from`: how many of the things they typed this turn to leave out,
+// as said before a yes.
 export function toldNotToAdd(words: readonly string[], from = 0): boolean {
-  const typed = words.reduce((t, w) => t.split(w).join(' '), (said.prompts ?? []).slice(from).join('\n'))
-  return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
+  const typed = (said.prompts ?? []).slice(from).join('\n')
+  const items = words.flatMap(w => {
+    const its: [number, number][] = []
+    for (let i = typed.indexOf(w); w && i >= 0; i = typed.indexOf(w, i + 1)) {
+      if (/(?:^|[\n:;,"“”*•-])\s*$/.test(typed.slice(0, i)) && /^\s*(?:$|[\n;,."“”])/.test(typed.slice(i + w.length))) its.push([i, i + w.length])
+    }
+    return its
+  })
+  const says = (re: RegExp) => [...typed.matchAll(re)].some(m => !items.some(([start, end]) => start <= m.index && m.index + m[0].length <= end))
+  return says(NOT_TO_ADD) || (says(/\bdraft\b/gi) && !says(/\b(?:add|put|creat)\w*/gi))
 }
 export function typedSoFar(): number {
   return said.prompts?.length ?? 0
