@@ -11,6 +11,7 @@ import { tmpRepo } from "./helpers.js";
 import { jsonl, said, toolResult, toolUse, typed } from "./trace-fixtures.js";
 import type { CompiledSkill } from "../src/skills/types.js";
 import type { SkillSessionState } from "../src/trace/types.js";
+import { defaultGit, type ProbeGit, type ProbeOpts } from "../src/skills/probes.js";
 import { savePersonal } from "../src/skills/store.js";
 import { sessionPath } from "../src/trace/gate-file.js";
 import { skillsGate } from "../src/trace/skill-session.js";
@@ -88,8 +89,12 @@ export function stateOf(b: Box): SkillSessionState {
 export const withNow = (b: Box, iso: string): NodeJS.ProcessEnv => ({ ...b.env, TRAIL_TEST_NOW: iso });
 
 /**
- * The prompt part's 400 ms deadline clock for tests about what a block says, not how fast it comes. A shared
- * Windows runner is slow enough to run out of the 400 ms and keep no block, so there this clock runs 4× slower,
- * the way #700 gave Windows more time. Elsewhere, and under TRAIL_PERF=1, it is the wall clock.
+ * For tests about what a block says, not how fast it comes: spread into the prompt hook's deps, or pass `probes` to
+ * SessionStart's. The hook's time and the probes' are counted on a clock that stands still, and the probes' real git
+ * gets 30 s, so a slow machine (a shared Windows runner) never loses the block or its ready line. The strict run
+ * (TRAIL_PERF) keeps the real clock and the real limits, and so does a test of the hook's deadline itself.
  */
-export const deadlineClock = (): number => (process.platform === "win32" && process.env.TRAIL_PERF !== "1" ? Date.now() / 4 : Date.now());
+const perf = process.env.TRAIL_PERF === "1";
+const deadlineClock = (): number => (perf ? Date.now() : 0);
+const patientGit: ProbeGit = (args, cwd, timeoutMs) => defaultGit(args, cwd, perf ? timeoutMs : 30_000);
+export const unhurried: { clock: () => number; probes: ProbeOpts } = { clock: deadlineClock, probes: { clock: deadlineClock, git: patientGit } };

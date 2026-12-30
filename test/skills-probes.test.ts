@@ -50,7 +50,7 @@ test("git probes: clean tree, the on-branch probe, a ref that exists or not", ()
   assert.equal(r["git rev-parse --verify main"]?.ok, true);
   assert.equal(r["git rev-parse --verify nope"]?.ok, false);
   writeFileSync(join(b.repo, "x.txt"), "x");
-  r = byProbe(runProbes(skillWith("git status --porcelain"), b.repo, new Date(NOW.getTime() + 11 * 60_000), b.env));
+  r = allProbes(skillWith("git status --porcelain"), b.repo, new Date(NOW.getTime() + 11 * 60_000), b.env);
   assert.deepEqual(r["git status --porcelain"], {
     probe: "git status --porcelain", ok: false, why: "Uncommitted changes here", fix: "Tell the person; don't commit or stash for them.",
   });
@@ -146,23 +146,34 @@ test("300 ms in all: a slow probe is left out, never reported failed", () => {
   assert.ok(!existsSync(join(b.env.TRAIL_HOME!, "state", "probes.json")) || !readFileSync(join(b.env.TRAIL_HOME!, "state", "probes.json"), "utf8").includes("timedOut"));
 });
 
+test("the 300 ms are counted on the clock the caller gives", () => {
+  const b = box("clock");
+  const skill = skillWith("git rev-parse --verify one ; git rev-parse --verify two ; git rev-parse --verify three");
+  // Each git takes 200 ms of the caller's clock and none of this machine's.
+  let now = 5_000;
+  const limits: number[] = [];
+  const git200 = (_args: string[], _cwd: string, timeoutMs: number) => {
+    limits.push(timeoutMs);
+    now += 200;
+    return { code: 0, out: "", timedOut: false };
+  };
+  assert.equal(runProbes(skill, b.repo, NOW, b.env, { git: git200, clock: () => now }).length, 2, "the third has no time left");
+  assert.deepEqual(limits, [150, 100], "each gets at most 150 ms, then what is left");
+});
+
 test("cached 10 minutes by checkout and probe, in state/probes.json (0600), no path in the clear", () => {
   const b = box("cache");
-  writeFileSync(join(b.repo, "dirty.txt"), "x");
+  // Canned git: this is about when git runs again, not how fast it is.
+  let status = "?? dirty.txt\n";
   let runs = 0;
-  const counting = (args: string[], cwd: string, timeoutMs: number) => {
+  const counting = () => {
     runs += 1;
-    try {
-      const out = execFileSync("git", args, { cwd, timeout: timeoutMs, encoding: "utf8" });
-      return { code: 0, out, timedOut: false };
-    } catch (e: any) {
-      return { code: e.status ?? 1, out: String(e.stdout ?? ""), timedOut: false };
-    }
+    return { code: 0, out: status, timedOut: false };
   };
   const s = skillWith("git status --porcelain");
   assert.equal(runProbes(s, b.repo, NOW, b.env, { git: counting })[0]?.ok, false);
   assert.equal(runs, 1);
-  execFileSync("rm", [join(b.repo, "dirty.txt")]);
+  status = "";
   assert.equal(runProbes(s, b.repo, new Date(NOW.getTime() + 9 * 60_000), b.env, { git: counting })[0]?.ok, false, "still cached");
   assert.equal(runs, 1);
   assert.equal(runProbes(s, b.repo, new Date(NOW.getTime() + 11 * 60_000), b.env, { git: counting })[0]?.ok, true, "expired, run again");
