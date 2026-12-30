@@ -106,9 +106,24 @@ export function updateShare(home: string, room: string, fn: (s: Share) => Share)
 }
 export const dropShare = (home: string, room: string): void => changeShares(home, (list) => list.filter((s) => s.room !== room));
 
-/** Removes a share's folder, and nothing that isn't one of `home`'s. */
+const REMOVE_TRIES = 5;
+/**
+ * Removes a share's folder, and nothing that isn't one of `home`'s. Another
+ * process may still write there until it sees that the share is over, so it is
+ * tried a few times, each listing the folder anew (Node 20's own `maxRetries`
+ * doesn't). Never throws: by now the share is closed. What stays, or is written
+ * after this, goes when a share server next starts an hour or more later
+ * (runner.ts, `tidy`).
+ */
 export function removeFolder(home: string, folder: string): void {
-  if (path.dirname(path.resolve(folder)) === path.resolve(home) && path.basename(folder).startsWith('share-')) rmSync(folder, { recursive: true, force: true });
+  if (path.dirname(path.resolve(folder)) !== path.resolve(home) || !path.basename(folder).startsWith('share-')) return;
+  for (let i = 0; i < REMOVE_TRIES; i++) {
+    try {
+      return rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Written to in the middle, or held open.
+    }
+  }
 }
 
 /** share-<a few words of the topic>-<six of the room's id>. */
