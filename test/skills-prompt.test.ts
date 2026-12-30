@@ -15,13 +15,12 @@ import { saveHeld } from "../src/skills/store.js";
 import type { PendingOffer } from "../src/trace/types.js";
 import { emptyState } from "./trace-run-fixtures.js";
 import { releaseSkill, shipSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box, CWD, deadlineClock, gateFor, grow, payload, ranIn, replyAt, save, SID, stateOf, typedIn, withNow, type Box } from "./skills-prompt-fixtures.js";
-import { timeBar } from "./machine-speed.js";
+import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, SID, stateOf, typedIn, unhurried, withNow, type Box } from "./skills-prompt-fixtures.js";
 
 const FROM = "[trail] From Trail, the tool this person installed to keep commands that worked as skills.";
 const webshopRelease = () => releaseSkill({ applies: WEBSHOP, trail: "s-7f3a2c" });
 const events: Array<[string, Record<string, string>]> = [];
-const deps = (b: Box, extra: Partial<PromptDeps> = {}): Partial<PromptDeps> => ({ track: (e, p) => events.push([e, p]), gate: gateFor(b), clock: deadlineClock, ...extra });
+const deps = (b: Box, extra: Partial<PromptDeps> = {}): Partial<PromptDeps> => ({ track: (e, p) => events.push([e, p]), gate: gateFor(b), ...unhurried, ...extra });
 const run = (b: Box, prompt: string, extra: Record<string, unknown> = {}, env = b.env, d: Partial<PromptDeps> = deps(b)) =>
   promptSkills(payload(b, prompt, extra), CWD, env, d);
 
@@ -140,24 +139,43 @@ test("held items, needs-fix skills and other repos' skills never come back", () 
   assert.deepEqual(run(b, "can you pull and publish 1.4.2"), {});
 });
 
-test("the deadline: slow probes are left out, the block still comes inside 400 ms", () => {
+test("the deadline: slow probes are left out, the block still comes, and no probe may run past the 400 ms", () => {
   const b = shipBox("slow");
+  // Real time, read the way the hook reads it: its first reading starts the 400 ms, its last one sets a probe's limit.
+  const read: number[] = [];
+  const clock = () => read[read.push(Date.now()) - 1]!;
+  const limits: Array<{ ms: number; sinceStart: number }> = [];
   const slow: NonNullable<PromptDeps["probes"]>["git"] = (_a, _c, ms) => {
+    limits.push({ ms, sinceStart: read[read.length - 1]! - read[0]! });
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
     return { code: null, out: "", timedOut: true };
   };
-  const t0 = Date.now();
-  const out = run(b, "now ff to prod please", {}, b.env, deps(b, { probes: { git: slow }, clock: Date.now }));
-  const took = Date.now() - t0;
+  const out = run(b, "now ff to prod please", {}, b.env, deps(b, { probes: { git: slow }, clock }));
   assert.ok(out.context?.startsWith("[trail] Skill ship-beta-then-prod fits"));
   assert.ok(!out.context!.includes("ready:"));
-  // The 400 ms deadline, and what a slow machine adds around it (a shared Windows runner took 607 ms).
-  assert.ok(took < 400 + timeBar(50, process.platform === "win32" ? 600 : 200), `took ${took} ms`);
+  // The limit each probe got, not how long this machine took around them (a shared Windows runner took 607 ms).
+  assert.ok(limits.length >= 1, "a probe ran");
+  for (const l of limits) assert.ok(l.ms <= 150 && l.sinceStart + l.ms <= 400, JSON.stringify(limits));
   // Past the deadline before the cue (a long lock wait, a slow catch-up): no block, nothing half-done.
   let now = 0;
   const lb = shipBox("late");
   const late = run(lb, "now ff to prod please", {}, lb.env, deps(lb, { clock: () => (now += 500) }));
   assert.deepEqual(late, {});
+});
+
+test("the probes' time is counted on the hook's own clock", () => {
+  const b = shipBox("oneclock");
+  let now = 0;
+  const limits: number[] = [];
+  // Each git takes 200 ms of the hook's clock and none of this machine's: the second gets what is left of the 300.
+  const git: NonNullable<PromptDeps["probes"]>["git"] = (args, _c, ms) => {
+    limits.push(ms);
+    now += 200;
+    return { code: 0, out: args[0] === "status" ? "" : "beta\n", timedOut: false };
+  };
+  const out = run(b, "now ff to prod please", {}, b.env, deps(b, { probes: { git }, clock: () => now }));
+  assert.ok(out.context?.includes("\n  ready: no uncommitted changes, on beta\n"), out.context);
+  assert.deepEqual(limits, [150, 100]);
 });
 
 test("ready probes: passed ones in one line, a failed one said first and kept on the injection", () => {
