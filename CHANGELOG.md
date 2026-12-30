@@ -9,6 +9,9 @@
   within a minute, and the pane's new buttons work. A chat that began on 0.35.1
   or earlier can't do this: start a new one once after this upgrade. Until a
   chat has caught up, the pane says so and what to do.
+- **The number on the Boards tab is how many boards there are.** It counted
+  tasks, so six boards could say 40. What is open on each board, and what is
+  yours, is still on its card in the list.
 - **Closing a shared session no longer ends in an error now and then.** The
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
