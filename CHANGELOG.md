@@ -9,6 +9,10 @@
   within a minute, and the pane's new buttons work. A chat that began on 0.35.1
   or earlier can't do this: start a new one once after this upgrade. Until a
   chat has caught up, the pane says so and what to do.
+- **Closing a shared session no longer ends in an error now and then.** The
+  session was closed, but its folder on your computer was still being written
+  to as it was deleted, so you were told something went wrong. Now it is tried
+  again, and what can't be deleted at once is cleaned up later.
 
 ## 0.35.1
 
