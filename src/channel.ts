@@ -16,7 +16,7 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PACKAGE_FOR } from './brand.js';
-import { channelOf, globalRoot, installedWithBun, npmInstallGlobal, npmTags, type Channel } from './cli-meta.js';
+import { bunInstallGlobal, channelOf, globalInstaller, globalRoot, npmInstallGlobal, npmTags, type Channel } from './cli-meta.js';
 import { addPlugin, compareReleases, currentCopy, refreshCopy } from './claude/share-plugin.js';
 import { formatTestBatch, readTestBatch } from './test-batch.js';
 import { readJsonSafe } from './util/private-fs.js';
@@ -25,14 +25,15 @@ export { channelOf, type Channel };
 
 const PKG = PACKAGE_FOR.trail;
 
-/** The plugin of the trail npm has installed globally. Not this process's own: under npx that is another copy. */
-export function installedPlugin(env: NodeJS.ProcessEnv = process.env): { dir: string; version: string } | null {
-  const root = globalRoot(env);
+/** The plugin of the trail installed in `root`, a global node_modules. Not this process's own: under npx that is another copy. */
+export function installedPlugin(root: string | null): { dir: string; version: string } | null {
   if (!root) return null;
   const dir = join(root, PKG, 'plugin');
   const version = readJsonSafe<{ version?: string }>(join(root, PKG, 'package.json'))?.version;
   return version && existsSync(join(dir, 'server', 'share.mjs')) ? { dir, version } : null;
 }
+
+const PLAYGROUND = 'https://github.com/trailhq/trail-playground.git';
 
 /**
  * The project for trying changes that need the staging relay: its rooms are
@@ -42,12 +43,12 @@ export function installedPlugin(env: NodeJS.ProcessEnv = process.env): { dir: st
 export function ensurePlayground(env: NodeJS.ProcessEnv = process.env): { path: string; lines: string[] } {
   const path = join(env.HOME || env.USERPROFILE || homedir(), 'trail-playground');
   if (existsSync(path)) return { path, lines: [`  The test project: ${path}`] };
-  // No questions: someone without access gets the line below, not a password prompt.
-  const did = spawnSync('git', ['clone', '--quiet', 'https://github.com/trailhq/trail-playground.git', path], {
-    env: { ...env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, stdio: 'ignore', timeout: 60_000, windowsHide: true,
+  // No questions, in the terminal or a window (an empty GIT_ASKPASS turns those off).
+  const did = spawnSync('git', ['clone', '--quiet', PLAYGROUND, path], {
+    env: { ...env, GIT_TERMINAL_PROMPT: '0', GIT_ASKPASS: '', GCM_INTERACTIVE: 'never' }, stdio: 'ignore', timeout: 60_000, windowsHide: true,
   });
   if (did.status === 0) return { path, lines: [`  The test project: ${path}`] };
-  return { path, lines: ['  You need access to trailhq/trail-playground on GitHub to test relay changes. Everything else works.'] };
+  return { path, lines: ['  Couldn\'t get trail-playground, the project for testing relay changes. Everything else works.', '  It needs access to trailhq/trail-playground on GitHub. Once you have it:', `    git clone ${PLAYGROUND} "${path}"`] };
 }
 
 export interface Switched {
@@ -57,27 +58,39 @@ export interface Switched {
   lines: string[];
 }
 
-/** Moves this computer to the newest version of `to`. Whatever stops it before npm has installed one leaves everything as it was. */
+/** Moves this computer to the newest version of `to`. Whatever stops it before one is installed leaves everything as it was. */
 export function useChannel(to: Channel, { env = process.env, current }: { env?: NodeJS.ProcessEnv; current: string }): Switched {
-  const still = `You're still on ${current}.`;
+  const by = globalInstaller(PKG, import.meta.url, env);
+  const now = installedPlugin(by.root)?.version ?? current;
+  const still = `You're still on ${now}.`;
   const stopped = (...lines: string[]): Switched => ({ ok: false, lines });
 
-  if (installedWithBun(import.meta.url)) return stopped(`Trail is installed with bun here. To switch: bun add -g ${PKG}@${to}`, 'Then run: trail init');
   const tags = npmTags(PKG, env);
   if (!tags) return stopped(`Couldn't reach npm. ${still}`);
-  // One that a release has passed holds nothing that isn't released.
-  if (to === 'test' && (!tags.test || (tags.latest && compareReleases(tags.test, tags.latest) < 0))) return stopped(`There is no test version right now. ${still}`);
+  // One that a release has passed is no longer the newest there is.
+  if (to === 'test' && (!tags.test || (tags.latest && compareReleases(tags.test, tags.latest) < 0))) {
+    if (channelOf(now) === 'test' && tags.latest && compareReleases(tags.latest, now) > 0) return stopped(`${tags.latest} is released, and newer than the test version. To move to it: trail use latest`);
+    return stopped(`There is no test version right now. ${still}`);
+  }
 
-  const did = npmInstallGlobal([`${PKG}@${to}`], [PKG], env);
-  if (!did.ok) return stopped(...[did.stderr.trim()].filter(Boolean), `✗ ${did.fix ?? did.error ?? "npm couldn't install it"}`, still);
+  const spec = `${PKG}@${to}`;
+  const did = by.command === 'bun' ? bunInstallGlobal(spec, env) : npmInstallGlobal([spec], [PKG], env);
+  if (!did.ok) return stopped(...[did.stderr.trim()].filter(Boolean), `✗ ${did.fix ?? did.error ?? `${by.command} couldn't install it`}`, still);
 
-  const plugin = installedPlugin(env);
-  if (!plugin) return stopped(`✗ npm installed ${PKG}@${to}, but its plugin isn't in npm's global folder. To try again: trail use ${to}`);
-  if (currentCopy(env)) refreshCopy(plugin, { env, same: true, back: true });
-  // Someone whose first Trail this is gets the plugin; someone who took it out doesn't get it back.
-  const { lines } = addPlugin({ env, from: plugin });
+  const again = `To try again: trail use ${to}`;
+  const plugin = installedPlugin(by.root ?? globalRoot(env));
+  if (!plugin) return stopped(`✗ ${by.command} installed ${spec}, but its plugin isn't in the global folder. ${again}`);
+  let lines: string[] = [];
+  let why = '';
+  try {
+    if (currentCopy(env)) refreshCopy(plugin, { env, same: true, back: true });
+    // Someone whose first Trail this is gets the plugin; someone who took it out doesn't get it back.
+    lines = addPlugin({ env, from: plugin }).lines;
+  } catch (e) {
+    why = ` (${(e as Error).message})`;
+  }
   const copy = currentCopy(env);
-  if (copy && copy.version !== plugin.version) return { ok: false, version: plugin.version, lines: [`✗ The trail command is on ${plugin.version}, but Claude Code's plugin is still ${copy.version}. To try again: trail use ${to}`] };
+  if (why || (copy && copy.version !== plugin.version)) return { ok: false, version: plugin.version, lines: [`✗ The trail command is on ${plugin.version}, but Claude Code's plugin is still ${copy?.version ?? 'missing'}${why}. ${again}`] };
   const batch = readTestBatch(dirname(plugin.dir));
   return { ok: true, version: plugin.version, lines: [batch ? formatTestBatch(batch) : `✓ You're on Trail ${plugin.version} (${to}).`, '', ...lines, ...(to === 'test' ? ensurePlayground(env).lines : []), '  Start a new Claude session to use it. Restart any that are open.'] };
 }

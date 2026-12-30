@@ -277,26 +277,49 @@ export function npmInstallGlobal(specs: string[], pkgs: string[], env: NodeJS.Pr
   return problem?.code === "EACCES" && process.platform !== "win32" ? { ...res, fix: noSudoFix(problem.path ?? "npm's global folder", pkgs) } : res;
 }
 
-/** Whether the package this module runs from is bun's global install, which npm would only put a second copy beside. */
-export const installedWithBun = (moduleUrl: string): boolean => getBunInstallRoot(moduleUrl, readPackageName(moduleUrl)) !== null;
+/**
+ * Who installed `pkg` globally, so that a switch replaces that copy and puts no
+ * second one beside it. bun, when this runs from bun's copy, or when only bun
+ * has one: under npx this process is neither's.
+ */
+export function globalInstaller(pkg: string, moduleUrl: string, env: NodeJS.ProcessEnv = process.env): { command: "npm" | "bun"; root: string | null } {
+  const npm = globalRoot(env);
+  const bun = bunGlobalRoot(env);
+  const useBun = bun && readInstalledVersion(bun, pkg) !== null && (getBunInstallRoot(moduleUrl, pkg) !== null || !npm || readInstalledVersion(npm, pkg) === null);
+  return useBun ? { command: "bun", root: bun } : { command: "npm", root: npm };
+}
+
+export function bunInstallGlobal(spec: string, env: NodeJS.ProcessEnv = process.env): ReturnType<typeof npmInstallGlobal> {
+  console.error(`· bun add -g ${spec}`);
+  return runInstaller("bun", ["add", "-g", spec], env);
+}
 
 /** Bun can install globally to a custom directory. Require the manifest from
  * that directory to match the running package before choosing Bun. */
 function getBunInstallRoot(moduleUrl: string, pkgName: string): string | null {
   try {
+    const root = bunGlobalRoot();
+    if (!root) return null;
+    const bunManifest = realpathSync(join(root, pkgName, "package.json"));
+    return bunManifest === realpathSync(resolvePackageJsonPath(moduleUrl)) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The node_modules folder of bun's global installs, or null without bun. */
+function bunGlobalRoot(env: NodeJS.ProcessEnv = process.env): string | null {
+  try {
     const res = spawnSync("bun", ["pm", "ls", "-g"], {
       encoding: "utf8",
       timeout: 2000,
       windowsHide: true,
-      env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+      env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
     });
     if (res.error || res.signal || res.status !== 0) return null;
     // Bun 1.3 uses "(N)" in the header where current versions use "(N installed)".
     const dir = res.stdout?.match(/^(.+) node_modules \(\d+(?: installed)?\)\r?$/m)?.[1];
-    if (!dir || !isAbsolute(dir)) return null;
-    const root = join(dir, "node_modules");
-    const bunManifest = realpathSync(join(root, pkgName, "package.json"));
-    return bunManifest === realpathSync(resolvePackageJsonPath(moduleUrl)) ? root : null;
+    return dir && isAbsolute(dir) ? join(dir, "node_modules") : null;
   } catch {
     return null;
   }

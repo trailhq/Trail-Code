@@ -355,7 +355,7 @@ program.hook("preAction", (_parent, action) => {
   if (stranded) console.error(stranded);
   maybeRefreshInBackground();
   const seen = readUpdateCache();
-  const nudge = formatUpdateNudge(currentVersion, seen?.latest, seen?.released);
+  const nudge = formatUpdateNudge(currentVersion, seen?.latest, seen?.test);
   if (nudge) console.error(nudge);
   // Telemetry, in the order a user should experience it: disclose first, then
   // record, then (at most once a day, detached) send. Every step is a no-op in a

@@ -100,7 +100,7 @@ export function runUpkeep(
   try {
     if (opts.background !== false) maybeRefreshInBackground(opts.home);
     const seen = readUpdateCache(opts.home);
-    const nudge = formatUpdateNudge(current, seen?.latest, seen?.released);
+    const nudge = formatUpdateNudge(current, seen?.latest, seen?.test);
     if (nudge) lines.push(nudge);
   } catch { /* same */ }
   return { lines };
