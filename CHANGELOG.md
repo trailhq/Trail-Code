@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **One long name no longer blanks the pane.** In the desktop app, the Trail pane
+  showed nothing at all while something with a long name was waiting on you, such
+  as a review asked for in another room.
+
 ## 0.35.0
 
 - **Your team room has boards.** A Boards tab in the pane where everyone in the

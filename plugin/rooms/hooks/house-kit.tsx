@@ -12,7 +12,7 @@ import { pressedKey as rekeyed, pressing } from './pressed'
 import type { Route, Screen } from './house-scene'
 import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, HomeModel, MoveItem, Msg, Row, ToolIcon } from './house-model'
-import { action, backAction, backTo as backToOf, mark } from './house-model'
+import { action, backAction, backTo as backToOf, hoverScope, mark } from './house-model'
 import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
 import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, RulesModel, TakeLine } from './house-decisions'
 import type { Origin } from './house-origin'
@@ -561,7 +561,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // Beside the row's press: the app draws nothing at all of a pane that has a
   // box shown on hover inside a button.
   const titleTip = (r: DecRow) => (cards && r.title.length > TITLE_CHARS ? (
-    <Box key={`${r.k}-title-whole`} position="absolute" top={1.5} left={0} display="none" hover={{ display: 'flex', scope: `${r.k}-t` }} backgroundColor="inverseText" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY="xs">
+    <Box key={`${r.k}-title-whole`} position="absolute" top={1.5} left={0} display="none" hover={{ display: 'flex', scope: hoverScope(`${r.k}-t`) }} backgroundColor="inverseText" borderStyle="round" borderColor={RULE} paddingX="sm" paddingY="xs">
       <Text size="footnote" wrap="wrap">{r.title}</Text>
     </Box>
   ) : null)
@@ -591,7 +591,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
             {/* One line of it. In the app the whole of a long one shows under the pointer; in a terminal, once it is open. */}
             <Box key={`${r.k}-title`} flexDirection="row" alignItems={cards ? 'center' : 'flex-start'} gap={cards ? 'xs' : 1} minWidth={0}>
               {r.blocked ? blockedDot(`${r.k}-blocked`) : null}
-              <Box flexShrink={1} minWidth={0} {...(cards ? { hover: { scope: `${r.k}-t` } } : {})}>
+              <Box flexShrink={1} minWidth={0} {...(cards ? { hover: { scope: hoverScope(`${r.k}-t`) } } : {})}>
                 <Text weight="semibold" wrap={!cards && r.open ? 'wrap' : 'truncate-end'} {...(r.open && !cards ? { color: 'claude' } : {})}>{r.title}</Text>
               </Box>
             </Box>

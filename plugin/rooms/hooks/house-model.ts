@@ -11,6 +11,7 @@ import type { BoardAsk } from '../server/src/board.mjs'
 import type { BoardPart } from './house-board-tasks'
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
 import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
+import { hash } from './face-art'
 import { letters, preview, shortAgo } from './room-scene'
 import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
@@ -394,6 +395,16 @@ export type Ctx = {
 
 // A name as a key: what a control's key may hold.
 export const keyOf = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
+
+// A key as the name of a hover group. Claude Code takes 64 characters at most,
+// and draws nothing at all of a pane that holds a longer one. What is cut off a
+// long key is kept as its hash, so two rows never light up together.
+const SCOPE_MAX = 64
+export const hoverScope = (key: string): string => {
+  if (key.length <= SCOPE_MAX) return key
+  const tail = `-${hash(key).toString(36)}`
+  return `${key.slice(0, SCOPE_MAX - tail.length)}${tail}`
+}
 
 export function contextOf(d: HouseData): Ctx {
   const { view, heard, me } = d

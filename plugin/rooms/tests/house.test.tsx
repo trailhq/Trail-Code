@@ -3,7 +3,7 @@ import { READ_FROM, readFiles, trailInbox, trailOwn, trailTimer } from './trail-
 
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
-import { arrivalOf, joinedOf } from '../hooks/house-model'
+import { arrivalOf, hoverScope, joinedOf } from '../hooks/house-model'
 import { openedRow, opensAtFoot } from '../hooks/pane-rows'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
 import { toolSvg } from '../hooks/house-pictures'
@@ -4465,6 +4465,36 @@ for (const surface of ['desktop', 'terminal'] as const)
     expect([buttons.includes('Running: One, open'), buttons.includes('View the session: One')]).toEqual([true, surface === 'desktop'])
     await ui.unmount()
   })
+
+// Claude Code takes 64 characters at most as the name of a hover group, and
+// draws nothing at all of a pane that holds a longer one.
+test('a hover group is named after its row in at most 64 characters, and two long rows never share one', () => {
+  expect(hoverScope('dc-room_41_Anay-main-t')).toBe('dc-room_41_Anay-main-t')
+  expect(hoverScope('x'.repeat(64))).toBe('x'.repeat(64))
+  const pr = (n: number) => hoverScope(`dc-github_com_acme-incorporated_customer-facing-web-app_${n}_Rushabh-main-in-workspace_customer-facing-web-app-t`)
+  expect(pr(225).length <= 64).toBe(true)
+  expect(pr(225)).toBe(pr(225))
+  expect(pr(225)).not.toBe(pr(226))
+})
+
+test("in the app, rows with long names don't blank the pane: a review asked in another room, a board's decision and your Claude's chat", async ($, on) => {
+  const title = 'Keep teammates online when one of your sessions closes'
+  const pr = { url: 'https://github.com/acme-incorporated/customer-facing-web-app/pull/225', number: 225, repo: 'customer-facing-web-app', title, state: 'open' }
+  const review = { key: 'github.com/acme-incorporated/customer-facing-web-app#225|Rushabh', seq: 12, who: 'Rushabh', from: 'Rushabh', kind: 'review', line: `Review PR 225 · ${title}`, ago: '10d', pr, body: 'Can you review PR 225?' }
+  const elsewhere = [{ ...review, room: 'main', house: 'workspace/customer-facing-web-app' }]
+  const yours = [{ ...review, key: `${review.key} the second`, seq: 194, acted: [{ kind: 'started', what: 'review', state: 'working', by: 'You', ago: '2m', chat: 'local_abc-123' }] }]
+  const asked = 'Which of the two launch dates do we tell the customers about?'
+  const feed = { ...FEED, decisions: [{ ...FEED.decisions[0]!, key: `board:${'launch-date-'.repeat(8)}`, title: asked }] }
+  const status = { ...FED, feed, moves: { ...MOVES, yours, elsewhere } } as unknown as Status
+  await house($, on, 'desktop', true, status)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pressKeyed(ui, 'tab-decisions')
+  expect(await texts(ui)).toContain(asked)
+  expect((await texts(ui)).join('\n')).toContain(title)
+  await pressKeyed(ui, 'tab-activity')
+  expect(await texts(ui)).toContain('Your Claude · Review PR 225')
+  await ui.unmount()
+})
 
 for (const surface of ['desktop', 'terminal'] as const)
   test(`a row has one line of its title, whole under the pointer, and Send at the right of its box with Open session at the left (${surface})`, async ($, on) => {

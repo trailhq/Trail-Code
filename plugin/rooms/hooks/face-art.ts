@@ -29,7 +29,7 @@ const HEADS: Record<(typeof STYLES)[number], string[]> = {
 const SHOULDERS = ['.....SSSS.....', '..ttttcctttt..', '.uttttttttttT.', '.utttttttttTT.']
 
 // The café's hash (FNV-1a), so the same name gets the same look there.
-function hash(s: string): number {
+export function hash(s: string): number {
   let h = 2166136261
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619)
   return h >>> 0
