@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The pane follows you from one session to the next.** In the desktop app and
+  VS Code, opening another session shows Trail's pane on the tab, board or
+  message you were just looking at, not on what that session was left on. In
+  another team room it opens the same tab, on that session's own room. A pane
+  with something half typed or half done stays where it is.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

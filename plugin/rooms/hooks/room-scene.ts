@@ -36,6 +36,8 @@ export type Status = {
   // The room's own name, and this session's folder's (absent from older
   // scripts): the pane's header shows the first it has.
   roomName?: string | null
+  // Which team room it is, exactly (absent from older scripts).
+  houseKey?: string | null
   // The rooms inside the coffeehouse (absent from older scripts): the one
   // this folder is in, what is new in the others it follows, and all of them.
   room?: string
@@ -558,6 +560,7 @@ export function roomView(s: Status): RoomView {
   return {
     kind: 'room',
     title: named(s.roomName) ?? named(s.folder),
+    ...(typeof s.houseKey === 'string' && s.houseKey ? { houseKey: s.houseKey } : {}),
     ...innerRooms(s),
     ...(s.houses?.length ? { houses: otherHouses(s) } : {}),
     ...(typeof s.lookingAt === 'string' && s.lookingAt.trim() ? { lookingAt: s.lookingAt.trim().slice(0, 60) } : {}),

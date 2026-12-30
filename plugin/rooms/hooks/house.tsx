@@ -32,6 +32,7 @@ import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
+import { lastViewOf, placeHere, readLastView, sameHouse } from './house-last-view'
 import { HOME, back, current, go, makeAgentPrompt, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, contextOf, openInvite } from './house-model'
@@ -47,7 +48,7 @@ import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pa
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
 import { LINE_MS, PANE_MS, latest, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
 import type { Abilities } from './surface'
-import { abilitiesOf, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
+import { abilitiesOf, docksOn, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
 
 const PANE = 'house-next'
 const TITLE = 'Trail'
@@ -2729,7 +2730,9 @@ function toTop($: EngineInterface): void {
 
 // `asked`: by the person (/house, the line above the prompt), who then gets
 // the keyboard in it in a terminal.
-async function openHouse($: EngineInterface, asked = false): Promise<void> {
+// `byItself`: as the session starts, so on the view the person last used in
+// another session's pane.
+async function openHouse($: EngineInterface, asked = false, byItself = false): Promise<void> {
   if (asked) await $.store.delete(CLOSED)
   // The pane opens on this folder's own coffeehouse, or on the shared session
   // just joined.
@@ -2771,6 +2774,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
     await update($, roomOpen, () => false)
     await update($, nav, () => TASKS)
   }
+  if (byItself) await takeUpView($)
   // The line above the prompt said an answer came: it opens on that answer.
   const answer = asked && !joined ? roomActions.answer : null
   if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
@@ -2816,6 +2820,81 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // away. A private one's codes are single-use, so each is asked for.
   const v = await read($, view)
   if (v?.kind === 'room' && !joined && v.memberCount !== null && v.memberCount <= 1 && v.visibility !== 'private' && !(await read($, invite))) await makeInvite($, true)
+}
+
+// ------------------------------------------- the view the person last used
+//
+// Each session has its own pane, on its own screens. So that opening another
+// session doesn't lose the person's place, the pane they are using keeps it in
+// the plugin's store (house-last-view.ts says what of it), and one that comes
+// on screen takes it up. The app says when a session comes on screen and goes
+// (session.attach, session.detach); a terminal doesn't, so a pane there keeps
+// its own view.
+const LAST_VIEW_KEY = 'houseLastView'
+// The apps showing this session now. The app may attach again with no detach
+// between (its window changed size), which is no coming on screen.
+const watching = new Set<string>()
+// The person has pressed something here since the pane came on screen, and in
+// no other session's pane since. Only then is its view theirs to keep: one in
+// the background, or beside the one in use, moves by itself too.
+let inUse = false
+let noted: string | null = null
+let noting: Promise<void> = Promise.resolve()
+
+// `pressed`: by the person, just now. One at a time, in the order they came.
+function noteView($: EngineInterface, pressed = false): void {
+  if (pressed) inUse = true
+  if (!inUse) return
+  noting = noting.then(async () => {
+    const v = await read($, view)
+    if (!v || v.kind === 'error') return
+    const last = lastViewOf(v, { nav: await read($, nav), roomOpen: await read($, roomOpen), task: await read($, boardOpen) })
+    const now = JSON.stringify(last)
+    if (!pressed) {
+      if (now === noted) return
+      if (JSON.stringify(await $.store.get(LAST_VIEW_KEY)) !== noted) return void (inUse = false)
+    }
+    await $.store.set(LAST_VIEW_KEY, last)
+    noted = now
+  }).catch(() => undefined)
+}
+
+// Something half done here, which stays on screen: words typed, a question
+// open, a room being joined or made, a session someone shared.
+async function midway($: EngineInterface): Promise<boolean> {
+  const v = await read($, view)
+  if (v?.kind === 'room' && v.visit) return true
+  if (['invite', 'newroom'].includes(current(await read($, nav)).kind)) return true
+  const typed = [await read($, draft), await read($, roomName), await read($, addName)]
+  if (typed.some(t => t.trim()) || (await read($, replyTo)) || (await read($, typing)) || (await read($, newTodo))) return true
+  if ((await read($, todoParts)).length || (await read($, boardParts)).some(p => p !== 'done' && p !== 'closed')) return true
+  return Boolean((await read($, joining)) || (await read($, settingUp)) || (await read($, pasting)) || (await read($, seat)))
+}
+
+async function takeUpView($: EngineInterface): Promise<void> {
+  const last = readLastView(await $.store.get(LAST_VIEW_KEY).catch(() => null))
+  const was = await read($, view)
+  if (!last || !was || was.kind === 'error' || inUse || (await midway($))) return
+  // Left on another team room than the one last used: back to this session's
+  // own, so nothing pressed next goes to a room the person has left. In the
+  // same one, the folder may have changed room since this pane last looked.
+  if (!sameHouse(last, was) && (await read($, viewing))) await showHouse($, null)
+  else if (sameHouse(last, was)) await poll($)
+  const v = await read($, view)
+  const to = v && v.kind !== 'error' ? placeHere(last, v) : null
+  if (!to || inUse || (await midway($))) return
+  // With no Activity, Decisions is home itself (showTab).
+  const screens = (await read($, activityTab)) ? to.nav : to.nav.filter(s => s.kind !== 'decisions')
+  const at = { nav: await read($, nav), roomOpen: await read($, roomOpen), task: await read($, boardOpen) }
+  if (JSON.stringify(at) === JSON.stringify({ ...to, nav: screens })) return
+  await update($, moreOpen, () => false)
+  await forgetKept($)
+  await forgetDone($)
+  await update($, roomOpen, () => to.roomOpen)
+  await update($, boardOpen, () => to.task)
+  await update($, nav, () => screens)
+  openers.length = 0
+  scrollSoon($, to.roomOpen && screens.length === 1 ? 'end' : 'start')
 }
 
 // Claude started, joined or left a coffeehouse here (room.tsx hears the
@@ -2884,6 +2963,7 @@ async function startHouse($: EngineInterface): Promise<void> {
   }
   roomActions.follow = () => followFolder($)
   roomActions.houseChanged = (said: string, entered?: boolean, joined?: boolean) => changed($, said, entered, joined)
+  inUse = false
   await update($, viewing, () => null)
   await closeReply($)
   await loadDecisions($).catch(() => undefined)
@@ -2898,12 +2978,15 @@ export async function openByItself($: EngineInterface): Promise<void> {
   if (roomActions.visit) return void (await openHouse($))
   if ((await $.store.get(CLOSED)) === true) return
   await poll($)
-  await openHouse($)
+  await openHouse($, false, true)
 }
 
 export const houseHooks: Hooks = on => {
   ticking = false
   open = false
+  watching.clear()
+  inUse = false
+  noted = null
   slowReads = 0
   lastRead = undefined
   paneReads = oneAtATime()
@@ -2925,6 +3008,25 @@ export const houseHooks: Hooks = on => {
     if (beside.on) return started
     await startHouse($).catch(() => undefined)
     return started
+  })
+
+  // The app put this session on screen, or took it off. Its own matcher: the
+  // headline hooks session.attach with none (openByItself), and a module may
+  // hook it once per matcher.
+  on('session.attach', { clientId: /^/ }, async ($, e, next) => {
+    const done = await next(e)
+    if (beside.on || !docksOn(e)) return done
+    const came = watching.size === 0
+    watching.add(e.clientId)
+    if (came && open) {
+      inUse = false
+      void takeUpView($).catch(() => undefined)
+    }
+    return done
+  })
+  on('session.detach', async ($, e, next) => {
+    if (watching.delete(e.clientId) && !watching.size) inUse = false
+    return next(e)
   })
 
   // Esc puts an open reply away, then goes back a screen, as Back does; in
@@ -2990,6 +3092,7 @@ export const houseHooks: Hooks = on => {
   })
 
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
+    noteView($, true)
     // What is open on a board, or in the list of them, but not the folds.
     if ((await read($, boardParts)).some(p => p !== 'done' && p !== 'closed')) {
       await update($, boardParts, closeParts)
@@ -3069,9 +3172,11 @@ export const houseHooks: Hooks = on => {
   })
 
   // Which control was pressed, for the ring to go back to it (the keyboard,
-  // above). Only noted: the press goes on.
+  // above), and that the person is using this pane (noteView). Only noted: the
+  // press goes on.
   on('ui.press', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     lastPressed = e.element
+    noteView($, true)
     return next(e)
   })
   on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
@@ -3118,6 +3223,7 @@ export const houseHooks: Hooks = on => {
     }
     const seen = await read($, view)
     if (!seen) return <Text dimColor>Reading the room…</Text>
+    noteView($)
     // Home opens at its top, For you first; the room, opened before, at its
     // newest message, as it does from Rooms.
     if (topPending && seen.kind === 'room' && seen.moves && !seen.visit) {

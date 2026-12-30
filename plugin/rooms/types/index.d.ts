@@ -208,6 +208,9 @@ export type RoomView =
       // What the header calls the room: its own name, else this folder's;
       // null from an older script.
       title: string | null
+      // Which team room it is, as two may have the same name; absent from an
+      // older script.
+      houseKey?: string
       // The rooms inside the coffeehouse: the one this folder is in (null
       // while there is only main), the ones it follows, with what is new in
       // each, and the ones it could join.
