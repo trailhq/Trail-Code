@@ -1,6 +1,6 @@
 // Going on with a session of the person's that is closed, with what they
 // answered it in the pane. Claude Code continues it in the background, as the
-// same session and with no window, so its next question comes to Inbox too.
+// same session and with no window, so its next question comes to Home too.
 
 import { execFile } from "node:child_process";
 import fs from "node:fs";

@@ -33,7 +33,8 @@ function put(w: World, by: string, p: BoardPut) {
   w.rows = had ? w.rows.map(r => (r === had ? next : r)) : [...w.rows, next]
 }
 
-async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World) {
+// `todos`: Settings has todos in Home on.
+async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World, todos = false) {
   const seen = { toasts: [] as string[], asks: [] as object[], started: [] as Record<string, unknown>[], said: [] as string[] }
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
@@ -68,7 +69,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   on('ui.panes', () => ({ value: [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.toast', (_, e) => (seen.toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: todos && (e as unknown as { key: string }).key === 'houseTasksHere' ? true : undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   on('clock.every', () => ({ value: undefined }))
@@ -98,7 +99,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
-  test(`Boards is a tab between Inbox and Rooms, each with its own tasks inside it (${surface})`, async ($, on) => {
+  test(`Boards is a tab between Home and Rooms, each with its own tasks inside it (${surface})`, async ($, on) => {
     const w = made(world(['Bea', { id: 'a', title: 'Fix the login', board: 'bugs' }], ['Bea', { id: 'b', title: 'Task the demo', who: 'Maya', board: 'launch' }], ['Bea', { id: 'c', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
     const { keys, words, press } = await open($, on, surface, w)
     expect((await keys()).filter(k => k.startsWith('tab-'))).toEqual(['tab-decisions', 'tab-board', 'tab-rooms'])
@@ -193,7 +194,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press('bd-1-claim')
     expect(seen.asks).toEqual([{ number: 1, claim: true }])
     expect(tasks(w)[0]!.who).toBe('Maya')
-    expect(seen.toasts).toContain('#1 is yours. It’s in your Inbox too.')
+    expect(seen.toasts).toContain('#1 is yours.')
     await press('bd-1-give')
     expect((await keys()).filter(k => k.startsWith('bd-1-for-'))).toEqual(['bd-1-for-1', 'bd-1-for-nobody'])
     await press('bd-1-for-1')
@@ -235,13 +236,34 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(tasks(w)[0]!.who).toBe('Bea')
   })
 
-  test(`one assigned to the person is under Tasks in their Inbox, worked on like any todo and never changed (${surface})`, async ($, on) => {
+  test(`one assigned to the person is first on its board and not in Home, and is worked on from there (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'b', title: 'Not mine' }], ['Bea', { id: 'a', title: 'Fix the login', who: 'Maya' }], ['Bea', { id: 'c', title: 'Theirs', who: 'Bea' }])
+    const { label, keys, words, press, openOn, seen } = await open($, on, surface, w)
+    await press('tab-decisions')
+    expect(await words()).not.toContain('Fix the login')
+    expect(await words()).toContain('Nothing is waiting on you.')
+    expect(await keys()).not.toContain('todo-new')
+    // Its number on the tab has what is theirs, and what nobody has.
+    expect(await label('tab-board')).toMatch(/^Boards, 2/)
+    await openOn()
+    const t = await words()
+    const at = ['Assigned to you', 'Fix the login', 'Not mine', 'Theirs'].map(x => t.indexOf(x))
+    expect([at.every(x => x >= 0), at]).toEqual([true, [...at].sort((x, y) => x - y)])
+    await press('bd-2-q')
+    expect((await keys()).filter(k => k.startsWith('bd-2-') && k !== 'bd-2-q')).toEqual(['bd-2-work', 'bd-2-give', 'bd-2-done', 'bd-2-close'])
+    await press('bd-2-work')
+    if (surface === 'desktop') expect([String(seen.started[0]!.prompt).includes('Fix the login'), await label('bd-2-work')]).toEqual([true, expect.stringMatching(/^Open session/)])
+    else expect(seen.said[0]).toContain('Fix the login')
+    expect(seen.asks).toEqual([])
+  })
+
+  test(`with todos in Home turned on, one assigned to the person is under Todos there, worked on like any todo and never changed (${surface})`, async ($, on) => {
     const w = made(world(['Bea', { id: 'a', title: 'Fix the login', link: 'https://example.com/1', who: 'Maya', board: 'bugs' }], ['Bea', { id: 'b', title: 'Not mine' }]), ['bugs', 'Bugs', 'Bea'])
-    const { label, keys, words, press, seen } = await open($, on, surface, w)
+    const { label, keys, words, press, seen } = await open($, on, surface, w, true)
     await press('tab-decisions')
     const t = await words()
-    expect(t.indexOf('Tasks')).toBeGreaterThan(-1)
-    expect(t.indexOf('Fix the login')).toBeGreaterThan(t.indexOf('Tasks'))
+    expect(t.indexOf('Todos')).toBeGreaterThan(-1)
+    expect(t.indexOf('Fix the login')).toBeGreaterThan(t.indexOf('Todos'))
     expect(t).not.toContain('Not mine')
     expect(t).toContain('on Bugs')
     const k = 'td-board_a'
@@ -254,7 +276,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') {
       expect(String(seen.started[0]!.prompt)).toContain('Fix the login')
       expect(seen.said).toEqual([])
-      expect(await words()).toContain('View session')
+      expect(await words()).toContain('Open session')
     } else {
       expect(seen.said.length).toBe(1)
       expect(seen.said[0]).toContain('Fix the login')
@@ -268,7 +290,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(seen.asks).toEqual([])
   })
 
-  test(`with nothing assigned to the person, Inbox is what it is with no boards (${surface})`, async ($, on) => {
+  test(`with nothing assigned to the person, Home is what it is with no boards (${surface})`, async ($, on) => {
     const w = world(['Bea', { id: 'a', title: 'Fix the login' }])
     const { keys, words, press } = await open($, on, surface, w)
     await press('tab-decisions')

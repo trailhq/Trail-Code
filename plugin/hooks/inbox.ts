@@ -1,7 +1,9 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, inboxOf, KEPT_MS, OPEN_MS, readKept, TYPED_MAX, type Ask, type Item, type Kept } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
+import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
 import { callInput } from './visitor'
+import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
 
 // What waits on the person, from every Claude Code session of theirs on this
 // computer. The pane (../rooms/hooks/house.tsx) shows it under Decisions. What
@@ -10,6 +12,7 @@ import { callInput } from './visitor'
 //
 // Each session writes what it asks the person in a file of its own,
 // ~/.trail/inbox/<session>.json, and takes it out once they have answered.
+// While a turn runs it says there what it is on and what it has done, too.
 // Any session reads them all. A question a turn ended on can be answered from
 // another session's pane, by one of its own choices or in the person's words.
 // That session writes the choice's number in this file, and the one that asked
@@ -49,8 +52,26 @@ type State = {
   shares: Item[]
   drawn: string
   ticking: boolean
+  /** A turn runs now. */
+  running: boolean
+  /** Since when, its own task list, and its last call in words. */
+  since: number
+  steps: Step[]
+  call: string
+  /** What the job is and where it stands, as the session wrote it; when that was last asked, and of which work. */
+  job?: { headline: string; brief?: string }
+  jobAt: number
+  jobOn: string
+  /** Whether the turn is a visitor's: nothing is written of it. */
+  theirs: () => boolean
+  /** The sessions that work now, as last read. */
+  runs: Running[]
+  /** What the last turn may have asked, until its session says whether it did. */
+  maybe?: Ask
+  /** The question a headline is being written for, or was last tried for. */
+  briefed: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -80,6 +101,13 @@ export async function nameOf($: EngineInterface, session = s.session): Promise<s
   }
 }
 
+// What this session is on, while a turn runs.
+function doingNow(): Doing | undefined {
+  if (!s.running) return undefined
+  const now = s.steps.find(x => x.status === 'in_progress')?.title || s.call
+  return { ...(now && { now: cut(now, 160) }), did: s.steps.filter(x => x.status === 'completed').map(x => cut(x.title, 120)).slice(-12), of: s.steps.length, since: s.since, ...s.job }
+}
+
 async function keep($: EngineInterface, now: number): Promise<void> {
   const file = fileOf(await folder($), s.session)
   const there = s.wrote || s.asked.length ? ((await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null) : null
@@ -95,7 +123,8 @@ async function keep($: EngineInterface, now: number): Promise<void> {
       return sent
     })
   const blocked = await waitsNow($, now)
-  if (!blocked && !s.asked.length) {
+  const doing = doingNow()
+  if (!blocked && !s.asked.length && !doing) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
     Object.assign(s, { wrote: '', written: new Set() })
     return
@@ -105,7 +134,7 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   // background service was started from.
   const bg = (await $.env.get('CLAUDE_CODE_SESSION_KIND')) === 'bg'
   const chat = bg ? s.chat : await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), asked: s.asked }
+  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), ...(doing && { doing }), asked: s.asked }
   const text = JSON.stringify(kept)
   if (text === s.wrote && now - s.wroteAt < BEAT_MS && !there?.answer) return
   await $.fs.write(file, JSON.stringify({ ...kept, seenAt: now }))
@@ -183,11 +212,59 @@ async function look($: EngineInterface, now: number): Promise<void> {
     else kept.push(k)
   }
   s.items = inboxOf({ kept, session: s.session, home: await homeOf($), now })
+  s.runs = runningOf({ kept, session: s.session, now })
   // The minutes that pass are drawn too.
-  const drawn = JSON.stringify([s.items, Math.floor(now / 60_000)])
+  const drawn = JSON.stringify([s.items, s.runs, Math.floor(now / 60_000)])
   if (drawn === s.drawn) return
   s.drawn = drawn
   $.ui.invalidate('ui.render')
+}
+
+// The session writes what the question it just ended on comes down to. Once for
+// each, only while it still waits and nothing runs here. Where that comes to
+// nothing the question shows in its own words.
+async function headline($: EngineInterface, now: number): Promise<void> {
+  const may = s.maybe
+  if (may) {
+    if (s.running || now - may.at < JUDGE_AFTER_MS || s.briefed === may.id) return
+    const { session } = s
+    s.briefed = may.id
+    const said = await $.model.fork({ prompt: judgePrompt(may.ask) }).catch(() => null)
+    // Another turn, or the person's answer, has come since.
+    if (s.session !== session || s.maybe !== may) return
+    s.maybe = undefined
+    // Where it can't say, the question shows as it was put: one too many is
+    // cleared with a press, and one left out is a session that stands still.
+    if (said?.isAnswered && !waitsIn(said.text)) return
+    s.asked = addAsked(s.asked, { ...may, ...(said?.isAnswered ? briefIn(said.text) : null) })
+    return
+  }
+  const ask = s.asked.at(-1)
+  if (!ask || ask.headline || ask.before || ask.buried || s.running || s.briefed === ask.id || now - ask.at < BRIEF_AFTER_MS) return
+  const { session } = s
+  s.briefed = ask.id
+  const said = await $.model.fork({ prompt: briefPrompt(ask.ask, ask.options) })
+  const wrote = said.isAnswered ? briefIn(said.text) : null
+  if (!wrote || s.session !== session) return
+  // The next look writes it to the file, where it still waits.
+  s.asked = s.asked.map(a => (a.id === ask.id ? { ...a, ...wrote } : a))
+}
+
+// The session says what it is at work on, while a turn runs in it: once it has
+// run a while, and again now and then as the work moves on. Where that comes to
+// nothing Home has its name and its steps.
+async function describe($: EngineInterface, now: number): Promise<void> {
+  if (!s.running || s.theirs() || s.pending.size || now - s.since < JOB_AFTER_MS || (s.jobAt && now - s.jobAt < JOB_AGAIN_MS)) return
+  const at = doingNow()
+  const on = JSON.stringify([at?.now, at?.did])
+  if (s.jobAt && on === s.jobOn) return
+  const { session, since } = s
+  Object.assign(s, { jobAt: now, jobOn: on })
+  const said = await $.model.fork({ prompt: jobPrompt(at?.now, s.job?.headline) })
+  const wrote = said.isAnswered ? briefIn(said.text) : null
+  // Another job, or none, by now.
+  if (!wrote || s.session !== session || !s.running || s.since !== since) return
+  s.job = { headline: wrote.headline, ...(wrote.brief && { brief: wrote.brief }) }
 }
 
 async function tick($: EngineInterface): Promise<void> {
@@ -199,6 +276,8 @@ async function tick($: EngineInterface): Promise<void> {
     const now = Date.now()
     await keep($, now)
     await look($, now)
+    void headline($, now).catch(() => undefined)
+    void describe($, now).catch(() => undefined)
   } finally {
     s.ticking = false
   }
@@ -224,7 +303,7 @@ export async function answerClosed($: EngineInterface, { session, id }: { sessio
 // A session resumed goes on with the questions it closed on.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set() })
+  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
@@ -233,6 +312,8 @@ async function begin($: EngineInterface, id: string): Promise<void> {
 
 /** What waits on the person now, as last read. */
 export const waiting = (): Item[] => [...s.shares, ...s.items]
+/** The person's sessions that work now, as last read. */
+export const runningNow = (): Running[] => s.runs
 /** What this session's shares ask of the person (asking.ts), which is in no file. */
 export function showShareWaits($: EngineInterface, items: Item[]): void {
   const same = JSON.stringify(items.map(i => ({ ...i, at: 0 }))) === JSON.stringify(s.shares.map(i => ({ ...i, at: 0 })))
@@ -269,26 +350,41 @@ export async function startInbox($: EngineInterface): Promise<void> {
 /** The person came back to this session: what it asked is theirs to have answered. */
 export function personTyped(text: string): void {
   s.asked = []
+  s.maybe = undefined
   s.you = cut(text.replace(/\s+/g, ' ').trim(), 200)
+  // Another job: its list is another too. Typed in the middle of one, it goes on.
+  if (!s.running) Object.assign(s, { steps: [], call: '' })
 }
 
 export function callBegan(shell: Shell, e: ToolCallInput): void {
   if (e.agentId === undefined && BOX_TOOL.test(e.tool) && !shell.visitor()) s.box = askedInBox(callInput(e))
+  if (e.agentId === undefined) {
+    if (PLAN_TOOL.test(e.tool)) s.steps = planAfter(s.steps, callInput(e)) ?? s.steps
+    else s.call = doingByCall(e.tool, callInput(e)) ?? s.call
+  }
   // These always ask, whatever the permission mode.
   if (e.tool === 'AskUserQuestion' || e.tool === 'ExitPlanMode') pend(shell, e.tool_use_id, e.tool, callInput(e))
 }
 export const callEnded = (e: ToolCallInput): void => void s.pending.delete(e.tool_use_id)
 
-export function turnBegan(): void {
+export function turnBegan(theirs: () => boolean = () => false): void {
   s.box = undefined
+  s.maybe = undefined
+  if (!s.running) Object.assign(s, { since: Date.now(), job: undefined, jobAt: 0, jobOn: '' })
+  s.theirs = theirs
+  s.running = true
 }
 export function turnOver(shell: Shell, e: TurnCompleteInput): void {
   s.pending.clear()
+  s.running = false
   // What a visitor's turn asks, it asks the visitor.
   const theirs = shell.visitor() !== null || e.isAborted || e.reason !== 'answer'
   const what = theirs ? null : s.box !== undefined ? s.box : askedAtEnd(e.answer)
   if (what) s.asked = addAsked(s.asked, { id: `a${Date.now()}`, kind: 'asked', at: Date.now(), ...what })
   else s.asked = s.asked.map(a => ({ ...a, buried: true }))
+  // The app's box, where it was filled, has said there is nothing.
+  const may = what || theirs || s.box !== undefined ? null : mayAsk(e.answer)
+  s.maybe = may ? { id: `a${Date.now()}`, kind: 'asked', at: Date.now(), ask: may } : undefined
 }
 
 /** A permission check's verdict, only heard. */
@@ -306,7 +402,7 @@ export function inbox(on: On): void {
     const kept = s.wrote && (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
     if (kept) {
       const asked = e.reason === 'clear' || e.reason === 'prompt_input_exit' ? [] : kept.asked
-      const { blocked: _, answer: _pressed, ...rest } = kept
+      const { blocked: _, doing: _doing, answer: _pressed, ...rest } = kept
       await (asked.length ? $.fs.write(file, JSON.stringify({ ...rest, asked, seenAt: 0 })) : $.fs.remove(file)).catch(() => undefined)
     }
     return next(e)

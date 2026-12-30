@@ -340,7 +340,7 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
     if (typeof q.chat !== 'string' || !CHAT_ID.test(q.chat) || typeof q.at !== 'number' || !Number.isFinite(q.at)) return []
     const ask = text(q.ask, 200)
     const about = text(q.about, 400)
-    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(ask && q.blocked === true ? { blocked: true } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
   })
 }
 

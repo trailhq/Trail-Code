@@ -12,8 +12,8 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
 import { keyOf } from './house-model'
 import type { Kit } from './house-kit'
-import type { AgentOn, DecisionsModel, GroupState, SubRow, TodoRow, TodosModel } from './house-decisions'
-import { ASKED_YOU, GROUPS } from './house-decisions'
+import type { AgentOn, DecisionsModel, DecRow, SubRow, TodoRow, TodosModel, TodoState } from './house-decisions'
+import { GROUPS } from './house-decisions'
 import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
@@ -332,11 +332,16 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 // One opens in place under its own row, with its answers and what else can
 // be done with it; Rules and Answered today are at the foot. The terminal's,
 // terminalDecisions, is the same without the lines.
-export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, asked: RenderNode = null, tasks: RenderNode = null): RenderNode {
+export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
-  const { small, edge, hair, toolWords, decRow, openBody } = kit
+  const { small, edge, hair, decRow, openBody } = kit
   const x = m.focused
   const opened = x ? openBody('dec', x, x.origin.away) : null
+  const list = (key: string, rows: DecRow[], body: RenderNode | null) => (
+    <Box key={key} flexDirection="column" gap="sm" {...edge}>
+      {rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, body)])}
+    </Box>
+  )
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
       {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
@@ -346,16 +351,11 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
           {small('dec-empty-t', m.empty.line)}
         </Box>
       ) : null}
-      {m.rows.length ? (
-        <Box key="dec-list" flexDirection="column" gap="sm" {...edge}>
-          {m.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, opened)])}
-        </Box>
-      ) : null}
-      {asked}
+      {m.rows.length ? list('dec-list', m.rows, opened) : null}
+      {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
+      {m.running.rows.length ? list('dec-running', m.running.rows, m.running.focused ? openBody('dec', m.running.focused, null) : null) : null}
       {tasks}
-      <Box key="dec-foot" flexDirection="row" alignItems="center" gap="md" {...edge}>
-        {toolWords('dec-pages', [m.rules, m.answered])}
-      </Box>
+      {kit.decFoot(m)}
     </Box>
   )
 }
@@ -365,10 +365,10 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
 // and at the right how far along it is, when it's due and who else is on
 // it. A press opens it in place: the whole title, its subtasks left (or,
 // with none, what comes next) and what can be done.
-const STATE_WORDS: Record<GroupState, string> = { ...GROUPS, follow: ASKED_YOU }
+const STATE_WORDS: Record<TodoState, string> = GROUPS
 // A row's own padding, in cells: the heading's and the opened card's too, so
 // all start at one edge.
-const TODO_X = 0.8
+const TODO_X = 0
 const TODO_Y = 0.35
 // A grey button and why it is grey light together: one todo is open at a time.
 const WHY = 'todo-why'
@@ -378,8 +378,8 @@ export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX, decRow, openBody, hair } = kit
-  const ring = (key: string, state: GroupState, top = false) => (
+  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX } = kit
+  const ring = (key: string, state: TodoState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
     </Box>
@@ -468,8 +468,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       ) : null}
     </Box>
   )
-  // A question a session ended on is drawn as a decision is.
-  const question = (r: TodoRow) => (r.question ? decRow({ k: r.k, from: 'claude', face: null, title: r.title, origin: r.question.origin, open: r.open, select: r.select, clear: r.clear ?? null }, r.question.body && openBody(r.k, r.question.body, r.question.origin.away)) : null)
+
   // The line is one press up to its cross, so what the app lights under
   // the pointer is the whole of it. Opened, it reaches back over the card's
   // own padding to light the same way.
@@ -489,7 +488,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {ring(`${r.k}-state`, r.state, r.open)}
             {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
             {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={16} height={16} /> : null}</Box> : null}
-            <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(r.open ? { weight: 'semibold' as const } : {})} wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
+            <Box flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
           </Box>
           {r.stands ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.stands}</Text></Box> : null}
           {r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null}
@@ -518,7 +517,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
     )
     if (!r.open) return <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>{line}</Box>
     return (
-      <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0} {...round} backgroundColor={CARD} paddingX={TODO_X} paddingY={TODO_Y}>
+      <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0} paddingX={TODO_X} paddingY={TODO_Y}>
         <Box key={`${r.k}-line`} flexDirection="column" minWidth={0} marginX={-TODO_X} marginTop={-TODO_Y}>{line}</Box>
         {opened(r)}
       </Box>
@@ -536,16 +535,8 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       ) : null}
       {m.groups.map(g => (
         <Box key={g.k} flexDirection="column" gap="xs" flexShrink={0}>
-          <Box key={`${g.k}-h`} flexDirection="row" alignItems="center" minWidth={0} backgroundColor={CARD} paddingX={TODO_X} paddingY={0.2} {...round}>
-            {ring(`${g.k}-state`, g.state)}
-            <Text size="footnote" weight="semibold">{g.title}</Text>
-            <Text size="footnote" dimColor>{`\u2002${g.rows.length}`}</Text>
-          </Box>
-          {g.state === 'follow' ? (
-            <Box key={`${g.k}-rows`} flexDirection="column" gap="sm" paddingTop="xs">
-              {g.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, question(r)])}
-            </Box>
-          ) : <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.map(row)}</Box>}
+          {kit.sectionHead(`${g.k}-h`, g.title, g.rows.length, false)}
+          <Box key={`${g.k}-rows`} flexDirection="column">{g.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-rule`} flexDirection="row">{kit.hair(`${r.k}-hair`)}</Box> : null, row(r)])}</Box>
         </Box>
       ))}
       {m.done ? (

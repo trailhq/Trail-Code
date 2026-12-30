@@ -256,11 +256,13 @@ type Call = { tool: string; args: Record<string, unknown> }
 // `opts.steps`: what check-inbox answers other steps (rooms, publish, unlist), when it should.
 // `opts.clock`: the test's mock.clock answers the clock, so a wait (Undo's
 // few seconds) holds until the test moves it on.
-type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; steps?: (argv: readonly string[], stdin?: string) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
+type HouseOpts = { appSessions?: boolean; board?: boolean; appList?: boolean; surfaces?: ('terminal' | 'desktop' | 'vscode' | 'mobile')[]; server?: (c: Call) => { text: string; isError?: boolean }; viaToolCall?: boolean; late?: (argv: readonly string[]) => boolean; steps?: (argv: readonly string[], stdin?: string) => object | undefined; clock?: boolean; env?: Record<string, string>; id?: string }
 async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'desktop', isInteractive = true, status: Status = STATUS, kept: Record<string, unknown> = {}, history: Heard[] = HISTORY, pricing: Record<string, unknown> = {}, opts: HouseOpts = {}) {
   // These tests were written for the pane with Activity and Rooms beside
   // Decisions: they have it unless a test keeps a choice of its own.
   if (!('houseAllTabs' in kept)) kept.houseAllTabs = true
+  // And with todos in Home, which Settings has off until it is turned on.
+  if (!('houseTasksHere' in kept)) kept.houseTasksHere = true
   const ran = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const filled: string[] = []
   const switched: string[] = []
@@ -278,6 +280,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   on('process.run', (_, e) => {
     const own = trailOwn(e)
     if (own) return own
+    if (opts.late?.(e.argv)) return { deny: '$.process.run(sh) aborted: still running after 15000ms' }
     const stepped = opts.steps?.(e.argv, e.init?.stdin)
     if (stepped) return ran(JSON.stringify(stepped))
     if (e.argv.includes('guide')) {
@@ -442,6 +445,31 @@ test('in a room with no pane open, only the line above the prompt reads the room
   const { timersAtStart } = await house($, on, 'terminal')
   expect(timersAtStart).toBe(1)
 })
+
+// A computer busy with builds: a read that runs out of time leaves the room on
+// screen, says so only after a few in a row, and comes back by itself.
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`a read that runs out of time keeps the room on screen (${surface})`, async ($, on) => {
+    const clock = mock.clock(on, { now: 1_000_000_000_000 })
+    let slow = false
+    let missed = 0
+    const late = (argv: readonly string[]) => slow && argv.includes('status') && ++missed > 0
+    await house($, on, surface, true, STATUS, {}, HISTORY, {}, { clock: true, late })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const before = await texts(ui)
+    slow = true
+    await clock.advance(5_000)
+    expect(missed).toBeGreaterThan(0)
+    expect(await texts(ui)).toEqual(before)
+    await clock.advance(30_000)
+    expect(await texts(ui)).toContain("Couldn't read the room")
+    expect((await texts(ui)).join(' ')).toContain('Trail keeps trying by itself')
+    slow = false
+    await clock.advance(5_000)
+    expect(await texts(ui)).toEqual(before)
+    await ui.unmount()
+  })
+}
 
 // The open pane's timer (hooks/latest.ts): in a quiet room it starts nothing
 // and draws nothing; what a teammate writes shows at the next tick.
@@ -2666,11 +2694,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, 'tab-decisions')
     let t = await texts(ui)
     // One list, all closed: each what it is and who from.
-    const order = [QUESTION, 'Review: Rewrite the README', 'Claude needs your permission to use Bash'].map(x => t.indexOf(x))
+    const order = [QUESTION, 'Review PR 37: Rewrite the README', 'Claude needs your permission to use Bash'].map(x => t.indexOf(x))
     expect(order.every(x => x >= 0)).toBe(true)
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    expect(t.some(x => x.includes('Prats · #general'))).toBe(true)
-    expect(t.some(x => x.includes('waiting'))).toBe(false)
+    expect(t.some(x => x === 'Prats')).toBe(true)
+    // How long each has waited is there before it is opened.
+    expect(t.some(x => x === 'waiting 2h')).toBe(true)
     expect(t).not.toContain(HELD)
     expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
     // Pressed, it opens in its place: how long it has waited, your Claude's
@@ -2679,16 +2708,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     t = await texts(ui)
     expect(t).toContain(HELD)
     expect(t.join(' ')).toMatch(/Open the thread.*waiting 2h/)
-    for (const w of ['Start session', 'Send draft', 'On it', 'Done', 'Type']) expect(t.join('|')).toContain(w)
+    for (const w of ['Start session', 'Send draft', 'On it', 'Done', 'Edit draft']) expect(t.join('|')).toContain(w)
     for (const k of ['dec-o1', 'dec-o2', 'dec-o3', 'dec-o4']) expect(await ui.find({ type: 'Button', key: k })).toBeTruthy()
-    // The box for your own words waits for Type, and starts from the draft.
-    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+    // The box for your own words is there, empty until the draft is put in it.
+    expect(JSON.stringify(await ui.find({ type: 'Input', key: 'dec-own' }))).not.toContain(HELD)
     await pressKeyed(ui, 'dec-type')
     expect(JSON.stringify(await ui.find({ type: 'Input', key: 'dec-own' }))).toContain(HELD)
     await pressKeyed(ui, 'dec-type')
-    expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+    expect(JSON.stringify(await ui.find({ type: 'Input', key: 'dec-own' }))).not.toContain(HELD)
     // The others stay where they were, and pressed again it closes.
-    expect(t).toContain('Review: Rewrite the README')
+    expect(t).toContain('Review PR 37: Rewrite the README')
     expect(t).toContain('Claude needs your permission to use Bash')
     await pressKeyed(ui, 'dc-seq_150_Prats-q')
     expect(await texts(ui)).not.toContain(HELD)
@@ -2720,6 +2749,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(calls.filter(c => c.tool === 'send')).toEqual([{ ...calls.find(c => c.tool === 'send')!, args: { kind: 'answer', reply_to: 150, body: HELD, room: 'general' } }])
     expect(toasts).toContain('Sent to Prats')
     // And it is in Answered today.
+    if (await ui.find({ type: 'Button', key: 'settings' })) await pressKeyed(ui, 'settings')
+    else {
+      await pressKeyed(ui, 'more-top')
+      await pressKeyed(ui, 'settings')
+    }
+    await pressKeyed(ui, 'dec-rules')
     await pressKeyed(ui, 'dec-answered')
     expect(await texts(ui)).toContain(`To Prats: ${HELD}`)
     await ui.unmount()
@@ -2843,6 +2878,11 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await house($, on, surface, true, DECIDING, {}, HISTORY, {}, { steps: ruleSteps(ran) })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
+    if (await ui.find({ type: 'Button', key: 'settings' })) await pressKeyed(ui, 'settings')
+    else {
+      await pressKeyed(ui, 'more-top')
+      await pressKeyed(ui, 'settings')
+    }
     await pressKeyed(ui, 'dec-rules')
     // Prats isn't always allowed: listed, off, and a press turns it on.
     await pressKeyed(ui, 'rule-p-Prats')
@@ -3198,16 +3238,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // teammates after it, then the rest, all in one list.
     expect(t).toContain('Look at the new board')
     expect(t).toContain(QUESTION)
-    expect(t).toContain('Pick the launch date. Thursday or Monday?')
+    expect(t).toContain('Pick the launch date')
     expect(t.indexOf('Look at the new board')).toBeLessThan(t.indexOf(QUESTION))
-    expect(t.indexOf(QUESTION)).toBeLessThan(t.indexOf('Pick the launch date. Thursday or Monday?'))
+    expect(t.indexOf(QUESTION)).toBeLessThan(t.indexOf('Pick the launch date'))
     expect(t).not.toContain('For you')
     // In a terminal the keyboard starts on its tab, where 1 to 4 answer and
     // Enter sends nothing.
     const first = (await ui.findAll({ type: 'Button' })).filter(b => b.props.autoFocus).map(b => b.key)
     expect(first).toEqual(surface === 'terminal' ? ['tab-decisions'] : [])
-    // The box to the room stays at the foot, as it was on Activity.
-    expect(await ui.find({ type: 'Input', key: 'say' })).toBeTruthy()
+    // The box to the room is in the room, and not here.
+    expect(await ui.find({ type: 'Input', key: 'say' })).toBeFalsy()
     await ui.unmount()
   })
 
@@ -3217,7 +3257,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
       await house($, on, surface, true, { ...ONE, visibility: 'private', moves: { yours: [], waiting: [], closed: [], github: 'off' }, feed } as unknown as Status, { ...FIRST_TIME })
       const ui = await $.ui.mount({ ...PANE, surface })
       await pressKeyed(ui, 'tab-decisions')
-      expect((await texts(ui)).includes('Pick the launch date. Thursday or Monday?')).toBe(busy)
+      expect((await texts(ui)).includes('Pick the launch date')).toBe(busy)
       expect(Boolean(await ui.find({ type: 'Button', key: 'alone-generate' }))).toBe(!busy)
       const pics = (await ui.findAll({ type: 'Svg' })).map(f => String((f as { props?: { alt?: string } }).props?.alt ?? ''))
       expect(pics.some(alt => alt.startsWith('A pixel café'))).toBe(false)
@@ -3240,7 +3280,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(sent).toContain('Pick the launch date')
     // Never the words someone wrote.
     expect(sent).not.toContain('Thursday or Monday?')
-    expect((await texts(ui)).join('|')).toContain('View session')
+    expect((await texts(ui)).join('|')).toContain('Open session')
     expect(JSON.stringify(kept.houseWorkStarted)).toContain('local_ab-12')
     await pressKeyed(ui, 'dec-o1')
     expect(calls).toHaveLength(1)
@@ -3339,10 +3379,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const at = (s: string) => t.findIndex(x => x.includes(s))
     expect(t).not.toContain('Needs you')
     // The heading comes after what needs the person, and the todos under it.
-    const tasks = t.indexOf('Tasks')
+    const tasks = t.indexOf('Todos')
     const under = (s: string) => t.findIndex((x, i) => i > tasks && x.includes(s))
     expect(t).not.toContain('Needs You')
-    expect(t.indexOf('Inbox')).toBeGreaterThan(-1)
+    expect(t.indexOf('Home')).toBeGreaterThan(-1)
     expect(t.indexOf('Decisions')).toBeLessThan(tasks)
     expect(under('Needs your review')).toBeGreaterThan(-1)
     expect(under('Ship the decisions pane')).toBeLessThan(under('Write the release notes'))
@@ -3493,7 +3533,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(calls.some(c => JSON.stringify(c).includes('list_sessions'))).toBe(true)
     const t = (await texts(ui)).join(' ')
     expect(t).toContain('Claude working')
-    expect(t.slice(t.indexOf('Tasks'))).not.toContain('needs you')
+    expect(t.slice(t.indexOf('Todos'))).not.toContain('needs you')
     expect(t).not.toContain('Private')
     await ui.unmount()
   })
@@ -3931,12 +3971,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const tab = async () => String((await ui.findAll({ type: 'Button' })).find(b => /^tab-decisions/.test(String(b.key)))?.props.label)
     const things = async () => (await texts(ui)).filter(x => /^Thing \d$/.test(x))
     expect(await things()).toEqual([1, 2, 3, 4, 5, 6, 7, 8].map(n => `Thing ${n}`))
-    expect(await tab()).toBe('Inbox, 8')
+    expect(await tab()).toBe('Home, 8')
     await pressKeyed(ui, 'dc-fd-x_3-q')
     expect(await things()).toHaveLength(8)
     await pressKeyed(ui, 'dec-o2')
     expect(await things()).toEqual([1, 2, 4, 5, 6, 7, 8].map(n => `Thing ${n}`))
-    expect(await tab()).toBe('Inbox, 7')
+    expect(await tab()).toBe('Home, 7')
     expect(await ui.find({ type: 'Button', key: 'dec-o1' })).toBeFalsy()
     await ui.unmount()
   })
@@ -4002,9 +4042,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
 for (const surface of ['desktop', 'terminal'] as const)
   test(`a message that starts with @Name of someone in the room is asked of them; any other goes to the room (${surface})`, async ($, on) => {
-    const { calls } = await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const { calls } = await house($, on, surface, true, FED, { ...FIRST_TIME, houseActivityTab: true })
     const ui = await $.ui.mount({ ...PANE, surface })
-    await pressKeyed(ui, 'tab-decisions')
+    await pressKeyed(ui, 'tab-activity')
     const sent = async (text: string) => {
       await ui.input({ key: 'say', text })
       return (calls.at(-1) as Call).args
@@ -4171,18 +4211,17 @@ for (const surface of ['desktop', 'terminal'] as const)
 // no list set up and Activity and Rooms on too.
 for (const surface of ['desktop', 'terminal'] as const)
   for (const allTabs of [true, false])
-    test(`a session that finished on a question is under Decisions as what Claude asked you, and its cross takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
+    test(`a session that finished on a question is a decision like any other, and its cross takes it out (${surface}, ${allTabs ? 'four tabs' : 'two tabs'})`, async ($, on) => {
       const finished = { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status
       const { kept, toasts } = await house($, on, surface, true, finished, { houseAllTabs: allTabs })
       const ui = await $.ui.mount({ ...PANE, surface })
       await pressKeyed(ui, 'tab-decisions')
       expect(await texts(ui)).not.toContain('Nothing is waiting on you.')
       // Counted on the tab, as anything else that waits on you.
-      expect(String((await ui.findAll({ type: 'Button' })).find(b => /^tab-decisions/.test(String(b.key)))?.props.label)).toMatch(/^Inbox, 1/)
-      expect((await texts(ui)).join(' ')).toMatch(/claude asked you/i)
-      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-q'))!)
-      expect((await texts(ui)).join(' ')).toMatch(/web.* ago|web.*just now/)
-      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-') && k.endsWith('-x'))!)
+      expect(String((await ui.findAll({ type: 'Button' })).find(b => /^tab-decisions/.test(String(b.key)))?.props.label)).toMatch(/^Home, 1/)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-q'))!)
+      expect((await texts(ui)).join(' ')).toMatch(/web.*waiting|web.*just now/)
+      await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-x'))!)
       expect(await texts(ui)).not.toContain('Should the old entries go?')
       expect(toasts).toContain('Hidden until that session asks again.')
       expect(kept.houseDecHidden).toEqual([expect.stringMatching(/^ag\|sess-7-a1\|\d+$/)])
@@ -4190,7 +4229,7 @@ for (const surface of ['desktop', 'terminal'] as const)
     })
 
 for (const surface of ['desktop', 'terminal'] as const)
-  test(`the cross on a row of Tasks or Decisions clears it from Inbox, for next time too (${surface})`, async ($, on) => {
+  test(`the cross on a row of Tasks or Decisions clears it from Home, for next time too (${surface})`, async ($, on) => {
     const { calls, kept } = await house($, on, surface, true, FED, { ...FIRST_TIME })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
@@ -4209,20 +4248,20 @@ for (const surface of ['desktop', 'terminal'] as const)
     await ui.unmount()
   })
 
-// It adds to Tasks, so in a terminal it is there, under what Claude asked you:
-// in the app it ends the row of tabs, on Inbox alone.
+// It adds to Tasks, so in a terminal it is there, under the decisions:
+// in the app it ends the row of tabs, on Home alone.
 for (const surface of ['desktop', 'terminal'] as const)
-  test(`New todo is over every task, and never under what Claude asked you (${surface})`, async ($, on) => {
+  test(`New todo is over every task, and never among the decisions (${surface})`, async ($, on) => {
     await house($, on, surface, true, { inRoom: false, feed: FEED, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Should the old entries go?', path: '~/code/web', chat: 'local_7' }] } as unknown as Status)
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     const said = (await ui.findAll({ type: 'Text' })).map(t => t.text)
     const at = (re: RegExp) => said.findIndex(t => re.test(t))
-    const [add, asked, tasks] = [at(/^(\+ )?New todo/), at(/^claude asked you$/i), at(/^Tasks$/)]
+    const [add, asked, tasks] = [at(/^(\+ )?New todo/), at(/^Should the old entries go\?$/), at(/^Todos$/)]
     expect([add >= 0, asked >= 0, tasks > add, tasks > asked]).toEqual([true, true, true, true])
     if (surface === 'terminal') expect(add).toBeGreaterThan(asked)
     // Two lists on one screen, each drawn as its own.
-    expect((await ui.findAll({ type: 'Box' })).filter(b => /^inbox-/.test(String(b.key))).map(b => b.key)).toEqual(['inbox-asked', 'inbox-tasks'])
+    expect((await ui.findAll({ type: 'Box' })).filter(b => /^inbox-/.test(String(b.key))).map(b => b.key)).toEqual(['inbox-tasks'])
     if (surface === 'desktop') {
       type Drawn = { type?: string; key?: unknown; props?: { key?: unknown }; children?: unknown[] }
       const buttons = (n: unknown): string[] => (n && typeof n === 'object' ? [...((n as Drawn).type === 'Button' ? [String((n as Drawn).props?.key ?? (n as Drawn).key).replace(/~\d+$/, '')] : []), ...((n as Drawn).children ?? []).flatMap(buttons)] : [])
@@ -4231,6 +4270,51 @@ for (const surface of ['desktop', 'terminal'] as const)
       await pressKeyed(ui, 'tab-rooms')
       expect(await inTabs()).not.toContain('todo-new')
     }
+    await ui.unmount()
+  })
+
+// As it comes: decisions alone, with the todos kept and a switch to show them.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`Home is decisions alone until Settings turns todos on (${surface})`, async ($, on) => {
+    const { kept } = await house($, on, surface, true, FED, { ...FIRST_TIME, houseTasksHere: undefined })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    expect((await keysOf(ui)).filter(k => /^td-|^todo/.test(k))).toEqual([])
+    expect(await texts(ui)).not.toContain('Todos')
+    // What waits on the person's review is still there to decide.
+    expect(await texts(ui)).toContain('Look at the new board')
+    if (await ui.find({ type: 'Button', key: 'settings' })) await pressKeyed(ui, 'settings')
+    else {
+      await pressKeyed(ui, 'more-top')
+      await pressKeyed(ui, 'settings')
+    }
+    await pressKeyed(ui, 'tabs-tasks')
+    expect(kept.houseTasksHere).toBe(true)
+    await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+    expect(await texts(ui)).toContain('Todos')
+    await ui.unmount()
+  })
+
+// Who's here, above the decisions: a switch hides it, and shows it again.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`Settings hides who’s here from Home, kept for next time (${surface})`, async ($, on) => {
+    const { kept } = await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    const people = async () => (await keysOf(ui)).filter(k => /^(?:pc|pl)-/.test(k))
+    const flip = async () => {
+      await pressKeyed(ui, 'settings')
+      await pressKeyed(ui, 'tabs-people')
+      await pressKeyed(ui, 'back')
+    }
+    await pressKeyed(ui, 'tab-decisions')
+    expect((await people()).length).toBeGreaterThan(0)
+    await flip()
+    expect(kept.housePeopleHere).toBe(false)
+    expect(await people()).toEqual([])
+    expect(await texts(ui)).toContain('Look at the new board')
+    await flip()
+    expect(kept.housePeopleHere).toBe(true)
+    expect((await people()).length).toBeGreaterThan(0)
     await ui.unmount()
   })
 
@@ -4243,12 +4327,12 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [NOTE] } as unknown as Status, { houseAllTabs: false })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => (end === '-q' ? k.startsWith('dc-ag-sess-7') : k.startsWith('dec-')) && k.endsWith(end)))
     await pressKeyed(ui, (await key('-q'))!)
     const said = (await texts(ui)).join('\n')
     expect(said).toContain('Post it')
     // A terminal opens no other chat; the row says which session it is.
-    expect([Boolean(await key('-chat')), said.includes('Release notes · web')]).toEqual([surface === 'desktop', true])
+    expect([Boolean(await key('-chat')), said.includes('Release notes') && /(^|in )web$/m.test(said)]).toEqual([surface === 'desktop', true])
     await pressKeyed(ui, (await key('-o2'))!)
     expect([inbox.get('sess-7.json').answer, inbox.get('sess-7.json').asked.length]).toEqual([{ id: 'a1', n: 1 }, 1])
     expect(await texts(ui)).not.toContain('Should I post the note?')
@@ -4260,12 +4344,15 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [NOTE] } as unknown as Status, { houseAllTabs: false })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => (end === '-q' ? k.startsWith('dc-ag-sess-7') : k.startsWith('dec-')) && k.endsWith(end)))
     await pressKeyed(ui, (await key('-q'))!)
     const box = () => ui.find({ type: 'Input', key: 'dec-own' })
-    expect(await box()).toBeFalsy()
-    await pressKeyed(ui, (await key('-type'))!)
     expect(await box()).toBeTruthy()
+    // It grows with what is typed.
+    const tall = async () => Number((await box() as unknown as { props: { rows: number } }).props.rows)
+    const was = await tall()
+    await ui.input({ key: 'dec-own', text: 'a line\n'.repeat(5), kind: 'change' })
+    expect(await tall()).toBeGreaterThan(was)
     await ui.input({ key: 'dec-own', text: 'post it on Monday', kind: 'change' })
     if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
     else await ui.input({ key: 'dec-own', text: 'post it on Monday' })
@@ -4288,9 +4375,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const { toasts, inbox } = await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, closed: true }] } as unknown as Status, { houseAllTabs: false }, [], {}, { steps })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    const key = (end: string) => keysOf(ui).then(all => all.find(k => k.startsWith('td-ag_sess-7') && k.endsWith(end)))
+    const key = (end: string) => keysOf(ui).then(all => all.find(k => (end === '-q' ? k.startsWith('dc-ag-sess-7') : k.startsWith('dec-')) && k.endsWith(end)))
     await pressKeyed(ui, (await key('-q'))!)
-    await pressKeyed(ui, (await key('-type'))!)
     const send = async () => {
       await ui.input({ key: 'dec-own', text: 'post it on Monday', kind: 'change' })
       if (surface === 'desktop') await pressKeyed(ui, 'dec-own-send')
@@ -4312,9 +4398,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ ...NOTE, session: 's1', options: undefined }] } as unknown as Status, { houseAllTabs: false })
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
-    expect((await texts(ui)).join(' ')).toContain('This chat')
-    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-q'))!)
-    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('td-ag_s1') && k.endsWith('-type'))!)
+    expect((await texts(ui)).join(' ')).toContain('Release notes (this chat)')
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-s1') && k.endsWith('-q'))!)
     await ui.input({ key: 'dec-own', text: 'yes, post it' })
     expect(ran).toEqual(['yes, post it'])
     expect(await texts(ui)).not.toContain('Should I post the note?')
@@ -4343,8 +4428,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const ui = await $.ui.mount({ ...PANE, surface })
     await pressKeyed(ui, 'tab-decisions')
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag-s1') && k.endsWith('-q'))!)
-    expect((await texts(ui)).join(' ')).toContain('This chat, beside the pane')
-    await pressKeyed(ui, 'dec-type')
+    expect((await texts(ui)).join(' ')).toContain('Release notes (this chat)')
     await ui.input({ key: 'dec-own', text: 'yes, post it' })
     expect(ran).toEqual(['yes, post it'])
     expect(await texts(ui)).not.toContain('Should I post the note?')
@@ -4357,5 +4441,51 @@ for (const [kind, blocked, says] of [['asked', false, false], ['asked', true, tr
     await house($, on, 'terminal', true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind, blocked, message: 'Should the old entries go?' }] } as unknown as Status)
     const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, bodyColumns: 160, scroll: { offset: 0, bodyRows: 4 }, view: {} } } as never)
     expect((await texts(ui)).includes('Waiting on you elsewhere:')).toBe(says)
+    await ui.unmount()
+  })
+
+// The app lists every session but this one; only how many there are is kept.
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`the foot of Home counts the sessions the app has open, on a todo or not (${surface})`, async ($, on) => {
+    const rows = [
+      { sessionId: 'local_a', title: 'One', state: 'working', isRunning: true, live: true },
+      { sessionId: 'local_b', title: 'Two', state: 'idle', isRunning: false, live: true },
+      { sessionId: 'local_c', title: 'Closed', state: 'unread', isRunning: false, live: false },
+    ]
+    await house($, on, surface, true, DECIDING, { ...FIRST_TIME }, HISTORY, {}, { appList: true, server: () => ({ text: JSON.stringify(rows) }) })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const t = await texts(ui)
+    expect(t.join(' ')).toMatch(/\d blocked · 1 running · 3 active/)
+    // The one at work is a row of its own, and no other is.
+    expect([t.indexOf('Running') > t.indexOf('Decisions'), t.slice(t.indexOf('Running')).includes('One'), t.includes('Two')]).toEqual([true, true, false])
+    const row = (await ui.findAll({ type: 'Button' })).find(b => /^Running: One/.test(String(b.props.label)))!
+    await pressKeyed(ui, String(row.key))
+    const buttons = (await ui.findAll({ type: 'Button' })).map(b => String(b.props.label))
+    expect([buttons.includes('Running: One, open'), buttons.includes('View the session: One')]).toEqual([true, surface === 'desktop'])
+    await ui.unmount()
+  })
+
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`a row has one line of its title, whole under the pointer, and Send at the right of its box with Open session at the left (${surface})`, async ($, on) => {
+    const long = 'Run the remaining tests on the Home tab first, or build it into the app and look?'
+    const brief = 'The edits are written and nothing is committed. '.repeat(3).trim()
+    await house($, on, surface, true, { inRoom: false, agentsWaiting: [{ session: 'sess-7', kind: 'asked', message: 'Tests or build?', headline: long, brief, path: '~/code/web', chat: 'local_7' }] } as unknown as Status, { houseAllTabs: false })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    const drawn = async (text: string) => (await ui.findAll({ type: 'Text' })).filter(t => t.text === text)
+    const app = surface === 'desktop'
+    expect((await drawn(long)).map(t => t.props.wrap)).toEqual(app ? ['truncate-end', 'wrap'] : ['truncate-end'])
+    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-q'))!)
+    const more = (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-more'))
+    expect(Boolean(more)).toBe(app)
+    if (app) {
+      expect((await drawn(brief))[0]!.props.wrap).toBe('truncate-end')
+      await pressKeyed(ui, more!)
+      expect(await texts(ui)).toContain('Show less')
+      const keys = await keysOf(ui)
+      expect(keys.indexOf('dec-chat')).toBeLessThan(keys.indexOf('dec-own-send'))
+    }
+    expect((await drawn(brief))[0]!.props.wrap).toBe('wrap')
     await ui.unmount()
   })

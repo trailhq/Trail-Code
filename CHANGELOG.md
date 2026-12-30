@@ -14,25 +14,51 @@
 - **The relay keeps the boards,** and sees who has what and how it stands, never
   the words or a board's name. If your team runs its own relay, update that
   first; until then there is no Boards tab.
-- **Decisions is now Inbox, with two groups, Decisions and Tasks,** and the
-  Todos tab is gone. Decisions has what waits on your answer, with what Claude
-  asked you when it finished. Tasks has your todos, as they were: yours, the
-  ones Claude added and their sessions.
-- **What's assigned to you on a board is under Tasks too,** with the same Start
-  session and View session, and a way to show it on its board. Working on it
-  there doesn't change the board.
+- **Decisions is now Home,** and the Todos tab is gone. Home has what waits on
+  your answer, with what Claude asked you when it finished, and what your
+  sessions are doing. Todos in Home, in Settings, puts your todos under them.
+- **A decision says what there is to decide.** A review shows what your Claude
+  found, or the question its session stopped on, with that session's name. A
+  glowing red dot marks one a session can't go on without. The foot of Home
+  counts your sessions: blocked, running and active.
+- **Home shows what's running.** Under Decisions, Running lists every session
+  of yours at work. Like a decision, each has a title and a few lines its
+  session wrote, with the session's name and folder under them. It writes them
+  in the background once it has worked for 15 seconds, and again at most every
+  5 minutes. Open one to see its steps and go to it. A review you asked
+  Claude for stays there until it needs you.
+- **A busy computer no longer blanks the pane.** Reading the room gets 15
+  seconds instead of 5. When that runs out, what was on screen stays and Trail
+  tries again by itself; it only says so after four in a row.
+- **A question is caught wherever it is in a reply.** A session that asked
+  first and then said what would help showed nowhere. Now that session says
+  whether it waits on you, with one short background question to it.
+- **Open a decision and the box to answer is there.** It is as wide as the row
+  and grows as you type, with Open session and Send to session under it. What
+  it is about is one line until you press Show more, and a long title shows
+  whole under the pointer. A row's session name opens that session, and how
+  long it has waited is at the right.
+- **Hide who's here from Home.** Settings has a switch, People in Home, for the
+  row of faces above your decisions. Someone who joins still shows.
+- **Rules are in Settings,** with what was answered today on the same page.
+  Home has no message box for the room; that is in the room.
+- **A review no longer drops out of Home unfinished.** Naming the pull request
+  in a session was enough to count it as handled once that session stopped.
+- **What's assigned to you on a board is first there,** with Start session, and
+  Open session once there is one. With Todos in Home on, it is in Home too.
+  Working on it doesn't change the board.
 - **Claude changes the boards only when you ask it to,** and asks first about
   words you haven't seen.
-- **Every todo and decision has a cross that clears it from Inbox.** It goes
+- **Every todo and decision has a cross that clears it from Home.** It goes
   from there on this computer and stays gone. Nothing is sent, and it stays as
   it is on the list or with the person it came from.
-- **Answer a waiting session without leaving the pane.** Press Type on what
+- **Answer a waiting session without leaving the pane.** Type under what
   Claude asked you in another session, or one of its choices, and that session
   has your answer. A closed one goes on in the background, in the permission
-  mode it was in, with nothing to open; what it asks next comes to Inbox too.
+  mode it was in, with nothing to open; what it asks next comes to Home too.
   A permission or a plan is still answered in the session that asks.
 - **See which session a message came from.** Open one you sent and it says
-  "You asked this in", with the session's name and folder, and View session
+  "You asked this in", with the session's name and folder, and Open session
   takes you back. It is kept on this computer only, for 30 days.
 - **Each decision says what it is about in one title,** and opened, shows only
   what helps you answer: who asked, a link to the thread, your Claude's draft

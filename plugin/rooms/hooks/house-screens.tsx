@@ -48,7 +48,7 @@ import { INVITE_HOURS, action, arrivalOf, contextOf, homeModel, joinedOf, keyOf,
 import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, terminalRooms, terminalRow, terminalTodos } from './house-terminal'
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import type { TodosModel } from './house-decisions'
-import { answeredModel, askedModel, decisionsModel, pendingOf, rulesModel, tasksModel } from './house-decisions'
+import { answeredModel, decisionsModel, pendingOf, rulesLink, rulesModel, tasksModel } from './house-decisions'
 import { boardModel, boardTodos, boardsModel } from './house-board-tasks'
 import { appBoard, appBoards, boardAdd, terminalBoard, terminalBoards } from './house-board-tasks-view'
 import { kitOf } from './house-kit'
@@ -649,7 +649,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {Pic ? <Pic key="howto-icon" source={helpSvg(screen.kind === 'howto')} alt="" width={ICON} height={ICON} /> : <Text {...(screen.kind === 'howto' ? { color: 'claude' } : { dimColor: true })}>?</Text>}
       </Box>
     ))
-  // The tabs under the coffeehouse's name: Inbox (what waits on the
+  // The tabs under the coffeehouse's name: Home (what waits on the
   // person's answer, then their tasks, with who's here), Boards (what the whole
   // house has to do) and Rooms (every room with a glimpse of it), unless Settings turns
   // that off; and Activity (what needs you) where Settings turns it on.
@@ -662,9 +662,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onDecisions = screen.kind === 'decisions' || (!all && onActivity)
     const onBoard = screen.kind === 'board'
     const toDecide = decisionsModel(c, act).count
-    const list = onDecisions ? tasks() : null
-    // The boards' count is what nobody has yet, on all of them.
-    const free = view.board?.tasks.filter(r => r.state === 'open').length ?? 0
+    const list = onDecisions && d.tasksHere ? tasks() : null
+    // The boards' count is what is the person's, and what nobody has yet, on all of them.
+    const free = view.board?.tasks.filter(r => r.state === 'open' || (r.state === 'assigned' && r.who === view.board!.me)).length ?? 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions the keyboard starts on their own tab: 1 to 4
@@ -680,7 +680,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       <Box key="tabs" flexDirection="row" alignItems="center" gap="sm" {...(inline ? {} : edge)}>
         {/* Room enough between tabs that one's highlight never meets the next. */}
         <Box key="tabs-list" flexDirection="row" alignItems="center" gap={2} {...(inline ? { flexShrink: 0 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 })} {...PRESS.in} {...PRESS.out}>
-          {tab('tab-decisions', 'Inbox', toDecide, onDecisions, () => act.tab('decisions'))}
+          {tab('tab-decisions', 'Home', toDecide, onDecisions, () => act.tab('decisions'))}
           {view.board ? tab('tab-board', 'Boards', free, onBoard, () => act.tab('board')) : null}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
@@ -991,15 +991,14 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     </Box>
   )
 
-  // Inbox, as models drawn for the surface's look: Decisions, with what the
-  // person's sessions asked them, then Tasks.
+  // Home, as models drawn for the surface's look: Decisions alone, and Tasks
+  // after them only where Settings has them on.
   const tasks = () => tasksModel(c, act, boardTodos(c, act, Date.now()))
   const decisionsScreen = () => {
     const m = decisionsModel(c, act)
-    const asked = askedModel(c, act)
-    const list = (key: string, t: TodosModel) => <Box key={key} flexDirection="column" flexShrink={0}>{graphic ? appTodos(el, kit, can, t) : terminalTodos(el, kit, can, t)}</Box>
-    const lists = [asked.groups.length ? list('inbox-asked', asked) : null, list('inbox-tasks', tasks())] as const
-    return graphic ? appDecisions(el, kit, can, m, ...lists) : terminalDecisions(el, kit, can, m, ...lists)
+    const t = d.tasksHere ? tasks() : null
+    const list = t && <Box key="inbox-tasks" flexDirection="column" flexShrink={0}>{graphic ? appTodos(el, kit, can, t) : terminalTodos(el, kit, can, t)}</Box>
+    return graphic ? appDecisions(el, kit, can, m, list) : terminalDecisions(el, kit, can, m, list)
   }
   const boardScreen = (s: Screen) => {
     if (!view.board) return decisionsScreen()
@@ -1015,10 +1014,12 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // Without Activity (Settings), home is who's here, then
     // Decisions under them. Alone there, the way to invite someone shows only
     // while nothing waits on you: + Invite at the top is always there.
+    // Who's here can be turned off (Settings); someone just joining still shows.
+    const rowOff = d.peopleHere === false && !alone && !joined?.length && !arriving?.length
     if (moves && !d.roomOpen && !d.activityTab)
       return (
         <Box key="dec-home" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexGrow={1} minHeight={0}>
-          {alone && decisionsModel(c, act).count > 0 ? null : happening()}
+          {(alone && decisionsModel(c, act).count > 0) || rowOff ? null : happening()}
           {decisionsScreen()}
         </Box>
       )
@@ -1491,7 +1492,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       )
     }
     // A tab beside Todos and Decisions, and whether it shows.
-    const tabPick = (id: 'rooms' | 'activity', name: string, what: string, on: boolean) => (
+    const tabPick = (id: 'rooms' | 'activity' | 'tasks' | 'people', name: string, what: string, on: boolean) => (
       <Box key={`tabs-${id}-at`} flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           <Text weight="semibold" wrap="truncate-end">{name}</Text>
@@ -1517,6 +1518,15 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {d.faces === 'characters' && Pic && people.me ? characterPicker(people.me) : null}
         {moves ? tabPick('rooms', 'Rooms tab', 'Your rooms: their messages, and a box to write one.', Boolean(d.roomsTab)) : null}
         {moves ? tabPick('activity', 'Activity tab', 'What teammates sent you, and what you’re waiting on.', Boolean(d.activityTab)) : null}
+        {moves ? tabPick('people', 'People in Home', 'Who’s here, above your decisions. Off, someone who joins still shows.', d.peopleHere !== false) : null}
+        {tabPick('tasks', 'Todos in Home', 'Your todos and what is assigned to you, under your decisions. Off, they are kept and not shown.', Boolean(d.tasksHere))}
+        <Box key="settings-rules" flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
+          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+            <Text weight="semibold" wrap="truncate-end">Rules</Text>
+            <Text size="footnote" dimColor wrap="wrap">Whose questions your Claude may answer without asking you.</Text>
+          </Box>
+          {kit.toolWords('settings-rules-go', [rulesLink(c, act)])}
+        </Box>
       </Box>
     )
   }
@@ -1717,6 +1727,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // open" and the invite: no message box, as there is nobody to read one.
   // A room, under Rooms, keeps its box.
   const justYou = alone && !joined?.length && moves && fs.kind === 'room' && !d.roomOpen
+  // Home has no message box: what is answered there has its own. It is drawn on
+  // the room's screen where Activity is off, and has the box only once the
+  // person picked someone to ask, or as somebody arrives.
+  const onHome = Boolean(moves) && fs.kind === 'room' && !d.roomOpen && !d.activityTab && !(joined?.length || arriving?.length)
   // While one teammate's arrival shows, the box on Activity asks them,
   // unless the person picked someone or is replying.
   const welcomed = joined?.length ? joined : arriving
@@ -1750,7 +1764,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           ? peekBar(fs.name)
           : fs.kind === 'rooms'
             ? null
-            : justYou ? null : joinedHome ? welcomeFoot() : composer(greeting ? { to: greeting } : target)
+            : justYou || (onHome && !target.to && !target.reply) ? null : joinedHome ? welcomeFoot() : composer(greeting ? { to: greeting } : target)
 
   // In a terminal, one dim line at the foot: how the keyboard gets in and
   // out of the pane.

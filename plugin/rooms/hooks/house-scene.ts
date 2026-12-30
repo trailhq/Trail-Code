@@ -64,7 +64,7 @@ export function titleOf(s: Screen): string {
     case 'howto':
       return 'How to use'
     case 'decisions':
-      return 'Inbox'
+      return 'Home'
     case 'board':
       return 'Boards'
     case 'rules':

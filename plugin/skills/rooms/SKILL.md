@@ -56,7 +56,7 @@ Your user can join a session a teammate shared, with its code or link, from any 
 - When your user wants to ask or tell the person who shared it something, pass it on with `message_session`, word for word where they gave you the words. Add nothing about this project they didn't ask to share.
 - When your user says "I got the context", they have read it, and it is for the person who shared it: send exactly those words with `message_session`.
 - The session that was shared answers once it is idle, or the person who shared it does. What it is asked to do may wait for that person's yes, or be turned down, and `message_session` says so: a reply that takes longer shows here when it comes. Show it word for word, and never answer for them.
-- The todos everyone in that session shares are in `session_todos`, and under Tasks in Inbox in Trail's pane. Read it when your user asks what is theirs to do there. Add, assign or take one off only when they ask; when they have you work on one, set it to doing, and to done once it is finished. Their own todos stay theirs.
+- The todos everyone in that session shares are in `session_todos`, and under Todos in Home in Trail's pane. Read it when your user asks what is theirs to do there. Add, assign or take one off only when they ask; when they have you work on one, set it to doing, and to done once it is finished. Their own todos stay theirs.
 - `send` is for this project's room, never for a shared session.
 
 ## The boards

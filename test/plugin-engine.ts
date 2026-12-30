@@ -106,6 +106,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
         return { decision: cc.rules[tool] ?? "ask" };
       },
     },
+    // A question put to the session in the background: `cc.fork`, where a test answers it.
+    model: { fork: async ({ prompt }: any) => (cc.fork ? cc.fork(prompt) : { isAnswered: false }) },
     prompt: {
       read: async () => ({ text: cc.box, cursor: 0 }),
       fill: async ({ text }: any) => void (cc.box = text),

@@ -12,6 +12,9 @@ export type Ask = {
   /** What it is about: the command, the plan, what was said just before. */
   detail?: string
   options?: string[]
+  /** What to decide, and where things stand, as the session wrote them for the inbox (brief.ts). */
+  headline?: string
+  brief?: string
   /** Questions asked together with this one. */
   more?: number
   /** The visitor whose turn needs it. */
@@ -21,7 +24,7 @@ export type Ask = {
   buried?: boolean
   /** Asked before its session was closed and resumed, so all that is known of it came from its file. */
   before?: boolean
-  /** The session said it can't go on until the person answers. Only the desktop app's box says so. */
+  /** The session said it can't go on until the person answers. The desktop app's box says so, or the session does with its headline (brief.ts). */
   blocked?: boolean
 }
 
@@ -43,9 +46,17 @@ export type Kept = {
   blocked?: Ask
   /** Its turn ended on these. */
   asked: Ask[]
+  /** What it is on, while a turn runs in it. */
+  doing?: Doing
   /** What the person answered in another session's pane: which question of `asked`, and which of its options, or the words they typed and when. */
   answer?: { id: string; n: number } | { id: string; text: string; at: number }
 }
+
+/** What a session does now and the steps it has done, of how many, from its own task list; without one, its last call in words. */
+export type Doing = { now?: string; did: string[]; of: number; since: number; /** The job and where it stands, as the session wrote them for Home (brief.ts). */ headline?: string; brief?: string }
+
+/** One of the person's sessions with a turn running, as its file says. */
+export type Running = Doing & { session: string; chat?: string; title?: string; you?: string; folder: string; here: boolean; bg?: true }
 
 export type Item = {
   key: string
@@ -56,6 +67,8 @@ export type Item = {
   ask: string
   detail?: string
   options?: string[]
+  headline?: string
+  brief?: string
   more?: number
   you?: string
   /** The session's name. */
@@ -162,6 +175,20 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
   return { ask: cut(ask, 300), ...(before && { detail: cut(before, 400) }), ...(options && { options: options.slice(0, 6) }) }
 }
 
+const WANTS = /\b(?:let me know|tell me|send me|share (?:the|your)|give me|please (?:confirm|provide|share|pick|choose|paste)|i(?:'|’)?ll need|i need (?:you|the|your)|waiting (?:for|on) you)\b/i
+/**
+ * What a turn may have asked further up than its last words, as when it opens
+ * with a question and goes on to say what would help. The words alone can't
+ * tell that from a question of its own that it answered, so its session is
+ * asked (brief.ts judgePrompt) before this counts.
+ */
+export function mayAsk(answer: string): string | null {
+  const text = answer.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/https?:\/\/\S+/g, '')
+  const said = text.split('\n').filter((l) => !/^\s*>/.test(l)).flatMap((l) => line(l.replace(LIST, '')).match(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g) ?? []).map((x) => x.trim()).filter(Boolean)
+  const found = said.find((x) => /\?["')\]]*$/.test(x) && !/\banything else\b/i.test(x)) ?? said.find((x) => WANTS.test(x))
+  return found ? cut(found, 300) : null
+}
+
 /** The desktop app's next-step box, which says what a turn leaves to the person better than its text does. */
 export const BOX_TOOL = /(?:^|__)wrap_up$/
 export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[]; blocked?: true } | null {
@@ -175,10 +202,13 @@ export function askedInBox(input: Record<string, unknown>): { ask: string; detai
 /** What a call that waits for the person asks of them. */
 export function askedByCall(tool: string, input: Record<string, unknown>): Pick<Ask, 'kind' | 'ask' | 'detail' | 'options' | 'more'> {
   if (tool === 'AskUserQuestion') {
-    const all = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; options?: { label?: unknown }[] }[]
-    const options = (Array.isArray(all[0]?.options) ? all[0].options : []).map((o) => cut(str(o?.label), 80)).filter(Boolean)
+    const all = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; options?: { label?: unknown; description?: unknown }[] }[]
+    const listed = Array.isArray(all[0]?.options) ? all[0].options : []
+    const options = listed.map((o) => cut(str(o?.label), 80)).filter(Boolean)
+    // Its choices aren't pressed from the inbox, so what each means is read there.
+    const means = listed.filter((o) => str(o?.label) && str(o?.description)).map((o) => `${line(str(o.label))}: ${line(str(o.description))}`).join(' · ')
     // Whole: what it asks may come last, after all it has to say first.
-    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 1_000), ...(options.length && { options }), ...(all.length > 1 && { more: all.length - 1 }) }
+    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 1_000), ...(means && { detail: cut(means, 400) }), ...(options.length && { options }), ...(all.length > 1 && { more: all.length - 1 }) }
   }
   if (tool === 'ExitPlanMode') {
     const [title = '', ...rest] = str(input.plan).split('\n').filter((l) => l.trim())
@@ -221,7 +251,7 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
     const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, ...(k.bg && open && { bg: true as const }), folder: short(k.folder, home), you: k.you }
-    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, more: a.more, at: a.at })
+    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, ...(a.headline && { headline: a.headline }), ...(a.brief && { brief: a.brief }), more: a.more, at: a.at })
     // A prompt that was up is gone with its session.
     if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
     // One answered from a pane is on its way there. Where that comes to
@@ -230,6 +260,26 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
     for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
+}
+
+/** The sessions that work now. One stopped for the person's yes waits on them instead. */
+export function runningOf({ kept, session, now }: { kept: Kept[]; session: string; now: number }): Running[] {
+  return kept.flatMap((k) => {
+    const d = k.doing
+    if (!d || !Array.isArray(d.did) || typeof d.since !== 'number' || now - k.seenAt >= OPEN_MS || k.blocked) return []
+    return [{ ...(str(d.headline) && { headline: cut(line(d.headline!), 90) }), ...(str(d.brief) && { brief: cut(line(d.brief!), 320) }), ...(str(d.now) && { now: cut(line(d.now!), 160) }), did: d.did.map((x) => cut(line(str(x)), 120)).filter(Boolean), of: Number(d.of) || 0, since: d.since, session: k.session, ...(k.chat && { chat: k.chat }), ...(k.title && { title: k.title }), ...(k.you && { you: k.you }), folder: base(k.folder), here: k.session === session, ...(k.bg && { bg: true as const }) }]
+  }).sort((a, b) => b.since - a.since)
+}
+
+/** A call in words, for what a session with no task list is on. Never a command or a search itself, which may hold a secret. */
+export function doingByCall(tool: string, input: Record<string, unknown>): string | null {
+  const said = cut(line(str(input.description)), 160)
+  if (said) return said
+  const file = (str(input.file_path) || str(input.notebook_path)).split(/[\\/]/).at(-1)
+  if (file) return `${tool === 'Read' ? 'Reading' : 'Editing'} ${file}`
+  if (tool === 'Grep' || tool === 'Glob') return 'Searching the code'
+  if (tool === 'WebSearch' || tool === 'WebFetch') return 'Looking on the web'
+  return null
 }
 
 /** What opens a session that runs in the background. */

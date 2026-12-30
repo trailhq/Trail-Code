@@ -6,6 +6,7 @@ import type { Heard, ListedRoom, RoomView } from '../types'
 import { CARD, hidesRoomText, historyText, roomText, roomView } from './room-scene'
 import type { Status } from './room-scene'
 import type { Hooks } from './register'
+import { READ_MS } from './latest'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 
@@ -78,7 +79,7 @@ async function sessionPid($: EngineInterface): Promise<string> {
 async function checkInbox($: EngineInterface, args: string[], dir: string): Promise<unknown> {
   const pid = await sessionPid($)
   const env = { CLAUDE_PROJECT_DIR: dir, ...(pid ? { CLAUDE_PID: pid } : {}) }
-  const ran = await runNode($, [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args], { env, timeoutMs: 5000 })
+  const ran = await runNode($, [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args], { env, timeoutMs: READ_MS })
   if (ran.exitCode !== 0) throw new Error(ran.stderr.trim() || `check-inbox exited ${ran.exitCode}`)
   return JSON.parse(ran.stdout)
 }

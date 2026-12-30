@@ -15,7 +15,7 @@ import { letters, preview, shortAgo } from './room-scene'
 import type { InRoom, People, Route, Screen, Seat } from './house-scene'
 import { HOME, initialsOf, reactionLine, repliedToOf, rootOf, routeOf, routeText, seatLabel, seatOf, threadOf, timelineOf, whoTo } from './house-scene'
 import type { Abilities } from './surface'
-import type { Item } from '../../hooks/asks'
+import type { Item, Running } from '../../hooks/asks'
 import { resumeCommand } from '../../hooks/asks'
 import type { Origin } from './house-origin'
 import type { Sharing } from '../../hooks/sharing'
@@ -184,12 +184,13 @@ export type Actions = {
   // Decisions (house-decisions.ts). Open one in the list, by its key, or
   // close it (null), and the keyboard on `first`.
   decFocus: (key: string | null, first: string) => void
+  decMore: (row: string | null) => void
   // The cross on a row of Todos or Decisions: off that tab on this computer
   // (`id`: clearedId). `near`: where the ring goes, the first there is.
   clearRow: (id: string, near: string[]) => void
   // An answer to whoever asked: Send the draft, your own words, On it or
   // Done. It goes after a few seconds, with Undo until then.
-  decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string) => void
+  decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string, also?: { key: string; x: Move }[]) => void
   // The box for your own words: opened or closed on one row by Type, with
   // what it starts with; typed in; and sent (what it holds, read when pressed).
   typeAnswer: (key: string, words: string) => void
@@ -227,7 +228,7 @@ export type Actions = {
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
   // Settings: Rooms or Activity beside Todos and Decisions, or not.
-  setTab: (tab: 'rooms' | 'activity', on: boolean) => void
+  setTab: (tab: 'rooms' | 'activity' | 'tasks' | 'people', on: boolean) => void
   // Their yes or no to one board being read and saved to with their account.
   // Rules: turn one on or off, a teammate's by name (null: answering
   // everyone, the mode).
@@ -250,6 +251,8 @@ export type Change = { who?: string[]; mine?: boolean; kind: 'give' | 'add' | 'd
 export type Errand = Change & { by?: string; quiet?: true; held?: true; num?: string; at: number; batch?: string; sentAt?: number; agentId?: string; saved?: boolean; savedAt?: number; failed?: string; dropped?: true; addedAt?: number }
 export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stopped' | 'idle'>
 // The sessions' names in the app, and the ones it no longer lists.
+// Every session the app has open: how many work now, and how many there are.
+export type SessionCount = { running: number; active: number }
 export type SessionInfo = { names: Record<string, string>; gone: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
@@ -324,6 +327,10 @@ export type HouseData = {
   // Activity, off unless turned on; and the todo opened in Todos.
   roomsTab?: boolean
   activityTab?: boolean
+  // Todos, and what is assigned to the person, are in Home too (Settings).
+  tasksHere?: boolean
+  // Who's here, above them on Home: shown unless turned off (Settings).
+  peopleHere?: boolean
   todoOpen?: string | null
   // Sessions started from Start session, by the item's key.
   workStarted?: WorkStarted[]
@@ -340,10 +347,19 @@ export type HouseData = {
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
   items?: Item[]
+  // Your sessions with a turn running: what each says of itself, and by name
+  // every one the app says works, with those that say nothing.
+  running?: Running[]
+  // How many lines tall the box for an answer is, as what is typed needs.
+  decRows?: number
+  // The row whose brief is shown whole; the others have one line of it.
+  decMore?: string | null
+  working?: { chat: string; title: string; folder?: string }[] | null
   // In a folder in no room, the ways into one: drawn under Rooms, beside
   // Todos and Decisions.
   start?: RenderElement
   sessionInfo?: SessionInfo
+  sessionCount?: SessionCount | null
   notStarted?: Record<string, string>
   boardReads?: BoardReads
   // Which of the app's sessions are shared.
@@ -624,7 +640,7 @@ export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first 
         const waits = started.state === 'input'
         const doing = waits ? 'Needs input' : started.state === 'prompt' ? 'In your prompt, not sent yet' : (working ? `${WORKING[started.what ?? ''] ?? 'Working on it'}` : `${FINISHED[started.what ?? ''] ?? 'Worked on it'}`).replace(/^./, ch => ch.toUpperCase())
         const ck = `${k}-chat`
-        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'View session: the one working on it', 'View session', undefined, () => act.openChat(started.chat!)) : null }
+        return { k: ck, title: `Your Claude · ${x.line.split(' · ')[0]}`, doing, waits, working, ago: started.ago, open: started.chat ? action(ck, 'Open session: the one working on it', 'Open session', undefined, () => act.openChat(started.chat!)) : null }
       })()
     : null
   // Reply opens its box right under the item, as under a message in the
@@ -809,7 +825,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions with no Activity (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Inbox' : `#${c.room}`) : s.kind === 'board' ? (s.id ? 'the board' : 'Boards') : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Inbox' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Home' : `#${c.room}`) : s.kind === 'board' ? (s.id ? 'the board' : 'Boards') : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Home' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.
@@ -927,8 +943,8 @@ function sentFrom(c: Ctx, act: Actions, k: string, m: Msg): Origin | null {
   const t = m.from === c.me ? traceOf(c, m.seq) : null
   if (!t) return null
   const open = t.chat
-    ? action(`${k}-session`, `View the session this was sent from: ${t.where}`, 'View session', undefined, () => act.openChat(t.chat!))
-    : action(`${k}-session`, `View session: copies the command that goes back to ${t.where}`, 'View session', undefined, () => act.copyCommand(t.command))
+    ? action(`${k}-session`, `View the session this was sent from: ${t.where}`, 'Open session', undefined, () => act.openChat(t.chat!))
+    : action(`${k}-session`, `Open session: copies the command that goes back to ${t.where}`, 'Open session', undefined, () => act.copyCommand(t.command))
   return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '', away: null }
 }
 

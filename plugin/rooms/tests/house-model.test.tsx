@@ -33,6 +33,9 @@ const APP_ONLY: { id: RegExp; why: string }[] = [
 const NO_ICONS_ONLY = /^tl-\d+-reply$/
 // Not actions of a model: the reply box's field and its send icon, and
 // Decisions' box for your own words and its send icon.
+// A row's session name jumps to that session, by a link only the app opens;
+// Show more is the app's, as a terminal has the whole brief once a row is open.
+const GO = /^dc-.+-(go|more)$/
 const FIELD = /^(input:reply-\d+|reply-\d+-send|input:dec-own|dec-own-send)$/
 
 const msg = (seq: number, from: string, kind: string, to: string[], body: string, extra: Partial<Heard> = {}): Heard => ({ seq, from, kind, to, ago: `${seq % 60}m ago`, minutes: seq % 60, body, reactions: [], agent: 'Claude', ...extra })
@@ -273,9 +276,10 @@ for (const screen of SCREENS) {
       const d = data(s, screen.over)
       const m = screen.model(d) as never
       const model = modelIds(m)
-      expect(model.length).toBeGreaterThan(0)
+      // With nothing waiting, Home has nothing to press.
+      if (screen.name !== 'decisions, nothing waits') expect(model.length).toBeGreaterThan(0)
       const drawn = drawnIds(s === APP ? screen.app(d, m) : screen.terminal(d, m))
-      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s !== APP && APP_ONLY.some(a => a.id.test(id))))
+      const leftOut = model.filter(id => !drawn.includes(id) && !NO_ICONS_ONLY.test(id) && !(s !== APP && (GO.test(id) || APP_ONLY.some(a => a.id.test(id)))))
       expect(leftOut).toEqual([])
       const added = drawn.filter(id => !model.includes(id) && !FIELD.test(id))
       expect(added).toEqual([])
@@ -298,7 +302,7 @@ test('a message of yours says which session sent it, and goes back there: its ch
     return m.root!.trace
   }
   const app = at(APP, 190)!
-  expect([app.words, app.open!.name]).toEqual(['You asked this in “Invite links” · web', 'View session'])
+  expect([app.words, app.open!.name]).toEqual(['You asked this in “Invite links” · web', 'Open session'])
   app.open!.run()
   expect(did.at(-1)).toEqual(['openChat', 'local_def-456'])
   at(TERMINALS[0]!, 190)!.open!.run()

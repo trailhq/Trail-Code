@@ -297,9 +297,9 @@ export function terminalRoom(el: El, kit: Kit, can: Abilities, m: RoomModel, fac
 // what else can be done with it. All of it is what scrolls, so a short pane
 // follows the keyboard down it. A session of yours that waits says where it
 // is: a terminal can't open it.
-export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, asked: RenderNode = null, tasks: RenderNode = null): RenderNode {
+export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
-  const { small, edge, toolWords, decRow, openBody } = kit
+  const { small, edge, decRow, openBody } = kit
   const x = m.focused
   const opened = x ? (
     <Box key="dec-opened" flexDirection="column" flexShrink={0} minWidth={0}>
@@ -322,11 +322,14 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
         </Box>
       ) : null}
       {can.ring && !x && m.rows.length ? small('dec-keys', m.keys) : null}
-      {asked}
+      {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
+      {m.running.rows.length ? (
+        <Box key="dec-running" flexDirection="column" flexShrink={0} gap={can.short ? 0 : 1}>
+          {m.running.rows.map(r => decRow(r, m.running.focused ? openBody('dec', m.running.focused, null) : null))}
+        </Box>
+      ) : null}
       {tasks}
-      <Box key="dec-foot" flexDirection="row" flexShrink={0}>
-        {toolWords('dec-pages', [m.rules, m.answered])}
-      </Box>
+      {kit.decFoot(m)}
     </Box>
   )
 }
@@ -337,7 +340,7 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
 // done from here. Red only for what is due now or late.
 export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Input } = el
-  const { press, rowPress, toolWords, takeView, clearX, decRow, openBody } = kit
+  const { press, rowPress, toolWords, takeView, clearX } = kit
   // The heading's line is dashes, as many as the pane is wide.
   const groupHead = (key: string, title: string, n: number) => {
     const dashes = Math.max(0, Math.min(120, (can.columns ?? 0) - title.length - String(n).length - 6))
@@ -359,9 +362,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   ) : null)
   const sub = (s: SubRow) => rowPress(s.toggle.id, s.toggle.label, s.toggle.run, <Text wrap="wrap" dimColor={s.done}>{`${s.done ? '[x]' : '[ ]'} ${s.title}`}</Text>)
-  // A question a session ended on is drawn as a decision is.
-  const question = (r: TodoRow) => (r.question ? decRow({ k: r.k, from: 'claude', face: null, title: r.title, origin: r.question.origin, open: r.open, select: r.select, clear: r.clear ?? null }, r.question.body && openBody(r.k, r.question.body, r.question.origin.away)) : null)
-  const row = (r: TodoRow) => r.question ? question(r) : r.undo ? (
+  const row = (r: TodoRow) => r.undo ? (
     <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>
       <Text dimColor wrap="truncate-end">{`Deleted “${r.title}”`}</Text>
       {toolWords(`${r.k}-tools`, [r.undo])}

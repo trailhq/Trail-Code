@@ -75,7 +75,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', opts
   ;(on as any)('ui.copy', (_: unknown, e: { text: string }) => (seen.copied.push(e.text), { value: { isCopied: true } }))
   on('ui.toast', (_, e) => (seen.toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: (e as unknown as { key: string }).key === 'houseTasksHere' ? true : undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   ;(on as any)('tool.register', () => ({ value: { tool: 'mcp__trail__x' } }))

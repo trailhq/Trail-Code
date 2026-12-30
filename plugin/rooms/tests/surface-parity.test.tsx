@@ -203,7 +203,7 @@ async function house($: Kit[0], on: Kit[1], surface: Surface, status: Status, co
   on('ui.toast', () => ({ value: undefined }))
   // Activity and Rooms beside Decisions, unless the status keeps otherwise.
   const kept: Record<string, unknown> = { houseAllTabs: true, ...(status as { __kept?: Record<string, unknown> }).__kept }
-  on('store.get', (_, e) => ({ value: kept[(e as unknown as { key: string }).key] }))
+  on('store.get', (_, e) => ({ value: { houseTasksHere: true, ...kept }[(e as unknown as { key: string }).key] }))
   on('store.set', (_, e) => {
     const { key, value } = e as unknown as { key: string; value: unknown }
     kept[key] = value
@@ -301,8 +301,8 @@ const PANES: Pane[] = [
       { screen: 'decisions', status: DECIDING, path: ['tab-decisions'] },
       { screen: 'decisions, your session open', status: DECIDING, path: ['tab-decisions', 'dc-ag-sess-1-now-q'] },
       { screen: 'decisions, changing the draft', status: DECIDING, path: ['tab-decisions', 'dc-seq_207_Prats-q', 'dec-o2'] },
-      { screen: 'rules', status: DECIDING, path: ['tab-decisions', 'dec-rules'] },
-      { screen: 'answered today', status: DECIDING, path: ['tab-decisions', 'dec-answered'] },
+      { screen: 'rules', status: DECIDING, path: ['more-top', 'settings', 'dec-rules'], terminalPath: ['settings', 'dec-rules'] },
+      { screen: 'answered today', status: DECIDING, path: ['more-top', 'settings', 'dec-rules', 'dec-answered'], terminalPath: ['settings', 'dec-rules', 'dec-answered'] },
       // With no Activity: Decisions is home, with who's here on it.
       { screen: 'decisions home', status: AS_IT_OPENS, path: ['tab-decisions'] },
       { screen: 'decisions home, one from the feed open', status: AS_IT_OPENS, path: ['tab-decisions', 'dc-fd-board_ask-1-q'] },
@@ -314,8 +314,8 @@ const PANES: Pane[] = [
       { screen: 'todos, moving one', status: AS_IT_OPENS, path: ['tab-decisions', 'td-board_61-q', 'td-board_61-move'] },
       { screen: 'todos, adding a subtask', status: SUBTASKS, path: ['tab-decisions', 'td-board_61-q', 'td-board_61-sub'] },
       { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-decisions', 'td-board_61-q'] },
-      { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-decisions', 'td-ag_sess-7-a1-q'] },
-      { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-decisions', 'td-ag_s1-a1-q'] },
+      { screen: 'decisions, a session’s question with choices', status: ENDED, path: ['tab-decisions', 'dc-ag-sess-7-a1-q'] },
+      { screen: 'decisions, this chat’s question', status: ENDED, path: ['tab-decisions', 'dc-ag-s1-a1-q'] },
       { screen: 'todos, what is done', status: DONE, path: ['tab-decisions', 'todos-done'] },
       { screen: 'boards', status: BOARD, path: ['tab-board'] },
       { screen: 'boards, making one', status: BOARD, path: ['tab-board', 'board-make'] },

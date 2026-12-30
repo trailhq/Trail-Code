@@ -75,7 +75,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', disk
   on('ui.panes', () => ({ value: [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('store.get', (_, e) => ({ value: kept[(e as unknown as { key: string }).key] }))
+  on('store.get', (_, e) => ({ value: { houseTasksHere: true, ...kept }[(e as unknown as { key: string }).key] }))
   on('store.set', (_, e) => {
     const { key, value } = e as unknown as { key: string; value: unknown }
     kept[key] = value
@@ -176,7 +176,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // One line until it is pressed, and not among the count of what is left.
     const said = await words(ui)
     expect([said.replace(/\s+/g, ' ').includes('Done 2'), said.includes('Write the notes'), await rows()]).toEqual([true, false, []])
-    expect(said.replace(/\s+/g, ' ')).toMatch(/Tasks (─+ )?1\b/)
+    expect(said.replace(/\s+/g, ' ')).toMatch(/Todos (─+ )?1\b/)
     await press(ui, 'todos-done')
     expect(await rows()).toEqual(['tdn-_todos_1-back', 'tdn-_todos_2-back'])
     expect(await words(ui)).toContain('Write the notes')

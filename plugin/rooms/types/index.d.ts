@@ -138,8 +138,8 @@ export type Moves = { yours: Move[]; handled?: HandledAsk[]; elsewhere?: Move[];
 export type AgentWaiting = { session: string; kind: 'permission' | 'question'; message: string; folder?: string; path?: string; chat?: string; at: number; ago: string; minutes: number }
 // What a session of the person's in the desktop app last asked them, by its
 // chat, with where things stood (server/src/questions.mjs). `woken`: its last
-// turn was one Coffeehouse started.
-export type SessionQuestion = { chat: string; ask?: string; about?: string; woken?: boolean; at: number; ago: string }
+// turn was one Coffeehouse started. `blocked`: it can't go on until they answer.
+export type SessionQuestion = { chat: string; ask?: string; about?: string; blocked?: boolean; woken?: boolean; at: number; ago: string }
 // Which session of the person's sent a message of theirs in the room shown,
 // with its chat in the desktop app where it has one
 // (server/src/session-traces.mjs).

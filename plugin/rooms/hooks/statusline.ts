@@ -20,7 +20,7 @@ import { coffeehouseTool } from './tool-names'
 import { noteWindow } from './pane-rows'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
-import { LINE_MS, PANE_MS, forgetLatest, latest, linksNow } from './latest'
+import { LINE_MS, PANE_MS, forgetLatest, latest, linksNow, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
 import type { ReadFrom } from './latest'
 import type { LinkTurn, Links, VisitCheck } from './links'
 import { ALWAYS_SHARE, DRIVE_CHECK_FAILED, DRIVE_MODE, DRIVE_OWN_TOOLS, LINK_SHORT, MESSAGE_TOOL, TODOS_TOOL, onlyStatus, readsTodos, todoWordsOf, NO_LINK, firstMessage, linkedHere, waitStep, isPending, startedFrom, linkFlag, linkRefusal, linkToasts, messageInput, notAnswerable } from './links'
@@ -338,7 +338,7 @@ function roomKey(s: Status): string {
 // is at this session: one in a terminal, or one an app draws on (the desktop
 // app runs a session without a terminal, so isInteractive alone misses it),
 // and not a -p run or a script.
-export type Session = { busy: boolean; typing: boolean; interactive: boolean; terminal?: boolean; startedAt?: number; usedAt?: number; hasLinks?: boolean; hasTalked?: boolean; isAnswering?: boolean; noRoom?: boolean; rested?: number; restedIn?: string }
+export type Session = { busy: boolean; typing: boolean; interactive: boolean; terminal?: boolean; startedAt?: number; usedAt?: number; slow?: number; hasLinks?: boolean; hasTalked?: boolean; isAnswering?: boolean; noRoom?: boolean; rested?: number; restedIn?: string }
 
 // Whether the main turn now running is one Coffeehouse started for a message, and
 // what it may send: `draft` (the default) or `answer` (auto-answer is on).
@@ -1282,7 +1282,7 @@ async function inbox($: EngineInterface, args: string[]): Promise<unknown> {
   const env = { CLAUDE_PROJECT_DIR: await $.session.cwd(), ...(pid ? { CLAUDE_PID: pid } : {}) }
   const ran = await runNode($, [`${$.plugin.root}/rooms/hooks/check-inbox.mjs`, ...args], {
     env,
-    timeoutMs: 5000,
+    timeoutMs: READ_MS,
   })
   if (ran.exitCode !== 0) throw new Error(`check-inbox ${args[0]} exited ${ran.exitCode}: ${ran.stderr.trim() || 'no output'}`)
   return JSON.parse(ran.stdout)
@@ -1839,8 +1839,11 @@ export function unavailable(err: unknown): Headline {
 async function safePoll($: EngineInterface, seen: Seen, session: Omit<Session, 'typing'>, shown: Shown, unattended: Unattended, timed = false): Promise<void> {
   try {
     await poll($, seen, session, shown, unattended, timed)
+    session.slow = 0
   } catch (err) {
-    show($, shown, unavailable(err))
+    session.slow = tooSlow(err) ? (session.slow ?? 0) + 1 : 0
+    // Too slow this time: the line stays as it was.
+    if (!(session.slow && session.slow < SLOW_READS && shown.current)) show($, shown, unavailable(err))
   }
   // Tried again at the next read; the headline is about the room.
   await pollLinks($, seen, session, unattended, timed).catch(() => undefined)
@@ -1901,7 +1904,8 @@ async function startHeadline($: EngineInterface, e: SessionStartInput): Promise<
   session.interactive = session.terminal
   await loadHidden($, hidden).catch(() => undefined)
   await safePoll($, seen, session, shown, unattended)
-  $.clock.every(POLL_MS, () => timedPoll($, seen, session, shown, unattended))
+  const reads = oneAtATime()
+  $.clock.every(POLL_MS, () => reads(() => timedPoll($, seen, session, shown, unattended)))
 }
 
 // The headline's start, in this file so it passes $ only to its own

@@ -21,7 +21,7 @@ const feed = (todos: object[], decisions: object[] = []) => ({ sources: [{ id: '
 function ctx(status: object, over: Partial<HouseData> = {}) {
   const view = roomView({ ...ROOM, ...status } as unknown as Status) as InRoom
   const can = abilitiesOf({ surface: 'terminal', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, { Box: 'Box', Text: 'Text', Button: 'Button' } as never)
-  return contextOf({ can, nav: [{ kind: 'room' }], view, heard: [], people: peopleOf(view, []), me: 'Sam', items: [], ...over } as unknown as HouseData)
+  return contextOf({ can, nav: [{ kind: 'room' }], view, heard: [], people: peopleOf(view, []), me: 'Sam', items: [], tasksHere: true, ...over } as unknown as HouseData)
 }
 function recorder() {
   const did: unknown[][] = []
@@ -62,7 +62,7 @@ test('in Decisions it is answered the same ways, with no box to reply in and no 
   const { did, act } = recorder()
   const [one, ...more] = collect(c, act)
   expect(more).toEqual([])
-  expect([one!.from, one!.title, one!.origin.words, one!.origin.wait]).toEqual(['github', 'Review: Fix the login page', 'maya · app PR 12', 'waiting 2h'])
+  expect([one!.from, one!.title, one!.origin.words, one!.origin.wait]).toEqual(['github', 'Review app PR 12: Fix the login page', 'maya', 'waiting 2h'])
   expect(one!.options.map(o => o.act.name)).toEqual(['Start session', 'Done'])
   expect([one!.own, one!.origin.open!.name]).toEqual([null, 'Open in GitHub'])
   one!.origin.open!.run()
@@ -97,14 +97,16 @@ test('once your Claude is on it the row says so, and then that its review is in 
   const over = rowNow('finished')
   expect(over.title).toBe('Needs your review')
   expect(over.rows[0]!.said).toBe('Its session ended its turn. Its review is there: nothing is posted until you say so in it.')
-  expect(over.rows[0]!.acts.map(a => a.name)).toEqual(['View session', 'Open in GitHub', 'Done'])
+  expect(over.rows[0]!.acts.map(a => a.name)).toEqual(['Open session', 'Open in GitHub', 'Done'])
 })
 
 test('one a todo is about has no second row: it puts that todo under Needs your review, and marking it done settles it', () => {
   const todo = { key: 'board:7', source: 'Todo board', num: '7', title: 'Look at the login page', status: 'todo', mine: true, link: 'https://github.com/acme/app/pull/12/files' }
   const s = { reviewsAsked: [{ ...LOGIN, onTodo: true }, ask(13)], feed: feed([todo]) }
   expect(todos(s)).toEqual([['Needs your review', ['Review: Change 13', 'Look at the login page']]])
-  expect(collect(ctx(s), recorder().act).map(x => x.title)).toEqual(['Review: Change 13'])
+  expect(collect(ctx(s), recorder().act).map(x => x.title)).toEqual(['Review app PR 13: Change 13'])
+  // With the todos put away in Settings, it has a row of its own.
+  expect(collect(ctx(s, { tasksHere: false }), recorder().act).map(x => x.title).sort()).toEqual(['Review app PR 12: Fix the login page', 'Review app PR 13: Change 13'])
   const { did, act } = recorder()
   const row = todosModel(ctx(s, { todoOpen: 'board:7' }), act).groups[0]!.rows[1]!
   expect([row.sub, row.said, row.news]).toEqual(['maya asked for your review on GitHub', 'maya asked for your review on GitHub, 2h ago (app PR 12).', 'asked on GitHub'])
@@ -197,7 +199,8 @@ test('with no todo it is the row an ask gets, with what happened in place of the
   const row = todosModel(c, recorder().act).groups[0]!.rows[0]!
   expect([row.title, row.asked!.line]).toEqual(['Review: Fix the login page (2 new commits)', 'maya pushed 2 commits since your review, 2h ago (app PR 12).'])
   expect(row.acts.map(a => a.name)).toEqual(['Start session', 'Open in GitHub', 'Done'])
-  expect(collect(c, recorder().act)[0]!.title).toBe('Review: Fix the login page (2 new commits)')
+  const one = collect(c, recorder().act)[0]!
+  expect([one.title, one.brief]).toEqual(['Review app PR 12: Fix the login page', 'maya is waiting, and no review is started. 2 new commits since your review.'])
 })
 
 test('what starts a second look says so, and none of the words written there', () => {
@@ -274,7 +277,8 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
     }
     return out(e.argv.includes('history') ? { messages: [] } : { ok: true })
   })
-  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.get', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
+  ;(on as any)('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'houseTasksHere' ? true : undefined }))
+  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
   for (const [name, value] of quiet) (on as any)(name, () => ({ value }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))

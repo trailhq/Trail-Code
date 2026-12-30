@@ -5,16 +5,17 @@
 // and takesWords.
 
 import type { Item } from '../../hooks/asks'
-import { attachCommand, choicesOf, cut, resumeCommand, takesWords } from '../../hooks/asks'
+import { choicesOf, cut, takesWords } from '../../hooks/asks'
 import type { Action, Actions } from './house-model'
 import { action } from './house-model'
 import type { Own } from './house-origin'
 
 export type Asking = {
-  // View session: only where links to it open.
+  // Open session: only where links to it open.
   chat: Action | null
-  // Where it can't be opened, the command that goes back to a closed one.
-  copy: Action | null
+  // Where it is closed and can't be opened: a session of its own on what it
+  // asked, or the way to the one started before.
+  start: Action | null
   // Its choices, each a press that answers with it.
   choices: Action[]
   // An answer in the person's own words.
@@ -32,22 +33,25 @@ function awayOf(i: Item): string {
 }
 
 // `k`: what its buttons' keys start with; `key`: the row's own, which the box
-// for typing is open by.
-export function askingOf(k: string, key: string, i: Item, act: Actions, typing: string | null | undefined): Asking {
+// for typing is open by. `gone`: the app doesn't list its chat any more.
+// `work`: what a session started on it is given, and `words` that press's name.
+type About = { typing: string | null | undefined; gone: boolean; words: string; work: { key: string; title: string; text: string } }
+export function askingOf(k: string, key: string, i: Item, act: Actions, { typing, gone, words, work }: About): Asking {
   const choices = choicesOf(i).map((said, n) => action(`${k}-o${n + 1}`, `Answer “${said}”${i.here ? '' : ' in that session'}`, cut(said, 60), undefined, () => act.answerAsk(i, n)))
-  // One in the background has no window, in the app or a terminal.
-  const command = i.here ? null : i.open ? (i.bg ? attachCommand(i.session) : null) : i.folder ? resumeCommand(i.folder, i.session) : null
   const own = takesWords(i)
     ? {
         placeholder: i.here ? 'Answer this chat' : 'Answer this session',
-        type: action(`${k}-type`, `Type an answer to ${i.here ? 'this chat' : 'that session'}`, 'Type', undefined, () => act.typeAnswer(key, '')),
+        sends: 'Send to session',
+        edit: null,
         typing: typing === key,
         send: (typed?: string) => act.answerAsk(i, typed),
       }
     : null
   return {
-    chat: i.chat && !i.here && !i.bg ? action(`${k}-chat`, `View the session that asks: ${i.ask}`, 'View session', undefined, () => act.openChat(i.chat!)) : null,
-    copy: command ? action(`${k}-copy`, `View session: that session ${i.open ? 'runs in the background' : 'is closed'}, so this copies the command that opens it`, 'View session', undefined, () => act.copyCommand(command)) : null,
+    chat: i.chat && !gone && !i.here && !i.bg ? action(`${k}-chat`, `View the session that asks: ${i.ask}`, 'Open session', undefined, () => act.openChat(i.chat!)) : null,
+    // One that still runs is answered from here or in its own window: a second
+    // on the same work would only get in its way.
+    start: i.here || i.open || i.share ? null : action(`${k}-start`, `${words}: on “${work.title}”`, words, undefined, () => act.startWork(work)),
     choices,
     own,
     away: choices.length || own ? null : awayOf(i),
