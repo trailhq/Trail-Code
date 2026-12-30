@@ -1,5 +1,5 @@
-// The house's Board over a relay (src/tools/board.mjs): two people, each with
-// their own server and home, change one list.
+// The house's boards over a relay (src/tools/board.mjs): two people, each with
+// their own server and home, change the same lists.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -40,13 +40,15 @@ async function relay({ features = ["board"], before } = {}) {
         const frame = JSON.parse(String(d));
         if (frame.type === "keys") return void ws.send(JSON.stringify({ type: "keys", name: frame.name, keys: [], member: table.people.has(frame.name) }));
         if (frame.type === "send") return void log.push(frame);
-        if (frame.type === "board") return void ws.send(JSON.stringify({ type: "board", first: true, last: true, records: [...table.rows.values()], ended: table.ended() }));
-        if (frame.type !== "board_put" && frame.type !== "board_remove") return;
+        if (frame.type === "board") return void ws.send(JSON.stringify({ type: "board", first: true, last: true, records: [...table.rows.values()], boards: [...table.boards.values()], ended: table.ended() }));
+        const does = { board_put: "put", board_remove: "remove", board_name: "name", board_drop: "drop" }[frame.type];
+        if (!does) return;
         asks.push(frame);
         before?.(frame, name, table);
-        const got = frame.type === "board_put" ? table.put(name, frame) : table.remove(name, frame);
+        const got = table[does](name, frame);
         if (got.refused) return void ws.send(JSON.stringify({ type: "error", id: frame.id, ...got.refused }));
-        all({ ...(got.gone ? { type: "board_gone", record: got.gone } : { type: "board_change", record: got.record }), id: frame.id, ended: table.ended() });
+        const said = { put: { type: "board_change", record: got.record }, remove: { type: "board_gone", record: got.gone }, name: { type: "board_named", board: got.board }, drop: { type: "board_dropped", board: got.dropped } }[does];
+        all({ ...said, id: frame.id, ended: table.ended() });
       });
       ws.send(JSON.stringify({ type: "room", visibility: "private", creator: name === "Maya" }));
       ws.send(JSON.stringify({ type: "rooms", rooms: [], features }));
@@ -149,8 +151,40 @@ test("whoever made the house takes off what another added, and nobody else does"
     await maya.board({ add: [{ title: "Maya's" }] });
     await until(() => [maya, bea].every((p) => boardOf(p.store)?.records.length === 2));
     assert.match((await bea.board({ number: 2, remove: true })).text, /only Maya/);
-    assert.match((await maya.board({ number: 1, remove: true })).text, /#1 is off the Board/);
+    assert.match((await maya.board({ number: 1, remove: true })).text, /#1 is off its board/);
     await until(() => boardOf(bea.store)?.records.length === 1);
+  }));
+
+test("a board one makes shows for the other with what is on it, and the relay is given none of its name", () =>
+  house(async (r, maya, bea) => {
+    const made = await maya.board({ new_board: "Launch week", add: [{ title: "Record the demo" }, { title: "Pick a date" }] });
+    assert.equal(made.isError, false, made.text);
+    assert.match(made.text, /^Made the board "Launch week", with these on it\..*\n#1 "Record the demo".*\n#2 "Pick a date"/);
+    assert.match((await maya.board({ add: [{ title: "Water the plants" }] })).text, /Added to the board "General"/);
+    await until(() => boardOf(bea.store)?.records.length === 3);
+    assert.match((await bea.board()).text, /On the board "General":\n#3 "Water the plants".*\nOn the board "Launch week", made by Maya:\n#1 .*\n#2 /);
+    const one = (await bea.board({ on: "launch week" })).text;
+    assert.deepEqual([/Water/.test(one), /Record the demo/.test(one)], [false, true], one);
+    assert.match((await bea.board({ on: "Lunch" })).text, /no board called "Lunch"\. There is "General" and "Launch week"/);
+    assert.match((await bea.board({ number: 3, move_to: "Launch week", claim: true })).text, /Changed on the board "Launch week".*\n#3 "Water the plants": assigned to you/);
+    await until(() => boardOf(maya.store)?.records.every((x) => x.board !== "general"));
+    assert.equal(/launch|demo|plants/i.test(JSON.stringify(r.asks)), false);
+  }));
+
+test("whoever made a board, or the house, renames it and takes it off, and what was on it is on General", () =>
+  house(async (r, maya, bea) => {
+    await maya.board({ new_board: "One" });
+    await bea.board({ new_board: "Two", add: [{ title: "Bea's" }] });
+    await until(() => [maya, bea].every((p) => boardOf(p.store)?.boards.length === 2 && boardOf(p.store).records.length === 1));
+    assert.match((await bea.board({ on: "One", rename_board: "Uno" })).text, /only Maya/);
+    assert.match((await bea.board({ new_board: "one" })).text, /already a board called "one"/);
+    assert.match((await bea.board({ on: "Two", rename_board: "Dos" })).text, /The board "Two" is called "Dos" now/);
+    await until(() => boardOf(maya.store)?.boards.some((b) => b.name === "Dos"));
+    assert.match((await maya.board({ on: "Dos", remove_board: true })).text, /The board "Dos" is gone, for everyone\. What was on it is on "General" now/);
+    await until(() => boardOf(bea.store)?.boards.length === 1);
+    assert.deepEqual(boardOf(bea.store).records.map((x) => [x.title, x.board]), [["Bea's", "general"]]);
+    // It is still there to change, from what each has of it.
+    assert.match((await bea.board({ number: 1, claim: true })).text, /assigned to you/);
   }));
 
 test("someone who left the house has nothing on it, and can be given nothing", () =>

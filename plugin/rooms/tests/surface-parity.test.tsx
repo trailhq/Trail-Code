@@ -132,7 +132,9 @@ const MANY = {
   __kept: { houseAllTabs: undefined },
 } as unknown as Status
 const AS_IT_OPENS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: undefined } } as unknown as Status
-const BOARD = { ...AS_IT_OPENS, board: { me: 'Shrish', people: ['Prats'], ended: { done: 1, closed: 0 }, records: [
+const NONE = { done: 0, closed: 0 }
+const BOARD = { ...AS_IT_OPENS, board: { me: 'Shrish', people: ['Prats'], boards: [{ id: 'general', name: 'General', by: '', mayEdit: false, ended: { done: 30, closed: 0 } }, { id: 'launch', name: 'Launch', by: 'Shrish', mayEdit: true, ended: NONE }, { id: 'bugs', name: 'Bugs', by: 'Prats', mayEdit: false, ended: NONE }], records: [
+  { num: 4, id: 'd', title: 'Pick a date', board: 'launch', who: '', state: 'open', by: 'Prats', mayEdit: false },
   { num: 1, id: 'a', title: 'Fix the login', note: 'On Safari', link: 'https://example.com/1', who: '', state: 'open', by: 'Shrish', mayEdit: true },
   { num: 2, id: 'b', title: 'Write the notes', link: 'https://example.com/2', who: 'Shrish', state: 'assigned', by: 'Prats', mayEdit: false },
   { num: 3, id: 'c', title: 'Ship it', who: 'Prats', state: 'done', by: 'Prats', mayEdit: false },
@@ -315,11 +317,16 @@ const PANES: Pane[] = [
       { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-decisions', 'td-ag_sess-7-a1-q'] },
       { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-decisions', 'td-ag_s1-a1-q'] },
       { screen: 'todos, what is done', status: DONE, path: ['tab-decisions', 'todos-done'] },
-      { screen: 'board', status: BOARD, path: ['tab-board'] },
-      { screen: 'board, adding one', status: BOARD, path: ['tab-board', 'board-new'] },
-      { screen: 'board, an open one', status: BOARD, path: ['tab-board', 'bd-1-q', 'bd-1-close'] },
-      { screen: 'board, saying who it is for', status: BOARD, path: ['tab-board', 'bd-2-q', 'bd-2-give'] },
-      { screen: 'board, what is done', status: BOARD, path: ['tab-board', 'board-done', 'bd-3-q'] },
+      { screen: 'boards', status: BOARD, path: ['tab-board'] },
+      { screen: 'boards, making one', status: BOARD, path: ['tab-board', 'board-make'] },
+      { screen: 'board', status: BOARD, path: ['tab-board', 'bo-general'] },
+      { screen: 'board, adding one', status: BOARD, path: ['tab-board', 'bo-general', 'board-new'] },
+      { screen: 'board, an open one', status: BOARD, path: ['tab-board', 'bo-general', 'bd-1-q', 'bd-1-close'] },
+      { screen: 'board, saying who it is for', status: BOARD, path: ['tab-board', 'bo-general', 'bd-2-q', 'bd-2-give'] },
+      { screen: 'board, moving one', status: BOARD, path: ['tab-board', 'bo-general', 'bd-1-q', 'bd-1-move'] },
+      { screen: 'board, what is done', status: BOARD, path: ['tab-board', 'bo-general', 'board-done', 'bd-3-q'] },
+      { screen: 'board, renaming yours', status: BOARD, path: ['tab-board', 'bo-launch', 'board-rename'] },
+      { screen: 'board, taking yours off', status: BOARD, path: ['tab-board', 'bo-launch', 'board-drop'] },
       { screen: 'decisions, one from the Board', status: BOARD, path: ['tab-decisions', 'td-board_b-q'] },
       { screen: 'settings, as it opens', status: AS_IT_OPENS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
     ],

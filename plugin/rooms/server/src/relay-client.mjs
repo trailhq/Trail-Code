@@ -379,7 +379,7 @@ export class RelayConnection {
     // Private rooms' keys, unwrapped with this device's key pair: rid -> key.
     this.roomKeys = new Map();
     this.keysWaiters = new Map(); // name skeleton -> [resolve], answers to "keys"
-    this.board = new BoardLink(this); // the house's Board (board-link.mjs)
+    this.board = new BoardLink(this); // the house's boards (board-link.mjs)
     this.checkingLeft = false; // noteLeft is asking the relay
     this.checkLeftAgain = false; // and presence changed meanwhile
     this.sentKey = false; // this device's public key went out on this connection

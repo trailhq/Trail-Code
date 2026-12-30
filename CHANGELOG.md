@@ -2,21 +2,26 @@
 
 ## Unreleased
 
-- **Your team room has a Board.** A tab in the pane where everyone in the room
-  sees what there is to do. Add to it, claim one, or say who it's for; mark it
-  done, or close it with a reason when it won't be done. If two people claim
-  one at once, the first has it and the other is told who. What someone who
-  leaves the room had is open again. The relay keeps it: it sees who has what
-  and how it stands, and never the words. If your team runs its own relay,
-  update that first; until then there is no Board tab.
+- **Your team room has boards.** A Boards tab in the pane where everyone in the
+  room sees what there is to do. Make a board for each thing you're working on,
+  such as Launch or Bugs, and open it to see its tasks. There is always one
+  called General. Add a task, claim one, or say who it's for; move it to another
+  board; mark it done, or close it with a reason when it won't be done. If two
+  people claim one at once, the first has it and the other is told who. What
+  someone who leaves the room had is open again.
+- **Whoever made a board, or the room, can rename or remove it.** Its tasks go
+  to General, and keep their numbers.
+- **The relay keeps the boards,** and sees who has what and how it stands, never
+  the words or a board's name. If your team runs its own relay, update that
+  first; until then there is no Boards tab.
 - **Decisions is now Inbox, with two groups, Decisions and Tasks,** and the
   Todos tab is gone. Decisions has what waits on your answer, with what Claude
   asked you when it finished. Tasks has your todos, as they were: yours, the
   ones Claude added and their sessions.
-- **What's assigned to you on the Board is under Tasks too,** with the same
-  Start session and View session, and a way to show it on the Board. Working
-  on it there doesn't change the Board.
-- **Claude changes the Board only when you ask it to,** and asks first about
+- **What's assigned to you on a board is under Tasks too,** with the same Start
+  session and View session, and a way to show it on its board. Working on it
+  there doesn't change the board.
+- **Claude changes the boards only when you ask it to,** and asks first about
   words you haven't seen.
 - **Every todo and decision has a cross that clears it from Inbox.** It goes
   from there on this computer and stays gone. Nothing is sent, and it stays as

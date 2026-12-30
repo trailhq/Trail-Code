@@ -119,7 +119,7 @@ export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting' | 'follo
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn[state]}</svg>`
 }
-// A record on the Board: open, someone has it, done, or it won't be done.
+// A record on a board: open, someone has it, done, or it won't be done.
 export const recordSvg = (state: 'open' | 'assigned' | 'done' | 'closed') =>
   state === 'done' ? tickSvg(true) : state === 'closed' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/><path d="M5.5 8h5" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round"/></svg>` : stateSvg(state === 'open' ? 'todo' : 'doing')
 // A todo's session is shared now: it goes out both ways, in green.

@@ -210,7 +210,7 @@ test('the list is read, and how one stands is set, with no question; who it is f
   expect((await $.tool.call({ tool: TODOS, number: 1, status: 'doing' } as any)).deny).toBe(undefined)
 })
 
-// The house's Board (the board tool): Claude may change it only as the person
+// The house's boards (the board tool): Claude may change them only as the person
 // asks, and new words nobody saw are asked about.
 const BOARD = 'mcp__plugin_trail_rooms__board'
 test('Claude puts on the Board what the person said to, asks about words they haven’t seen, and changes nothing when nobody typed', async ($, on) => {
@@ -221,10 +221,11 @@ test('Claude puts on the Board what the person said to, asks about words they ha
   expect(await check({ add: [{ title: 'Fix the login page' }, { title: 'Rewrite billing' }] })).toBe('ask')
   expect(await check({ add: [{ title: 'Fix the login page', note: 'Dana says it is the cookie' }] })).toBe('ask')
   expect(await check({ number: 1, state: 'closed', why: 'Nobody uses it' })).toBe('ask')
-  for (const ask of [{}, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, state: 'done' }, { number: 1, remove: true }]) expect(await check(ask)).toBe('allow')
+  expect(await check({ new_board: 'Launch' })).toBe('ask')
+  for (const ask of [{}, { on: 'Launch' }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, state: 'done' }, { number: 1, move_to: 'Launch' }, { number: 1, remove: true }, { on: 'Launch', remove_board: true }, { new_board: 'login page' }]) expect(await check(ask)).toBe('allow')
   await $.turn.complete({ reason: 'answer', answer: '', isAborted: false, turnId: 't1' } as any)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await $.turn.start({ text: 'a task ended', turnId: 't2' })
-  for (const ask of [{ add: [{ title: 'x' }] }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, remove: true }, { number: 1, state: 'open' }]) expect(await check(ask)).toBe('deny')
+  for (const ask of [{ add: [{ title: 'x' }] }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, remove: true }, { number: 1, state: 'open' }, { number: 1, move_to: 'Launch' }, { new_board: 'x' }, { on: 'Launch', rename_board: 'x' }, { on: 'Launch', remove_board: true }]) expect(await check(ask)).toBe('deny')
   expect(await check({})).toBe('allow')
 })

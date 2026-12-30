@@ -1797,16 +1797,17 @@ export class Store {
     return this.appendApart("work.jsonl", { seq: work.seq, from: work.from, ts: work.ts, body: String(work.body), ...(work.owner && { owner: true }) });
   }
 
-  // The house's Board as the relay last sent it (board-link.mjs): { records,
-  // ended }, or null where the relay keeps none. board() is null too before
-  // any came, or when the copy can't be read: the next connection writes it.
+  // The house's boards as the relay last sent them (board-link.mjs): { records,
+  // boards, ended }, or null where the relay keeps none. board() is null too
+  // before any came, or when the copy can't be read or is from before there
+  // could be several: the next connection writes it.
   saveBoard(board) {
     this.house().writeJson("board.json", { board });
   }
   board() {
     try {
       const { board } = this.house().readJson("board.json", {});
-      return Array.isArray(board?.records) && board.ended ? board : null;
+      return Array.isArray(board?.records) && Array.isArray(board.boards) && board.ended ? board : null;
     } catch {
       return null;
     }

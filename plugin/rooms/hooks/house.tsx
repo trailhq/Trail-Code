@@ -186,7 +186,7 @@ const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] a
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
-// The Board: the record opened, by its id, and what is open of it (BoardPart).
+// The boards: the record opened, by its id, and what is open there (BoardPart).
 const boardOpen = atom({ plugin: 'trail', key: 'houseBoardOpen' } as const, null as string | null)
 const boardParts = atom({ plugin: 'trail', key: 'houseBoardParts' } as const, [] as BoardPart[])
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
@@ -467,7 +467,7 @@ async function firstStop($: EngineInterface, s: Screen): Promise<string | null> 
   }
   if (s.kind === 'peek') return 'peek-join'
   if (s.kind === 'decisions') return 'tab-decisions'
-  if (s.kind === 'board') return 'tab-board'
+  if (s.kind === 'board') return s.id ? 'board-back' : 'tab-board'
   if (s.kind === 'rooms' || s.kind === 'houses') return null
   return 'back'
 }
@@ -1694,20 +1694,56 @@ async function toDecision($: EngineInterface, key: string): Promise<void> {
   void focusFirst($, ['dec-o1', 'tab-decisions'])
 }
 
-// ---------------------------------------------------------------- the Board
+// ---------------------------------------------------------------- the boards
 
 const closeParts = (l: BoardPart[]): BoardPart[] => l.filter(p => p === 'done' || p === 'closed')
 
-// One change to the house's Board, by its own tool: the server says what may be
-// done and who was first, and the pane says what it said.
+// Changes on their way: the same one again meanwhile (Enter twice on a name) is
+// the first one still, and not a second board.
+const boardAsked = new Set<string>()
+
+// One change to the house's boards, by their own tool: the server says what may
+// be done and who was first, and the pane says what it said.
 async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Promise<void> {
-  const house = (await read($, viewing))?.house
-  const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on the Board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
-  const why = oneLine(got.said).replace(/^Nothing changed: /, '')
-  $.ui.toast(got.isError ? `The Board didn’t change: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
-  // What was being typed stays to be tried again.
-  if (!got.isError) await update($, boardParts, closeParts)
-  await poll($)
+  const key = JSON.stringify(ask)
+  if (boardAsked.has(key)) return
+  boardAsked.add(key)
+  try {
+    const house = (await read($, viewing))?.house
+    const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on a board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
+    const why = oneLine(got.said).replace(/^Nothing changed: /, '')
+    $.ui.toast(got.isError ? `Nothing changed: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
+    // What was being typed stays to be tried again.
+    if (!got.isError) await update($, boardParts, closeParts)
+    await poll($)
+    if (!got.isError) await followBoard($, ask)
+  } finally {
+    boardAsked.delete(key)
+  }
+}
+// After one is made, it opens, to be filled; after one is taken off, the list.
+// Only where the person still is on the screen they pressed it on.
+async function followBoard($: EngineInterface, ask: BoardAsk): Promise<void> {
+  const at = current(await read($, nav))
+  if (at.kind !== 'board') return
+  if (ask.remove_board && at.id === ask.on) {
+    // Its row in the list, which opened it, is gone too.
+    openers.length = 2
+    return await goBack($)
+  }
+  if (ask.new_board === undefined || at.id) return
+  const plain = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
+  const made = ((await read($, view)) as { board?: Board } | null)?.board?.boards.find(b => plain(b.name) === plain(ask.new_board!))
+  if (!made) return
+  await openBoard($, made.id)
+  void focusFirst($, ['board-new', 'board-back'])
+}
+// One opened from the list, with nothing open on it yet.
+async function openBoard($: EngineInterface, id: string): Promise<void> {
+  await update($, boardParts, () => [])
+  await update($, boardOpen, () => null)
+  await goTo($, { kind: 'board', id })
+  scrollSoon($, 'start')
 }
 async function openRecord($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
@@ -1717,8 +1753,11 @@ async function showRecord($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
   await update($, boardOpen, () => id)
   await showTab($, 'board')
-  const num = ((await read($, view)) as { board?: Board } | null)?.board?.records.find(r => r.id === id)?.num
-  void focusFirst($, [...(num ? [`bd-${num}-q`] : []), 'tab-board'])
+  const r = ((await read($, view)) as { board?: Board } | null)?.board?.records.find(x => x.id === id)
+  // On its board, whose Back is to the list, as from there.
+  if (r) await update($, nav, n => go(n, { kind: 'board', id: r.board }))
+  openers.length = 1
+  void focusFirst($, [...(r ? [`bd-${r.num}-q`] : []), 'tab-board'])
 }
 
 async function logAnswer($: EngineInterface, text: string): Promise<void> {
@@ -2077,7 +2116,7 @@ async function makeAgent($: EngineInterface): Promise<void> {
   })()
 }
 
-// Decisions (what waits on your answer, then your tasks), the house's Board,
+// Decisions (what waits on your answer, then your tasks), the house's boards,
 // Activity (what needs you), Rooms (the list), or the room you're in,
 // opened from Rooms: Back there goes to Rooms.
 async function showTab($: EngineInterface, to: 'decisions' | 'board' | 'activity' | 'rooms' | 'room'): Promise<void> {
@@ -2899,10 +2938,10 @@ export const houseHooks: Hooks = on => {
   })
 
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    // What is open of the Board, but not its folds.
+    // What is open on a board, or in the list of them, but not the folds.
     if ((await read($, boardParts)).some(p => p !== 'done' && p !== 'closed')) {
       await update($, boardParts, closeParts)
-      void focusFirst($, ['board-new'])
+      void focusFirst($, ['board-new', 'board-make'])
       return {}
     }
     if (await read($, newTodo)) {
@@ -3384,6 +3423,7 @@ export const houseHooks: Hooks = on => {
           showOpened($, openedRow(title))
         },
         changeBoard: (ask, said) => void changeBoard($, ask, said),
+        openBoard: id => void openBoard($, id),
         openRecord: id => void openRecord($, id),
         toggleBoardPart: part =>
           void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),

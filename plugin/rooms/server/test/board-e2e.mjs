@@ -1,4 +1,4 @@
-// The Board, end to end, against a running relay (npm run dev in relay/): the
+// The boards, end to end, against a running relay (npm run dev in relay/): the
 // built server as two people, and what each one's pane is given.
 //
 // Usage: node test/board-e2e.mjs [relayUrl] [folder to keep it all in]
@@ -73,6 +73,27 @@ try {
 
   await ok(bea.ask("board", { number: 2, state: "closed", why: "Not this release" }));
   await until("Ana sees it closed", () => row(ana, 2).state === "closed" && row(ana, 2).why === "Not this release");
+
+  // A board of Bea's, with a task on it. Ana moves another there, and both keep
+  // their numbers.
+  await ok(bea.ask("board", { new_board: "Launch", add: [{ title: "Record the demo" }] }));
+  await until("Ana sees the board and its task", () => ana.board().boards.length === 2 && row(ana, 4));
+  const launch = ana.board().boards[1];
+  assert.deepEqual([launch.name, launch.by, launch.mayEdit, row(ana, 4).board], ["Launch", "Bea", true, launch.id]);
+  await ok(ana.ask("board", { number: 3, move_to: "Launch" }));
+  await until("Bea sees it moved", () => row(bea, 3).board === launch.id);
+  assert.equal((await ana.ask("board", { new_board: "launch" })).isError, true, "a second board of the same name");
+  // Both name it at once: one name stands, the same for both.
+  await Promise.all([ana.ask("board", { on: "Launch", rename_board: "Release" }), bea.ask("board", { on: "Launch", rename_board: "Big day" })]);
+  await until("both see one name", () => ana.board().boards[1].name !== "Launch" && ana.board().boards[1].name === bea.board().boards[1].name);
+  const called = ana.board().boards[1].name;
+  console.log(`renamed at once: it is ${called}`);
+  // Taken off, nothing on it is lost, and it can be changed from what each has.
+  await ok(bea.ask("board", { on: called, remove_board: true }));
+  await until("Ana sees it gone", () => ana.board().boards.length === 1);
+  assert.deepEqual([row(ana, 3).board, row(ana, 4).board], ["general", "general"]);
+  await ok(ana.ask("board", { number: 4, state: "done" }));
+  await until("Bea sees it done on General", () => bea.board().boards[0].ended.done === 1);
 
   // Whoever leaves gives back what they hadn't finished.
   await ok(ana.ask("board", { number: 3, for: "Bea" }));

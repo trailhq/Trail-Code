@@ -1,6 +1,6 @@
-// The Board: one list of records a coffeehouse keeps in a table of its own
-// (src/board.js). The relay sees who has a record and how it stands, never its
-// words, and decides who was first.
+// The boards: lists of records a coffeehouse keeps in tables of its own
+// (src/board.js). The relay sees who has a record, how it stands and which
+// board it is on, never its words nor a board's name, and decides who was first.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -9,8 +9,7 @@ import { namespace, opts } from "./harness.js";
 const { Room } = await import("../src/index.js");
 const { Directory } = await import("../src/directory.js");
 const { FEATURES, ProtocolError, nameSkeleton, parseClientFrame, sha256 } = await import("../src/protocol.js");
-const { BOARD_ENDED_SENT, BOARD_OPEN_MAX, BOARD_PART } = await import("../src/board.js");
-const { renameOnBoard } = await import("../src/board.js");
+const { BOARD_ENDED_ALL, BOARD_ENDED_SENT, BOARD_OPEN_MAX, BOARD_PART, BOARDS_MAX, GENERAL, createBoardTable, createBoardsTable, renameOnBoard } = await import("../src/board.js");
 
 const secret = { Alice: "c".repeat(43), Bob: "b".repeat(43), Cara: "d".repeat(43) };
 const hash = Object.fromEntries(await Promise.all(Object.entries(secret).map(async ([n, s]) => [n, await sha256(s)])));
@@ -45,7 +44,17 @@ const add = async (room, ws, record, more = {}) => (await put(room, ws, { record
 const list = async (room, ws) => {
   ws.sent.length = 0;
   await say(room, ws, { type: "board" });
-  return { records: ws.sent.filter((f) => f.type === "board").flatMap((f) => f.records), last: ws.sent.at(-1), parts: ws.sent.length };
+  return { records: ws.sent.filter((f) => f.type === "board").flatMap((f) => f.records), boards: ws.sent[0].boards, last: ws.sent.at(-1), parts: ws.sent.length };
+};
+const name = async (room, ws, board, more = {}) => {
+  const id = `name-${++n}`;
+  await say(room, ws, { type: "board_name", id, board, version: 0, payload: `name-of-${board}`, ...more });
+  return ws.sent.findLast((f) => f.id === id);
+};
+const drop = async (room, ws, board, version = 1) => {
+  const id = `drop-${++n}`;
+  await say(room, ws, { type: "board_drop", id, board, version });
+  return ws.sent.findLast((f) => f.id === id);
 };
 
 test("a record is kept with its number, who added it and its sealed words, and everyone looking is told", opts, async () => {
@@ -122,7 +131,11 @@ test("someone who signs in under a new name keeps what they have and what they a
   await add(room, bob, "r1");
   await put(room, alice, { record: "r1", version: 1, state: "assigned", assignee: "Bob" });
   await add(room, alice, "r2");
-  assert.deepEqual(renameOnBoard(room.sql, [nameSkeleton("Bob")], "Robert").map((r) => [r.id, r.assignee, r.addedBy, r.version]), [["r1", "Robert", "Robert", 3]]);
+  await name(room, bob, "b1");
+  await name(room, alice, "b2");
+  const kept = renameOnBoard(room.sql, [nameSkeleton("Bob")], "Robert");
+  assert.deepEqual(kept.records.map((r) => [r.id, r.assignee, r.addedBy, r.version]), [["r1", "Robert", "Robert", 3]]);
+  assert.deepEqual(kept.boards.map((b) => [b.id, b.addedBy, b.version]), [["b1", "Robert", 2]]);
 });
 
 test("it holds so many unfinished ones, and sends those and the newest that ended, in parts", opts, async () => {
@@ -136,7 +149,7 @@ test("it holds so many unfinished ones, and sends those and the newest that ende
   const { records, last, parts } = await list(room, alice);
   assert.equal(records.filter((r) => r.state === "done").length, BOARD_ENDED_SENT);
   assert.equal(records.filter((r) => r.state === "open").length, BOARD_OPEN_MAX - BOARD_ENDED_SENT - 4);
-  assert.deepEqual([last.last, last.ended], [true, { done: BOARD_ENDED_SENT + 5, closed: 0 }]);
+  assert.deepEqual([last.last, last.ended], [true, { [GENERAL]: { done: BOARD_ENDED_SENT + 5, closed: 0 } }]);
   assert.equal(parts, Math.ceil(records.length / BOARD_PART));
 });
 
@@ -158,6 +171,96 @@ test("what isn't a change to a record is refused before anything is kept", () =>
     { record: "no spaces" }, { record: "" }, { version: -1 }, { version: "1" }, { state: "doing" }, { state: "assigned" }, { state: "open", assignee: "Bob" }, { payload: "not base64!" },
     { payload: "x".repeat(9000) }, { payload: undefined }, { id: "" }, { reason: "why" }, { state: "assigned", assignee: "Боб" },
   ]) assert.throws(() => parseClientFrame(JSON.stringify({ ...good, ...bad })), ProtocolError, JSON.stringify(bad));
-  // A room's own Board is for later: nothing is put on the house's by mistake.
-  for (const type of ["board", "board_put", "board_remove"]) assert.throws(() => parseClientFrame(JSON.stringify({ ...good, type, version: 1, room: "abcd1234" })), /no Board of its own/);
+  // A room's own boards are for later: nothing is put on the house's by mistake.
+  for (const type of ["board", "board_put", "board_remove", "board_name", "board_drop"]) assert.throws(() => parseClientFrame(JSON.stringify({ ...good, type, version: 1, room: "abcd1234", board: "b1" })), /no boards of its own/);
+  const named = { type: "board_name", id: "a", board: "b1", version: 0, payload: "sealed" };
+  assert.deepEqual(parseClientFrame(JSON.stringify(named)), named);
+  assert.deepEqual(parseClientFrame(JSON.stringify({ type: "board_drop", id: "a", board: "b1", version: 3 })), { type: "board_drop", id: "a", board: "b1", version: 3 });
+  assert.equal(parseClientFrame(JSON.stringify({ ...good, board: "b1" })).board, "b1");
+  // The first board can't be named or taken off, by anyone.
+  for (const bad of [{ board: GENERAL }, { board: undefined }, { board: "no spaces" }, { payload: undefined }, { payload: "x".repeat(600) }, { version: -1 }]) assert.throws(() => parseClientFrame(JSON.stringify({ ...named, ...bad })), ProtocolError, JSON.stringify(bad));
+  assert.throws(() => parseClientFrame(JSON.stringify({ type: "board_drop", id: "a", board: GENERAL, version: 1 })), /stays/);
+  assert.throws(() => parseClientFrame(JSON.stringify({ ...good, board: "../x" })), ProtocolError);
+});
+
+test("anyone makes a board, everyone looking is told, and a record goes on it or moves there and keeps its number", opts, async () => {
+  const { room, alice, bob, cara } = await setup();
+  const made = await name(room, bob, "launch");
+  assert.deepEqual([made.type, made.board.id, made.board.version, made.board.addedBy, made.board.payload], ["board_named", "launch", 1, "Bob", "name-of-launch"]);
+  assert.deepEqual(alice.sent.at(-1).board, made.board);
+  assert.equal((await add(room, alice, "r1")).board, GENERAL);
+  assert.deepEqual([(await add(room, cara, "r2", { board: "launch" })).board, (await add(room, cara, "r3", { board: "launch" })).num], ["launch", 3]);
+  // Anyone moves one; how it stands and whose it is come along.
+  const moved = (await put(room, cara, { record: "r1", version: 1, state: "assigned", assignee: "Bob", board: "launch" })).record;
+  assert.deepEqual([moved.board, moved.num, moved.version, moved.assignee], ["launch", 1, 2, "Bob"]);
+  // Any other change leaves it where it is.
+  assert.equal((await put(room, bob, { record: "r1", version: 2, state: "done", assignee: "Bob" })).record.board, "launch");
+  assert.equal((await put(room, bob, { record: "r2", version: 1, board: "nowhere" })).code, "board_gone");
+  assert.equal((await put(room, bob, { record: "r9", payload: "x", board: "nowhere" })).code, "board_gone");
+  const { boards, records, last } = await list(room, alice);
+  assert.deepEqual([boards.map((b) => b.id), records.map((r) => [r.id, r.board]), last.ended], [["launch"], [["r1", "launch"], ["r2", "launch"], ["r3", "launch"]], { launch: { done: 1, closed: 0 } }]);
+});
+
+test("only whoever made a board, or the house's creator, names it again or takes it off, and never from an older one", opts, async () => {
+  const { room, alice, bob, cara } = await setup();
+  await name(room, bob, "launch");
+  assert.equal((await name(room, cara, "launch", { version: 1, payload: "other" })).code, "not_yours");
+  assert.equal((await name(room, bob, "launch", { version: 1, payload: "again" })).board.payload, "again");
+  const late = await name(room, alice, "launch", { version: 1, payload: "late" });
+  assert.deepEqual([late.code, late.board.payload, late.board.version], ["changed", "again", 2]);
+  assert.equal((await name(room, alice, "launch", { version: 2, payload: "hers" })).board.changedBy, "Alice");
+  assert.equal((await drop(room, cara, "launch", 3)).code, "not_yours");
+  assert.equal((await drop(room, bob, "launch", 2)).code, "changed");
+  assert.equal((await drop(room, bob, "launch", 3)).type, "board_dropped");
+  assert.equal((await drop(room, bob, "launch", 3)).code, "board_gone");
+  assert.equal((await name(room, bob, "launch", { version: 3 })).code, "board_gone");
+});
+
+test("a board taken off loses nothing: what was on it is on the first one, and can still be changed from what was seen", opts, async () => {
+  const { room, alice, bob } = await setup();
+  await name(room, bob, "launch");
+  await add(room, alice, "r1", { board: "launch" });
+  await add(room, alice, "r2", { board: "launch" });
+  await put(room, alice, { record: "r2", version: 1, state: "done" });
+  const off = await drop(room, bob, "launch");
+  assert.deepEqual([off.board, off.ended, alice.sent.at(-1).type], ["launch", { [GENERAL]: { done: 1, closed: 0 } }, "board_dropped"]);
+  const { boards, records } = await list(room, alice);
+  assert.deepEqual([boards, records.map((r) => [r.id, r.board, r.version])], [[], [["r1", GENERAL, 1], ["r2", GENERAL, 2]]]);
+  assert.equal((await put(room, bob, { record: "r1", version: 1, state: "assigned", assignee: "Bob" })).record.board, GENERAL);
+});
+
+test("the same board sent again is one board, another's id is not taken over, and there are only so many", opts, async () => {
+  const { room, alice, bob } = await setup();
+  const first = await name(room, alice, "b0");
+  assert.deepEqual((await name(room, alice, "b0")).board, first.board);
+  assert.equal((await name(room, bob, "b0")).code, "changed");
+  for (let i = 1; i < BOARDS_MAX; i++) await name(room, alice, `b${i}`);
+  assert.equal((await name(room, alice, "more")).code, "boards_full");
+  await drop(room, alice, "b0");
+  assert.equal((await name(room, alice, "more")).type, "board_named");
+});
+
+test("a quiet board's finished records are sent beside a busy one's, up to so many in all", opts, async () => {
+  const { room, alice } = await setup();
+  const boards = Array.from({ length: BOARD_ENDED_ALL / BOARD_ENDED_SENT + 1 }, (_, i) => `b${i}`);
+  await name(room, alice, "quiet");
+  await add(room, alice, "old", { board: "quiet", state: "closed" });
+  for (const b of boards.slice(0, 2)) await name(room, alice, b);
+  for (const b of boards.slice(0, 2)) for (let i = 0; i < BOARD_ENDED_SENT + 3; i++) await add(room, alice, `${b}-${i}`, { board: b, state: "done" });
+  const some = (await list(room, alice)).records;
+  assert.deepEqual(["quiet", ...boards.slice(0, 2)].map((b) => some.filter((r) => r.board === b).length), [1, BOARD_ENDED_SENT, BOARD_ENDED_SENT]);
+  for (const b of boards.slice(2)) await name(room, alice, b);
+  for (const b of boards.slice(2)) for (let i = 0; i < BOARD_ENDED_SENT; i++) await add(room, alice, `${b}-${i}`, { board: b, state: "done" });
+  assert.equal((await list(room, alice)).records.length, BOARD_ENDED_ALL);
+});
+
+test("a coffeehouse from before the boards keeps its records, on the first one", opts, async () => {
+  const { room, alice } = await setup();
+  room.sql.exec(`DROP TABLE board_records`);
+  room.sql.exec(`DROP TABLE boards`);
+  createBoardTable(room.sql);
+  room.sql.exec(`INSERT INTO board_records (room, id, num, version, state, added_by, changed_by, payload, created_at, updated_at) VALUES ('', 'r1', 1, 1, 'open', 'Alice', 'Alice', 'sealed', 1, 1)`);
+  for (let i = 0; i < 2; i++) createBoardsTable(room.sql);
+  const { records, boards } = await list(room, alice);
+  assert.deepEqual([records.map((r) => [r.id, r.board]), boards], [[["r1", GENERAL]], []]);
 });
