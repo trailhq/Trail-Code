@@ -19,6 +19,8 @@ import { BRAND_ENV } from "../src/brand.js";
 
 process.env.DO_NOT_TRACK = "1";
 process.env[BRAND_ENV] = "trail";
+// Notes and maps written here, in this process, list their repos in Trail's home: not the real one.
+process.env.TRAIL_HOME = mkdtempSync(join(tmpdir(), "connect-cli-trail-"));
 
 let trail: FakeTrail | null = null;
 after(async () => {

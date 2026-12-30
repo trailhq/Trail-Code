@@ -11,6 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { buildGraphIfMissing, runInit } from '../src/claude/init.js';
 import { formatInitEpilogue } from '../src/cli-epilogue.js';
 import { readStamp } from '../src/upkeep.js';
+import { homeEnv } from './helpers.js';
 
 function fresh(): string { return mkdtempSync(join(tmpdir(), 'graft-init-')); }
 
@@ -64,7 +65,7 @@ test('runInit updates a prior Graft statusLine whose command still names the hel
   writeFileSync(join(d, '.claude', 'settings.json'), JSON.stringify({
     statusLine: { type: 'command', command: 'node .claude/helpers/graft-statusline.cjs' },
   }));
-  runInit(d, { build: false });
+  runInit(d, { build: false, home: fresh() });
   const s = JSON.parse(readFileSync(join(d, '.claude', 'settings.json'), 'utf8'));
   assert.ok(s.statusLine.command.includes('graft-statusline.cjs'));
   assert.match(s.statusLine.command, /CLAUDE_PROJECT_DIR/);
@@ -72,7 +73,7 @@ test('runInit updates a prior Graft statusLine whose command still names the hel
 
 test('runInit with statusline: false does not write a statusLine', () => {
   const d = fresh();
-  runInit(d, { build: false, statusline: false });
+  runInit(d, { build: false, statusline: false, home: fresh() });
   const s = JSON.parse(readFileSync(join(d, '.claude', 'settings.json'), 'utf8'));
   assert.equal(s.statusLine, undefined);
   assert.equal(s.subagentStatusLine, undefined);
@@ -85,7 +86,7 @@ test('CLI: --no-statusline leaves statusLine unset', () => {
   const res = spawnSync(
     process.execPath,
     ['--import', 'tsx', 'src/cli.ts', 'init', d, '--no-build', '--no-agents', '--no-statusline', '--verbose'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', env: homeEnv(fresh()) },
   );
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /skipped Claude Code statusLine/);
@@ -198,7 +199,7 @@ test('CLI: graft init prints one line per step, and no banner', () => {
   const res = spawnSync(
     process.execPath,
     ['--import', 'tsx', 'src/cli.ts', 'init', d, '--no-build', '--no-agents'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', env: homeEnv(fresh()) },
   );
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stderr, /skipped the graph build: run graft build/);
@@ -214,7 +215,7 @@ test('CLI: graft init --verbose epilogue has the wordmark + next steps, and neve
   const res = spawnSync(
     process.execPath,
     ['--import', 'tsx', 'src/cli.ts', 'init', d, '--no-build', '--no-agents', '--verbose'],
-    { encoding: 'utf8' },
+    { encoding: 'utf8', env: homeEnv(fresh()) },
   );
   assert.equal(res.status, 0, res.stderr);
   assert.ok(res.stderr.includes('|___/'), 'wordmark present');

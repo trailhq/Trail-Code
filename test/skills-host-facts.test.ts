@@ -62,7 +62,18 @@ test("the person's own Trail home is never a test home, whatever HOME, TRAIL_HOM
     check("TRAIL_HOME links to mine", { ...lab.env, TRAIL_HOME: link });
   }
   // A marker in HOME, but no TRAIL_HOME: Trail writes this process's ~/.trail, the real one when HOME is the account's.
-  if (homedir() === userInfo().homedir) check("marker, no TRAIL_HOME", { HOME: lab.home });
+  // `npm test` gives the run a home of its own, so this process goes back to the account's for the check, which only reads.
+  const saved = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE };
+  Object.assign(process.env, { HOME: userInfo().homedir, USERPROFILE: userInfo().homedir });
+  try {
+    assert.equal(homedir(), userInfo().homedir);
+    check("marker, no TRAIL_HOME", { HOME: lab.home });
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
   assert.deepEqual(wrong, []);
   // The lab box itself still is one.
   assert.equal(isTestHome(lab.env), true);
