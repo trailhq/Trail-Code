@@ -115,10 +115,10 @@ test('in auto, tasks they said not to add yet are asked about, once', async ($, 
     expect([said, c.asked.length]).toEqual([said, i + 1])
     await c.ends()
   }
-  // A task's own words say nothing about adding it.
+  // Tasks they typed themselves go, whatever they say.
   c.asked.length = 0
   await c.types("add these to Launch: Draft the post, Don't share the date")
-  expect(await c.board(add('Draft the post', "Don't share the date", 'Book a room'))).toBe('Changed.')
+  expect(await c.board(add('Draft the post', "Don't share the date"))).toBe('Changed.')
   expect(c.asked).toEqual([])
 })
 
@@ -136,7 +136,7 @@ test('a yes stops covering adds once they type not to add more', async ($, on) =
 
 test('what a task is called never hides that they said not to add it', async ($, on) => {
   const c = calls($, on, { mode: 'auto' })
-  for (const [i, [said, word]] of ([["split the launch into tasks but don't add them yet", 'add'], ["split it, but don't add them", "don't"], ["split it but don't add them", "don't add them"], ['show me the list, first', 'first'], ['draft some launch tasks', 'draft']] as const).entries()) {
+  for (const [i, [said, word]] of ([["split the launch into tasks but don't add them yet", 'add'], ["split it, but don't add them", "don't"], ["split it but don't add them", "don't add them"], ["split it, don't add them", "don't add them"], ["don't add them yet", "don't add them yet"], ['show me the list, first', 'first'], ['draft some launch tasks', 'draft']] as const).entries()) {
     await c.types(said)
     expect(await c.board({ on: 'Launch', add: [{ title: 'Book a room', note: word }, { title: word }] })).toBe('Changed.')
     expect([said, c.asked.length]).toEqual([said, i + 1])
@@ -149,7 +149,7 @@ test('nor does it keep an earlier yes going', async ($, on) => {
   await c.types('split the launch into tasks')
   await c.board(add('Book a room'))
   await $.prompt.submit({ text: "wait, don't add any more", wait: false, origin: { kind: 'composer' }, turnId: 't' } as any)
-  await c.board(add('Record the talks', 'add'))
+  await c.board(add('Record the talks', "don't add any more"))
   expect(c.asked.length).toBe(2)
 })
 

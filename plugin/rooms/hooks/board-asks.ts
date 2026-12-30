@@ -56,7 +56,7 @@ export function added(input: unknown, went: boolean): void {
 // as for a send, for the permission check that follows it.
 let auto: string | null = null
 export function letAdd(input: unknown): void {
-  if (!toldNotToAdd(boardWords(input))) auto = keyOf(input)
+  if (!toldNotToAdd()) auto = keyOf(input)
 }
 export function dropAdd(): void {
   auto = null
@@ -72,6 +72,6 @@ export function boardCheck(input: unknown, agentId: unknown, woken: boolean): 'o
   if (asks(input, 'remove') || asks(input, 'remove_board')) return 'removes'
   if (boardWords(input).every(body => seenByPerson({ body }, true))) return 'on'
   if (!onlyAdds(input)) return 'unseen'
-  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input) && !toldNotToAdd(boardWords(input), yes.typed))) return 'on'
+  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input) && !toldNotToAdd(yes.typed))) return 'on'
   return 'adds'
 }
