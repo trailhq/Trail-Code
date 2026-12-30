@@ -35,9 +35,9 @@
   whether it waits on you, with one short background question to it.
 - **Open a decision and the box to answer is there.** It is as wide as the row
   and grows as you type, with Open session and Send to session under it. What
-  it is about is one line until you press Show more, and a long title shows
-  whole under the pointer. A row's session name opens that session, and how
-  long it has waited is at the right.
+  it is about is one line until then; Show more opens the row too. A long title
+  shows whole under the pointer. A row's session name opens that session, and
+  how long it has waited is at the right.
 - **Hide who's here from Home.** Settings has a switch, People in Home, for the
   row of faces above your decisions. Someone who joins still shows.
 - **Rules are in Settings,** with what was answered today on the same page.

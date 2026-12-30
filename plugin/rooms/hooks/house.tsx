@@ -156,7 +156,6 @@ type DecLog = { at: number; text: string; by: 'you' | 'rule' }
 const decFocusAt = atom({ plugin: 'trail', key: 'houseDecFocus' } as const, null as string | null)
 const decHidden = atom({ plugin: 'trail', key: 'houseDecHidden' } as const, [] as string[])
 const decPending = atom({ plugin: 'trail', key: 'houseDecPending' } as const, null as { token: number; key: string; text: string; done?: boolean } | null, { shape: 'house-dec-pending-1' })
-const decMoreAt = atom({ plugin: 'trail', key: 'houseDecMore' } as const, null as string | null)
 const decRows = atom({ plugin: 'trail', key: 'houseDecRows' } as const, 1)
 const decText = atom({ plugin: 'trail', key: 'houseDecText' } as const, '')
 const decDrawn = atom({ plugin: 'trail', key: 'houseDecDrawn' } as const, null as string | null)
@@ -3268,7 +3267,6 @@ export const houseHooks: Hooks = on => {
         decPending: pending && answering?.token === pending.token ? { key: pending.key, text: pending.text, ...(pending.done ? { done: true } : {}) } : null,
         decDrawn: await read($, decDrawn),
         decRows: await read($, decRows),
-        decMore: await read($, decMoreAt),
         typing: await read($, typing),
         decLog: await read($, decLog),
         rulesOff: await read($, rulesOff),
@@ -3461,7 +3459,6 @@ export const houseHooks: Hooks = on => {
         undoDone: () => void undoDone($),
         toggleOriginal: seq => void update($, originals, o => (o.includes(seq) ? o.filter(x => x !== seq) : [...o, seq])),
         decFocus: (key, first) => void decFocus($, key, first),
-        decMore: row => void update($, decMoreAt, () => row),
         decAnswer: (key, x, how, text, also) => void decAnswer($, key, x, how, text, also),
         decType: text => void typeDec($, text),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),

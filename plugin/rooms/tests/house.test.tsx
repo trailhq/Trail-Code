@@ -4476,13 +4476,23 @@ for (const surface of ['desktop', 'terminal'] as const)
     const drawn = async (text: string) => (await ui.findAll({ type: 'Text' })).filter(t => t.text === text)
     const app = surface === 'desktop'
     expect((await drawn(long)).map(t => t.props.wrap)).toEqual(app ? ['truncate-end', 'wrap'] : ['truncate-end'])
-    await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-q'))!)
+    const row = (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-q'))!
     const more = (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-more'))
     expect(Boolean(more)).toBe(app)
+    // The words and Show more do the same: the rest of the brief and the box to answer, or neither.
+    const state = async () => [(await drawn(brief))[0]!.props.wrap, Boolean(await ui.find({ type: 'Input', key: 'dec-own' }))]
+    expect(await state()).toEqual(['truncate-end', false])
+    await pressKeyed(ui, row)
+    expect(await state()).toEqual(['wrap', true])
     if (app) {
-      expect((await drawn(brief))[0]!.props.wrap).toBe('truncate-end')
-      await pressKeyed(ui, more!)
       expect(await texts(ui)).toContain('Show less')
+      await pressKeyed(ui, more!)
+      expect(await state()).toEqual(['truncate-end', false])
+      await pressKeyed(ui, more!)
+      expect(await state()).toEqual(['wrap', true])
+      await pressKeyed(ui, row)
+      expect(await state()).toEqual(['truncate-end', false])
+      await pressKeyed(ui, more!)
       const keys = await keysOf(ui)
       expect(keys.indexOf('dec-chat')).toBeLessThan(keys.indexOf('dec-own-send'))
     }

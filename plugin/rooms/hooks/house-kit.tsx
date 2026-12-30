@@ -585,7 +585,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
         </Box>
       ) : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
       <Box key={`${r.k}-main`} {...(cards ? { position: 'relative' as const } : {})} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-        {/* Show more is beside the row's own press, at the end of the brief's line. */}
+        {/* Show more does what the row's own press does, at the end of the brief's line. */}
         {beside(r, rowPress(r.select.id, r.select.label, r.select.run, (
           <Box flexDirection="column" minWidth={0}>
             {/* One line of it. In the app the whole of a long one shows under the pointer; in a terminal, once it is open. */}
@@ -595,7 +595,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
                 <Text weight="semibold" wrap={!cards && r.open ? 'wrap' : 'truncate-end'} {...(r.open && !cards ? { color: 'claude' } : {})}>{r.title}</Text>
               </Box>
             </Box>
-            {r.brief && !can.short ? <Text key={`${r.k}-brief`} size="footnote" wrap={cards ? (r.more && !r.whole ? 'truncate-end' : 'wrap') : r.open ? 'wrap' : 'truncate-end'}>{r.brief}</Text> : null}
+            {r.brief && !can.short ? <Text key={`${r.k}-brief`} size="footnote" wrap={r.open || (cards && !r.more) ? 'wrap' : 'truncate-end'}>{r.brief}</Text> : null}
           </Box>
         )))}
         {titleTip(r)}

@@ -156,13 +156,14 @@ export type Tie = { num: string; todo: FeedTodo | null }
 // A row of the list: what, where from, and the press that opens it in place,
 // or closes it again. Only the open one has its link, how long it has waited
 // and its answers.
-export type DecRow = { k: string; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; clear: Action | null; more: Action | null; whole: boolean }
-// A brief is one line in the app until Show more, on a row open or closed. One
-// this short has nothing more to show.
+export type DecRow = { k: string; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; clear: Action | null; more: Action | null }
+// A brief is one line until its row is open. Show more is the row's own press,
+// said at the end of that line: one press shows the rest and the box to answer.
+// A brief this short has nothing more to show.
 const LINE_CHARS = 70
-const moreOf = (d: HouseData, act: Actions, k: string, title: string, brief: string | null): Pick<DecRow, 'more' | 'whole'> => {
-  const whole = d.decMore === k
-  return { whole, more: (brief?.length ?? 0) > LINE_CHARS ? action(`${k}-more`, `${whole ? 'Show less' : 'Show more'} of ${title}`, whole ? 'Show less' : 'Show more', undefined, () => act.decMore(whole ? null : k)) : null }
+const moreOf = (k: string, title: string, brief: string | null, open: boolean, press: () => void): Action | null => {
+  const name = open ? 'Show less' : 'Show more'
+  return (brief?.length ?? 0) > LINE_CHARS ? action(`${k}-more`, `${name} of ${title}`, name, undefined, press) : null
 }
 export type DecisionsModel = {
   // Every decision, in line.
@@ -894,7 +895,8 @@ function runningRows(c: Ctx, act: Actions, now: number): DecisionsModel['running
     const origin: Origin = { meta: metaOf(act, k, r.here ? `${r.title ?? 'This session'} (this chat)` : (r.title ?? null), title, r.folder, go), words: r.review ? `for ${r.review.who}` : '', open: null, wait: r.since ? `running ${agoOfMs(now - r.since).replace(/\s*ago$/, '')}` : '', away: null }
     const open = d.decFocus === key
     if (open) focused = { ...LOOSE_BODY, context: runMore(r, title), chat: go ? action('dec-chat', `View the session: ${title}`, VIEW, undefined, () => act.openChat(go)) : null, origin }
-    return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, ...moreOf(d, act, k, title, brief), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, () => (open ? act.decFocus(null, `${k}-q`) : act.decFocus(key, `${k}-q`))), clear: null }
+    const press = () => act.decFocus(open ? null : key, `${k}-q`)
+    return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
   })
   return { rows, focused }
 }
@@ -938,7 +940,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       open: x === open,
       select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : null, x.origin.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null, x.select.id) } : {}) },
       clear: clearOf(act, 'decisions', all, i),
-      ...moreOf(d, act, x.k, x.title, x.brief),
+      more: moreOf(x.k, x.title, x.brief, x === open, x === open ? () => act.decFocus(null, x.select.id) : x.select.run),
     })),
     focused: open && shown,
     count: all.length,

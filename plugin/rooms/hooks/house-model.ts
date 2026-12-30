@@ -184,7 +184,6 @@ export type Actions = {
   // Decisions (house-decisions.ts). Open one in the list, by its key, or
   // close it (null), and the keyboard on `first`.
   decFocus: (key: string | null, first: string) => void
-  decMore: (row: string | null) => void
   // The cross on a row of Todos or Decisions: off that tab on this computer
   // (`id`: clearedId). `near`: where the ring goes, the first there is.
   clearRow: (id: string, near: string[]) => void
@@ -352,8 +351,6 @@ export type HouseData = {
   running?: Running[]
   // How many lines tall the box for an answer is, as what is typed needs.
   decRows?: number
-  // The row whose brief is shown whole; the others have one line of it.
-  decMore?: string | null
   working?: { chat: string; title: string; folder?: string }[] | null
   // In a folder in no room, the ways into one: drawn under Rooms, beside
   // Todos and Decisions.

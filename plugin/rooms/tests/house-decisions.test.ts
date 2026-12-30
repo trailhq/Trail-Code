@@ -1414,17 +1414,21 @@ test('what the person types to a review’s session goes to that session, not to
   expect(did.at(-1)).toEqual(['openChat', 'local_r'])
 })
 
-test('a long brief has Show more, a short one nothing, and one row is shown whole at a time', () => {
+test('Show more is the row’s own press, on a long brief alone: it opens the row, and closes it again', () => {
   const { did, act } = recorder()
   const row = (ask: string, over: Partial<HouseData> = {}) => decisionsModel(contextOf(data({ ...STATUS, feed: undefined, agentsWaiting: [] } as never, { items: [{ key: 's-a1', kind: 'asked', ask, headline: 'Which copy goes first?', brief: ask, where: 'x', title: 'x', folder: '~/x', at: at0, blocked: false, here: false, open: true, session: 's', chat: 'local_r', dismiss: { session: 's', id: 'a1' } }] as never, ...over })), act).rows.find(r => r.title === 'Which copy goes first?')!
   expect(row('Both are written.').more).toBe(null)
   const long = 'Both are written, and each has been read by two people. '.repeat(3).trim()
   const r = row(long)
-  expect([r.more!.name, r.whole]).toEqual(['Show more', false])
+  expect([r.more!.name, r.open]).toEqual(['Show more', false])
   r.more!.run()
-  expect(did.at(-1)).toEqual(['decMore', r.k])
-  const shown = row(long, { decMore: r.k })
-  expect([shown.more!.name, shown.whole]).toEqual(['Show less', true])
+  const opened = did.at(-1)!
+  r.select.run()
+  expect([opened[0], did.at(-1)]).toEqual(['decFocus', opened])
+  const shown = row(long, { decFocus: opened[1] as string })
+  expect([shown.more!.name, shown.open]).toEqual(['Show less', true])
   shown.more!.run()
-  expect(did.at(-1)).toEqual(['decMore', null])
+  const closed = did.at(-1)!
+  shown.select.run()
+  expect([closed.slice(0, 2), did.at(-1)]).toEqual([['decFocus', null], closed])
 })
