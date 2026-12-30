@@ -45,7 +45,7 @@ test("production follows staging, and both plugins' end-to-end tests there", () 
 
 test("each deploy applies the database's migrations before the code that needs them", () => {
   const { jobs } = workflow("relay.yml");
-  for (const [name, env] of [["staging", true], ["production", false]] as const) {
+  for (const [name, env] of [["staging", true], ["production", false], ["restore", true]] as const) {
     const job = jobs[name];
     const migrate = at(job, /wrangler d1 migrations apply METRICS --remote/);
     const deploy = at(job, /wrangler deploy/);
@@ -62,7 +62,7 @@ test("only the steps that deploy can use the Cloudflare token, and no package's 
   assert.deepEqual(w.permissions, { contents: "read" });
   assert.doesNotMatch(JSON.stringify(w.env ?? {}), /secrets\./);
   for (const [name, job] of Object.entries(w.jobs)) {
-    const deploys = name === "staging" || name === "production";
+    const deploys = name === "staging" || name === "production" || name === "restore";
     assert.equal(job.environment, deploys ? "relay" : undefined, `${name}'s environment`);
     assert.doesNotMatch(JSON.stringify(job.env ?? {}), /secrets\./, `${name} gives no secret to every step`);
     for (const step of job.steps) {
@@ -79,7 +79,7 @@ test("a release deploys the relay when it changed, at the commit it publishes", 
   assert.equal(jobs.relay.uses, "./.github/workflows/relay.yml");
   assert.equal(jobs.relay.if, "needs.prepare.outputs.relay == 'true'");
   assert.deepEqual(needs(jobs.relay), ["prepare", "test", "pack"], "only once the release itself can go out");
-  assert.deepEqual(jobs.relay.with, { ref: "${{ needs.prepare.outputs.sha }}" });
+  assert.deepEqual(jobs.relay.with, { ref: "${{ needs.prepare.outputs.sha }}", test: "${{ inputs.bump == 'test' }}" });
   // By name, so the relay's jobs get these two and none of the repo's others.
   assert.deepEqual(jobs.relay.secrets, {
     CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN }}",
@@ -98,8 +98,9 @@ test("npm waits for the relay: a failed deploy stops the release, an unchanged r
   assert.deepEqual(needs(jobs.npm), ["prepare", "release"]);
   // GitHub's own reading of these two lines, for the results that can come up.
   const goes = (job: Job, results: Record<string, string>, relay = "") =>
-    new Function("cancelled", "needs", `return ${(job.if ?? "").replace(/^\$\{\{|\}\}$/g, "")}`)(
+    new Function("cancelled", "inputs", "needs", `return ${(job.if ?? "").replace(/^\$\{\{|\}\}$/g, "")}`)(
       () => false,
+      { bump: "patch" },
       Object.fromEntries(Object.entries(results).map(([k, result]) => [k, { result, outputs: k === "prepare" ? { relay } : {} }])),
     ) as boolean;
   const ok = { prepare: "success", test: "success", pack: "success" };

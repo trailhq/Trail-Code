@@ -18,6 +18,24 @@ The run (`.github/workflows/release.yml`):
 
 The MCP Registry listing (`server.json`) is still published by hand, with `mcp-publisher publish`.
 
+## A test version
+
+Feature pull requests go into `staging`. To let people try what is there, open **Actions → Release → Run workflow**, stay on `main`, and type `test`. Merging into `staging` publishes nothing by itself.
+
+The run tests staging, deploys the staging relay if it changed, and publishes `@trailhq/trail-code` as `0.35.1-test.3` under npm's `test` tag. It never touches `main`, npm's `latest` or the live relay. Its summary lists the pull requests in it and where to try each. Then, on any computer:
+
+```bash
+trail use test      # the newest test version, in the terminal and in Claude Code
+trail use latest    # back to the release
+```
+
+On a version older than `trail use`: `npx @trailhq/trail-code@test use test`.
+
+- **It says staging is behind main:** merge `main` into `staging` and run it again. That's needed after every release.
+- **After a release**, whatever it held, people on a test version are told to go back to `latest`. Run `test` again for what is still on `staging`.
+- **A table that is already on staging changes:** rooms there have the old one, and the relay only makes tables that are missing. Give the change its own upgrade step.
+- **A test version must leave files that the release can still read**, or going back breaks.
+
 ## Setting it up, once
 
 1. **The `release` environment.** Only `main` can deploy to it, which is what stops an edited copy of the workflow on another branch from publishing.
@@ -42,7 +60,7 @@ The workflow pushes the version commit to `main` itself. If `main` starts taking
 
 A release deploys the relay (`relay/`) when its code, migrations, dependencies or our config (`wrangler.trailhq.jsonc`) changed since the last release's tag. Its README, licence and tests don't count (`scripts/relay-changed.mjs`). Merging deploys nothing.
 
-For a relay fix that shouldn't wait for a release, open **Actions → Relay → Run workflow** on `main`. Either way the run (`.github/workflows/relay.yml`) tests the relay, puts it on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests.
+For a relay fix that shouldn't wait for a release, open **Actions → Relay → Run workflow** on `main`. Either way the run (`.github/workflows/relay.yml`) tests the relay, puts it on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests. If people are on a test version, its relay goes back on staging when the run is done.
 
 - **A change needs a new relay and a new release:** the release does both, the relay first. Older plugins keep working with a newer relay.
 - **A relay change that was deployed is reverted before the next release:** press the Relay button after the revert. A release compares with the last release's tag, not with what is live, so it sees no change and leaves the reverted code live.

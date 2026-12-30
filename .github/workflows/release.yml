@@ -17,6 +17,18 @@
 # bump merged by hand. A tagged version is never released again; if a job
 # fails, "Re-run failed jobs" picks up from there.
 #
+# "test" publishes what is on staging for people to try, before it is on main:
+#
+#   set the next test version, 0.35.1-test.3 (scripts/test-version.mjs)
+#   → every CI job, on that commit
+#   → trail built with the list of what it holds (scripts/test-batch.mjs)
+#   → if the relay changed since the last test version, the Relay workflow, as
+#     far as staging and its tests
+#   → @trailhq/trail-code published under npm's "test" tag, which only
+#     `trail use test` installs, and the commit tagged test/<version>
+#
+# It never touches main, npm's latest, a v tag or the live relay.
+#
 # npm trusts this file, in the "release" environment, to publish both packages
 # (npm trusted publishing), so no npm token is stored. Setup: docs/releasing.md.
 
@@ -26,7 +38,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: "patch, minor, major, an exact version (x.y.z), or current to release main's version as it is"
+        description: "patch, minor, major, an exact version (x.y.z), current to release main's version as it is, or test to publish staging for people to try"
         required: true
         default: patch
 
@@ -57,10 +69,21 @@ jobs:
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a test: the commit that started the run.
+          ref: ${{ inputs.bump == 'test' && 'staging' || '' }}
           fetch-depth: 0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      # Otherwise a test version would lack what is already released.
+      - name: Staging has all of main
+        if: inputs.bump == 'test'
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD || {
+            echo "::error::staging is behind main. Merge main into staging, then run this again."
+            exit 1
+          }
       - name: Set the version
         id: version
         env:
@@ -68,6 +91,8 @@ jobs:
         run: |
           if [ "$BUMP" = current ]; then
             version=$(node -p 'require("./package.json").version')
+          elif [ "$BUMP" = test ]; then
+            version=$(node scripts/test-version.mjs)
           else
             version=$(node scripts/set-version.mjs "$BUMP")
           fi
@@ -96,9 +121,14 @@ jobs:
       - name: Did the relay change since the last release
         id: relay
         env:
+          BUMP: ${{ inputs.bump }}
           SHA: ${{ steps.commit.outputs.sha }}
         run: |
-          changed=$(node scripts/relay-changed.mjs "$SHA")
+          if [ "$BUMP" = test ]; then
+            changed=$(node scripts/relay-changed.mjs "$SHA" --test)
+          else
+            changed=$(node scripts/relay-changed.mjs "$SHA")
+          fi
           echo "changed=${changed}" >> "$GITHUB_OUTPUT"
 
   test:
@@ -115,10 +145,16 @@ jobs:
     # For the telemetry key. This job runs the dependencies' install scripts,
     # so it is not the one that can publish.
     environment: release
+    permissions:
+      contents: read
+      # To list what a test version holds.
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.sha }}
+          # All of it for a test, whose list is what staging has and main doesn't.
+          fetch-depth: ${{ inputs.bump == 'test' && '0' || '1' }}
           persist-credentials: false
       # No npm cache: what is published is built from the registry alone.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -134,8 +170,19 @@ jobs:
             exit 1
           fi
           npm ci
-      - name: Pack both and try them
-        run: node scripts/pack-release.mjs release-packs
+      - name: List what the test version holds
+        if: inputs.bump == 'test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          list=$(node scripts/test-batch.mjs origin/main "$SHA" "$VERSION")
+          printf '%s\n' '```' "$list" '```' >> "$GITHUB_STEP_SUMMARY"
+      - name: Pack and try them
+        env:
+          ONLY: ${{ inputs.bump == 'test' && '--only=trail' || '' }}
+        run: node scripts/pack-release.mjs release-packs $ONLY
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: release-packs
@@ -151,6 +198,8 @@ jobs:
     uses: ./.github/workflows/relay.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}
+      # As far as staging.
+      test: ${{ inputs.bump == 'test' }}
     secrets:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -160,7 +209,7 @@ jobs:
     needs: [prepare, test, pack, relay]
     # Spelled out, because a skipped job skips all that follow it: the relay is
     # skipped when it hasn't changed, and that alone may not stop a release.
-    if: ${{ !cancelled() && needs.test.result == 'success' && needs.pack.result == 'success' && (needs.relay.result == 'success' || (needs.relay.result == 'skipped' && needs.prepare.outputs.relay == 'false')) }}
+    if: ${{ inputs.bump != 'test' && !cancelled() && needs.test.result == 'success' && needs.pack.result == 'success' && (needs.relay.result == 'success' || (needs.relay.result == 'skipped' && needs.prepare.outputs.relay == 'false')) }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
@@ -195,7 +244,7 @@ jobs:
     name: Publish to npm
     needs: [prepare, release]
     # Spelled out for the same reason: a skipped relay would skip this too.
-    if: ${{ !cancelled() && needs.release.result == 'success' }}
+    if: ${{ inputs.bump != 'test' && !cancelled() && needs.release.result == 'success' }}
     runs-on: ubuntu-latest
     # npm checks this job's identity: this repository, this file and this
     # environment, which only main can deploy to. So a copy of this file edited
@@ -231,3 +280,56 @@ jobs:
           # graft, so it has to be there.
           publish @trailhq/trail-code trail-code.tgz
           publish @nanonets/graft graft.tgz
+
+  npm_test:
+    name: Publish the test version to npm
+    needs: [prepare, test, pack, relay]
+    # As for a release: a relay that hasn't changed is skipped, one that failed stops it.
+    if: ${{ inputs.bump == 'test' && !cancelled() && needs.test.result == 'success' && needs.pack.result == 'success' && (needs.relay.result == 'success' || (needs.relay.result == 'skipped' && needs.prepare.outputs.relay == 'false')) }}
+    runs-on: ubuntu-latest
+    # The one npm trusts to publish, as above.
+    environment: release
+    permissions:
+      id-token: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+      - name: An npm that can publish as this workflow
+        run: npm install -g npm@^11.5.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-packs
+          path: release-packs
+      - name: Publish
+        run: |
+          # A rerun after it went up publishes nothing.
+          if npm view "@trailhq/trail-code@${VERSION}" version > /dev/null 2>&1; then
+            echo "${VERSION} is already on npm."
+          else
+            npm publish ./release-packs/trail-code.tgz --tag test --access public --ignore-scripts
+          fi
+
+  test_tag:
+    name: Tag the test version
+    needs: [prepare, npm_test]
+    if: ${{ inputs.bump == 'test' && !cancelled() && needs.npm_test.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      # Not a v tag: the newest of those says what the live relay runs.
+      - name: Tag
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+        run: |
+          git push origin "${SHA}:refs/tags/test/${VERSION}"
+          git push -q origin --delete "release/v${VERSION}" || true
+          echo "Published ${VERSION}. To try it: \`trail use test\`" >> "$GITHUB_STEP_SUMMARY"
