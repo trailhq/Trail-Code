@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Claude claims a board task before it starts on it.** Ask Claude to work on
+  a task nobody has, and it claims it for you, so your team sees who is on it.
+  It no longer offers to post that in the room. If someone else has the task,
+  it tells you who before it starts.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

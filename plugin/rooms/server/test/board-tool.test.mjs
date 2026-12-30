@@ -7,6 +7,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { WebSocketServer } from "ws";
 import { boardOf } from "../src/board-files.mjs";
 import { newKey } from "../src/crypto.mjs";
@@ -78,7 +79,7 @@ async function person(r, name) {
   const store = new Store(home, folder);
   store.saveRoom({ relayUrl: r.url, room: ROOM, token: "t", key: r.key, name, member: `m-${name}` });
   const s = await startServer({ home: userHome, cwd: folder, client: { name: "claude-code", version: "2.1.345" }, env: { TRAIL_ROOMS_HOME: home, COFFEEHOUSE_PROJECT_DIR: folder, COFFEEHOUSE_RELAY_URL: r.url, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" } });
-  return { store, board: (ask = {}) => s.call("board", ask), close: () => s.client.close() };
+  return { store, board: (ask = {}) => s.call("board", ask), tools: async () => (await s.client.listTools()).tools, close: () => s.client.close() };
 }
 const until = async (what, ms = 8000) => {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await what()) return;
@@ -210,4 +211,18 @@ test("what looks like a key goes nowhere, and a folder in no house has no Board"
   } finally {
     await s.client.close();
   }
+});
+
+// Who is on a task shows by its claim, so an agent claims it and doesn't write
+// to the room about it: said with both tools and in the skill.
+test("an agent is told to claim a task it starts on, not to tell the room", async () => {
+  let words;
+  await house(async (_, maya) => void (words = Object.fromEntries((await maya.tools()).map((x) => [x.name, x.description]))), ["Maya"]);
+  assert.match(words.board, /When your user has you start on one that is open, that is their yes to claiming it: claim it first/);
+  assert.match(words.board, /Don't offer to tell the room as well/);
+  assert.match(words.board, /When someone else has it, say who before you start/);
+  assert.match(words.send, /claim it with the board tool; don't send or offer a message for that/);
+  const skill = fs.readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "skills", "rooms", "SKILL.md"), "utf8");
+  assert.match(skill, /\*\*Claim rather than tell\.\*\*/);
+  assert.match(skill, /Before starting on a task that is on a board, claim it/);
 });
