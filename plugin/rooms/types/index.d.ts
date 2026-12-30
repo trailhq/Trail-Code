@@ -625,6 +625,16 @@ declare module 'claude-code' {
       houseDecRest: boolean
       houseDecGroup: string | null
       houseDecTurn: number
+      // How many lines tall the box for your own words is.
+      houseDecRows: number
+      // Home: whether your todos, and who's here, show on it; kept across
+      // sessions in the plugin's store.
+      houseTasksHere: boolean
+      housePeopleHere: boolean
+      // What your sessions are doing, for Running, and how many for the foot
+      // of Home; null until they've been read.
+      houseWorking: { chat: string; title: string; folder?: string }[] | null
+      houseSessionCount: { running: number; active: number } | null
     }
   }
 }
