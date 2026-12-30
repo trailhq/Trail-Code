@@ -10,12 +10,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { promptSkills, type PromptDeps } from "../src/claude/prompt-skills.js";
 import { releaseSkill, WEBSHOP } from "./skills-recall-fixtures.js";
-import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, withNow, type Box } from "./skills-prompt-fixtures.js";
+import { box, CWD, gateFor, grow, payload, ranIn, replyAt, save, stateOf, typedIn, unhurried, withNow, type Box } from "./skills-prompt-fixtures.js";
 
 const PKG = `$(node -p "require('./package.json').version")`;
 /** The release skill with the lab's default: the version package.json holds. */
 const release = () => releaseSkill({ applies: WEBSHOP, params: `version=${PKG}` }, { params: [{ name: "version", shape: "version", default: PKG, seen: ["1.4.1"] }] });
-const deps = (b: Box): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b) });
+const deps = (b: Box): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b), ...unhurried });
 const ask = (b: Box, prompt: string, iso: string) => promptSkills(payload(b, prompt), CWD, withNow(b, iso), deps(b));
 const LATER = "leave the two config files as they are and carry on with the pull and the publish";
 

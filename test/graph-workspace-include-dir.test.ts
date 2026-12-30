@@ -9,7 +9,7 @@
  * children are independent repos with their own graft state, so the fix
  * persists the include list in EACH CHILD's own state too.
  */
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,6 +19,16 @@ import { buildGraph } from "../src/graph/build.js";
 import { readGraph, wiringPath } from "../src/graph/write.js";
 import { readBuildConfig, writeBuildConfig } from "../src/util/state.js";
 import type { GraphV1 } from "../src/graph/types.js";
+
+/**
+ * Drops what a build prints to stdout, for the rest of the test. The builds here run
+ * in this process, and Node 20's test runner reads its results from the same stdout:
+ * a line starting with "✓" that lands right behind a result is read as another
+ * result, and the file fails with "Unable to deserialize cloned data".
+ */
+function silenceStdout(t: TestContext): void {
+  t.mock.method(console, "log", () => {});
+}
 
 function workspaceWithBuildDirs(): string {
   const parent = mkdtempSync(join(tmpdir(), "ws-include-dir-"));
@@ -35,7 +45,8 @@ function graphOf(childDir: string): GraphV1 | null {
   return readGraph(wiringPath(join(childDir, "graft")));
 }
 
-test("A5: --include-dir on a workspace build reaches every child, which persists it for a later no-flag rebuild", async () => {
+test("A5: --include-dir on a workspace build reaches every child, which persists it for a later no-flag rebuild", async (t) => {
+  silenceStdout(t);
   const parent = workspaceWithBuildDirs();
   try {
     await runWorkspaceBuild(parent, {
@@ -85,7 +96,8 @@ test("A5: --include-dir on a workspace build reaches every child, which persists
   }
 });
 
-test("A5: a skipped-name workspace child remains discoverable on a later no-flag rebuild", async () => {
+test("A5: a skipped-name workspace child remains discoverable on a later no-flag rebuild", async (t) => {
+  silenceStdout(t);
   const parent = mkdtempSync(join(tmpdir(), "ws-include-child-"));
   try {
     for (const child of ["app", "build"]) {
