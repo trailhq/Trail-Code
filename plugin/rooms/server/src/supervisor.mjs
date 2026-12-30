@@ -70,7 +70,7 @@ const WENT_BACK = (bad, good) => `Trail's server ${bad} kept stopping, so this s
 const GAVE_UP = (version, times) =>
   `Trail's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. Reconnect plugin:trail:rooms in /mcp, or start a new session, to start it again.`;
 
-// engine: the server file to run first, <plugin>/server/dist/server.mjs.
+// engine: the server file to run first, <plugin>/rooms/server/dist/server.mjs.
 // standbyMs: how long the server a session moved from is kept running at
 // least, to go back to if the new one stops on its own; it is kept past that
 // until the new one has answered a tool call, and standbyMaxMs at most.
@@ -372,7 +372,9 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
   }
 
   // Whether a server the current one names may run: inside the plugin's own
-  // install, and not one that failed before. Why not, or null. Paths are
+  // install, and not one that failed before. Why not, or null. A root is the
+  // rooms folder in one version of the plugin (<install>/<version>/rooms), so
+  // the install is two folders up from it. Paths are
   // compared as they really are: a server names its own folder by its real
   // path, which a link in the way (macOS's /var, a linked home) changes.
   function refusal(to) {
@@ -382,7 +384,8 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     const file = real(to.engine);
     if (!file.startsWith(root + path.sep)) return "it isn't inside its plugin folder";
     const here = real(current.root);
-    if (root !== here && path.dirname(root) !== path.dirname(here)) return "it is outside this plugin's install";
+    const install = (r) => path.dirname(path.dirname(r));
+    if (root !== here && install(root) !== install(here)) return "it is outside this plugin's install";
     return null;
   }
 

@@ -12,6 +12,9 @@
 // - The server's own folder was rewritten where it is: an organisation's
 //   synced copy of the plugin (the desktop app's), or a checkout that was
 //   pulled. Its version on disk moves on past the one it started with.
+// Newer goes by Trail's version, which every release raises. The rooms keep a
+// number of their own (context.mjs's VERSION), which stays the same from one
+// release to the next, so it can't say that one is newer.
 // This file holds the rules; the supervisor only checks that what it is
 // told to run is inside the plugin's own install, so these rules arrive
 // with each new version.
@@ -24,24 +27,27 @@ export function serverFile(root) {
   return path.join(root, "server", "dist", "server.mjs");
 }
 
-// A plugin folder's version: its server's package.json, or plugin.json in a
-// copy without one (as the server reads its own).
-function versionAt(root) {
-  return packageVersion(path.join(root, "server")) ?? pluginVersion(root);
+// The version of the Trail plugin that a rooms folder is in (<plugin>/rooms):
+// the package.json its build writes beside share.mjs, or plugin.json in a copy
+// without one.
+export function trailVersion(root) {
+  const plugin = path.dirname(root);
+  return packageVersion(path.join(plugin, "server")) ?? pluginVersion(plugin);
 }
 
 // The newest version newer than the one running, from the hooks' folder or
 // the server's own, with a server file to run: { root, version, engine }
 // (engine: that file), or null. Older hooks than the server are never
 // followed back.
-//   version     the running server's version
-//   pluginRoot  the plugin folder it runs from
-//   hooks       { version, root } as the session's hooks last recorded them
+//   version     Trail's version when the running server started
+//   pluginRoot  the rooms folder it runs from
+//   hooks       { version, root } as the session's hooks last recorded them:
+//               their rooms folder, and the rooms' own number there
 export function newerPlugin({ version, pluginRoot, hooks = {} }) {
   if (!isVersion(version)) return null;
   const found = [];
-  if (pluginRoot) found.push({ root: pluginRoot, version: versionAt(pluginRoot) });
-  if (hooks.root && path.isAbsolute(hooks.root) && isVersion(hooks.version) && versionAt(hooks.root) === hooks.version) found.push({ root: hooks.root, version: hooks.version });
+  if (pluginRoot) found.push({ root: pluginRoot, version: trailVersion(pluginRoot) });
+  if (hooks.root && path.isAbsolute(hooks.root) && isVersion(hooks.version) && packageVersion(path.join(hooks.root, "server")) === hooks.version) found.push({ root: hooks.root, version: trailVersion(hooks.root) });
   let best = null;
   for (const f of found) {
     if (!isVersion(f.version) || !newerVersion(f.version, version)) continue;

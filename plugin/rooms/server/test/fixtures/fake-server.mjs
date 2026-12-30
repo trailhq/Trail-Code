@@ -1,6 +1,6 @@
 // A stand-in for Coffeehouse's server, for the supervisor's tests
 // (swap.test.mjs): a real MCP server over stdio with a few tools, run from a
-// version folder the test makes (<family>/<version>/server/dist/server.mjs,
+// version folder the test makes (<family>/<version>/rooms/server/dist/server.mjs,
 // whose one line imports this file). The test steers it with files:
 //   <its folder>/broken      exits before it starts
 //   <its folder>/slow        takes 600 ms to start
@@ -21,7 +21,7 @@ import { InitializeRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
 const root = path.resolve(path.dirname(process.argv[1]), "..", "..");
-const version = JSON.parse(fs.readFileSync(path.join(root, "server", "package.json"), "utf8")).version;
+const version = JSON.parse(fs.readFileSync(path.join(root, "..", "server", "package.json"), "utf8")).version;
 const ctl = process.env.FAKE_CTL;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const readJson = (file, fallback) => {
