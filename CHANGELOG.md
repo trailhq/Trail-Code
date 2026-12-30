@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **The number on the Boards tab is how many boards there are.** It counted
+  tasks, so six boards could say 40. What is open on each board, and what is
+  yours, is still on its card in the list.
+
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one
