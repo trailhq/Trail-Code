@@ -511,7 +511,9 @@ function switchTo(channel: Channel): void {
 }
 
 if (TRAIL) {
-  grouped(program.command("use [version]"), GROUP.setup)
+  // Hidden: for the team that works on Trail, to try what is on staging.
+  program
+    .command("use [version]", { hidden: true })
     .description("Switch this computer, the trail command and Claude Code's plugin, to the test version (`trail use test`) or back (`trail use latest`)")
     .action((version?: string) => {
       if (version === undefined) return console.log(`You're on Trail ${currentVersion} (${channelOf(currentVersion)}).`);
@@ -3138,7 +3140,7 @@ if (TRAIL) {
   registerJoin(program);
 
   // Help lists the groups in this order, and the commands within each.
-  const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "use", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];
+  const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];
   const rank = (c: Command) => {
     const i = order.indexOf(c.name());
     return i === -1 ? order.length : i;
@@ -3158,7 +3160,6 @@ if (TRAIL) {
     build: "rebuild the code map · --check fails if it's stale",
     status: "code map, learnings and tokens saved",
     upgrade: "install the latest trail",
-    use: "try the test version, or go back to the latest",
     uninstall: "remove everything trail or graft wrote to this repo",
     telemetry: "show or turn off the anonymous usage stats",
     check: "check your diff against this repo's learnings and yours",

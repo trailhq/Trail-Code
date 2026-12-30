@@ -206,3 +206,11 @@ if (a[0] === "add") put({ latest: "0.35.0", test: "0.35.1-test.2" }[a.at(-1).spl
   assert.ok(c.asked().includes(`bun add -g ${PKG}@test`));
   assert.ok(!c.asked().some((l) => l.startsWith("npm install")), "no second copy beside bun's");
 });
+
+test("trail use is the team's own: help doesn't list it", () => {
+  const entry = fileURLToPath(new URL("../src/bin/trail.ts", import.meta.url));
+  const r = spawnSync(process.execPath, ["--import", "tsx", entry, "--help"], { encoding: "utf8", cwd: fileURLToPath(new URL("..", import.meta.url)), env: { ...process.env, CI: "1", DO_NOT_TRACK: "1", TRAIL_HOME: mkdtempSync(join(tmpdir(), "trail-help-")) } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^\s+upgrade\b/m);
+  assert.doesNotMatch(r.stdout, /^\s+use\b/m);
+});

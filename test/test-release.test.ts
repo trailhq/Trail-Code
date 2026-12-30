@@ -57,6 +57,15 @@ test("a test release reaches neither main, a release's tag, npm's latest nor the
   assert.equal(goes(jobsOf("relay.yml").jobs.production!, { test: true }), false);
 });
 
+test("a test release is guarded as a release is: started on main, and nothing published or tagged outside the release environment", () => {
+  const { jobs } = jobsOf("release.yml");
+  const first = jobs.prepare!.steps[0]!;
+  assert.equal(first.if, "github.ref != 'refs/heads/main'", "for every choice, test included");
+  assert.match(first.run ?? "", /exit 1/);
+  for (const name of ["release", "npm", "npm_test", "test_tag"]) assert.equal(jobs[name]!.environment, "release", name);
+  for (const name of ["staging", "production", "restore"]) assert.equal(jobsOf("relay.yml").jobs[name]!.environment, "relay", name);
+});
+
 test("a release publishes no test version", () => {
   const { jobs } = jobsOf("release.yml");
   for (const bump of ["patch", "minor", "current", "0.36.0"]) {

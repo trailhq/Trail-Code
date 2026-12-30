@@ -1,7 +1,7 @@
 /**
  * `trail use test` and `trail use latest`: which Trail this computer runs. The
  * test version is what is merged into `staging`, published under npm's `test`
- * tag by the Release workflow (docs/releasing.md).
+ * tag by the Release workflow (.github/workflows/release.yml).
  *
  * A switch covers the whole computer: the `trail` command, and the plugin that
  * Claude Code reads in the app and the terminal. The version says which one is

@@ -9,7 +9,7 @@
 #     release: people run both plugins on this relay
 #   → the same to the live Worker, which is then asked for its /config
 #
-# A test release (docs/releasing.md) stops after staging, and stays there for
+# A test release (release.yml) stops after staging, and stays there for
 # people to try. Any other run puts that test version's relay back on staging
 # when it is done.
 #

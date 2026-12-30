@@ -36,7 +36,6 @@ Node `^20.16.0 || >=22.3.0`. CI runs `npm test` on Node 20, so don't use APIs ne
 
 ## Making a change
 
-- Branch from `staging` and open the PR against it, not `main` ([CONTRIBUTING.md](CONTRIBUTING.md#where-a-pull-request-goes)). An urgent fix can go to `main`.
 - Add or update tests for what you change, and run `npm test` before opening a PR.
 - A change users will notice gets a `CHANGELOG.md` entry, in the style of the ones already there.
 - Language PRs: leave the README's language count alone while other language PRs are open.

@@ -1,12 +1,5 @@
 # Changelog
 
-## Unreleased
-
-- **Try what's coming, and go back.** `trail use test` moves this computer to
-  the test version, in the terminal and in Claude Code, and says what is in it
-  and where to try each change. `trail use latest` puts the release back.
-  `trail use` says which one you're on.
-
 ## 0.35.1
 
 - **The pane no longer goes blank over a long row.** In the desktop app, one

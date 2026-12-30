@@ -318,6 +318,8 @@ jobs:
     needs: [prepare, npm_test]
     if: ${{ inputs.bump == 'test' && !cancelled() && needs.npm_test.result == 'success' }}
     runs-on: ubuntu-latest
+    # As for a release's tag: only main can deploy to it.
+    environment: release
     permissions:
       contents: write
     steps:
