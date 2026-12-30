@@ -11,7 +11,9 @@
  * place, and never asks the version it installed to: that one may be older
  * than `trail use`.
  */
+import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { PACKAGE_FOR } from './brand.js';
 import { channelOf, globalRoot, installedWithBun, npmInstallGlobal, npmTags, type Channel } from './cli-meta.js';
@@ -30,6 +32,22 @@ export function installedPlugin(env: NodeJS.ProcessEnv = process.env): { dir: st
   const dir = join(root, PKG, 'plugin');
   const version = readJsonSafe<{ version?: string }>(join(root, PKG, 'package.json'))?.version;
   return version && existsSync(join(dir, 'server', 'share.mjs')) ? { dir, version } : null;
+}
+
+/**
+ * The project for trying changes that need the staging relay: its rooms are
+ * there, with made-up data in them. Cloned beside the person's other folders
+ * the first time, and never touched after.
+ */
+export function ensurePlayground(env: NodeJS.ProcessEnv = process.env): { path: string; lines: string[] } {
+  const path = join(env.HOME || env.USERPROFILE || homedir(), 'trail-playground');
+  if (existsSync(path)) return { path, lines: [`  The test project: ${path}`] };
+  // No questions: someone without access gets the line below, not a password prompt.
+  const did = spawnSync('git', ['clone', '--quiet', 'https://github.com/trailhq/trail-playground.git', path], {
+    env: { ...env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' }, stdio: 'ignore', timeout: 60_000, windowsHide: true,
+  });
+  if (did.status === 0) return { path, lines: [`  The test project: ${path}`] };
+  return { path, lines: ['  You need access to trailhq/trail-playground on GitHub to test relay changes. Everything else works.'] };
 }
 
 export interface Switched {
@@ -61,5 +79,5 @@ export function useChannel(to: Channel, { env = process.env, current }: { env?: 
   const copy = currentCopy(env);
   if (copy && copy.version !== plugin.version) return { ok: false, version: plugin.version, lines: [`✗ The trail command is on ${plugin.version}, but Claude Code's plugin is still ${copy.version}. To try again: trail use ${to}`] };
   const batch = readTestBatch(dirname(plugin.dir));
-  return { ok: true, version: plugin.version, lines: [batch ? formatTestBatch(batch) : `✓ You're on Trail ${plugin.version} (${to}).`, '', ...lines, '  Start a new Claude session to use it. Restart any that are open.'] };
+  return { ok: true, version: plugin.version, lines: [batch ? formatTestBatch(batch) : `✓ You're on Trail ${plugin.version} (${to}).`, '', ...lines, ...(to === 'test' ? ensurePlayground(env).lines : []), '  Start a new Claude session to use it. Restart any that are open.'] };
 }

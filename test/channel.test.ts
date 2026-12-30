@@ -115,3 +115,49 @@ test("offline is said as that, not as no test version", () => {
   const did = useChannel("test", { env: computer({ tags: null }).env, current: "0.35.0" });
   assert.deepEqual(did, { ok: false, lines: ["Couldn't reach npm. You're still on 0.35.0."] });
 });
+
+/** `git` that clones into the folder it is given, or is refused. */
+function withGit(c: ReturnType<typeof computer>, { refused = false } = {}) {
+  const bin = c.env.PATH!.split(delimiter)[0]!;
+  const log = join(bin, "git.log");
+  writeFileSync(join(bin, "git.cjs"), `const fs = require("fs"); const a = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, a.join(" ") + " prompt=" + process.env.GIT_TERMINAL_PROMPT + "\\n");\nif (${refused}) { console.error("fatal: repository not found"); process.exit(128); }\nfs.mkdirSync(a.at(-1));`);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, "git.cjs")}" "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  return { path: join(c.env.HOME!, "trail-playground"), asked: () => (existsSync(log) ? readFileSync(log, "utf8") : "") };
+}
+const noGitStandIn = windows && "Windows starts git.exe, which a script can't stand in for";
+
+test("use test brings the test project, and never asks for a password", { skip: noGitStandIn }, () => {
+  const c = computer();
+  const git = withGit(c);
+  const did = useChannel("test", { env: c.env, current: "0.35.0" });
+  assert.equal(did.ok, true);
+  assert.ok(existsSync(git.path));
+  assert.match(git.asked(), /^clone .*https:\/\/github\.com\/trailhq\/trail-playground\.git .* prompt=0$/m);
+  assert.ok(did.lines.join("\n").includes(git.path), "says where it is");
+});
+
+test("a trail-playground folder that is there is left as it is", { skip: noGitStandIn }, () => {
+  const c = computer();
+  const git = withGit(c);
+  mkdirSync(git.path);
+  writeFileSync(join(git.path, "mine.txt"), "mine");
+  assert.equal(useChannel("test", { env: c.env, current: "0.35.0" }).ok, true);
+  assert.equal(git.asked(), "");
+  assert.equal(readFileSync(join(git.path, "mine.txt"), "utf8"), "mine");
+});
+
+test("without access to the test project the switch still goes through", { skip: noGitStandIn }, () => {
+  const c = computer();
+  withGit(c, { refused: true });
+  const did = useChannel("test", { env: c.env, current: "0.35.0" });
+  assert.equal(did.ok, true);
+  assert.match(did.lines.join("\n"), /You need access to trailhq\/trail-playground on GitHub to test relay changes\. Everything else works\./);
+});
+
+test("going back to latest leaves the test project alone", { skip: noGitStandIn }, () => {
+  const c = computer({ installed: "0.35.1-test.2" });
+  const git = withGit(c);
+  assert.equal(useChannel("latest", { env: c.env, current: "0.35.1-test.2" }).ok, true);
+  assert.equal(git.asked(), "");
+});
