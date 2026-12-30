@@ -57,6 +57,24 @@ test('formatUpdateNudge stays silent unless there is something to say', () => {
   assert.equal(line.split('\n').length, 1, 'one line — this rides in an agent context window');
 });
 
+test('on a test version the nudge follows test versions, until a release passes them', () => {
+  const on = '0.35.1-test.2';
+  assert.match(formatUpdateNudge(on, '0.35.1-test.3', '0.35.0') ?? '', /0\.35\.1-test\.2 → 0\.35\.1-test\.3 available: run `trail use test`/);
+  assert.equal(formatUpdateNudge(on, on, '0.35.0'), null);
+  assert.match(formatUpdateNudge(on, on, '0.35.1') ?? '', /0\.35\.1 is released.*run `trail use latest`/);
+  assert.match(formatUpdateNudge(on, '0.35.2-test.1', '0.35.1') ?? '', /run `trail use test`/, 'a test version newer than the release');
+  assert.equal(formatUpdateNudge(on, null, null), null);
+});
+
+test('an answer read for the other channel is stale, and never nudges', () => {
+  const now = 1_700_000_000_000;
+  const forTest = { latest: '0.35.1-test.3', released: '0.35.0', checkedAt: now };
+  assert.equal(needsRefresh(forTest, now, '0.35.0'), true);
+  assert.equal(needsRefresh(forTest, now, '0.35.1-test.2'), false);
+  assert.equal(needsRefresh({ latest: '0.35.0', checkedAt: now }, now, '0.35.1-test.2'), true);
+  assert.equal(formatUpdateNudge('0.35.0', '0.35.1-test.3', '0.35.0'), null);
+});
+
 test('needsRefresh treats a missing or malformed cache as stale', () => {
   const now = 1_700_000_000_000;
   assert.equal(needsRefresh(null, now), true);

@@ -1,0 +1,115 @@
+/**
+ * `trail use test` and `trail use latest`: the whole computer moves to the test
+ * version and back. `npm` and `claude` here are stand-ins: npm "installs" a
+ * package of the version its tag names, into a global folder of its own.
+ */
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { channelOf, useChannel } from "../src/channel.js";
+import { currentCopy } from "../src/claude/share-plugin.js";
+
+const PKG = "@trailhq/trail-code";
+const source = fileURLToPath(new URL("../plugin", import.meta.url));
+const windows = process.platform === "win32";
+
+/** A computer with trail `installed`, and npm serving `tags`. `tags: null`: npm can't be reached. */
+function computer({ installed = "0.35.0", tags = { latest: "0.35.0", test: "0.35.1-test.2" } as Record<string, string> | null, failsInstall = false } = {}) {
+  const root = mkdtempSync(join(tmpdir(), "trail-channel-"));
+  const bin = join(root, "bin");
+  const global = join(root, "global");
+  const log = join(root, "asked.log");
+  const plugin = join(root, "plugin");
+  mkdirSync(bin);
+  mkdirSync(global);
+  cpSync(source, plugin, { recursive: true, filter: (f) => !/[\\/](?:server|types|tests|node_modules)(?:[\\/]|$)/.test(f.slice(source.length)) });
+  mkdirSync(join(plugin, "server"));
+  const command = (name: string, body: string) => {
+    writeFileSync(join(bin, `${name}.cjs`), `const fs = require("fs"), path = require("path");\nconst args = process.argv.slice(2);\nfs.appendFileSync(${JSON.stringify(log)}, [${JSON.stringify(name)}, ...args].join(" ") + "\\n");\n${body}`);
+    writeFileSync(join(bin, name), `#!/bin/sh\nexec "${process.execPath}" "${join(bin, `${name}.cjs`)}" "$@"\n`);
+    chmodSync(join(bin, name), 0o755);
+    writeFileSync(join(bin, `${name}.cmd`), `@"${process.execPath}" "${join(bin, `${name}.cjs`)}" %*\r\n`);
+  };
+  const put = `const put = (version) => {
+  const at = path.join(${JSON.stringify(global)}, ${JSON.stringify(PKG)});
+  fs.rmSync(at, { recursive: true, force: true });
+  fs.cpSync(${JSON.stringify(plugin)}, path.join(at, "plugin"), { recursive: true });
+  fs.writeFileSync(path.join(at, "plugin", "server", "share.mjs"), "// " + version);
+  fs.writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: ${JSON.stringify(PKG)}, version }));
+};
+`;
+  command("npm", `${put}
+const tags = ${JSON.stringify(tags)};
+if (args[0] === "root") console.log(${JSON.stringify(global)});
+else if (args[0] === "put") put(args[1]);
+else if (!tags) { console.error("npm error code ENOTFOUND"); process.exit(1); }
+else if (args[0] === "view") console.log(JSON.stringify(tags));
+else if (args[0] === "install") {
+  if (${failsInstall}) { console.error("npm error code E500"); process.exit(1); }
+  put(tags[args.at(-1).split("@").at(-1)]);
+}
+`);
+  const settings = join(root, ".claude", "settings.json");
+  command("claude", `if (args[1] === "install") { fs.mkdirSync(path.dirname(${JSON.stringify(settings)}), { recursive: true }); fs.writeFileSync(${JSON.stringify(settings)}, JSON.stringify({ enabledPlugins: { "trail@trail-code": true } })); }`);
+  command("trail", `process.exit(1);`);
+  const system = windows ? [dirname(process.env.ComSpec ?? "C:\\Windows\\System32\\cmd.exe")] : [];
+  const env: NodeJS.ProcessEnv = { TRAIL_HOME: join(root, "trail"), HOME: root, USERPROFILE: root, PATH: [bin, ...system].join(delimiter), TRAIL_INVOKED_AS: "trail", ...(windows && { ComSpec: process.env.ComSpec, SystemRoot: process.env.SystemRoot, PATHEXT: process.env.PATHEXT }) };
+  const asked = () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : []);
+  const onDisk = () => JSON.parse(readFileSync(join(global, PKG, "package.json"), "utf8")).version as string;
+  return { env, asked, onDisk, installed };
+}
+
+test("a version says which one is in use", () => {
+  assert.equal(channelOf("0.35.1-test.3"), "test");
+  assert.equal(channelOf("0.35.1"), "latest");
+  assert.equal(channelOf("0.35.1-beta.1"), "latest");
+});
+
+test("use test installs the test version and moves the plugin", () => {
+  const c = computer();
+  const did = useChannel("test", { env: c.env, current: "0.35.0" });
+  assert.equal(did.ok, true, did.lines.join("\n"));
+  assert.equal(did.version, "0.35.1-test.2");
+  assert.ok(c.asked().includes(`npm install -g ${PKG}@test`), c.asked().join("\n"));
+  assert.equal(c.onDisk(), "0.35.1-test.2");
+  assert.equal(currentCopy(c.env)?.version, "0.35.1-test.2");
+  assert.match(did.lines.join("\n"), /Start a new Claude session to use it\. Restart any that are open\./);
+});
+
+test("use latest goes back, though that version has no use command", () => {
+  const c = computer();
+  assert.equal(useChannel("test", { env: c.env, current: "0.35.0" }).ok, true);
+  const did = useChannel("latest", { env: c.env, current: "0.35.1-test.2" });
+  assert.equal(did.ok, true, did.lines.join("\n"));
+  assert.equal(c.onDisk(), "0.35.0");
+  assert.equal(currentCopy(c.env)?.version, "0.35.0");
+  assert.ok(!c.asked().some((l) => l.startsWith("trail")), "the version put back was never asked to do anything");
+});
+
+test("a failed install changes nothing", () => {
+  const good = computer();
+  assert.equal(useChannel("test", { env: good.env, current: "0.35.0" }).ok, true);
+  const bad = computer({ failsInstall: true });
+  const env = { ...good.env, PATH: bad.env.PATH };
+  const did = useChannel("latest", { env, current: "0.35.1-test.2" });
+  assert.equal(did.ok, false);
+  assert.match(did.lines.join("\n"), /You're still on 0\.35\.1-test\.2\./);
+  assert.equal(currentCopy(env)?.version, "0.35.1-test.2");
+});
+
+for (const [name, tags] of [["none published", { latest: "0.35.0" }], ["one older than the latest release", { latest: "0.35.1", test: "0.35.1-test.2" }]] as const) {
+  test(`no test version to use: ${name}`, () => {
+    const c = computer({ tags });
+    const did = useChannel("test", { env: c.env, current: "0.35.0" });
+    assert.deepEqual(did, { ok: false, lines: ["There is no test version right now. You're still on 0.35.0."] });
+    assert.ok(!c.asked().some((l) => l.startsWith("npm install")));
+  });
+}
+
+test("offline is said as that, not as no test version", () => {
+  const did = useChannel("test", { env: computer({ tags: null }).env, current: "0.35.0" });
+  assert.deepEqual(did, { ok: false, lines: ["Couldn't reach npm. You're still on 0.35.0."] });
+});

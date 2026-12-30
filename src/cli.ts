@@ -55,6 +55,7 @@ import { buildGraphWithProgress } from "./claude/build-progress.js";
 import { globalHelpersDir, installBrainsServer, installCursorBrainsServer, removeBrainsServer, removeCursorBrainsServer } from "./hosts/claude-global.js";
 import { upsertCodexToml } from "./hosts/mcp-config.js";
 import { homedir } from "node:os";
+import { channelOf, useChannel, type Channel } from "./channel.js";
 import { formatUpgradeReport, formatVersionReport, getNpmViewVersion, readCurrentVersion, readPackageName, runUpgrade } from "./cli-meta.js";
 import { nativeFallbackNotice } from "./graph/native.js";
 import { lockHeldByOther, patchBuildConfig, type BuildConfig } from "./util/state.js";
@@ -318,7 +319,7 @@ function parseTabs(raw: string | undefined): VizTab[] | undefined {
  * not editorialize on stderr at startup (`mcp` runs its own upkeep at boot, and
  * internal helpers must not schedule another copy of themselves).
  */
-const UPKEEP_SKIP = new Set(["version", "upgrade", "_update-check", "_telemetry-flush", "_first-todos", "mcp"]);
+const UPKEEP_SKIP = new Set(["version", "upgrade", "use", "_update-check", "_telemetry-flush", "_first-todos", "mcp"]);
 
 /**
  * What runs in the turn of a visitor to a shared session: reading the map and
@@ -353,7 +354,8 @@ program.hook("preAction", (_parent, action) => {
   const stranded = action.name() === "init" ? null : strandedRepoNotice({ cwd: process.cwd(), tty: Boolean(process.stderr.isTTY) });
   if (stranded) console.error(stranded);
   maybeRefreshInBackground();
-  const nudge = formatUpdateNudge(currentVersion, readUpdateCache()?.latest);
+  const seen = readUpdateCache();
+  const nudge = formatUpdateNudge(currentVersion, seen?.latest, seen?.released);
   if (nudge) console.error(nudge);
   // Telemetry, in the order a user should experience it: disclose first, then
   // record, then (at most once a day, detached) send. Every step is a no-op in a
@@ -488,6 +490,7 @@ program
 grouped(program.command("upgrade"), GROUP.setup)
   .description(`Upgrade the globally installed ${brand()} to the latest version on npm`)
   .action(async () => {
+    if (TRAIL && channelOf(currentVersion) === "test") return switchTo("test");
     const result = runUpgrade(import.meta.url);
     console.log(formatUpgradeReport(result));
     if (result.ran && !result.ok) process.exit(1);
@@ -500,6 +503,23 @@ grouped(program.command("upgrade"), GROUP.setup)
     }
     if (!TRAIL && result.ok && result.trailVersion) moveHereToTrail(process.cwd());
   });
+
+function switchTo(channel: Channel): void {
+  const did = useChannel(channel, { current: currentVersion });
+  for (const l of did.lines) (did.ok ? console.log : console.error)(l);
+  if (!did.ok) process.exitCode = 1;
+}
+
+if (TRAIL) {
+  grouped(program.command("use [version]"), GROUP.setup)
+    .description("Switch this computer, the trail command and Claude Code's plugin, to the test version (`trail use test`) or back (`trail use latest`)")
+    .action((version?: string) => {
+      if (version === undefined) return console.log(`You're on Trail ${currentVersion} (${channelOf(currentVersion)}).`);
+      if (version === "test" || version === "latest") return switchTo(version);
+      console.error('Use "trail use test" or "trail use latest".');
+      process.exitCode = 1;
+    });
+}
 
 /**
  * After `graft upgrade` brought the trail command along, the repo it ran in
@@ -3118,7 +3138,7 @@ if (TRAIL) {
   registerJoin(program);
 
   // Help lists the groups in this order, and the commands within each.
-  const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];
+  const order = ["ask", "grep", "skeleton", "callers", "map", "note", "check", "team", "skills", "init", "build", "status", "upgrade", "use", "uninstall", "telemetry", "workspace", "login", "logout", "blast"];
   const rank = (c: Command) => {
     const i = order.indexOf(c.name());
     return i === -1 ? order.length : i;
@@ -3138,6 +3158,7 @@ if (TRAIL) {
     build: "rebuild the code map · --check fails if it's stale",
     status: "code map, learnings and tokens saved",
     upgrade: "install the latest trail",
+    use: "try the test version, or go back to the latest",
     uninstall: "remove everything trail or graft wrote to this repo",
     telemetry: "show or turn off the anonymous usage stats",
     check: "check your diff against this repo's learnings and yours",

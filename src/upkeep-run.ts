@@ -99,7 +99,8 @@ export function runUpkeep(
   } catch { /* same */ }
   try {
     if (opts.background !== false) maybeRefreshInBackground(opts.home);
-    const nudge = formatUpdateNudge(current, readUpdateCache(opts.home)?.latest);
+    const seen = readUpdateCache(opts.home);
+    const nudge = formatUpdateNudge(current, seen?.latest, seen?.released);
     if (nudge) lines.push(nudge);
   } catch { /* same */ }
   return { lines };

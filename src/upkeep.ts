@@ -32,8 +32,9 @@ import { startBackgroundWorker } from './util/background-worker.js';
 import { homeFolderRefusal } from './init-guard.js';
 import { HOSTS, hostRelPath } from './hosts/registry.js';
 import { markersFor } from './hosts/sections.js';
-import { getNpmViewVersion, readCurrentVersion } from './cli-meta.js';
-import { brand } from './brand.js';
+import { channelOf, getNpmViewVersion, npmTags, readCurrentVersion } from './cli-meta.js';
+import { brand, PACKAGE_FOR } from './brand.js';
+import { compareReleases } from './claude/share-plugin.js';
 import { graftCliPath } from './claude/paths.js';
 
 /**
@@ -88,6 +89,8 @@ export interface UpdateCache {
   /** Epoch ms of the last *attempt* — written by the parent before it spawns the
    * fetch, so a repeatedly-failing fetch can't make every command spawn a child. */
   checkedAt: number;
+  /** Only in an answer read for a test version, whose `latest` is the newest test version: the newest release. */
+  released?: string | null;
 }
 
 /** Machine-global, not per-repo: "what's the latest graft" is one fact, and a
@@ -109,15 +112,24 @@ function writeUpdateCache(cache: UpdateCache, home?: string): void {
  * Runs in a detached child so nothing user-facing ever waits on the network.
  */
 export function refreshUpdateCache(home?: string, now = Date.now()): UpdateCache {
-  const res = getNpmViewVersion();
-  const cache: UpdateCache = { latest: res.ok ? (res.version ?? null) : null, checkedAt: now };
+  let cache: UpdateCache;
+  if (channelOf(runningVersion()) === 'test') {
+    const tags = npmTags(PACKAGE_FOR.trail);
+    cache = { latest: tags?.test ?? null, released: tags?.latest ?? null, checkedAt: now };
+  } else {
+    const res = getNpmViewVersion();
+    cache = { latest: res.ok ? (res.version ?? null) : null, checkedAt: now };
+  }
   writeUpdateCache(cache, home);
   return cache;
 }
 
-/** True when the cached answer is missing or older than the TTL. */
-export function needsRefresh(cache: UpdateCache | null, now = Date.now()): boolean {
-  return !cache || typeof cache.checkedAt !== 'number' || now - cache.checkedAt >= UPDATE_TTL_MS;
+/** Whether the answer was read for the kind of version running: a switch between test and latest makes it the wrong one. */
+const answers = (cache: UpdateCache, current: string): boolean => (cache.released !== undefined) === (channelOf(current) === 'test');
+
+/** True when the cached answer is missing, older than the TTL, or read before a switch between test and latest. */
+export function needsRefresh(cache: UpdateCache | null, now = Date.now(), current = runningVersion()): boolean {
+  return !cache || !answers(cache, current) || typeof cache.checkedAt !== 'number' || now - cache.checkedAt >= UPDATE_TTL_MS;
 }
 
 /**
@@ -136,15 +148,25 @@ export function maybeRefreshInBackground(
   const doNotTrack = env.DO_NOT_TRACK;
   if (doNotTrack !== undefined && doNotTrack !== '' && doNotTrack !== '0') return false;
   const cache = readUpdateCache(home);
-  if (!needsRefresh(cache, now)) return false;
-  writeUpdateCache({ latest: cache?.latest ?? null, checkedAt: now }, home);
+  const current = runningVersion();
+  if (!needsRefresh(cache, now, current)) return false;
+  const known = cache && answers(cache, current) ? cache : null;
+  writeUpdateCache({ latest: known?.latest ?? null, ...(channelOf(current) === 'test' && { released: known?.released ?? null }), checkedAt: now }, home);
   if (readUpdateCache(home)?.checkedAt !== now) return false;
   return startBackgroundWorker([graftCliPath(), '_update-check']);
 }
 
 /** One line, or nothing. Nothing is the common case — don't spend context on
  * "you're up to date". */
-export function formatUpdateNudge(current: string, latest: string | null | undefined): string | null {
+export function formatUpdateNudge(current: string, latest: string | null | undefined, released?: string | null): string | null {
+  if (channelOf(current) === 'test') {
+    const newer = (v: string | null | undefined, than: string): v is string => Boolean(v) && compareReleases(v!, than) > 0;
+    if (newer(latest, current) && (!released || newer(latest, released))) return `⬆ trail ${current} → ${latest} available: run \`trail use test\` (restart your agent after).`;
+    if (newer(released, current)) return `⬆ trail ${released} is released, and newer than the test version here: run \`trail use latest\` (restart your agent after).`;
+    return null;
+  }
+  // An answer read while this computer was on a test version.
+  if (released !== undefined) return null;
   if (!isNewer(latest, current)) return null;
   // `upgrade`, not a bare npm install: under graft it brings the trail command along.
   return `⬆ ${brand()} ${current} → ${latest} available: run \`${brand()} upgrade\` (restart your agent after).`;
