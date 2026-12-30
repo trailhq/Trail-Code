@@ -151,7 +151,7 @@ function feedFor(now = Date.now()) {
   }
 }
 
-// The house's Board (server/src/board.mjs), for the pane's tab of it. A
+// The house's boards (server/src/board.mjs), for the pane's tab of them. A
 // session someone shared has none, nor a house on a relay from before it.
 function boardHere() {
   try {

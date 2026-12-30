@@ -119,8 +119,8 @@ export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting' | 'follo
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn[state]}</svg>`
 }
-// A record on the Board: open, someone has it, done, or it won't be done.
-export const recordSvg = (state: 'open' | 'assigned' | 'done' | 'closed') =>
+// A task on a board: open, someone has it, done, or it won't be done.
+export const boardTaskSvg = (state: 'open' | 'assigned' | 'done' | 'closed') =>
   state === 'done' ? tickSvg(true) : state === 'closed' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/><path d="M5.5 8h5" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round"/></svg>` : stateSvg(state === 'open' ? 'todo' : 'doing')
 // A todo's session is shared now: it goes out both ways, in green.
 export const LIVE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="1.7" fill="#2EA043"/><path d="M5.2 10.8a4 4 0 0 1 0-5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.05 12.95a7 7 0 0 1 0-9.9M12.95 3.05a7 7 0 0 1 0 9.9" fill="none" stroke="#2EA043" stroke-width="1.4" stroke-linecap="round"/></svg>'

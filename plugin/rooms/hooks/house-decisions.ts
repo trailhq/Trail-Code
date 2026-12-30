@@ -1569,7 +1569,7 @@ export function askedModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
 }
 
 // Tasks, under Decisions in Inbox: the rest of the person's todos as one group,
-// with what on the house's Board is theirs (`board`, house-records.ts) after
+// with what on the house's boards is theirs (`board`, house-board-tasks.ts) after
 // what is already under way. With no heading of its own for it, each row says
 // where it stands. What a teammate waits on the person for is under Decisions,
 // and is here only while the person's Claude is on it: it is never in both.

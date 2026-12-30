@@ -49,8 +49,8 @@ import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, termina
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import type { TodosModel } from './house-decisions'
 import { answeredModel, askedModel, decisionsModel, pendingOf, rulesModel, tasksModel } from './house-decisions'
-import { boardModel, boardTasks } from './house-records'
-import { appBoard, boardAdd, terminalBoard } from './house-records-view'
+import { boardModel, boardTodos, boardsModel } from './house-board-tasks'
+import { appBoard, appBoards, boardAdd, terminalBoard, terminalBoards } from './house-board-tasks-view'
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
@@ -81,6 +81,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const { screen, under, room, moves, find } = c
   const kit = kitOf(el, c, act)
   const { Pic, keep, pressedKey, small, face, round, edge, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, sectionHead } = kit
+
+  // The board a screen has open. Null for the list of them, which one that was
+  // taken off meanwhile goes back to.
+  const openedBoard = (s: Screen): string | null => (s.kind === 'board' && s.id && view.board?.boards.some(b => b.id === s.id) ? s.id : null)
 
   // ------------------------------------------------------------ the frame
 
@@ -646,7 +650,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       </Box>
     ))
   // The tabs under the coffeehouse's name: Inbox (what waits on the
-  // person's answer, then their tasks, with who's here), Board (what the whole
+  // person's answer, then their tasks, with who's here), Boards (what the whole
   // house has to do) and Rooms (every room with a glimpse of it), unless Settings turns
   // that off; and Activity (what needs you) where Settings turns it on.
   // Without Activity, Decisions is home.
@@ -659,8 +663,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onBoard = screen.kind === 'board'
     const toDecide = decisionsModel(c, act).count
     const list = onDecisions ? tasks() : null
-    // The Board's count is what nobody has yet.
-    const free = view.board?.records.filter(r => r.state === 'open').length ?? 0
+    // The boards' count is what nobody has yet, on all of them.
+    const free = view.board?.tasks.filter(r => r.state === 'open').length ?? 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions the keyboard starts on their own tab: 1 to 4
@@ -677,13 +681,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {/* Room enough between tabs that one's highlight never meets the next. */}
         <Box key="tabs-list" flexDirection="row" alignItems="center" gap={2} {...(inline ? { flexShrink: 0 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 })} {...PRESS.in} {...PRESS.out}>
           {tab('tab-decisions', 'Inbox', toDecide, onDecisions, () => act.tab('decisions'))}
-          {view.board ? tab('tab-board', 'Board', free, onBoard, () => act.tab('board')) : null}
+          {view.board ? tab('tab-board', 'Boards', free, onBoard, () => act.tab('board')) : null}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
         {/* The terminal has it over its list, where a narrow pane has room. */}
         {graphic && list && !list.empty ? <Box key="tabs-new" flexShrink={0}>{newTodo(el, kit, list)}</Box> : null}
-        {graphic && onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, boardModel(c, act, view.board))}</Box> : null}
+        {graphic && onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, openedBoard(screen) ? boardModel(c, act, view.board, openedBoard(screen)!) : boardsModel(c, act, view.board))}</Box> : null}
       </Box>
     )
   }
@@ -989,7 +993,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
 
   // Inbox, as models drawn for the surface's look: Decisions, with what the
   // person's sessions asked them, then Tasks.
-  const tasks = () => tasksModel(c, act, boardTasks(c, act, Date.now()))
+  const tasks = () => tasksModel(c, act, boardTodos(c, act, Date.now()))
   const decisionsScreen = () => {
     const m = decisionsModel(c, act)
     const asked = askedModel(c, act)
@@ -997,9 +1001,14 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const lists = [asked.groups.length ? list('inbox-asked', asked) : null, list('inbox-tasks', tasks())] as const
     return graphic ? appDecisions(el, kit, can, m, ...lists) : terminalDecisions(el, kit, can, m, ...lists)
   }
-  const boardScreen = () => {
+  const boardScreen = (s: Screen) => {
     if (!view.board) return decisionsScreen()
-    const m = boardModel(c, act, view.board)
+    const id = openedBoard(s)
+    if (!id) {
+      const all = boardsModel(c, act, view.board)
+      return graphic ? appBoards(el, kit, all) : terminalBoards(el, kit, can, all)
+    }
+    const m = boardModel(c, act, view.board, id)
     return graphic ? appBoard(el, kit, m) : terminalBoard(el, kit, can, m)
   }
   const roomScreen = () => {
@@ -1641,7 +1650,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     return HOME
   })()
   const fs = menuOpen ? beneath : screen
-  // The tabs show on Decisions, the Board, Activity and Rooms only: inside a
+  // The tabs show on Decisions, the boards, Activity and Rooms only: inside a
   // room, a message or a page, Back is the one way out, so a stray press
   // can't lose your place.
   const onTab = (fs.kind === 'room' && !d.roomOpen) || fs.kind === 'rooms' || fs.kind === 'decisions' || fs.kind === 'board'
@@ -1685,7 +1694,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         // What waits on your answer.
         return decisionsScreen()
       case 'board':
-        return boardScreen()
+        return boardScreen(s)
       case 'rules':
         return kit.rulesPage(rulesModel(c, act))
       case 'answered':

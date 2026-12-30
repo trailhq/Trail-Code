@@ -132,7 +132,7 @@ export type Status = {
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
-  // The house's Board (server/src/board.mjs); absent from older scripts.
+  // The house's boards (server/src/board.mjs); absent from older scripts.
   board?: unknown
   // That session, or the one of someone else's that coffeehouse is; and every
   // session shared or visited.
@@ -509,21 +509,29 @@ function waitsOf(s: Status) {
   }
 }
 
-// The Board as the pane may show it, held to the same as the feed is.
+// The boards as the pane may show them, held to the same as the feed is.
 export function boardOf(s: Pick<Status, 'board'>): Board | null {
-  const b = s.board as { me?: unknown; people?: unknown; records?: unknown; ended?: { done?: unknown; closed?: unknown } } | undefined
+  const b = s.board as { me?: unknown; people?: unknown; tasks?: unknown; boards?: unknown } | undefined
   if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
   const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
-  const records = (Array.isArray(b.records) ? b.records : []).flatMap((x: Record<string, unknown>): Board['records'] => {
+  const id = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '')
+  const boards = (Array.isArray(b.boards) ? b.boards : []).flatMap((x: Record<string, unknown>): Board['boards'] => {
+    const [at, name] = [id(x?.id), text(x?.name, 40)]
+    const ended = x?.ended as { done?: unknown; closed?: unknown } | undefined
+    return at && name ? [{ id: at, name, by: text(x.by, 32), mayEdit: x.mayEdit === true, ended: { done: n(ended?.done), closed: n(ended?.closed) } }] : []
+  })
+  if (!boards.length) return null
+  const tasks = (Array.isArray(b.tasks) ? b.tasks : []).flatMap((x: Record<string, unknown>): Board['tasks'] => {
     const title = text(x?.title, 200)
     const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
-    if (!title || !state || !n(x.num) || typeof x.id !== 'string' || !/^[\w-]{1,40}$/.test(x.id)) return []
+    if (!title || !state || !n(x.num) || !id(x.id)) return []
     const [note, why] = [text(x.note, 500), text(x.why, 120)]
     const link = typeof x.link === 'string' && /^https:\/\/[^\s@]+$/.test(x.link) ? x.link : ''
-    return [{ num: n(x.num), id: x.id, title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
+    const board = boards.find(k => k.id === x.board) ?? boards[0]!
+    return [{ board: board.id, num: n(x.num), id: id(x.id), title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
   })
-  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), records, ended: { done: n(b.ended?.done), closed: n(b.ended?.closed) } }
+  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), boards, tasks }
 }
 
 export function roomView(s: Status): RoomView {
