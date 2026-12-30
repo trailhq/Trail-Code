@@ -22,7 +22,7 @@ export type TestBar = { words: string; label: string; lines: { text: string; hea
 export function testBar(view: RoomView | null, open: boolean): TestBar | null {
   const test = view && view.kind !== 'error' ? view.test : undefined
   if (!test) return null
-  const words = `Test ${test.version}`
+  const words = `Test plugin ${test.version}`
   const list = (head: string, relay: boolean) => {
     const some = test.prs.filter(p => p.relay === relay)
     return some.length ? [{ text: head, head: true as const }, ...some.map(p => ({ text: `#${p.number} ${p.title}` }))] : []

@@ -20,16 +20,16 @@ export function onStaging(store) {
   }
 }
 
-// The test version the plugin at `root` is, and the pull requests in it, as
-// scripts/test-batch.mjs wrote them. Null in a release, and for a list left
-// from another version.
+// The test version the plugin at `root` is, by its own version, and the pull
+// requests in it, as scripts/test-batch.mjs wrote them: none where that list
+// can't be read or is another version's. Null in a release.
 export function testBatch(root) {
+  const version = pluginVersion(root);
+  if (!version || !/-test\.\d+$/.test(version)) return null;
   try {
-    const { version, prs } = JSON.parse(fs.readFileSync(path.join(root, "test-batch.json"), "utf8"));
-    if (typeof version !== "string" || version !== pluginVersion(root)) return null;
-    if (!prs.every((p) => Number.isInteger(p?.number) && typeof p.title === "string" && typeof p.relay === "boolean")) return null;
-    return { version, prs: prs.map(({ number, title, relay }) => ({ number, title, relay })) };
-  } catch {
-    return null;
-  }
+    const list = JSON.parse(fs.readFileSync(path.join(root, "test-batch.json"), "utf8"));
+    if (list.version === version && list.prs.every((p) => Number.isInteger(p?.number) && typeof p.title === "string" && typeof p.relay === "boolean"))
+      return { version, prs: list.prs.map(({ number, title, relay }) => ({ number, title, relay })) };
+  } catch {}
+  return { version, prs: [] };
 }

@@ -85,8 +85,10 @@ const BATCH = { version: "0.35.2-test.1", prs: [{ number: 7, title: "Boards", re
 
 test("a test version says which it is and what it holds, and a release says nothing", () => {
   assert.deepEqual(testBatch(plugin(BATCH)), BATCH);
-  assert.equal(testBatch(plugin()), null);
-  assert.equal(testBatch(plugin("{")), null);
-  assert.equal(testBatch(plugin(BATCH, "0.35.2")), null, "a list left from another version");
-  assert.equal(testBatch(plugin({ ...BATCH, prs: [{ number: "x" }] })), null);
+  for (const version of ["0.35.2", "0.36.0"]) for (const list of [undefined, BATCH]) assert.equal(testBatch(plugin(list, version)), null);
+});
+
+test("a test version says it is one even when its list is missing, damaged or another version's", () => {
+  const bare = { version: "0.35.2-test.1", prs: [] };
+  for (const list of [undefined, "{", { ...BATCH, version: "0.35.2-test.9" }, { ...BATCH, prs: [{ number: "x" }] }]) assert.deepEqual(testBatch(plugin(list)), bare, JSON.stringify(list));
 });

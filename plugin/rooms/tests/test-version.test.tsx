@@ -10,7 +10,7 @@ const BATCH = { version: '0.35.2-test.1', prs: [{ number: 1055, title: 'Shared B
 const barOf = (s: object, open = false) => testBar(roomView(s as unknown as Status), open)
 
 test('the pane says which test version it is, in a room and in none', () => {
-  for (const inRoom of [true, false]) expect(barOf({ inRoom, test: BATCH })).toEqual({ words: 'Test 0.35.2-test.1', label: 'Test 0.35.2-test.1: show what to try', lines: [] })
+  for (const inRoom of [true, false]) expect(barOf({ inRoom, test: BATCH })).toEqual({ words: 'Test plugin 0.35.2-test.1', label: 'Test plugin 0.35.2-test.1: show what to try', lines: [] })
 })
 
 test('a release, or an older script, has no label', () => {
@@ -25,6 +25,8 @@ test('opened, it says what to try where, and how to go back', () => {
     { text: '#1058 New Inbox' },
     { text: 'Back to the release: run trail use latest' },
   ])
+  // With no list, the way back alone.
+  expect(barOf({ inRoom: true, test: { ...BATCH, prs: [] } }, true)!.lines.map(l => l.text)).toEqual(['Back to the release: run trail use latest'])
   // Nothing of one kind: no empty heading.
   expect(barOf({ inRoom: true, test: { ...BATCH, prs: [BATCH.prs[1]] } }, true)!.lines.map(l => l.text)).toEqual(['Try in any project', '#1058 New Inbox', 'Back to the release: run trail use latest'])
 })
@@ -63,7 +65,7 @@ for (const surface of ['desktop', 'terminal'] as const)
   for (const [where, status] of [['in a room', ROOM], ['in no room', { inRoom: false }], ['in no room, with todos', { inRoom: false, feed: { sources: [{ id: '@todos', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 0, decisions: 0 }], todos: [], decisions: [] } }]] as const) {
     test(`${where}, the label is there and a press opens and closes what to try (${surface})`, async ($, on) => {
       const p = await open($, on, surface, { ...status, test: BATCH })
-      expect(await p.words()).toContain('Test 0.35.2-test.1')
+      expect(await p.words()).toContain('Test plugin 0.35.2-test.1')
       expect(await p.words()).not.toContain('#1055')
       await p.press()
       expect(await p.words()).toContain('#1055 Shared Board')
