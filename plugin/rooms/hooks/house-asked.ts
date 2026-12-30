@@ -19,17 +19,16 @@ export type Asking = {
   choices: Action[]
   // An answer in the person's own words.
   own: Own | null
-  // Where neither can be pressed, which session it is.
+  // Where neither can be pressed, which session to answer it in.
   away: string | null
 }
 
-// Which session this is, by its name and folder. `answer`: it can only be
-// answered there.
-function awayOf(i: Item, answer: boolean): string {
-  if (i.here) return answer ? 'Answer it in this chat, beside the pane.' : ''
+// Which session to answer it in, by its name and folder.
+function awayOf(i: Item): string {
+  if (i.here) return 'Answer it in this chat, beside the pane.'
   const at = i.folder ?? i.where
   const named = i.title ? `“${i.title}”, in ${at}` : null
-  return answer ? `Answer it in that session: ${named ?? at}.` : `That session is ${named ?? `in ${at}`}.`
+  return `Answer it in that session: ${named ?? at}.`
 }
 
 // `k`: what its buttons' keys start with; `key`: the row's own, which the box
@@ -50,6 +49,6 @@ export function askingOf(k: string, key: string, i: Item, act: Actions, typing: 
     copy: command ? action(`${k}-copy`, 'View session: that session is closed, so this copies the command that goes back to it', 'View session', undefined, () => act.copyCommand(command)) : null,
     choices,
     own,
-    away: awayOf(i, !choices.length && !own) || null,
+    away: choices.length || own ? null : awayOf(i),
   }
 }

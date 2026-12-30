@@ -496,7 +496,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {decTodo(x)}
       {rowButtons(key, x)}
       {ownBox(x)}
-      {/* Which session it is, where there is no button that goes to it. */}
+      {/* Which session to answer it in, where no button goes to it. */}
       {away && !(x.chat && can.linksOpen) && !x.copy ? <Text key={`${key}-away`} size="footnote" dimColor wrap="wrap">{away}</Text> : null}
     </Box>
   )

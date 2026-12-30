@@ -4247,8 +4247,8 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await pressKeyed(ui, (await key('-q'))!)
     const said = (await texts(ui)).join('\n')
     expect(said).toContain('Post it')
-    // A terminal opens no other chat: it says which session it is.
-    expect([Boolean(await key('-chat')), said.includes('That session is “Release notes”, in ')]).toEqual(surface === 'desktop' ? [true, false] : [false, true])
+    // A terminal opens no other chat; the row says which session it is.
+    expect([Boolean(await key('-chat')), said.includes('Release notes · web')]).toEqual([surface === 'desktop', true])
     await pressKeyed(ui, (await key('-o2'))!)
     expect([inbox.get('sess-7.json').answer, inbox.get('sess-7.json').asked.length]).toEqual([{ id: 'a1', n: 1 }, 1])
     expect(await texts(ui)).not.toContain('Should I post the note?')

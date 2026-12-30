@@ -1248,7 +1248,7 @@ test('a session that is stopped until you answer what it ended on is a decision,
   const stopped = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', options: ['Merge', 'Wait'], blocked: true, open: true, chat: 'local_8', title: 'Release' }
   const { m, x, follow } = at(stopped)
   expect([m.count, listed(m), follow]).toEqual([2, ['Merge it? Both are written.'], ['Which copy goes first? Both are written.']])
-  expect([x.context, x.origin]).toEqual([[], { words: 'web', open: null, wait: 'waiting 1m', away: 'That session is “Release”, in ~/code/web.' }])
+  expect([x.context, x.origin]).toEqual([[], { words: 'web', open: null, wait: 'waiting 1m', away: null }])
   expect(x.options.map(o => [o.n, o.act.id, o.act.name, o.session])).toEqual([[1, 'dec-o1', 'Merge', false], [2, 'dec-o2', 'Wait', false]])
   x.options[1]!.act.run()
   expect(did.at(-1)).toEqual(['answerAsk', stopped, 1])
@@ -1306,7 +1306,7 @@ test('a question a session finished on has its choices, Type, the way to that se
   expect(body(other, { typing: hiddenItem(other) }).own!.typing).toBe(true)
   theirs.chat!.run()
   expect(did.at(-1)).toEqual(['openChat', 'local_9'])
-  expect(row(other)!.question!.origin).toMatchObject({ words: 'Site copy · web', away: 'That session is “Site copy”, in ~/code/web.' })
+  expect(row(other)!.question!.origin).toMatchObject({ words: 'Site copy · web', away: null })
   // With no choices it can still be answered in words; asked before its session was closed and resumed, only there.
   expect([body({ ...other, options: undefined }).options, body({ ...other, options: undefined }).own!.type.name]).toEqual([[], 'Type'])
   const before = { ...other, before: true }
