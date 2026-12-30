@@ -63,9 +63,9 @@ function family(versions, flags = {}) {
 }
 
 // The agent's side: an MCP client that starts the supervisor over stdio.
-async function session(fam, first, env = {}) {
+async function session(fam, first, env = {}, agent = "claude-code") {
   const ctl = tmp("coffeehouse-swap-ctl-");
-  const client = new Client({ name: "claude-code", version: "2.1.350" });
+  const client = new Client({ name: agent, version: "2.1.350" });
   let changed = 0;
   client.setNotificationHandler(ToolListChangedNotificationSchema, () => void changed++);
   // What the agent's side couldn't place, such as an answer to a call it
@@ -251,9 +251,41 @@ test("no move while the server holds something for the person's yes", async () =
   }
 });
 
-test("after a move the session keeps the tools it started with: the agent is never told the list changed", async () => {
+test("after a move a tool the new version adds is for Claude Code's pane alone, which can call it; the agent's own tools stay as they were", async () => {
   const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool"] });
   const s = await session(fam, "1.0.0");
+  try {
+    const before = (await s.client.listTools()).tools;
+    s.offer("1.1.0");
+    await until(async () => (await s.call("whoami")).version === "1.1.0", "the swap");
+    await until(() => s.changed() === 1, "Claude Code to be told to ask for the list again");
+    const after = (await s.client.listTools()).tools;
+    const added = after.filter((t) => !before.some((b) => b.name === t.name));
+    assert.deepEqual(added.map((t) => [t.name, t._meta?.ui?.visibility]), [["brand_new", ["app"]]]);
+    assert.deepEqual(after.filter((t) => t.name !== "brand_new"), before, "nothing else about the list changed");
+    assert.equal((await s.call("brand_new")).text, "new");
+  } finally {
+    await s.close();
+  }
+});
+
+test("when the session goes back to the server it moved from, the tools that came with the move go too", async () => {
+  const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool", "crash-soon"] });
+  const s = await session(fam, "1.0.0");
+  try {
+    const before = (await s.client.listTools()).tools;
+    s.offer("1.1.0");
+    await until(() => /back to 1\.0\.0/.test(s.logs()), "the way back");
+    await until(() => s.changed() === 2, "Claude Code to be told of the move and of the way back");
+    assert.deepEqual((await s.client.listTools()).tools, before);
+  } finally {
+    await s.close();
+  }
+});
+
+test("another agent keeps the tools it started with after a move, and is never told the list changed", async () => {
+  const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool"] });
+  const s = await session(fam, "1.0.0", {}, "codex");
   try {
     const tools = (await s.client.listTools()).tools.map((t) => t.name).sort();
     s.offer("1.1.0");

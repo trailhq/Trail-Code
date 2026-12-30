@@ -667,11 +667,35 @@ async function findTool($: EngineInterface, name: string): Promise<McpTool | nul
   return toolNames.get(name) ?? null
 }
 
+// Trail's server as this session names it, by any of its tools.
+async function findServer($: EngineInterface): Promise<string | null> {
+  const pattern = coffeehouseTool('\\w+')
+  const tool = (await $.tool.list()).map(t => t.name).find(n => pattern.test(n))
+  return tool?.split('__')[1] ?? null
+}
+
+// A tool this session didn't start with, which a newer version of Trail added.
+// Once the server has moved to that version, its supervisor offers the tool to
+// the pane alone (server/src/supervisor.mjs), so it is asked for as an app's.
+const NOT_YET = "Trail was just updated and this chat hasn't caught up. Try again in a minute, or start a new chat."
+async function callNewTool($: EngineInterface, name: string, args: Record<string, unknown>): Promise<{ said: string; isError: boolean }> {
+  const server = await findServer($)
+  if (!server) return { said: `${name} isn't available in this session`, isError: true }
+  try {
+    return answerOf(await $.mcp.call(server, name, args, { asApp: true }))
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err)
+    if (!/no connected MCP tool|\$\.mcp\.call.*not a function/.test(why)) throw err
+    return { said: NOT_YET, isError: true }
+  }
+}
+const answerOf = (got: Awaited<ReturnType<EngineInterface['mcp']['call']>>) => ({ said: got.content.map(c => (c.type === 'text' ? c.text : '')).join(' ').trim(), isError: got.isError })
+
 // Straight to Coffeehouse's own server: before Claude Code 2.1.335 as a
 // tool call instead.
 async function callServer($: EngineInterface, name: string, args: Record<string, unknown>, consent: string, beforeToolCall?: () => void): Promise<{ said: string; isError: boolean }> {
   const tool = await findTool($, name)
-  if (!tool) return { said: `${name} isn't available in this session`, isError: true }
+  if (!tool) return callNewTool($, name, args)
   const server = tool.slice('mcp__'.length, -`__${name}`.length)
   let direct: Awaited<ReturnType<EngineInterface['mcp']['call']>> | undefined
   try {
@@ -680,7 +704,7 @@ async function callServer($: EngineInterface, name: string, args: Record<string,
     const why = err instanceof Error ? err.message : String(err)
     if (!/\$\.mcp\.call|not a function/.test(why)) throw err
   }
-  if (direct) return { said: direct.content.map(c => (c.type === 'text' ? c.text : '')).join(' ').trim(), isError: direct.isError }
+  if (direct) return answerOf(direct)
   beforeToolCall?.()
   const sent = await $.tool.call({ tool, ...args, consent })
   if (sent.deny !== undefined) return { said: sent.deny, isError: true }
