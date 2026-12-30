@@ -18,6 +18,9 @@
   on it there doesn't change the Board.
 - **Claude changes the Board only when you ask it to,** and asks first about
   words you haven't seen.
+- **Every todo and decision has a cross that clears it from Inbox.** It goes
+  from there on this computer and stays gone. Nothing is sent, and it stays as
+  it is on the list or with the person it came from.
 
 ## 0.34.1
 

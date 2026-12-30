@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { askedModel, answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { askedModel, answeredRows, clearedId, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecKeys, DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-board'
 import { peopleOf } from '../hooks/house-scene'
@@ -1314,4 +1314,33 @@ test('a follow-up has its choices to press while its session runs, the way back 
   // It is no todo of a list: nothing on it to move, tick off or mark done.
   expect([closed.moves, closed.subs, closed.addSub]).toEqual([[], [], null])
   expect(row(FOLLOW, { decHidden: [hiddenItem(FOLLOW)] })).toBe(undefined)
+})
+
+test('the cross clears a row from its own list alone', () => {
+  const { did, act } = recorder()
+  const rows = (over: Partial<HouseData> = {}, status: Status = FED) => todosModel(contextOf(data(status, over)), act, NOW).groups.flatMap(g => g.rows)
+  const all = rows()
+  expect(all.every(r => r.clear)).toBe(true)
+  const at = all.findIndex(r => r.title === 'Late')
+  expect(all[at]!.clear!.label).toBe('Clear “Late” from Inbox')
+  all[at]!.clear!.run()
+  const [name, id, near] = did.at(-1)! as [string, string, string[]]
+  expect([name, id]).toEqual(['clearRow', clearedId('todos', 'board:3')])
+  // The ring goes to the row after it, or else the one before, or the tab.
+  expect(near).toEqual([`${all[at + 1]!.k}-q`, `${all[at - 1]!.k}-q`, 'tab-decisions'])
+  expect(rows({ decHidden: [id] }).map(r => r.title)).toEqual(all.map(r => r.title).filter(t => t !== 'Late'))
+  const none = todosModel(contextOf(data(FED, { decHidden: all.map(r => clearedId('todos', r.key)) })), act, NOW)
+  expect([none.groups, none.empty?.title]).toEqual([[], 'Nothing else on your list.'])
+
+  const m = decisionsModel(contextOf(data()), act)
+  m.rows[0]!.clear.run()
+  const gone = did.at(-1)![1] as string
+  expect(gone).toBe(clearedId('decisions', PRATS))
+  const after = decisionsModel(contextOf(data(STATUS, { decHidden: [gone], decFocus: PRATS })), act)
+  expect([after.count, listed(after), after.focused]).toEqual([m.count - 1, listed(m).slice(1), null])
+  // Todos has what Decisions cleared, as it was.
+  const titles = (over: Partial<HouseData>) => rows(over, STATUS).map(r => [r.title, r.state])
+  expect(titles({ decHidden: [gone] })).toEqual(titles({}))
+  const empty = decisionsModel(contextOf(data(STATUS, { decHidden: m.order.map(k => clearedId('decisions', k)) })), act)
+  expect(empty.empty?.title).toBe('Nothing else is waiting on you.')
 })

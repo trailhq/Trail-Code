@@ -487,6 +487,12 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       {x.stub || (x.where && !can.linksOpen) ? <Text key="dec-stub" wrap="wrap">{x.stub ?? x.where}</Text> : null}
     </Box>
   )
+  // The cross at a row's right end.
+  const clearX = (a: Action) => (
+    <Box key={`${a.id}-by`} flexShrink={0}>
+      {press(a.id, a.label, a.run, Pic ? <Pic source={toolSvg('clear')} alt="Clear" width={14} height={14} /> : <Text dimColor>{a.name}</Text>)}
+    </Box>
+  )
   // `opened`: what is drawn under the row that is open.
   const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
@@ -510,6 +516,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
         ))}
         {r.open ? opened : null}
       </Box>
+      {clearX(r.clear)}
     </Box>
   )
 
@@ -574,5 +581,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, decRow, decisionBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, clearX, decRow, decisionBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }

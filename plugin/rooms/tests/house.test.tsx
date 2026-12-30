@@ -4184,6 +4184,26 @@ for (const surface of ['desktop', 'terminal'] as const)
       await ui.unmount()
     })
 
+for (const surface of ['desktop', 'terminal'] as const)
+  test(`the cross on a row of Tasks or Decisions clears it from Inbox, for next time too (${surface})`, async ($, on) => {
+    const { calls, kept } = await house($, on, surface, true, FED, { ...FIRST_TIME })
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await pressKeyed(ui, 'tab-decisions')
+    expect(await texts(ui)).toContain('Legal signs the order form')
+    await pressKeyed(ui, 'td-board_70-x')
+    expect(await texts(ui)).not.toContain('Legal signs the order form')
+    expect(kept.houseDecHidden).toEqual(['x-todos|board:70'])
+    const crosses = async () => (await keysOf(ui)).filter(k => /^dc-.+-x$/.test(k))
+    const before = await crosses()
+    expect(before.length).toBeGreaterThan(0)
+    await pressKeyed(ui, before[0]!)
+    expect(await crosses()).toEqual(before.slice(1))
+    expect((kept.houseDecHidden as string[]).length).toBe(2)
+    // Nothing is sent.
+    expect(calls).toEqual([])
+    await ui.unmount()
+  })
+
 // It adds to Tasks, so in a terminal it is there, under what Claude asked you:
 // in the app it ends the row of tabs, on Inbox alone.
 for (const surface of ['desktop', 'terminal'] as const)

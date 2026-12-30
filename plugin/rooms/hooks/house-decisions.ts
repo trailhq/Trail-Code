@@ -146,7 +146,7 @@ export function fromOf(f: FeedDecision, lists: ReadonlySet<string>): From {
 export type Tie = { num: string; todo: FeedTodo | null }
 // A row of the list: what, who from, how long, and the press that opens it
 // in place, or closes it again. Only the open one has its answers.
-export type DecRow = { k: string; from: From; face: Faceable | null; title: string; sub: string; wait: string; hot: boolean; open: boolean; select: Action }
+export type DecRow = { k: string; from: From; face: Faceable | null; title: string; sub: string; wait: string; hot: boolean; open: boolean; select: Action; clear: Action }
 export type DecisionsModel = {
   // Every decision, in line.
   rows: DecRow[]
@@ -162,6 +162,17 @@ export type DecisionsModel = {
   rules: Action
   answered: Action
   keys: string
+}
+// Cleared with the cross on its row: off its own list in Inbox alone (`tab`), on
+// this computer. The other list, whoever asked and the list it is on keep it as it is, so this is
+// read where a list's rows are made, and never in `collect`.
+export const clearedId = (tab: 'todos' | 'decisions', key: string) => `x-${tab}|${key}`
+const isCleared = (c: Ctx, tab: 'todos' | 'decisions', key: string) => c.d.decHidden?.includes(clearedId(tab, key)) ?? false
+// `rows`: all of the list's, in the order drawn, for where the ring goes next.
+function clearOf(act: Actions, tab: 'todos' | 'decisions', rows: readonly { k: string; key: string; title: string }[], at: number): Action {
+  const { k, key, title } = rows[at]!
+  const near = [rows[at + 1], rows[at - 1]].flatMap(r => (r ? [`${r.k}-q`] : []))
+  return action(`${k}-x`, `Clear “${title}” from Inbox`, '×', 'clear', () => act.clearRow(clearedId(tab, key), [...near, 'tab-decisions']))
 }
 // The key of the Box a decision's row is drawn in, to bring it into view.
 export const decRowKey = (x: { k: string }) => `${x.k}-row`
@@ -857,14 +868,16 @@ const nobodyYet = (d: HouseData): boolean => {
 
 export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): DecisionsModel {
   const { d } = c
-  const all = collect(c, act, now)
+  const waits = collect(c, act, now)
+  const all = waits.filter(x => !isCleared(c, 'decisions', x.key))
   const open = all.find(x => x.key === d.decFocus) ?? null
   const done = answeredRows(c, now).length
   const on = rulesOn(c)
-  const follow = followUps(c, now).length
+  const asked = followUps(c, now)
+  const follow = asked.filter(i => !isCleared(c, 'todos', hiddenItem(i))).length
   const { select: _row, ...shown } = open ?? ({} as Decision)
   return {
-    rows: all.map(x => ({
+    rows: all.map((x, i) => ({
       k: x.k,
       from: x.from,
       face: x.face,
@@ -874,13 +887,14 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       hot: x.hot,
       open: x === open,
       select: { ...x.select, label: [x.select.label, x.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null, x.select.id) } : {}) },
+      clear: clearOf(act, 'decisions', all, i),
     })),
     focused: open && shown,
     // What a session ended on counts too: askedModel draws it here.
     count: all.length + follow,
     order: all.map(x => x.key),
     firsts: all.map(x => [x.key, x.first]),
-    empty: all.length + follow ? null : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
+    empty: all.length + follow ? null : waits.length + asked.length ? { title: 'Nothing else is waiting on you.', line: 'What you cleared here still waits where it was asked.' } : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
     keys: `Keys: ${open?.options.length ? `${open.options.length > 1 ? `1–${Math.min(open.options.length, MAX_OPTIONS)}` : '1'} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
@@ -909,12 +923,12 @@ export function decisionKey(key: string, mods: { ctrl?: boolean; meta?: boolean 
   // Tasks has one key: `u`, while a delete there can still be undone. On the
   // tab, an answer waiting to go comes first.
   if (key === 'u' && held && !mods.ctrl && !mods.meta && ring !== null && ((ring === 'tab-decisions' && !waiting) || (/^td-/.test(ring) && !ring.endsWith('-sub-title')))) return { keep: held }
-  const onDecisions = ring !== null && ring !== 'dec-own' && (/^dec-/.test(ring) || /^dc-.+-q$/.test(ring) || /^tab-/.test(ring))
+  const onDecisions = ring !== null && ring !== 'dec-own' && (/^dec-/.test(ring) || /^dc-.+-[qx]$/.test(ring) || /^tab-/.test(ring))
   if (!keys || !onDecisions || mods.ctrl || mods.meta) return { pass: true }
   if (key === 'u') return waiting ? { undo: true } : { pass: true }
   if (key === 'j' || key === 'k') {
     const at = keys.order.indexOf(keys.focused ?? '')
-    const ringed = at < 0 ? keys.order.findIndex(x => keys.rows?.get(x) === ring) : -1
+    const ringed = at < 0 ? keys.order.findIndex(x => keys.rows?.get(x) === ring.replace(/-x$/, '-q')) : -1
     const to = keys.order[key === 'j' ? (at < 0 ? Math.max(0, ringed) : at + 1) : (at < 0 ? ringed : at) - 1]
     return to ? { focus: to, first: keys.firsts.get(to) ?? 'dec-o1' } : { nothing: true }
   }
@@ -964,6 +978,8 @@ export type TodoRow = {
   hot: boolean
   open: boolean
   select: Action
+  // The cross, but on one just deleted or not on its list yet.
+  clear?: Action
   // A change to it is taking long to reach its list.
   saving: boolean
   // Just deleted: the press that keeps it. Null otherwise.
@@ -1546,9 +1562,12 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     return (a.priority ?? 3) - (b.priority ?? 3)
   }
   const follow: TodoGroup = { k: 'td-g-follow', title: ASKED_YOU, state: 'follow', rows: followUps(c, now).map(i => followRow(c, act, i, now)) }
-  const groups: TodoGroup[] = [follow, ...(['review', 'doing', 'todo', 'waiting'] as const)
+  const all: TodoGroup[] = [follow, ...(['review', 'doing', 'todo', 'waiting'] as const)
     .map((g): TodoGroup => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))]
     .filter(g => g.rows.length > 0)
+  const kept = all.map(g => ({ ...g, rows: g.rows.filter(r => !isCleared(c, 'todos', r.key)) })).filter(g => g.rows.length > 0)
+  const inOrder = kept.flatMap(g => g.rows)
+  const groups = kept.map(g => ({ ...g, rows: g.rows.map(r => (r.undo || added.includes(r) ? r : { ...r, clear: clearOf(act, 'todos', inOrder, inOrder.indexOf(r)) })) }))
   // Read again with one press: only the todos kept on a board, which a person
   // may have said No to when Trail asked. Nothing else in the feed is.
   const refused = (s: FeedSource) => Boolean(s.db && d.boardsOk?.[boardKey(s.db)] === false)
@@ -1571,7 +1590,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
     done: doneOf(c, act, errands, t => listOf(c, t.source, t.link), now),
-    empty: groups.length ? null : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.some(s => !s.shared) ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
+    empty: groups.length ? null : all.length ? { title: 'Nothing else on your list.', line: 'What you cleared here is still where it came from.' } : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.some(s => !s.shared) ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
     sources: [...names, ...(looking !== undefined && groups.length ? [lookingWords(looking)] : [])].join(' · '),
     refresh: live.length || problem || unread ? {
       act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,

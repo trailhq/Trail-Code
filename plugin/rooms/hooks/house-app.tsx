@@ -392,7 +392,7 @@ export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
 export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView } = kit
+  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX } = kit
   const ring = (key: string, state: GroupState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}
@@ -499,7 +499,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
       ) : null}
     </Box>
   )
-  // The line is one press from edge to edge, so what the app lights under
+  // The line is one press up to its cross, so what the app lights under
   // the pointer is the whole of it. Opened, it reaches back over the card's
   // own padding to light the same way.
   const row = (r: TodoRow) => {
@@ -511,7 +511,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
         </Box>
       )
     }
-    const line = (
+    const words = (
       <Button key={pressedKey(r.select.id)} label={r.select.label} plain onPress={pressing(r.select.id, r.select.run)}>
         <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} gap="sm" minWidth={0} paddingX={TODO_X} paddingY={TODO_Y}>
           <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} flexGrow={1} flexShrink={1} minWidth={0}>
@@ -539,6 +539,12 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
           {r.others.length > 2 ? <Box flexShrink={0}><Text size="footnote" dimColor>{`+${r.others.length - 2}`}</Text></Box> : null}
         </Box>
       </Button>
+    )
+    const line = (
+      <Box key={`${r.k}-press`} flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} minWidth={0}>
+        <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{words}</Box>
+        {r.clear ? <Box key={`${r.k}-clear`} flexShrink={0} paddingRight={TODO_X} {...(r.open ? { paddingTop: TODO_Y } : {})}>{clearX(r.clear)}</Box> : null}
+      </Box>
     )
     if (!r.open) return <Box key={`${r.k}-row`} flexDirection="column" minWidth={0} flexShrink={0}>{line}</Box>
     return (
