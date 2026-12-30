@@ -108,7 +108,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
   }
-  await press('tab-todos')
+  await press('tab-decisions')
   return { ...seen, seen, keys, words, press }
 }
 const ROW = 'td-_shared-r1_1'

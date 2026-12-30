@@ -10,6 +10,9 @@
 // The plugin directory refuses $ passed to another file's function, so the
 // reading and acting below are this file's own.
 
+import type { Board } from '../types'
+import type { BoardAsk } from '../server/src/board.mjs'
+import { taskKey, type BoardPart } from './house-records'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { holdsUp } from '../../hooks/asks'
@@ -182,6 +185,9 @@ const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] a
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
+// The Board: the record opened, by its id, and what is open of it (BoardPart).
+const boardOpen = atom({ plugin: 'trail', key: 'houseBoardOpen' } as const, null as string | null)
+const boardParts = atom({ plugin: 'trail', key: 'houseBoardParts' } as const, [] as BoardPart[])
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Todos and Decisions: Rooms unless the person turns it off in
@@ -445,7 +451,7 @@ const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRo
 // Where the ring goes on a screen with no control of its own to go back to.
 async function firstStop($: EngineInterface, s: Screen): Promise<string | null> {
   const seen = await read($, view)
-  if (seen?.kind === 'outside' && waitsOutside(seen) && s.kind !== 'rooms') return s.kind === 'todos' ? 'tab-todos' : 'tab-decisions'
+  if (seen?.kind === 'outside' && waitsOutside(seen) && s.kind !== 'rooms') return 'tab-decisions'
   if (seen?.kind === 'outside') return firstField(await read($, setup), await read($, joining))
   if (s.kind === 'room') {
     const v = await read($, view)
@@ -460,7 +466,7 @@ async function firstStop($: EngineInterface, s: Screen): Promise<string | null> 
   }
   if (s.kind === 'peek') return 'peek-join'
   if (s.kind === 'decisions') return 'tab-decisions'
-  if (s.kind === 'todos') return 'tab-todos'
+  if (s.kind === 'board') return 'tab-board'
   if (s.kind === 'rooms' || s.kind === 'houses') return null
   return 'back'
 }
@@ -1148,11 +1154,11 @@ async function saveTodo($: EngineInterface, s: Change, quiet = false): Promise<v
   if (s.kind === 'done' || s.kind === 'delete') await update($, todoOpen, o => (o === s.key ? null : o))
   if (s.kind === 'moved') await update($, decFocusAt, () => null)
   // The box the keyboard was in is gone: back to what opened it.
-  if (s.kind === 'add') void focusFirst($, ['todo-new', 'tab-todos'])
-  if (s.kind === 'sub-add' && s.key) void focusFirst($, [`${todoKey({ key: s.key })}-sub`, 'tab-todos'])
+  if (s.kind === 'add') void focusFirst($, ['todo-new', 'tab-decisions'])
+  if (s.kind === 'sub-add' && s.key) void focusFirst($, [`${todoKey({ key: s.key })}-sub`, 'tab-decisions'])
   if (s.kind === 'delete') {
     heldDelete = s.key ?? null
-    if (s.key) void focusFirst($, [`${todoKey({ key: s.key })}-undo`, 'tab-todos'])
+    if (s.key) void focusFirst($, [`${todoKey({ key: s.key })}-undo`, 'tab-decisions'])
     // Undo is there first: nothing is deleted anywhere until it has gone.
     void (async () => {
       await $.clock.sleep(UNDO_MS).catch(() => undefined)
@@ -1207,7 +1213,7 @@ async function giveTodo($: EngineInterface, t: FeedTodo, list: string, who: stri
   await poll($).catch(() => undefined)
   const others = to.shared.people
   $.ui.toast(`${others.length ? `${others.slice(0, 2).join(' and ')}${others.length > 2 ? ' and others' : ''} can see it now.` : 'On the list you share.'}${gone ? '' : ' Yours stays on your own list too.'}`, { timeoutMs: 5000 })
-  void focusFirst($, ['tab-todos'])
+  void focusFirst($, ['tab-decisions'])
 }
 
 // The todo whose delete can still be undone, for `u`: the ui.key hook has no
@@ -1230,7 +1236,7 @@ async function letGo($: EngineInterface, at: number): Promise<void> {
 async function keepTodo($: EngineInterface, key: string): Promise<void> {
   if (heldDelete === key) heldDelete = null
   await setErrands($, list => list.filter(e => !(e.held && e.key === key)))
-  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
+  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-decisions'])
 }
 
 // One trip at a time, so two agents never write the same list at once: what
@@ -1659,8 +1665,8 @@ async function decFocus($: EngineInterface, key: string | null, first: string): 
 // From a decision to its todo, opened.
 async function toTodo($: EngineInterface, key: string): Promise<void> {
   await update($, todoOpen, () => key)
-  await showTab($, 'todos')
-  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-todos'])
+  await showTab($, 'decisions')
+  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-decisions'])
 }
 
 // From a teammate's ask in Todos to its decision, opened.
@@ -1669,6 +1675,33 @@ async function toDecision($: EngineInterface, key: string): Promise<void> {
   await setDec($, unsentWords.get(key) ?? '')
   await showTab($, 'decisions')
   void focusFirst($, ['dec-o1', 'tab-decisions'])
+}
+
+// ---------------------------------------------------------------- the Board
+
+const closeParts = (l: BoardPart[]): BoardPart[] => l.filter(p => p === 'done' || p === 'closed')
+
+// One change to the house's Board, by its own tool: the server says what may be
+// done and who was first, and the pane says what it said.
+async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Promise<void> {
+  const house = (await read($, viewing))?.house
+  const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on the Board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
+  const why = oneLine(got.said).replace(/^Nothing changed: /, '')
+  $.ui.toast(got.isError ? `The Board didn’t change: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
+  // What was being typed stays to be tried again.
+  if (!got.isError) await update($, boardParts, closeParts)
+  await poll($)
+}
+async function openRecord($: EngineInterface, id: string): Promise<void> {
+  await update($, boardParts, closeParts)
+  await update($, boardOpen, o => (o === id ? null : id))
+}
+async function showRecord($: EngineInterface, id: string): Promise<void> {
+  await update($, boardParts, closeParts)
+  await update($, boardOpen, () => id)
+  await showTab($, 'board')
+  const num = ((await read($, view)) as { board?: Board } | null)?.board?.records.find(r => r.id === id)?.num
+  void focusFirst($, [...(num ? [`bd-${num}-q`] : []), 'tab-board'])
 }
 
 async function logAnswer($: EngineInterface, text: string): Promise<void> {
@@ -1808,7 +1841,7 @@ async function decEditDraft($: EngineInterface, text: string): Promise<void> {
 // session shows it.
 async function decHide($: EngineInterface, i: Item): Promise<void> {
   const id = hiddenItem(i)
-  const near = holdsUp(i) ? ringAfter(decKeys, id) : ['tab-todos']
+  const near = holdsUp(i) ? ringAfter(decKeys, id) : ['tab-decisions']
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
@@ -1841,7 +1874,7 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   const { id } = i.dismiss
   const answer = given ?? (await read($, decText))
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
-  const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-todos']
+  const near = holdsUp(i) ? ringAfter(decKeys, hiddenItem(i)) : ['tab-decisions']
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
   else {
@@ -1989,16 +2022,16 @@ async function makeAgent($: EngineInterface): Promise<void> {
   })()
 }
 
-// Todos (the person's own list), Decisions (what waits on your answer),
+// Decisions (what waits on your answer, then your tasks), the house's Board,
 // Activity (what needs you), Rooms (the list), or the room you're in,
 // opened from Rooms: Back there goes to Rooms.
-async function showTab($: EngineInterface, to: 'decisions' | 'todos' | 'activity' | 'rooms' | 'room'): Promise<void> {
+async function showTab($: EngineInterface, to: 'decisions' | 'board' | 'activity' | 'rooms' | 'room'): Promise<void> {
   await closeReply($)
   await forgetDone($)
   await update($, roomOpen, () => to === 'room')
   // With no Activity, Decisions is home itself.
   const home = !(await read($, activityTab)) && to === 'decisions'
-  await update($, nav, () => (to === 'rooms' ? [HOME, { kind: 'rooms' }] : to === 'todos' ? [HOME, { kind: 'todos' }] : to === 'decisions' && !home ? [HOME, { kind: 'decisions' }] : [HOME]))
+  await update($, nav, () => (to === 'rooms' ? [HOME, { kind: 'rooms' }] : to === 'board' ? [HOME, { kind: 'board' }] : to === 'decisions' && !home ? [HOME, { kind: 'decisions' }] : [HOME]))
   // A room opens at its newest message, as a chat does; a tab at its top.
   scrollSoon($, to === 'room' ? 'end' : 'start')
 }
@@ -2561,16 +2594,18 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   roomActions.visit = null
   if (joined) $.ui.invalidate('ui.render')
   await update($, viewing, () => (joined ? { house: joined.house, room: null } : null))
-  // It opens on Todos, where a new person has a list of their own to start; a
+  // It opens on Decisions, where a new person has a list of their own to start; a
   // shared session just joined opens on its first screen. One already up (the
   // plugin was reloaded) is there from the start: what follows takes seconds,
   // and through the first screen it would jump away and back under a press.
   const onTodos = (v: RoomView | null) => !joined && (v?.kind === 'room' || v?.kind === 'outside') && Boolean(v.feed?.sources.length)
-  const TODOS: Screen[] = [HOME, { kind: 'todos' }]
+  // Decisions is home itself with no Activity (showTab).
+  const TASKS: Screen[] = (await read($, activityTab)) ? [HOME, { kind: 'decisions' }] : [HOME]
   const same = (a: Screen[], b: Screen[]) => JSON.stringify(a) === JSON.stringify(b)
-  const first = onTodos(await read($, view)) ? TODOS : [HOME]
-  const stays = !asked && first === TODOS && same(await read($, nav), first) && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE)
-  if (first === TODOS) await update($, roomOpen, () => false)
+  const lists = onTodos(await read($, view))
+  const first = lists ? TASKS : [HOME]
+  const stays = !asked && lists && same(await read($, nav), first) && (await $.ui.panes().catch(() => [])).some(p => p.id === PANE)
+  if (lists) await update($, roomOpen, () => false)
   await update($, nav, () => first)
   await update($, shown, () => PAGE)
   await loadFaces($)
@@ -2589,9 +2624,9 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   await poll($)
   // Where the person went meanwhile stays.
   const at = await read($, view)
-  if (first !== TODOS && onTodos(at) && same(await read($, nav), first)) {
+  if (!lists && onTodos(at) && same(await read($, nav), first)) {
     await update($, roomOpen, () => false)
-    await update($, nav, () => TODOS)
+    await update($, nav, () => TASKS)
   }
   // The line above the prompt said an answer came: it opens on that answer.
   const answer = asked && !joined ? roomActions.answer : null
@@ -2809,6 +2844,12 @@ export const houseHooks: Hooks = on => {
   })
 
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
+    // What is open of the Board, but not its folds.
+    if ((await read($, boardParts)).some(p => p !== 'done' && p !== 'closed')) {
+      await update($, boardParts, closeParts)
+      void focusFirst($, ['board-new'])
+      return {}
+    }
     if (await read($, newTodo)) {
       await update($, newTodo, () => false)
       void focusFirst($, ['todo-new'])
@@ -3089,6 +3130,8 @@ export const houseHooks: Hooks = on => {
         workStarted: await read($, workStarted),
         errands: await read($, errands),
         newTodo: await read($, newTodo),
+        boardOpen: await read($, boardOpen),
+        boardParts: await read($, boardParts),
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
@@ -3224,7 +3267,7 @@ export const houseHooks: Hooks = on => {
         startWork: w => void startWork($, w),
         postReview: x => void postReview($, x),
         refreshTodos: () => void refreshTodos($),
-        deleteAdded: e => void deleteAdded($, e).then(() => focusFirst($, ['todo-new', 'tab-todos'])),
+        deleteAdded: e => void deleteAdded($, e).then(() => focusFirst($, ['todo-new', 'tab-decisions'])),
         saveTodo: s => void saveTodo($, s),
         keepTodo: key => void keepTodo($, key),
         giveTodo: (t, list, who) => void giveTodo($, t, list, who),
@@ -3283,6 +3326,12 @@ export const houseHooks: Hooks = on => {
           void focusFirst($, [title])
           showOpened($, openedRow(title))
         },
+        changeBoard: (ask, said) => void changeBoard($, ask, said),
+        openRecord: id => void openRecord($, id),
+        toggleBoardPart: part =>
+          void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),
+        showRecord: id => void showRecord($, id),
+        showTask: id => void toTodo($, taskKey(id)),
         openLink: url => void openLink($, url),
         shareSession: (chat, press) => void shareFrom($, chat, press),
         copyShare: (chat, link, press) => void copyShare($, chat, link, press),

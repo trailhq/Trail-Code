@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
 import type { ReadFrom } from './latest'
@@ -130,6 +130,8 @@ export type Status = {
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
+  // The house's Board (server/src/board.mjs); absent from older scripts.
+  board?: unknown
   // That session, or the one of someone else's that coffeehouse is; and every
   // session shared or visited.
   share?: unknown
@@ -494,6 +496,23 @@ function waitsOf(s: Status) {
   }
 }
 
+// The Board as the pane may show it, held to the same as the feed is.
+export function boardOf(s: Pick<Status, 'board'>): Board | null {
+  const b = s.board as { me?: unknown; people?: unknown; records?: unknown; ended?: { done?: unknown; closed?: unknown } } | undefined
+  if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
+  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
+  const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
+  const records = (Array.isArray(b.records) ? b.records : []).flatMap((x: Record<string, unknown>): Board['records'] => {
+    const title = text(x?.title, 200)
+    const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
+    if (!title || !state || !n(x.num) || typeof x.id !== 'string' || !/^[\w-]{1,40}$/.test(x.id)) return []
+    const [note, why] = [text(x.note, 500), text(x.why, 120)]
+    const link = typeof x.link === 'string' && /^https:\/\/[^\s@]+$/.test(x.link) ? x.link : ''
+    return [{ num: n(x.num), id: x.id, title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
+  })
+  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), records, ended: { done: n(b.ended?.done), closed: n(b.ended?.closed) } }
+}
+
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
   if (!s.inRoom) {
@@ -514,6 +533,7 @@ export function roomView(s: Status): RoomView {
     active: Array.isArray(s.active) ? new Set(s.active) : null,
   }
   const seated = others.filter(p => !asking.has(p.name))
+  const board = boardOf(s)
   return {
     kind: 'room',
     title: named(s.roomName) ?? named(s.folder),
@@ -596,6 +616,7 @@ export function roomView(s: Status): RoomView {
     ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
     ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
+    ...(board ? { board } : {}),
     ...(s.rules ? { rules: rulesOf(s) } : {}),
   }
 }

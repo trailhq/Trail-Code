@@ -2,7 +2,7 @@ import { expect, test } from 'claude-code/testing'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { collect, decisionsModel, todosModel } from '../hooks/house-decisions'
+import { collect, decisionsModel, tasksModel, todosModel } from '../hooks/house-decisions'
 import { NO_MESSAGE, notStartedOf, reviewToasts, reviewsAskedOf } from '../hooks/github-asks'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom } from '../hooks/house-scene'
@@ -43,6 +43,18 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
   expect(did.map(d => d[0])).toEqual(['startWork', 'openLink', 'askDone'])
   expect(did[1]![1]).toBe('https://github.com/acme/app/pull/12')
   expect((did[2]![2] as { key: string }).key).toBe(LOGIN.key)
+})
+
+test('it is under Decisions while it waits on the person, and under Tasks once their Claude is on it: never both', () => {
+  const both = (over: object, d: Partial<HouseData> = {}) => {
+    const c = ctx({ reviewsAsked: [{ ...LOGIN, ...over }] }, d)
+    return [collect(c, recorder().act).length, tasksModel(c, recorder().act, []).groups.flatMap(g => g.rows).length]
+  }
+  expect(both({})).toEqual([1, 0])
+  const started = { workStarted: [{ key: 'mv|||gh|github.com/acme/app#12@1012', chat: 'local_ab-12', at: Date.now() - 10 * 60_000 }] }
+  expect(both({}, { ...started, sessions: { 'local_ab-12': 'working' } })).toEqual([0, 1])
+  // Finished, it waits on the person again.
+  expect(both({}, { ...started, sessions: { 'local_ab-12': 'finished' } })).toEqual([1, 0])
 })
 
 test('in Decisions it is answered the same ways, with no box to reply in and no thread', () => {
@@ -283,14 +295,12 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
 for (const surface of ['desktop', 'terminal'] as const) {
   for (const status of [{ inRoom: false }, ROOM]) {
     const where = status.inRoom ? 'in a room' : 'with no room and no list'
-    test(`${where} it is in Todos, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
+    test(`${where} it is in Decisions, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
       const p = await open($, on, surface, status)
-      await p.press(/^tab-todos$/)
-      expect(await p.words()).toContain('Needs your review')
-      expect(await p.words()).toContain('Fix the login page')
-      await p.press(/^td-ask_.*-q$/)
-      expect(await p.words()).toContain('maya asked for your review on GitHub, 2h ago (app PR 12).')
-      await p.press(/^td-ask_.*-done$/)
+      await p.press(/^tab-decisions$/)
+      expect((await p.words()).match(/Fix the login page/g)).toHaveLength(1)
+      await p.press(/^dc-.*-q$/)
+      await p.press(/^dec-o3$/)
       expect(p.ran).toEqual([['ask-done', LOGIN.key]])
       expect(await p.words()).not.toContain('Fix the login page')
       expect(p.toasts).toEqual([])
@@ -299,7 +309,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a todo that is theirs again says why, and moved back to Waiting on others it is settled (${surface})`, async ($, on) => {
     const list = { ...feed([WAITING]), sources: [{ id: 'board', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 1, decisions: 0 }] }
     const p = await open($, on, surface, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
-    await p.press(/^tab-todos$/)
+    await p.press(/^tab-decisions$/)
     expect(await p.words()).toContain('Needs your review')
     expect(await p.words()).toContain(surface === 'desktop' ? '2 new commits' : 'maya pushed 2 commits since your review')
     await p.press(/^td-board_7-q$/)
@@ -313,9 +323,9 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`a Done that can’t be kept puts it back, and says why (${surface})`, async ($, on) => {
     const p = await open($, on, surface, ROOM)
     p.answer = { why: 'the disk is full' }
-    await p.press(/^tab-todos$/)
-    await p.press(/^td-ask_.*-q$/)
-    await p.press(/^td-ask_.*-done$/)
+    await p.press(/^tab-decisions$/)
+    await p.press(/^dc-.*-q$/)
+    await p.press(/^dec-o3$/)
     expect(p.toasts).toEqual(['Couldn’t take “Fix the login page” off your lists: the disk is full'])
     expect(await p.words()).toContain('Fix the login page')
   })

@@ -96,11 +96,11 @@ function endingOf(r: Rooms, person: boolean): string[] {
     const todos = r.ownTodos(r.home).list.todos.filter((t) => t.brought);
     if (todos.length) {
       return [
-        `✓ found ${count(todos.length)}${where}: ${todos.length === 1 ? "it's" : "they're"} in Trail, under Todos`,
+        `✓ found ${count(todos.length)}${where}: ${todos.length === 1 ? "it's" : "they're"} in Trail, in Inbox`,
         ...(person ? todos.map((t) => `    ${t.title}${t.due ? ` · due ${t.due}` : ""}`) : []),
       ];
     }
-    if (r.lookingIn(r.home) !== null) return [`· still looking${where} for your open todos: they'll be in Trail, under Todos`];
+    if (r.lookingIn(r.home) !== null) return [`· still looking${where} for your open todos: they'll be in Trail, in Inbox`];
     return look?.endedAt && !look.why && where ? [`· found nothing open for you${where}, so Todos starts empty`] : [];
   } catch {
     return [];

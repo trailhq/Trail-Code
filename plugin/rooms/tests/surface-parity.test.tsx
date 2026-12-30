@@ -132,10 +132,15 @@ const MANY = {
   __kept: { houseAllTabs: undefined },
 } as unknown as Status
 const AS_IT_OPENS = { ...DECIDING, feed: FEED, __kept: { houseAllTabs: undefined } } as unknown as Status
+const BOARD = { ...AS_IT_OPENS, board: { me: 'Shrish', people: ['Prats'], ended: { done: 1, closed: 0 }, records: [
+  { num: 1, id: 'a', title: 'Fix the login', note: 'On Safari', link: 'https://example.com/1', who: '', state: 'open', by: 'Shrish', mayEdit: true },
+  { num: 2, id: 'b', title: 'Write the notes', link: 'https://example.com/2', who: 'Shrish', state: 'assigned', by: 'Prats', mayEdit: false },
+  { num: 3, id: 'c', title: 'Ship it', who: 'Prats', state: 'done', by: 'Prats', mayEdit: false },
+] } } as unknown as Status
 const DONE = { ...AS_IT_OPENS, feed: { ...FEED, done: [{ key: 'board:58', source: 'Todo board', num: '58', title: 'Draft the post', at: 1 }] } } as unknown as Status
 // Two sessions that ended on a question: one of the others, and this chat.
 const ENDED = { ...AS_IT_OPENS, agentsWaiting: ['sess-7', 's1'].map(session => ({ session, kind: 'asked', message: 'Should I post the note?', path: '~/code/web', chat: 'local_7', options: ['Post it', 'Not now'] })) } as unknown as Status
-// The same asks, by name: in Todos as well as Decisions.
+// The same asks, by name.
 const ASKS = { ...AS_IT_OPENS, moves: { ...MOVES, yours: MOVES.yours.slice(0, 2).map((x, i) => ({ ...x, ask: true, askedAt: 1, ...(i ? { looksDone: 9 } : { urgent: true }) })) } } as unknown as Status
 const SUBTASKS = { ...AS_IT_OPENS, sessionQuestions: [{ chat: 'local_t', ask: 'Which plan first?', about: 'Two plans are written.', at: 1, ago: '2h' }], feed: { ...FEED, todos: FEED.todos.map(t => (t.key === 'board:61' ? { ...t, subtasks: [{ title: 'Write it', done: true }, { title: 'Ship it', done: false, session: 'local_s' }], sessions: [{ id: 'local_t', title: 'Plan it' }] } : t)) } } as unknown as Status
 // A hand-over of the coffeehouse: offered to you, and your own offer waiting.
@@ -300,16 +305,22 @@ const PANES: Pane[] = [
       { screen: 'decisions home', status: AS_IT_OPENS, path: ['tab-decisions'] },
       { screen: 'decisions home, one from the feed open', status: AS_IT_OPENS, path: ['tab-decisions', 'dc-fd-board_ask-1-q'] },
       { screen: 'decisions home, one on a todo open', status: MANY, path: ['tab-decisions', 'dc-fd-x_1-q'] },
-      { screen: 'todos', status: AS_IT_OPENS, path: ['tab-todos'] },
-      { screen: 'todos, typing a new one', status: AS_IT_OPENS, path: ['tab-todos', 'todo-new'] },
-      { screen: 'todos, one opened', status: AS_IT_OPENS, path: ['tab-todos', 'td-board_61-q'] },
-      { screen: 'todos, a teammate asked', status: ASKS, path: ['tab-todos', 'td-ask_mv___seq_207_Prats-q'] },
-      { screen: 'todos, moving one', status: AS_IT_OPENS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-move'] },
-      { screen: 'todos, adding a subtask', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q', 'td-board_61-sub'] },
-      { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-todos', 'td-board_61-q'] },
-      { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-todos', 'td-ag_sess-7-a1-q'] },
-      { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-todos', 'td-ag_s1-a1-q'] },
-      { screen: 'todos, what is done', status: DONE, path: ['tab-todos', 'todos-done'] },
+      { screen: 'todos', status: AS_IT_OPENS, path: ['tab-decisions'] },
+      { screen: 'todos, typing a new one', status: AS_IT_OPENS, path: ['tab-decisions', 'todo-new'] },
+      { screen: 'todos, one opened', status: AS_IT_OPENS, path: ['tab-decisions', 'td-board_61-q'] },
+      { screen: 'todos, a teammate asked', status: ASKS, path: ['tab-decisions', 'dc-seq_207_Prats-q'] },
+      { screen: 'todos, moving one', status: AS_IT_OPENS, path: ['tab-decisions', 'td-board_61-q', 'td-board_61-move'] },
+      { screen: 'todos, adding a subtask', status: SUBTASKS, path: ['tab-decisions', 'td-board_61-q', 'td-board_61-sub'] },
+      { screen: 'todos, a subtask done and one left', status: SUBTASKS, path: ['tab-decisions', 'td-board_61-q'] },
+      { screen: 'todos, a session’s question with choices', status: ENDED, path: ['tab-decisions', 'td-ag_sess-7-a1-q'] },
+      { screen: 'todos, this chat’s question', status: ENDED, path: ['tab-decisions', 'td-ag_s1-a1-q'] },
+      { screen: 'todos, what is done', status: DONE, path: ['tab-decisions', 'todos-done'] },
+      { screen: 'board', status: BOARD, path: ['tab-board'] },
+      { screen: 'board, adding one', status: BOARD, path: ['tab-board', 'board-new'] },
+      { screen: 'board, an open one', status: BOARD, path: ['tab-board', 'bd-1-q', 'bd-1-close'] },
+      { screen: 'board, saying who it is for', status: BOARD, path: ['tab-board', 'bd-2-q', 'bd-2-give'] },
+      { screen: 'board, what is done', status: BOARD, path: ['tab-board', 'board-done', 'bd-3-q'] },
+      { screen: 'decisions, one from the Board', status: BOARD, path: ['tab-decisions', 'td-board_b-q'] },
       { screen: 'settings, as it opens', status: AS_IT_OPENS, path: ['more-top', 'settings'], terminalPath: ['settings'] },
     ],
   },

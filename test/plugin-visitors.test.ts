@@ -16,7 +16,7 @@ import { SESSION, claudeCode as session } from "./plugin-engine.js";
 const SHARE = "mcp__plugin_trail_share__share_session";
 const CLOSE = "mcp__plugin_trail_share__close_share";
 const MESSAGES = "mcp__trail__visitor_messages";
-const TODOS = ["mcp__plugin_trail_rooms__add_todos", "mcp__plugin_trail_rooms__list_todos"];
+const TODOS = ["mcp__plugin_trail_rooms__add_todos", "mcp__plugin_trail_rooms__list_todos", "mcp__plugin_trail_rooms__board"];
 const TALK = { topic: "the crash", summary: "It indexes an empty string." };
 
 /** One that can share, as far as Trail and the relay go. */

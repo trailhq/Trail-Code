@@ -7,6 +7,8 @@
 // surface; a renderer chooses only its look and where it sits (AGENTS.md,
 // principle 7).
 
+import type { BoardAsk } from '../server/src/board.mjs'
+import type { BoardPart } from './house-records'
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
 import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
@@ -117,7 +119,7 @@ export type Actions = {
   toggleRoom: () => void
   // The tabs at the top (Decisions, Activity, Rooms), and the room you're
   // in opened from Rooms.
-  tab: (to: 'decisions' | 'todos' | 'activity' | 'rooms' | 'room') => void
+  tab: (to: 'decisions' | 'board' | 'activity' | 'rooms' | 'room') => void
   toggleClosed: () => void
   fill: (text: string, about?: { room?: string; seq: number; what: string }) => void
   // Work on it: a session of its own starts on this at once where the app can
@@ -208,6 +210,13 @@ export type Actions = {
   toDecision: (key: string) => void
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
+  // The house's Board: a change to it (`said` once it is made), one opened, a
+  // part of one opened, and one shown there from Decisions, or back.
+  changeBoard: (ask: BoardAsk, said: string) => void
+  openRecord: (id: string) => void
+  toggleBoardPart: (part: BoardPart) => void
+  showRecord: (id: string) => void
+  showTask: (id: string) => void
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
   // Settings: Rooms or Activity beside Todos and Decisions, or not.
@@ -314,6 +323,8 @@ export type HouseData = {
   workStarted?: WorkStarted[]
   errands?: Errand[]
   newTodo?: boolean
+  boardOpen?: string | null
+  boardParts?: string[]
   // What the person said of each board (boardKey), and whether one can be
   // reached from here at all.
   boardsOk?: Record<string, boolean>
@@ -792,7 +803,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions with no Activity (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Decisions' : `#${c.room}`) : s.kind === 'todos' ? 'Todos' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Decisions' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Inbox' : `#${c.room}`) : s.kind === 'board' ? 'the Board' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Inbox' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.

@@ -144,6 +144,11 @@ export type SessionQuestion = { chat: string; ask?: string; about?: string; woke
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
+// The house's Board, that everyone in it sees and changes. `who`: whoever has
+// it, or "". `people`: the others in the house. `ended`: how many there are of
+// each, as only the newest are here.
+export type BoardRecord = { num: number; id: string; title: string; note?: string; link?: string; who: string; state: 'open' | 'assigned' | 'done' | 'closed'; why?: string; by: string; mayEdit: boolean }
+export type Board = { me: string; people: string[]; records: BoardRecord[]; ended: { done: number; closed: number } }
 export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean }
 // One of the person's marked done, and when. The rest is for its row once it
 // is put back.
@@ -324,6 +329,9 @@ export type RoomView =
       reviewsAsked?: Move[]
       feed?: Feed
       rules?: Rules | null
+      // The house's Board (server/src/board.mjs). Absent from an older script,
+      // and in a session someone shared.
+      board?: Board
     }
 
 // One thing a teammate told the room, as check-inbox's `person` prints it;
@@ -458,7 +466,7 @@ export type HouseScreen =
   // teammates and from their own sessions; and its two pages, the rules
   // that answer for them and what was answered today.
   | { kind: 'decisions' }
-  | { kind: 'todos' }
+  | { kind: 'board' }
   | { kind: 'rules' }
   | { kind: 'answered' }
 // How faces are drawn in the room pane: initials on a colour, or the
@@ -568,6 +576,9 @@ declare module 'claude-code' {
       houseTodoPlan: { steps: { title: string; status: 'pending' | 'in_progress' | 'completed'; todo?: true | 'dropped' }[]; put: string[] }
       // What is open in an opened todo: `move|` or `sub|` and its key.
       houseTodoParts: string[]
+      // The Board: the record opened, by its id, and what is open of it.
+      houseBoardOpen: string | null
+      houseBoardParts: string[]
       houseNewTodo: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.

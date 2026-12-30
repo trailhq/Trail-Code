@@ -330,7 +330,7 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 // One opens in place under its own row, with its answers and what else can
 // be done with it; Rules and Answered today are at the foot. The terminal's,
 // terminalDecisions, is the same without the lines.
-export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel): RenderNode {
+export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, asked: RenderNode = null, tasks: RenderNode = null): RenderNode {
   const { Box, Text, Button } = el
   const { small, edge, hair, toolWords, pressedKey, pressing, decRow, decisionBody } = kit
   const x = m.focused
@@ -353,6 +353,7 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
   ) : null
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
+      {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" gap="xs" paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
@@ -364,6 +365,8 @@ export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel
           {m.rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, opened)])}
         </Box>
       ) : null}
+      {asked}
+      {tasks}
       <Box key="dec-foot" flexDirection="row" alignItems="center" gap="md" {...edge}>
         {toolWords('dec-pages', [m.rules, m.answered])}
       </Box>
@@ -517,6 +520,7 @@ export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): Rende
             {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={16} height={16} /> : null}</Box> : null}
             <Box flexGrow={1} flexShrink={1} minWidth={0}><Text {...(r.open ? { weight: 'semibold' as const } : {})} wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
           </Box>
+          {r.stands ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.stands}</Text></Box> : null}
           {r.live ? <Box key={`${r.k}-live`} flexShrink={0}>{Pic ? <Pic source={LIVE_SVG} alt="Session shared" width={15} height={15} /> : <Text size="footnote" color="success">session shared</Text>}</Box> : null}
           {r.saving ? <Box flexShrink={0}><Text size="footnote" dimColor>Still saving…</Text></Box> : null}
           {r.agent && !r.open ? doing(r.k, r.agent) : null}

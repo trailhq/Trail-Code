@@ -295,7 +295,7 @@ export function terminalRoom(el: El, kit: Kit, can: Abilities, m: RoomModel, fac
 // what else can be done with it. All of it is what scrolls, so a short pane
 // follows the keyboard down it. A session of yours that waits says where it
 // is: a terminal can't open it.
-export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel): RenderNode {
+export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, asked: RenderNode = null, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
   const { small, edge, toolWords, decRow, decisionBody } = kit
   const x = m.focused
@@ -308,6 +308,7 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
   ) : null
   return (
     <Box key="decisions" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" paddingRight={can.short ? 0 : 3} {...edge}>
+      {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" flexShrink={0}>
           <Text weight="semibold">{m.empty.title}</Text>
@@ -320,6 +321,8 @@ export function terminalDecisions(el: El, kit: Kit, can: Abilities, m: Decisions
         </Box>
       ) : null}
       {can.ring && !x && m.rows.length ? small('dec-keys', m.keys) : null}
+      {asked}
+      {tasks}
       <Box key="dec-foot" flexDirection="row" flexShrink={0}>
         {toolWords('dec-pages', [m.rules, m.answered])}
       </Box>
@@ -382,6 +385,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
       <Box key={`${r.k}-meta`} flexDirection="row" alignItems="center" columnGap={2} minWidth={0} flexWrap="wrap">
         {r.num ? <Text size="footnote" dimColor>{`#${r.num}`}</Text> : null}
         {r.due ? <Text size="footnote" {...(r.hot ? { color: 'error', weight: 'semibold' as const } : { dimColor: true })}>{r.due}</Text> : null}
+        {r.stands ? <Text size="footnote" dimColor>{r.stands}</Text> : null}
         {r.sub ? <Text size="footnote" dimColor>{r.sub}</Text> : null}
         {r.agent && !r.open ? <Text size="footnote" {...(r.agent.state === 'working' ? { color: 'claude' } : r.agent.state === 'finished' ? { dimColor: true } : { color: 'warning' })}>{`✻ ${r.agent.words}`}</Text> : null}
         {r.saving ? <Text size="footnote" dimColor>Still saving…</Text> : null}
@@ -409,7 +413,7 @@ export function terminalTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): 
     </Box>
   )
   return (
-    <Box key="todos" flexDirection="column" gap="md" overflowY="scroll" flexGrow={1} minHeight={0}>
+    <Box key="todos" flexDirection="column" gap="md" flexShrink={0}>
       {m.create ? (
         <Box key="todos-new" flexDirection="row" flexShrink={0}>
           {press(m.create.id, m.create.label, m.create.run, (

@@ -5,7 +5,8 @@ import { beside } from './beside'
 import { roomHooks } from './room'
 import { houseHooks } from './house'
 import { LATER_REASON, LATER_TOOL, MODE_REASON, MODE_TOOL, OWN_DENY, ASK_DECISION, ASK_SECRET, LATER_NUMBER, LOOKS_SECRET, PERSON_ONLY, askedForLater, askedForMode, laterTopic, namesPeople, actsPeople, ACT_ALONE, ACT_REASON, PEOPLE_AND_MODE_REASON, PEOPLE_REASON, looksSecret, opensUp, takeAsk, takeGrant } from './one-yes'
-import { NOBODY_TYPED, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PROPOSED, REACT_TOOL, SEND_DENIED, SEND_TOOL, forgetSaid, proposedReaction, seenByPerson, sentByPerson, takeHere, takePress } from './one-yes'
+import { NOBODY_TYPED, NOBODY_TYPED_BOARD, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PROPOSED, REACT_TOOL, SEND_DENIED, SEND_TOOL, forgetSaid, proposedReaction, seenByPerson, sentByPerson, takeHere, takePress } from './one-yes'
+import { BOARD_NOT_SEEN, BOARD_TOOL, boardCheck } from './board-asks'
 import { MESSAGE_DENIED, MESSAGE_TOOL, messageInput, TODOS_TOOL, todoWordsOf } from './links'
 import { prTimeHooks } from './pr-time'
 import { SECOND_ROOM_REASON, START_DENIED, START_TOOL, SUBAGENT_SECOND_ROOM, wantsSecondRoom } from './second-room'
@@ -103,6 +104,14 @@ async function check($: EngineInterface, e: ToolCheckInput, next: (e: ToolCheckI
     if (own?.decision !== 'allow' && own?.decision !== 'ask') return { decision: 'deny', reason: MESSAGE_DENIED }
     if (secret) return { decision: 'ask', reason: ASK_SECRET }
     return { decision: 'ask', reason: NOT_SEEN }
+  }
+  if (BOARD_TOOL.test(e.tool)) {
+    const says = boardCheck(e.input, e.agentId, inWokenTurn())
+    if (says === 'on') return next(e)
+    if (says === 'nobody') return { decision: 'deny', reason: NOBODY_TYPED_BOARD }
+    const own = await $.tool.check({ tool: e.tool, input: e.input }).catch(() => null)
+    if (own?.decision !== 'allow' && own?.decision !== 'ask') return { decision: 'deny', reason: OWN_DENY }
+    return { decision: 'ask', reason: BOARD_NOT_SEEN }
   }
   // A yes given ahead, and the mode: the person's own words in a turn they
   // typed, or Claude Code's prompt. Going to manual, or reading the mode,

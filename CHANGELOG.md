@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Your team room has a Board.** A tab in the pane where everyone in the room
+  sees what there is to do. Add to it, claim one, or say who it's for; mark it
+  done, or close it with a reason when it won't be done. If two people claim
+  one at once, the first has it and the other is told who. What someone who
+  leaves the room had is open again. The relay keeps it: it sees who has what
+  and how it stands, and never the words. If your team runs its own relay,
+  update that first; until then there is no Board tab.
+- **Decisions is now Inbox, with two groups, Decisions and Tasks,** and the
+  Todos tab is gone. Decisions has what waits on your answer, with what Claude
+  asked you when it finished. Tasks has your todos, as they were: yours, the
+  ones Claude added and their sessions.
+- **What's assigned to you on the Board is under Tasks too,** with the same
+  Work on it and Open the session, and a way to show it on the Board. Working
+  on it there doesn't change the Board.
+- **Claude changes the Board only when you ask it to,** and asks first about
+  words you haven't seen.
+
 ## 0.34.1
 
 - **The room pane has its Todos and Decisions tabs back,** in place of the one

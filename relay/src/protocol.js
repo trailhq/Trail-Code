@@ -56,6 +56,18 @@
 //                                   against the connection's install. Sent only
 //                                   to a relay listing "events", and never by
 //                                   someone who opted out of the counts
+//   { type: "board" }               ask for the coffeehouse's Board (board.js),
+//                                   and to be told of each change to it from now
+//   { type: "board_put", id, record, version, state, assignee?, payload?, reason? }
+//                                   add a record (version 0) or change the one
+//                                   with that id, as it was at that version.
+//                                   state: open, assigned (to assignee), done
+//                                   or closed; payload: its words, sealed, left
+//                                   out where they stay; reason: why it was
+//                                   closed, sealed
+//   { type: "board_remove", id, record, version }
+//                                   take one off
+//   The board frames go only to a relay listing "board".
 //   { type: "pass", pass, token? }  only in a share that needs passes: the
 //                                   first message, or a renewal (passes.js)
 //   { type: "owner", id, action, name? }
@@ -95,6 +107,15 @@
 //                                   a private room's invites, by name
 //   { type: "pass", expiresAt, now }
 //                                   a pass was taken, and when it ends
+//   { type: "board", first, last, records, ended? }
+//                                   the Board, in parts: every unfinished
+//                                   record and the newest that ended; ended,
+//                                   on the last: { done, closed }, how many
+//   { type: "board_change", id?, record, ended }, { type: "board_gone", id, record, ended }
+//                                   one changed or was taken off; id: the
+//                                   request that did it. A refused one is an
+//                                   error with that id, a code, and the record
+//                                   as it stands when that is why
 //   { type: "owner", id, action, name, at }, { type: "owner_result", ... },
 //   { type: "owner_answer", ... }   what a share's owner asks (share-owner.js).
 //                                   In a share that can have one, presence also
@@ -168,7 +189,7 @@ const INNER_ROOM_ID = /^[a-z0-9]{8,32}$/;
 
 // What this relay takes beyond rooms, listed in the `rooms` frame so a
 // client sends these frames only to a relay that knows them.
-export const FEATURES = ["add", "private", "look", "events"];
+export const FEATURES = ["add", "private", "look", "events", "board"];
 
 // The guide's events (How to use in the room pane), and the detail each
 // takes: one of a few words. guide_open's is how it was opened (the ? in
@@ -182,6 +203,10 @@ export const GUIDE_EVENTS = Object.freeze({
 // ephemeral public key, an IV, the key and its tag) is about 125 characters.
 export const MAX_SEALED_CHARS = 512;
 export const MAX_BOX_CHARS = 256;
+// A Board record's title, note and link (1,200 characters, up to four bytes
+// each), sealed and encoded.
+export const MAX_RECORD_CHARS = 8 * 1024;
+const RECORD_ID = /^[A-Za-z0-9_-]{1,40}$/;
 // One member's devices that one frame may carry a wrapped key for, and how
 // many people one room_add may hold (the plugin sends one at a time).
 export const MAX_KEYS_PER_FRAME = 16;
@@ -224,6 +249,33 @@ export function validateInnerRoomId(id) {
 const innerRoom = (frame) => (frame.room === undefined || frame.room === null ? {} : { room: validateInnerRoomId(frame.room) });
 
 export class ProtocolError extends Error {}
+
+const BOARD_STATES = ["open", "assigned", "done", "closed"];
+function boardFrame(frame) {
+  if (frame.room !== undefined && frame.room !== null) throw new ProtocolError("a room has no Board of its own yet: there is one for the whole team room");
+  if (frame.type === "board") return { type: "board" };
+  if (typeof frame.id !== "string" || frame.id.length === 0 || frame.id.length > MAX_ID_CHARS) throw new ProtocolError(`${frame.type} needs a string id of 1 to ${MAX_ID_CHARS} characters`);
+  if (typeof frame.record !== "string" || !RECORD_ID.test(frame.record)) throw new ProtocolError("a record's id is 1 to 40 letters, digits, - or _");
+  if (!Number.isInteger(frame.version) || frame.version < 0) throw new ProtocolError(`${frame.type} needs the version it was made from`);
+  const { type, id, record, version, state } = frame;
+  if (type === "board_remove") return { type, id, record, version };
+  if (!BOARD_STATES.includes(state)) throw new ProtocolError("a record is open, assigned, done or closed");
+  const assignee = frame.assignee === undefined || frame.assignee === null ? null : validateName(frame.assignee);
+  if (state === "assigned" && assignee === null) throw new ProtocolError("an assigned record needs who it is for");
+  if (state === "open" && assignee !== null) throw new ProtocolError("an open record is nobody's");
+  if (version === 0 && frame.payload === undefined) throw new ProtocolError("a new record needs its words");
+  if (frame.reason !== undefined && state !== "closed") throw new ProtocolError("only a closed record says why");
+  return {
+    type,
+    id,
+    record,
+    version,
+    state,
+    assignee,
+    ...(frame.payload !== undefined && { payload: sealedString(frame.payload, "a record's words", MAX_RECORD_CHARS) }),
+    ...(frame.reason !== undefined && { reason: sealedString(frame.reason, "why it was closed", MAX_RECORD_CHARS) }),
+  };
+}
 
 export function parseClientFrame(raw) {
   if (typeof raw !== "string") throw new ProtocolError("frames must be text");
@@ -283,6 +335,8 @@ export function parseClientFrame(raw) {
     }
     return { type: "active", ago: frame.ago ?? 0 };
   }
+
+  if (frame.type === "board" || frame.type === "board_put" || frame.type === "board_remove") return boardFrame(frame);
 
   if (frame.type === "require_sign_in") return { type: "require_sign_in" };
 

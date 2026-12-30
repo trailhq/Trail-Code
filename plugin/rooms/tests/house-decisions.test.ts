@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { askedModel, answeredRows, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecKeys, DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-board'
 import { peopleOf } from '../hooks/house-scene'
@@ -897,12 +897,10 @@ test('what a teammate asks of you is a todo and a decision, from every room of y
   ])
   const all = collect(contextOf(data(s)), recorder().act)
   expect(all.map(x => x.title).sort()).toEqual(m.groups.flatMap(g => g.rows).map(r => r.title).sort())
-  // Each says it is in the other list, and opens it there.
-  const { did, act } = recorder()
+  // The pane shows it once, under Needs You, so it points nowhere else.
+  const { act } = recorder()
   const x = decisionsModel(contextOf(data(s, { decFocus: all.find(d => d.who === 'Anay')!.key })), act).focused!
-  expect([x.sub, x.todoLine!.text]).toEqual(['Anay · in pricing', 'In your todos'])
-  x.todoLine!.act!.run()
-  expect(did.at(-1)).toEqual(['toTodo', m.groups[0]!.rows[0]!.key])
+  expect([x.sub, x.todoLine]).toEqual(['Anay · in pricing', null])
 })
 
 test('an opened ask: work on it, answer it, open its thread, say on it or done; what was written is in no prompt', () => {
@@ -1251,7 +1249,7 @@ test('a session that is stopped until you answer what it ended on is a decision,
   }
   const stopped = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', options: ['Merge', 'Wait'], blocked: true, open: true, chat: 'local_8', title: 'Release' }
   const { m, x, follow } = at(stopped)
-  expect([m.count, listed(m), follow]).toEqual([1, ['Merge it?'], ['Which copy goes first?']])
+  expect([m.count, listed(m), follow]).toEqual([2, ['Merge it?'], ['Which copy goes first?']])
   expect(x.context).toEqual(['Your Claude is stopped until you answer, in web.', 'Both are written.', 'You last wrote there: “draft the copy”'])
   expect(x.options.map(o => [o.n, o.act.id, o.act.name, o.recommended])).toEqual([[1, 'dec-o1', 'Merge', false], [2, 'dec-o2', 'Wait', false]])
   x.options[1]!.act.run()
@@ -1272,12 +1270,15 @@ test('a session that is stopped until you answer what it ended on is a decision,
   expect(closed.stub).toContain('That session is closed')
 })
 
-test('a follow-up needs no list set up, and Decisions says where it went', () => {
+test('what Claude asked is under Decisions in Inbox, counted there, and never under Tasks', () => {
   const at = (items: HouseData['items']) => contextOf(data(QUIET, { items }))
   const m = decisionsModel(at([FOLLOW]), recorder().act)
-  expect([m.count, m.empty?.title, m.empty?.line]).toEqual([0, 'Nothing is waiting on you.', 'One session asked you something: see “Claude asked you” in Todos.'])
-  const todos = todosModel(at([FOLLOW]), recorder().act)
-  expect([todos.empty, todos.groups.length]).toEqual([null, 1])
+  expect([m.count, m.empty]).toEqual([1, null])
+  const asked = askedModel(at([FOLLOW]), recorder().act)
+  expect(asked.groups.map(g => [g.title, g.rows.length])).toEqual([['Claude asked you', 1]])
+  // Only its rows: New todo, Done and where the list is from are under Tasks.
+  expect([asked.create, asked.box, asked.done, asked.empty, asked.sources, asked.refresh]).toEqual([null, null, null, null, null, null])
+  expect(tasksModel(at([FOLLOW]), recorder().act, []).groups).toEqual([])
   expect(decisionsModel(at([]), recorder().act).empty?.line).toContain('What your agents and teammates need from you')
 })
 

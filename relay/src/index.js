@@ -35,6 +35,7 @@ import { Metrics, installFrom, metricsResponse, prResponse } from "./metrics.js"
 import { fullAccess, tellAccess } from "./access.js";
 import { SignInError, admit, checkGitHubUser, claim, githubConfig, isOwner, publicConfig } from "./github.js";
 import { leave } from "./members.js";
+import { boardFrames, createBoardTable, endedCounts, freeRecords, putRecord, removeRecord, renameOnBoard } from "./board.js";
 import { PASS_HEADER, closeRefusal, dropForPass, guard, isIn, passDue, passFrame, passRefusal, passesConfig, passesOn, readRefusal, trustsKey } from "./passes.js";
 import { hasOwner, mayChange, nameRefusal, noteHost, ownerFrames, ownerHere, removedNames } from "./share-owner.js";
 import { createKeyTables, dropDevice, dropFromRoom, dropName, hasKey, keysOf, publishKey, storeWrapped, wrappedFor } from "./room-keys.js";
@@ -507,6 +508,11 @@ export class Room extends DurableObject {
       createArtifactTables(this.sql);
       this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '13')`);
     }
+    //  14: board_records, the Board (board.js).
+    if (version < 14) {
+      createBoardTable(this.sql);
+      this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('schema', '14')`);
+    }
     // Who made each standing code (their member-secret hash), so a member's
     // newer code takes the place of their older one in the count. Added in
     // place rather than as a schema version: it needs no backfill (older
@@ -715,6 +721,41 @@ export class Room extends DurableObject {
       const a = ws.deserializeAttachment();
       if (nameSkeleton(a.name) === skeleton && a.synced?.includes(rid)) ws.serializeAttachment({ ...a, synced: a.synced.filter((k) => k !== rid) });
     }
+  }
+
+  // ---- The Board (board.js) ----
+
+  // To every connection that asked for it. `id`: the request that did it.
+  sendBoard(frame, id) {
+    const wire = JSON.stringify({ ...frame, ...(id && { id }), ended: endedCounts(this.sql) });
+    this.sendAll(wire, (s) => s.deserializeAttachment().board === true);
+  }
+
+  async boardFrame(ws, frame) {
+    const a = ws.deserializeAttachment();
+    const refuse = (error, more = {}) => ws.send(JSON.stringify({ type: "error", error, ...(frame.id && { id: frame.id }), ...more }));
+    if (this.meta("kind") === "share" || a.apart) return refuse("a shared session has no Board", { code: "no_board" });
+    if (!(await allowed(this.env.LIMIT_SENDS, `${a.room ?? "room"}:${nameSkeleton(a.name)}`))) return refuse("changing the Board too fast; wait a minute and try again", { code: "too_fast" });
+    if (this.shutOut(ws)) return;
+    // Nothing waits from here on, so what is read is what is changed.
+    if (frame.type === "board") {
+      ws.serializeAttachment({ ...ws.deserializeAttachment(), board: true });
+      for (const part of boardFrames(this.sql)) this.sendTo(ws, JSON.stringify(part));
+      return;
+    }
+    const by = { name: a.name, creator: this.isCreator(a.secretHash) };
+    const got = frame.type === "board_put" ? putRecord(this.sql, frame, by, (name) => this.isMemberNamed(name)) : removeRecord(this.sql, frame, by);
+    if (got.refused) return refuse(got.refused.error, got.refused);
+    this.sendBoard(got.gone ? { type: "board_gone", record: got.gone } : { type: "board_change", record: got.record }, frame.id);
+  }
+
+  isMemberNamed(name) {
+    return this.memberRow(nameSkeleton(name)) !== null;
+  }
+
+  // After someone is out of the coffeehouse: theirs are open again.
+  freeBoard() {
+    for (const record of freeRecords(this.sql, (name) => this.isMemberNamed(name))) this.sendBoard({ type: "board_change", record });
   }
 
   // To the connections that asked for rooms and follow this one, but for those
@@ -1611,6 +1652,7 @@ export class Room extends DurableObject {
       this.sql.exec(`DELETE FROM room_members WHERE name = ?`, skeleton);
       if (followed) this.broadcastRooms();
     }
+    if (freeName) this.freeBoard();
     // A connection still open with this secret would claim the name again.
     this.closeWhere((a) => a.secretHash != null && safeEqual(a.secretHash, secretHash), 1000, "left the room");
     this.broadcastPresence();
@@ -1668,6 +1710,7 @@ export class Room extends DurableObject {
     if (old.length) {
       this.sql.exec(`DELETE FROM members WHERE github_id = ? AND name != ?`, who.id, skeleton);
       this.closeWhere((a) => old.includes(nameSkeleton(a.name)), 4001, `${who.login} signed in as ${name}`);
+      for (const record of renameOnBoard(this.sql, old, name)) this.sendBoard({ type: "board_change", record });
     }
     // A name taken over from an unsigned holder: drop their connections.
     if (row && row.github_id == null && !safeEqual(row.secret_hash, secretHash)) {
@@ -2157,6 +2200,8 @@ export class Room extends DurableObject {
       return this.innerFrame(ws, frame);
     }
 
+    if (frame.type === "board" || frame.type === "board_put" || frame.type === "board_remove") return this.boardFrame(ws, frame);
+
     if (frame.type === "sync") {
       this.startSync(ws, null, frame.since);
       return;
@@ -2355,6 +2400,7 @@ export class Room extends DurableObject {
       );
       const who = target.login ? `${frame.name} (GitHub ${target.login})` : frame.name;
       ws.send(JSON.stringify({ type: "notice", text: `Removed ${who}. They can't connect or sign in to this room again.` }));
+      this.freeBoard();
       this.broadcastPresence();
       return;
     }

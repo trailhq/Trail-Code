@@ -209,3 +209,22 @@ test('the list is read, and how one stands is set, with no question; who it is f
   expect((await $.tool.call({ tool: TODOS, add: ['x'] } as any)).deny).not.toBe(undefined)
   expect((await $.tool.call({ tool: TODOS, number: 1, status: 'doing' } as any)).deny).toBe(undefined)
 })
+
+// The house's Board (the board tool): Claude may change it only as the person
+// asks, and new words nobody saw are asked about.
+const BOARD = 'mcp__plugin_trail_rooms__board'
+test('Claude puts on the Board what the person said to, asks about words they haven’t seen, and changes nothing when nobody typed', async ($, on) => {
+  engine(on)
+  const check = async (input: object) => ((await $.tool.check({ tool: BOARD, input, tool_use_id: 'x' } as any)) as { decision: string }).decision
+  await typed($, 'add fix the login page to the board')
+  expect(await check({ add: [{ title: 'Fix the login page' }] })).toBe('allow')
+  expect(await check({ add: [{ title: 'Fix the login page' }, { title: 'Rewrite billing' }] })).toBe('ask')
+  expect(await check({ add: [{ title: 'Fix the login page', note: 'Dana says it is the cookie' }] })).toBe('ask')
+  expect(await check({ number: 1, state: 'closed', why: 'Nobody uses it' })).toBe('ask')
+  for (const ask of [{}, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, state: 'done' }, { number: 1, remove: true }]) expect(await check(ask)).toBe('allow')
+  await $.turn.complete({ reason: 'answer', answer: '', isAborted: false, turnId: 't1' } as any)
+  await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
+  await $.turn.start({ text: 'a task ended', turnId: 't2' })
+  for (const ask of [{ add: [{ title: 'x' }] }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, remove: true }, { number: 1, state: 'open' }]) expect(await check(ask)).toBe('deny')
+  expect(await check({})).toBe('allow')
+})

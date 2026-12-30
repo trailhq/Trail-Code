@@ -625,7 +625,7 @@ const AGAIN = 'Work on it again'
 const waitsToStart = (c: Ctx, x: Move) => x.toStart === true && !x.looksDone && !askIsDoing(c, x)
 const isReviewAsk = (x: Move) => x.kind === 'review' && !x.merge && Boolean(x.pr)
 const startWords = (c: Ctx, x: Move) => (waitsToStart(c, x) ? WORK : workWords(c, workKey(x)))
-const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? 'Open the session' : WORK)
+export const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? 'Open the session' : WORK)
 
 // What the person changed here that the feed doesn't show yet, for a day once
 // it is saved: by then its source has it. One not saved is kept until it is,
@@ -831,8 +831,6 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
     days.set(x.key, at)
     x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' ? 1 : x.lane === 'agent' ? 2 : x.lane === 'handled' ? 5 : x.todo ? 3 : 4
     x.todoLine = todoLine(act, x, x.todo ? (count.get(x.todo.num) ?? 0) : 0, now)
-    const todo = x.lane === 'team' && !x.todo ? asksOf(c).find(a => hiddenAsked(a) === x.key) : undefined
-    if (todo) x.todoLine = { act: action('dec-todo', `Open it in Todos: ${x.title}`, 'In your todos', undefined, () => act.toTodo(askTodoKey(todo))), text: 'In your todos', tail: '' }
   }
   const twice = githubTwice(c, feed).map(hiddenAsked)
   return all.filter(x => !twice.includes(x.key)).sort((a, b) => a.rank - b.rank || (a.rank === 0 ? days.get(a.key)! - days.get(b.key)! : 0) || (a.rank === -1 ? a.minutes - b.minutes : b.minutes - a.minutes))
@@ -878,10 +876,11 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       select: { ...x.select, label: [x.select.label, x.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null, x.select.id) } : {}) },
     })),
     focused: open && shown,
-    count: all.length,
+    // What a session ended on counts too: askedModel draws it here.
+    count: all.length + follow,
     order: all.map(x => x.key),
     firsts: all.map(x => [x.key, x.first]),
-    empty: all.length ? null : { title: 'Nothing is waiting on you.', line: follow ? `${follow === 1 ? 'One session' : `${follow} sessions`} asked you something: see “${ASKED_YOU}” in Todos.` : nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
+    empty: all.length + follow ? null : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     rules: action('dec-rules', `Rules, ${on} on`, `Rules · ${on} on`, undefined, () => act.go({ kind: 'rules' })),
     answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
     keys: `Keys: ${open?.options.length ? `${open.options.length > 1 ? `1–${Math.min(open.options.length, MAX_OPTIONS)}` : '1'} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
@@ -907,8 +906,9 @@ export type DecKeys = { order: string[]; focused: string | null; firsts: Readonl
 export type KeyDoes = { pass: true } | { undo: true } | { focus: string; first: string } | { answer: number } | { nothing: true } | { keep: string }
 export const DECISION_KEYS = ['1', '2', '3', '4', 'j', 'k', 'u'] as const
 export function decisionKey(key: string, mods: { ctrl?: boolean; meta?: boolean }, ring: string | null, keys: DecKeys | null, waiting: boolean, held: string | null = null): KeyDoes {
-  // Todos has one key: `u`, while a delete there can still be undone.
-  if (key === 'u' && held && !mods.ctrl && !mods.meta && ring !== null && (ring === 'tab-todos' || (/^td-/.test(ring) && !ring.endsWith('-sub-title')))) return { keep: held }
+  // Tasks has one key: `u`, while a delete there can still be undone. On the
+  // tab, an answer waiting to go comes first.
+  if (key === 'u' && held && !mods.ctrl && !mods.meta && ring !== null && ((ring === 'tab-decisions' && !waiting) || (/^td-/.test(ring) && !ring.endsWith('-sub-title')))) return { keep: held }
   const onDecisions = ring !== null && ring !== 'dec-own' && (/^dec-/.test(ring) || /^dc-.+-q$/.test(ring) || /^tab-/.test(ring))
   if (!keys || !onDecisions || mods.ctrl || mods.meta) return { pass: true }
   if (key === 'u') return waiting ? { undo: true } : { pass: true }
@@ -949,6 +949,8 @@ export type TodoRow = {
   title: string
   next: string | null
   sub: string
+  // Where it stands, in words: only in Tasks, where one heading holds them all.
+  stands?: string
   // What `sub` says, apart, for the app's row to place each: where it
   // stands, its steps, its priority and who else is on it.
   state: GroupState
@@ -1068,7 +1070,7 @@ export function dueOf(due: string | undefined, now: number): { text: string; day
 // permission or a choice it is stopped at, or the question it last ended on,
 // which stands until they write there, whatever has run in it since. One the
 // app marks only for a turn Coffeehouse started needs nothing of them.
-function sessionOn(c: Ctx, id: string): Pick<AgentOn, 'state' | 'words' | 'ask' | 'about'> | null {
+export function sessionOn(c: Ctx, id: string): Pick<AgentOn, 'state' | 'words' | 'ask' | 'about'> | null {
   const said = c.d.sessions?.[id]
   if (!said) return null
   const held = said === 'working' ? undefined : c.d.view.agentsWaiting?.find(w => w.chat === id)
@@ -1577,6 +1579,26 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
       failed: broken ? `Couldn’t read ${broken.s.name}: ${broken.r!.failed}. These are its todos as of ${broken.s.ago}.` : problem ? problem : unread ? `${refused(unread) ? `Not synced with ${unread.name}, because you said no to that` : `This session can’t reach ${unread.name}`}. These are its todos as of ${unread.ago}.` : null,
     } : null,
   }
+}
+
+// What a session of the person's ended its turn asking, under Decisions in
+// Inbox after what waits on an answer: those rows alone, as they are in the
+// list. The rest of the list is Tasks'.
+export function askedModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
+  return { create: null, box: null, done: null, empty: null, sources: null, refresh: null, groups: todosModel(c, act, now).groups.filter(g => g.state === 'follow') }
+}
+
+// Tasks, under Decisions in Inbox: the rest of the person's todos as one group,
+// with what on the house's Board is theirs (`board`, house-records.ts) after
+// what is already under way. With no heading of its own for it, each row says
+// where it stands. What a teammate waits on the person for is under Decisions,
+// and is here only while the person's Claude is on it: it is never in both.
+export function tasksModel(c: Ctx, act: Actions, board: TodoRow[], now = Date.now()): TodosModel {
+  const m = todosModel(c, act, now)
+  const needed = new Set(asksWaiting(c, new Set(c.d.decHidden ?? []), now).map(askTodoKey))
+  const at = (...states: TodoState[]) => m.groups.flatMap(g => (g.state !== 'follow' && states.includes(g.state) ? g.rows.filter(r => !needed.has(r.key)).map(r => (g.state === 'todo' ? r : { ...r, stands: GROUPS[g.state as TodoState] })) : []))
+  const rows = [...at('review', 'doing'), ...board, ...at('todo', 'waiting')]
+  return { ...m, groups: rows.length ? [{ k: 'td-g-tasks', title: 'Tasks', state: 'todo', rows }] : [], empty: rows.length ? null : m.empty }
 }
 
 // ------------------------------------------------------------ rules

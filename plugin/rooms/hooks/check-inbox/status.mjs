@@ -14,6 +14,8 @@ import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
+import { boardView } from "../../server/src/board.mjs";
+import { boardOf } from "../../server/src/board-files.mjs";
 import { sharedLists } from "../../server/src/shared-lists.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
@@ -138,6 +140,17 @@ function feedFor(now = Date.now()) {
   }
 }
 
+// The house's Board (server/src/board.mjs), for the pane's tab of it. A
+// session someone shared has none, nor a house on a relay from before it.
+function boardHere() {
+  try {
+    const board = house.sharedKind() ? null : boardOf(house);
+    return board ? { board: boardView(board) } : {};
+  } catch {
+    return {};
+  }
+}
+
 // Whether any session here shared or joined a session: the module then asks
 // what this one is linked to (links.mjs), and otherwise doesn't.
 function hasLinks() {
@@ -249,6 +262,8 @@ function printStatus() {
     // permission or a choice (server/src/waiting.mjs), longest first, for
     // the pane's Decisions. Absent when none does, and from an older script.
     ...waitsNow(moves, others),
+    // What everyone in the house sees on its Board. Absent from an older script.
+    ...boardHere(),
     // What answers for the person here, for the pane's Rules: the people
     // always allowed who count here (people.mjs), the teammates who could be
     // named, and whether a repo publishes this coffeehouse (where answering

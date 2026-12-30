@@ -153,7 +153,7 @@ test('with more after it, it is Claude’s to read, and nothing is shared by its
 })
 
 const opened = async (x: Awaited<ReturnType<typeof open>>) => {
-  await x.press('tab-todos')
+  await x.press('tab-decisions')
   await x.press((await x.keys()).find(k => /^td-.*-q$/.test(k))!)
 }
 const button = async (x: Awaited<ReturnType<typeof open>>, end: string) => (await x.keys()).find(k => k.startsWith('td-') && k.endsWith(end))
