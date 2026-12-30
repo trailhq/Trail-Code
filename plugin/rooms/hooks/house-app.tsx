@@ -10,7 +10,7 @@
 
 import type { RenderNode } from 'claude-code'
 import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
-import { keyOf } from './house-model'
+import { keyOf, scopeOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, DecRow, SubRow, TodoRow, TodosModel, TodoState } from './house-decisions'
 import { GROUPS } from './house-decisions'
@@ -31,7 +31,7 @@ export function appHome(el: El, kit: Kit, can: Abilities, m: HomeModel, happenin
     const open = chat.open && can.linksOpen ? chat.open : null
     // One press for the whole card, which lightens under the pointer.
     const card = (
-      <Box key={`${chat.k}-card`} flexDirection="row" alignItems="flex-start" gap={1} backgroundColor="rgba(128,128,128,0.10)" borderStyle="single" borderColor="rgba(128,128,128,0.0)" paddingX={1} paddingY="xs" {...(open ? { hover: { backgroundColor: 'rgba(128,128,128,0.16)', scope: `${chat.k}-h` } } : {})}>
+      <Box key={`${chat.k}-card`} flexDirection="row" alignItems="flex-start" gap={1} backgroundColor="rgba(128,128,128,0.10)" borderStyle="single" borderColor="rgba(128,128,128,0.0)" paddingX={1} paddingY="xs" {...(open ? { hover: { backgroundColor: 'rgba(128,128,128,0.16)', scope: scopeOf(`${chat.k}-h`) } } : {})}>
         <Text dimColor>{'>_'}</Text>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           <Text wrap="truncate-end">{chat.title}</Text>

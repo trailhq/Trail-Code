@@ -7,6 +7,13 @@
   and where to try each change. `trail use latest` puts the release back.
   `trail use` says which one you're on.
 
+## 0.35.1
+
+- **The pane no longer goes blank over a long row.** In the desktop app, one
+  row on Home with a long name, such as a review asked for in another folder's
+  room, left the whole pane saying "trail has not drawn in this pane". It draws
+  now, however long the names are.
+
 ## 0.35.0
 
 - **Your team room has boards.** A Boards tab in the pane where everyone in the
