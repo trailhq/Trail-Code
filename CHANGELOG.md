@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
+  and each todo is a title with its number, where it stands and how far along
+  it is on a line under it, and when it's due at the right. Those details no
+  longer squeeze or cover the title in a narrow pane.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
