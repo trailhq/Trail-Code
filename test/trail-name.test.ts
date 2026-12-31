@@ -266,7 +266,8 @@ async function mcpRpc(name: "trail" | "graft", dir: string, messages: object[], 
   const { spawn } = await import("node:child_process");
   const child = spawn(process.execPath, ["--import", "tsx", join(process.cwd(), "src", "bin", `${name}.ts`), "mcp", dir], {
     stdio: ["pipe", "pipe", "pipe"],
-    env: { ...process.env, DO_NOT_TRACK: "1", TRAIL_INVOKED_AS: undefined },
+    // A home of its own: the server's upkeep would point the real one's Claude Code at this checkout's plugin.
+    env: { ...homeEnv(scratchHome()), DO_NOT_TRACK: "1", TRAIL_INVOKED_AS: undefined, TRAIL_HOME: undefined },
   });
   const out: any[] = [];
   let buf = "";

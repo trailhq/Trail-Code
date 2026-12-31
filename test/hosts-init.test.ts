@@ -9,7 +9,7 @@ import { join, sep } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { runHostsInit } from '../src/hosts/init.js';
 import { toPosixPath } from '../src/util/paths.js';
-import { runCli, tmpRepo } from './helpers.js';
+import { homeEnv, runCli, tmpRepo } from './helpers.js';
 
 function fresh(): string { return tmpRepo('hostsinit'); }
 
@@ -68,7 +68,7 @@ test('CLI: init --help warns that agent selection removes user-level wiring', ()
 test('CLI: graft init --agents gemini writes GEMINI.md and exits 0', () => {
   const repo = fresh();
   execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'gemini'], {
-    encoding: 'utf8',
+    encoding: 'utf8', env: homeEnv(fresh()),
   });
   assert.ok(readFileSync(join(repo, 'GEMINI.md'), 'utf8').includes('graft ask'));
 });
@@ -77,7 +77,7 @@ test('CLI: unknown agent id exits non-zero', () => {
   const repo = fresh();
   assert.throws(() =>
     execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'nope'], {
-      encoding: 'utf8', stdio: 'pipe',
+      encoding: 'utf8', stdio: 'pipe', env: homeEnv(fresh()),
     }),
   );
 });
@@ -93,7 +93,7 @@ test('explicit empty agents list writes nothing, even when home has agent dirs (
 test('CLI: --agents claude with --no-build writes .claude/ but no other-agent files', () => {
   const repo = fresh();
   execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'claude'], {
-    encoding: 'utf8',
+    encoding: 'utf8', env: homeEnv(fresh()),
   });
   assert.ok(existsSync(join(repo, '.claude')));
   assert.ok(!existsSync(join(repo, 'AGENTS.md')));
@@ -107,7 +107,7 @@ test('CLI: --agents claude gemini nope exits non-zero and leaves repo untouched 
     execFileSync(
       process.execPath,
       ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'claude', 'gemini', 'nope'],
-      { encoding: 'utf8', stdio: 'pipe' },
+      { encoding: 'utf8', stdio: 'pipe', env: homeEnv(fresh()) },
     ),
   );
   assert.ok(!existsSync(join(repo, '.claude')));
@@ -135,7 +135,7 @@ test('mcp: false skips MCP registration', () => {
 
 test('CLI: --no-mcp writes the rule file but no MCP config', () => {
   const repo = fresh();
-  execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'cursor', '--no-mcp'], { encoding: 'utf8' });
+  execFileSync(process.execPath, ['--import', 'tsx', 'src/cli.ts', 'init', repo, '--no-build', '--agents', 'cursor', '--no-mcp'], { encoding: 'utf8', env: homeEnv(fresh()) });
   assert.ok(existsSync(join(repo, '.cursor', 'rules', 'graft.mdc')));
   assert.ok(!existsSync(join(repo, '.cursor', 'mcp.json')));
 });

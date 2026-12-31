@@ -11,7 +11,7 @@
  * Enumerating the files here instead means `npm test` behaves identically in
  * cmd.exe, PowerShell, bash and CI, on any supported Node.
  */
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
@@ -79,6 +79,18 @@ if (rawShard !== undefined && rawShard !== "") {
 const runTmp = mkdtempSync(join(tmpdir(), "trail-test-run-"));
 const tmpEnv = { TMPDIR: runTmp, TEMP: runTmp, TMP: runTmp };
 
+// And its own home. `trail init` and Trail's upkeep write to `~/.claude`,
+// `~/.trail` and other agents' folders, so one test that starts the CLI without
+// naming a home takes a contributor's own setup out, or points their Claude Code
+// at this checkout's plugin. Variables that name such a folder directly go too.
+const runHome = join(runTmp, "home");
+mkdirSync(runHome);
+const homeEnv = { HOME: runHome, USERPROFILE: runHome };
+for (const name of [
+  "TRAIL_HOME", "TRAIL_ROOMS_HOME", "COFFEEHOUSE_HOME", "UNPAIR_HOME",
+  "CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "XDG_CONFIG_HOME",
+]) homeEnv[name] = undefined;
+
 // A graft repo moves to trail when a session opens on a machine with the trail
 // command, so a contributor who has trail installed would see test repos move.
 // Off for the run; the tests of the move turn it back on.
@@ -87,7 +99,7 @@ const tmpEnv = { TMPDIR: runTmp, TEMP: runTmp, TMP: runTmp };
 const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...concurrencyArgs, ...shardArgs, ...files], {
   cwd: repoRoot,
   stdio: "inherit",
-  env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1", CI: process.env.CI || "1" },
+  env: { ...process.env, ...gitEnv, ...tmpEnv, ...homeEnv, GRAFT_NO_TRAIL_SWITCH: "1", CI: process.env.CI || "1" },
 });
 try {
   rmSync(runTmp, { recursive: true, force: true });
