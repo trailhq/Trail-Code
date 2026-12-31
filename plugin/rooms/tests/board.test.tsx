@@ -10,7 +10,7 @@ import type { ToolIcon } from '../hooks/house-model'
 
 type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>
 type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown>; drawn: () => Promise<unknown> }
-type Drawn = { type?: string; key?: unknown; props?: { key?: unknown; source?: unknown }; children?: unknown[] }
+type Drawn = { type?: string; key?: unknown; props?: { key?: unknown; source?: unknown; color?: unknown }; children?: unknown[] }
 const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
 const PICTURES = new Map((Object.keys(TOOL_PATHS) as Exclude<ToolIcon, 'claude'>[]).map(icon => [toolSvg(icon), icon]))
 
@@ -79,7 +79,9 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   on('store.delete', () => ({ value: undefined }))
   on('clock.every', () => ({ value: undefined }))
   on('clock.sleep', () => ({ value: undefined }))
-  any('clock.now', () => ({ value: Date.now() }))
+  // A second goes by before each press, but for the second click of a double one.
+  let now = Date.now()
+  any('clock.now', () => ({ value: now }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface, isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
@@ -89,7 +91,8 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => plain(b.key))
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
-  const press = async (key: string) => {
+  const press = async (key: string, after = 1000) => {
+    now += after
     const b = (await ui.findAll({ type: 'Button' })).find(x => plain(x.key) === key)
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
@@ -100,12 +103,14 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     const buttons = under(await ui.drawn()).flatMap(n => (n.type === 'Button' ? [[plain(n.props?.key ?? n.key), n] as const] : []))
     return Object.fromEntries(buttons.filter(([key]) => key.startsWith(start)).map(([key, b]) => [key.slice(start.length), under(b).filter(n => n.type === 'Svg').map(n => PICTURES.get(String(n.props?.source)) ?? 'another').join(' ') || 'none']))
   }
+  // The words of a colour, in the order they are drawn.
+  const inColour = async (colour: string) => under(await ui.drawn()).filter(n => n.type === 'Text' && n.props?.color === colour).map(n => (n.children ?? []).join(''))
   // To one board, from the list of them.
   const openOn = async (board = 'general') => {
     await press('tab-board')
     await press(`bo-${board}`)
   }
-  return { ui, seen, label, keys, words, press, type, openOn, pictures }
+  return { ui, seen, label, keys, words, press, type, openOn, pictures, inColour }
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -213,11 +218,61 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(w.boards.length).toBe(1)
     await press('board-drop-now')
     expect(seen.asks).toEqual([{ on: 'launch', rename_board: 'Launch week' }, { on: 'launch', remove_board: true }])
-    // Back in the list, and nothing on it is lost.
+    // It is seen to go, so nothing says so. Back in the list, and nothing on
+    // it is lost.
+    expect(seen.toasts).toEqual(['It has its new name.'])
+    expect(await words()).not.toContain('Launch week')
     expect((await keys()).filter(k => k.startsWith('bo-'))).toEqual(['bo-general'])
     await press('bo-general')
     expect(await words()).toContain('Pick a date')
     expect((await keys()).filter(k => k === 'board-rename' || k === 'board-drop')).toEqual([])
+  })
+
+  test(`Remove on a board is asked again in its own place, in red, and Cancel puts it back (${surface})`, async ($, on) => {
+    const w = made(world(), ['launch', 'Launch', 'Maya'])
+    const { keys, words, press, openOn, inColour, seen } = await open($, on, surface, w)
+    await openOn('launch')
+    const its = async () => (await keys()).filter(k => k.startsWith('board-') && k !== 'board-make')
+    expect(await its()).toEqual(['board-rename', 'board-drop', 'board-new'])
+    expect(await inColour('error')).toEqual([])
+    await press('board-drop')
+    expect(await its()).toEqual(['board-rename', 'board-drop-now', 'board-drop-cancel', 'board-new'])
+    expect(await inColour('error')).toEqual(['Remove it'])
+    expect(await words()).toContain('Launch will be removed for everyone.')
+    await press('board-drop-cancel')
+    expect(await its()).toEqual(['board-rename', 'board-drop', 'board-new'])
+    expect(await words()).not.toContain('will be removed')
+    expect([seen.asks, w.boards.length]).toEqual([[], 1])
+  })
+
+  test(`a double click on Remove asks, and removes nothing (${surface})`, async ($, on) => {
+    const w = made(world(['Maya', { id: 'a', title: 'One' }]), ['launch', 'Launch', 'Maya'])
+    const { press, openOn, seen } = await open($, on, surface, w)
+    await openOn('launch')
+    await press('board-drop')
+    await press('board-drop-now', 200)
+    expect([seen.asks, w.boards.length]).toEqual([[], 1])
+    await press('board-drop-now')
+    expect([seen.asks, w.boards.length]).toEqual([[{ on: 'launch', remove_board: true }], 0])
+    await press('bo-general')
+    await press('bd-1-q')
+    await press('bd-1-remove')
+    await press('bd-1-remove-now', 200)
+    expect(tasks(w).length).toBe(1)
+    await press('bd-1-remove-now')
+    expect(tasks(w).length).toBe(0)
+  })
+
+  test(`a board that couldn't be removed stays in the list, and the person is told why (${surface})`, async ($, on) => {
+    const w = made(world(), ['launch', 'Launch', 'Maya'])
+    const { keys, press, openOn, seen } = await open($, on, surface, w)
+    await openOn('launch')
+    await press('board-drop')
+    // Someone else's by the time it is pressed.
+    w.before = () => void (w.boards = w.boards.map(b => ({ ...b, by: 'Bea' })))
+    await press('board-drop-now')
+    expect(seen.toasts.at(-1)).toMatch(/^Nothing changed: /)
+    expect(await keys()).toContain('bo-launch')
   })
 
   test(`a task goes to another board with a press, and only where there is another (${surface})`, async ($, on) => {
@@ -318,7 +373,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
   test(`Remove is a cross at the end of an opened task's line, and still asks before it goes for everyone (${surface})`, async ($, on) => {
     const w = world(['Maya', { id: 'a', title: 'One' }], ['Bea', { id: 'b', title: 'Two' }], ['Maya', { id: 'c', title: 'Three' }])
     w.rows[2] = { ...w.rows[2]!, state: 'done' }
-    const { keys, label, words, press, openOn } = await open($, on, surface, w)
+    const { keys, label, words, press, openOn, inColour } = await open($, on, surface, w)
     const its = async (n: number) => (await keys()).filter(k => k.startsWith(`bd-${n}-`))
     await openOn()
     // Not on one that is closed up: it is a press too many to hit by mistake.
@@ -330,7 +385,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(` ${await words()} `).not.toContain(' Remove ')
     if (surface === 'terminal') expect(await words()).toContain('×')
     await press('bd-1-remove')
+    // Asked where the cross was, in red at the line's end.
+    expect((await its(1)).slice(0, 3)).toEqual(['bd-1-q', 'bd-1-remove-cancel', 'bd-1-remove-now'])
+    expect(await inColour('error')).toEqual(['Remove it'])
     expect(await words()).toContain('It goes for everyone, for good')
+    await press('bd-1-remove-cancel')
+    expect((await its(1)).slice(0, 2)).toEqual(['bd-1-q', 'bd-1-remove'])
+    await press('bd-1-remove')
     expect(tasks(w).length).toBe(3)
     await press('bd-1-remove-now')
     expect(tasks(w).map(r => r.title)).toEqual(['Two', 'Three'])

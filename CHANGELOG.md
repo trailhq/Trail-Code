@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Removing a board or a task asks you where you pressed.** Remove turns into a
+  red Remove it in the same spot, with Cancel beside it. It was a new button
+  further down, easy to miss. A double click on Remove only asks. A board you
+  remove goes from the list, with no message about it.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

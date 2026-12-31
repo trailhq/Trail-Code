@@ -113,6 +113,7 @@ function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
         <Box key={`${r.k}-line`} flexDirection="row" alignItems="flex-start" minWidth={0} marginX={-X} marginTop={-Y}>
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>{line}</Box>
           {r.remove ? <Box key={`${r.k}-remove-at`} flexShrink={0} paddingRight={X} paddingTop={Y}>{clearX(r.remove, 'Remove')}</Box> : null}
+          {r.sure.length ? <Box key={`${r.k}-sure-at`} flexShrink={0} paddingRight={X} paddingTop={Y}>{toolWords(`${r.k}-sure`, r.sure)}</Box> : null}
         </Box>
         <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
           {r.lines.map((text, i) => <Text key={`${r.k}-l${i}`} size="footnote" dimColor={i === r.lines.length - 1} wrap="wrap">{text}</Text>)}
@@ -197,6 +198,7 @@ function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderN
           {rowPress(r.select.id, r.select.label, r.select.run, <Text wrap={can.short ? 'truncate-end' : 'wrap'} {...(r.open ? { color: 'claude' } : {})}>{`#${r.num}  ${r.title}${r.who ? `  · ${r.mine ? 'you' : r.who.name}` : ''}`}</Text>)}
         </Box>
         {r.remove ? clearX(r.remove, 'Remove') : null}
+        {toolWords(`${r.k}-sure`, r.sure)}
       </Box>
       {r.open ? (
         <Box key={`${r.k}-opened`} flexDirection="column" paddingLeft={2} minWidth={0}>

@@ -215,6 +215,7 @@ async function house($: Kit[0], on: Kit[1], surface: Surface, status: Status, co
   })
   on('clock.every', () => ({ value: undefined }))
   on('clock.sleep', () => ({ value: undefined }))
+  on('clock.now', () => ({ value: Date.now() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface, isInteractive: true })
   await $.command.run({ command, args: '' } as unknown as Parameters<typeof $.command.run>[0])

@@ -95,7 +95,9 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     if (!xs.length) return null
     return (
       <Box key={key} flexDirection="row" columnGap={2} flexShrink={0}>
-        {xs.map(t => <Button key={pressedKey(t.id)} label={t.name} plain dimColor onPress={pressing(t.id, t.run)} />)}
+        {xs.map(t => (t.danger ? (
+          <Button key={pressedKey(t.id)} label={t.label} plain onPress={pressing(t.id, t.run)}><Text color="error">{t.name}</Text></Button>
+        ) : <Button key={pressedKey(t.id)} label={t.name} plain dimColor onPress={pressing(t.id, t.run)} />))}
       </Box>
     )
   }

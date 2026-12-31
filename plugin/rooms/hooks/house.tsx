@@ -1742,18 +1742,31 @@ const closeParts = (l: BoardPart[]): BoardPart[] => l.filter(p => p === 'done' |
 // the first one still, and not a second board.
 const boardAsked = new Set<string>()
 
+// A part of a board opened, or closed again. Remove's red Remove it is drawn
+// right where Remove was, so the second click of a double click lands on it:
+// one this soon after is the first one still.
+const SURE_MS = 500
+let removeAskedAt = -SURE_MS
+async function toggleBoardPart($: EngineInterface, part: BoardPart, ring?: string): Promise<void> {
+  if (part === 'drop' || part.startsWith('remove|')) removeAskedAt = await $.clock.now()
+  await update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part]))
+  if (ring) void focusFirst($, [ring, 'board-new'])
+}
+
 // One change to the house's boards, by their own tool: the server says what may
-// be done and who was first, and the pane says what it said.
+// be done and who was first, and the pane says what it said. Nothing is said
+// where `said` is empty: a board taken off is seen to go.
 async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Promise<void> {
   const key = JSON.stringify(ask)
   if (boardAsked.has(key)) return
   boardAsked.add(key)
   try {
+    if ((ask.remove || ask.remove_board) && (await $.clock.now()) - removeAskedAt < SURE_MS) return
     const from = current(await read($, nav))
     const house = (await read($, viewing))?.house
     const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on a board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
     const why = oneLine(got.said).replace(/^Nothing changed: /, '')
-    $.ui.toast(got.isError ? `Nothing changed: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
+    if (got.isError || said) $.ui.toast(got.isError ? `Nothing changed: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
     // What was being typed stays to be tried again.
     if (!got.isError) await update($, boardParts, closeParts)
     await poll($)
@@ -3498,8 +3511,7 @@ export const houseHooks: Hooks = on => {
         changeBoard: (ask, said) => void changeBoard($, ask, said),
         openBoard: id => void openBoard($, id),
         openBoardTask: id => void openBoardTask($, id),
-        toggleBoardPart: part =>
-          void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),
+        toggleBoardPart: (part, ring) => void toggleBoardPart($, part, ring),
         showOnBoard: id => void showOnBoard($, id),
         showInInbox: id => void toTodo($, taskKey(id)),
         openLink: url => void openLink($, url),

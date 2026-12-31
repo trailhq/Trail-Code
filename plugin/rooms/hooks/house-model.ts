@@ -217,11 +217,12 @@ export type Actions = {
   openTodo: (key: string) => void
   // The house's boards: a change to them (`said` once it is made), a board
   // opened or closed, a task on it opened, a part of either opened, and a task
-  // shown there from Decisions, or back.
+  // shown there from Decisions, or back. `ring`: where the keyboard goes when
+  // the press that opened or closed a part isn't drawn any more.
   changeBoard: (ask: BoardAsk, said: string) => void
   openBoard: (id: string) => void
   openBoardTask: (id: string) => void
-  toggleBoardPart: (part: BoardPart) => void
+  toggleBoardPart: (part: BoardPart, ring?: string) => void
   showOnBoard: (id: string) => void
   showInInbox: (id: string) => void
   // An https link a feed gave, in the person's browser.
@@ -440,7 +441,8 @@ export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github'
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
 // terminal draws (or the app beside its icon), and what pressing it does.
 // `off`: it can't be pressed yet, and why: drawn grey, and a press says so.
-export type Action = { id: string; label: string; name: string; icon?: ToolIcon; off?: string; run: (press?: UiPressArgument) => void }
+// `danger`: drawn red, as what it does can't be undone.
+export type Action = { id: string; label: string; name: string; icon?: ToolIcon; off?: string; danger?: true; run: (press?: UiPressArgument) => void }
 export const action = (id: string, label: string, name: string, icon: ToolIcon | undefined, run: (press?: UiPressArgument) => void): Action => ({ id, label, name, ...(icon ? { icon } : {}), run })
 
 // A reply Claude drafted while nobody was at the keyboard, held for the

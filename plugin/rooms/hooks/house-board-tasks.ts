@@ -32,8 +32,10 @@ export type BoardRow = {
   // Opened: its note, who added it, and why it was closed.
   lines: string[]
   acts: Action[]
-  // Opened, for whoever may: the cross that takes it off for everyone, once asked.
+  // Opened, for whoever may: the cross that takes it off for everyone, and once
+  // that is pressed, what is there in its place: Cancel and the red Remove it.
   remove: Action | null
+  sure: Action[]
   // The press that comes first, by its id.
   main: string
   next: Asking | null
@@ -43,7 +45,8 @@ export type BoardRow = {
 export type BoardCard = { k: string; name: string; sub: string; yours: string | null; faces: Faceable[]; open: Action; on: BoardModel | null }
 export type BoardsModel = { create: Action; box: Box | null; boards: BoardCard[] }
 export type BoardModel = {
-  // Rename and Remove, for whoever made it and whoever made the house.
+  // Rename and Remove, for whoever made it and whoever made the house. Once
+  // Remove is pressed, the red Remove it is in its place, with Cancel after it.
   edit: Action[]
   next: Asking | null
   create: Action
@@ -68,15 +71,29 @@ const faceOf = (c: Ctx, name: string): Faceable => {
   return { name, colour: seat?.colour, initials: seat?.initials ?? initialsOf(name), look: seat?.look }
 }
 
+// What is in Remove's place once it is pressed, `ask` its key: the red press
+// that does it, and the way out. The keyboard goes to Cancel, and from there
+// back to Remove, as each press takes itself off the screen.
+const cancelKey = (ask: string) => `${ask}-cancel`
+function sureOf(act: Actions, ask: string, part: BoardPart, label: string, run: () => void): { yes: Action; cancel: Action } {
+  return {
+    yes: { ...action(`${ask}-now`, label, 'Remove it', undefined, run), danger: true },
+    cancel: action(cancelKey(ask), 'Cancel', 'Cancel', undefined, () => act.toggleBoardPart(part, ask)),
+  }
+}
+
 function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const k = `bd-${r.num}`
   const open = c.d.boardOpen === r.id
   const mine = r.who === b.me
   const has = (part: 'give' | 'move' | 'remove') => open && (c.d.boardParts ?? []).includes(`${part}|${r.id}`)
   const to = (ask: BoardAsk, said: string) => act.changeBoard({ number: r.num, ...ask }, said)
-  const part = (p: 'give' | 'move' | 'remove', label: string, name: string, icon: ToolIcon) => action(`${k}-${p}`, label, name, icon, () => act.toggleBoardPart(`${p}|${r.id}`))
+  const part = (p: 'give' | 'move', label: string, name: string, icon: ToolIcon) => action(`${k}-${p}`, label, name, icon, () => act.toggleBoardPart(`${p}|${r.id}`))
   const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), 'open', () => act.openLink(r.link!)) : null
-  const remove = open && r.mayEdit ? part('remove', `Take “${r.title}” off its board`, '×', 'clear') : null
+  const mayRemove = open && r.mayEdit
+  const removing = mayRemove && has('remove')
+  const remove = mayRemove && !removing ? action(`${k}-remove`, `Take “${r.title}” off its board`, '×', 'clear', () => act.toggleBoardPart(`remove|${r.id}`, cancelKey(`${k}-remove`))) : null
+  const sure = removing ? sureOf(act, `${k}-remove`, `remove|${r.id}`, `Take “${r.title}” off for everyone`, () => to({ remove: true }, `#${r.num} is gone.`)) : null
   const others = b.boards.filter(x => x.id !== r.board)
   // Each has a picture, which the app draws beside its name: one with none
   // stands out from the rest.
@@ -104,8 +121,6 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
       }
     : has('move') && others.length
       ? { ask: 'Move it to', acts: others.map((x, i) => action(`${k}-to-${i + 1}`, `“${r.title}”: to ${x.name}`, x.name, undefined, () => to({ move_to: x.id }, `Moved #${r.num} to ${x.name}.`))), box: null }
-    : has('remove')
-      ? { ask: 'It goes for everyone, for good', acts: [action(`${k}-remove-now`, `Take “${r.title}” off for everyone`, 'Remove it', undefined, () => to({ remove: true }, `#${r.num} is gone.`))], box: null }
       : null
   const whose = r.state === 'open' ? 'nobody has it' : `${mine ? 'you have' : `${r.who} has`} it`
   return {
@@ -117,9 +132,10 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
     mine,
     open,
     select: action(`${k}-q`, `#${r.num} ${r.title}, ${r.state === 'open' || r.state === 'assigned' ? whose : r.state}`, open ? 'Close' : 'Open', undefined, () => act.openBoardTask(r.id)),
-    lines: open ? [r.note ?? '', r.state === 'closed' && r.why ? `Closed: ${r.why}` : '', `${r.by === b.me ? 'You' : r.by} added it.${r.who ? ` ${r.state === 'assigned' ? (mine ? 'You have it.' : `${r.who} has it.`) : `${mine ? 'You' : r.who} had it.`}` : ''}`].filter(Boolean) : [],
+    lines: open ? [sure ? 'It goes for everyone, for good.' : '', r.note ?? '', r.state === 'closed' && r.why ? `Closed: ${r.why}` : '', `${r.by === b.me ? 'You' : r.by} added it.${r.who ? ` ${r.state === 'assigned' ? (mine ? 'You have it.' : `${r.who} has it.`) : `${mine ? 'You' : r.who} had it.`}` : ''}`].filter(Boolean) : [],
     acts: open ? acts : [],
     remove,
+    sure: sure ? [sure.cancel, sure.yes] : [],
     main: acts[0]!.id,
     next,
   }
@@ -169,15 +185,18 @@ function boardModel(c: Ctx, act: Actions, b: Board, on: TeamBoard): BoardModel {
     const its = open ? rows(r => r.state === state) : []
     return { k: `board-g-${state}`, title, state, count: ended[state], open, toggle: action(`board-${state}`, `${open ? 'Hide' : 'Show'} what is ${state}, ${ended[state]}`, open ? 'Hide' : 'Show', undefined, () => act.toggleBoardPart(state)), rows: its, more: !open || its.length >= ended[state] ? null : its.length ? `These are the newest ${its.length}.` : 'These ended too long ago to show here.' }
   })
+  const drop = on.mayEdit && parts.includes('drop')
+    ? sureOf(act, 'board-drop', 'drop', `Remove ${name} for everyone`, () => act.changeBoard({ on: on.id, remove_board: true }, ''))
+    : null
   const next: Asking | null = !on.mayEdit
     ? null
     : parts.includes('rename')
       ? { ask: 'Everyone in the team room sees its name', acts: [], box: { key: 'board-rename-to', placeholder: `A new name for ${name}`, submitLabel: 'Rename', submit: to => (to.trim() ? act.changeBoard({ on: on.id, rename_board: to.trim() }, 'It has its new name.') : act.toggleBoardPart('rename')) } }
-      : parts.includes('drop')
-        ? { ask: `${name} will be removed for everyone.${all ? ` Its ${all === 1 ? 'task' : `${all} tasks`} will move to ${b.boards[0]!.name}.` : ''}`, acts: [action('board-drop-now', `Remove ${name} for everyone`, 'Remove it', undefined, () => act.changeBoard({ on: on.id, remove_board: true }, `${name} is gone.`))], box: null }
+      : drop
+        ? { ask: `${name} will be removed for everyone.${all ? ` Its ${all === 1 ? 'task' : `${all} tasks`} will move to ${b.boards[0]!.name}.` : ''}`, acts: [], box: null }
         : null
   return {
-    edit: on.mayEdit ? [action('board-rename', `Rename ${name}`, 'Rename', undefined, () => act.toggleBoardPart('rename')), action('board-drop', `Remove ${name}`, 'Remove', undefined, () => act.toggleBoardPart('drop'))] : [],
+    edit: on.mayEdit ? [action('board-rename', `Rename ${name}`, 'Rename', undefined, () => act.toggleBoardPart('rename')), ...(drop ? [drop.yes, drop.cancel] : [action('board-drop', `Remove ${name}`, 'Remove', undefined, () => act.toggleBoardPart('drop', cancelKey('board-drop')))])] : [],
     next,
     create: action('board-new', `Add a task to ${name}`, 'Add a task', undefined, () => act.toggleBoardPart('new')),
     box: parts.includes('new') ? { key: 'board-title', placeholder: 'What needs doing? Everyone in the team room sees it', submitLabel: 'Add', submit: title => (title.trim() ? act.changeBoard({ on: on.id, add: [{ title: title.trim() }] }, `It’s on ${name}.`) : act.toggleBoardPart('new')) } : null,
