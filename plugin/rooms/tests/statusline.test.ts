@@ -665,18 +665,51 @@ const run = (session: string, here = false) => ({ session, did: [], of: 0, since
 const QUIET = headline(ROOM as never)
 const agentsLine = (items: never[], runs: never[] = [], h = QUIET) => lineText(layout(withAgents(h, items, runs)!))
 
-test('one agent that needs you is named, with what it needs', () => {
-  expect(agentsLine([agent('Payments', { blocked: true, headline: 'Which database should it use?' })])).toBe('Payments is blocked: "Which database should it use?"')
-  expect(agentsLine([agent('Payments', { kind: 'question' })])).toBe('Payments is blocked: "Which one?"')
+test('one agent that needs you is named, with all it says', () => {
+  const long = 'Which database should the exports use, the old one that everything else still reads from or the new one we moved to last week?'
+  expect(agentsLine([agent('Payments', { blocked: true, headline: long })])).toBe(`Payments is blocked: ${long}`)
+  expect(agentsLine([agent('Payments', { kind: 'question' })])).toBe('Payments is blocked: Which one?')
   for (const over of [{ kind: 'permission', ask: 'Push the branch' }, { kind: 'plan', ask: 'Push the branch' }, { go: true, ask: 'Push the branch' }])
-    expect(agentsLine([agent('Docs', over)])).toBe('Docs needs your approval: "Push the branch"')
+    expect(agentsLine([agent('Docs', over)])).toBe('Docs needs approval: Push the branch')
+  // Its name is what the person knows it by, cut to stay a label.
+  expect(agentsLine([agent('x', { title: 'Remove the Activity tab if Home covers it', blocked: true })])).toBe('Remove the Activity tab if… is blocked: Which one?')
 })
 
-test('several are counted, each session once, blocked first', () => {
-  const both = [agent('a', { blocked: true }), agent('a', { go: true }), agent('b', { kind: 'question' }), agent('c', { kind: 'permission' })]
-  expect(agentsLine(both, [run('d'), run('here', true)])).toBe('2 agents blocked · 1 needs your approval · 1 running')
+test('several are counted and named, each session once, blocked first', () => {
+  const both = [agent('Docs', { kind: 'permission' }), agent('Payments', { blocked: true }), agent('Payments', { go: true }), agent('Search', { kind: 'question' })]
+  expect(agentsLine(both, [run('d'), run('here', true)])).toBe('3 waiting on you: Payments, Search, Docs · 1 running')
   expect(withAgents(QUIET, both, [])!.tone).toBe('attention')
-  expect(agentsLine([agent('a', { go: true }), agent('b', { go: true })])).toBe('2 agents need your approval')
+  expect(withAgents(QUIET, [agent('a', { go: true }), agent('b', { go: true })], [])!.tone).toBe('news')
+  // Short of room, the names are cut and the count stays.
+  expect(lineText(layout(withAgents(QUIET, both, [])!, 37))).toBe('3 waiting on you: Payments, Search…')
+  expect(lineText(layout(withAgents(QUIET, both, [])!, 24))).toBe('3 waiting on you')
+})
+
+test('this chat’s own question that scrolled away is one of those waiting, and hides none of the others', () => {
+  const buried = { id: 'a1', kind: 'asked', ask: 'Which port?', at: 1, buried: true } as never
+  const alone = withAgents(QUIET, [], [], buried)!
+  expect(lineText(layout(alone))).toBe('This chat asked: Which port?')
+  expect(alone.dismiss).toBe('a1')
+  const beside = withAgents(QUIET, [agent('Payments', { blocked: true })], [], buried)!
+  expect(lineText(layout(beside))).toBe('2 waiting on you: This chat, Payments')
+  expect(beside.dismiss).toBe(undefined)
+})
+
+test('this chat’s own question has Dismiss beside it, and goes with it', async ($, on) => {
+  on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
+  on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
+  engine(on, [ROOM], 0, { pane: true })
+  await start($)
+  for (const answer of ['Should I use port 8080?', 'Done.']) {
+    await $.turn.start({ text: 'go on', turnId: answer })
+    await $.turn.complete({ answer, durationMs: 1, isAborted: false, reason: 'answer', turnId: answer })
+  }
+  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
+  expect(await lineOf(ui)).toBe('This chat asked: Should I use port 8080?')
+  await ui.press({ key: 'dismiss-here' })
+  expect(await ui.findAll({ type: 'Button', key: 'dismiss-here' })).toHaveLength(0)
+  expect(await lineOf(ui)).toBe('No agents waiting on you')
+  await ui.unmount()
 })
 
 test('a question that can wait, this session and a shared one are not on the line; the ones running are counted', () => {
@@ -693,16 +726,16 @@ test('a question that can wait, this session and a shared one are not on the lin
   expect(withAgents(undefined, [], [])).toBe(undefined)
 })
 
-test('a narrow band gives up the quote, then how many run, and never which agent waits', () => {
+test('a narrow band gives up what is beside the message, then its end, and never which agent waits', () => {
   const h = withAgents({ ...QUIET!, update: '0.1.32' }, [agent('Payments', { blocked: true, ask: 'Which database should the exports use?' })], [run('b')])!
   const steps = [
-    'Payments is blocked: "Which database should the exports use?" · 1 running · ⬆ update to 0.1.32',
-    'Payments is blocked: "Which database…" · 1 running · ⬆ update to 0.1.32',
-    'Payments is blocked · 1 running · ⬆ update to 0.1.32',
-    'Payments is blocked · ⬆ update to 0.1.32',
-    'Payments is blocked',
+    'Payments is blocked: Which database should the exports use? · 1 running · ⬆ update to 0.1.32',
+    'Payments is blocked: Which database should the exports use? · ⬆ update to 0.1.32',
+    'Payments is blocked: Which database should the exports use?',
   ]
   for (const line of steps) expect(lineText(layout(h, [...line].length + 1))).toBe(line)
+  expect(lineText(layout(h, 50))).toBe('Payments is blocked: Which database should the…')
+  for (let columns = 21; columns < 100; columns++) expect([...lineText(layout(h, columns))].length).toBeLessThan(columns)
   expect(lineText(layout(h, 10))).toBe('Payments is blocked')
 })
 
