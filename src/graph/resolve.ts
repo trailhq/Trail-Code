@@ -269,7 +269,9 @@ export function resolveEdges(
                   ? resolvePhpUse(e.specifier, phpFilesBySuffix)
                   : e.file.endsWith(".gleam")
                     ? resolveGleamImport(e.specifier, gleamFilesBySuffix)
-                    : resolveImport(e.specifier, e.file, byId, opts.tsAliases);
+                    : e.file.endsWith(".py")
+                      ? resolvePythonImport(e.specifier, e.name, e.file, byId)
+                      : resolveImport(e.specifier, e.file, byId, opts.tsAliases);
       add(e.source, target, "imports", "extracted");
     } else if (e.relation === "extends" || e.relation === "implements") {
       // `implements` also resolves to a `trait` — PHP models trait composition
@@ -659,6 +661,42 @@ function resolveImport(
   const dir = posix.dirname(toPosixPath(file));
   const base = posix.normalize(posix.join(dir, spec));
   return findImportCandidate(base, byId) ?? spec;
+}
+
+/**
+ * Resolve a Python import to an in-repo file node; otherwise return the module as
+ * written. Leading dots climb packages: `.` is the importer's own, `..` its parent.
+ * An absolute module is looked up from the importer's directory and each one above
+ * it, and from their `src/`, skipping packages: those are not on `sys.path`, so
+ * `import logging` inside a package never means its `logging.py`.
+ * `name` (`from m import name`) wins when it is itself a module under `m`.
+ */
+function resolvePythonImport(
+  module: string,
+  name: string | undefined,
+  file: string,
+  byId: Map<string, NodeV1>,
+): string {
+  const rest = module.replace(/^\.+/, "");
+  const dots = module.length - rest.length;
+  const dirs = toPosixPath(file).split("/").slice(0, -1);
+  if (dots > dirs.length + 1) return module;
+  const roots = dots
+    ? [dirs.slice(0, dirs.length - dots + 1).join("/")]
+    : Array.from({ length: dirs.length + 1 }, (_, i) => dirs.slice(0, dirs.length - i).join("/"))
+        .flatMap((dir) => [dir, posix.join(dir, "src")])
+        .filter((dir) => !byId.has(posix.join(dir, "__init__.py")));
+  const parts = rest ? rest.split(".") : [];
+  for (const root of roots) {
+    for (const path of name ? [[...parts, name], parts] : [parts]) {
+      const base = posix.join(root, ...path);
+      // A package shadows a module of the same name, so `__init__.py` goes first.
+      const candidates = [posix.join(base, "__init__.py"), ...(path.length ? [`${base}.py`] : [])];
+      const hit = candidates.find((c) => c !== file && byId.has(c));
+      if (hit) return hit;
+    }
+  }
+  return module;
 }
 
 /** The shared candidate order keeps aliases and relative imports equally certain. */

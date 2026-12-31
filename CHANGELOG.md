@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Python imports now link to the files they load.** `import pkg.models`,
+  `from pkg import models` and relative imports such as `from ..settings import X`
+  were recorded as unknown modules, so a change to a file that only holds
+  constants showed no dependents in `trail blast`.
 - **A new person's `trail init` shows what's pending on them, and does nothing
   else.** It puts Trail in Claude Code and stops there: no code map, no question
   about a team, no file in the repo and nothing to commit. Press enter at the end and

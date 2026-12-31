@@ -734,6 +734,10 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
   // captured as a (harmlessly unresolvable, but wrong) `calls` edge instead.
   const callTypes = CALL_TYPES[ctx.lang];
   if (isImport(node, ctx.lang)) {
+    if (ctx.lang === "python") {
+      for (const ref of pythonImports(node)) edges.push({ source: ctx.rel, relation: "imports", ...ref, file: ctx.rel });
+      return;
+    }
     const spec = importSpecifier(node, ctx.lang);
     if (spec) {
       edges.push({ source: ctx.rel, relation: "imports", specifier: spec, file: ctx.rel });
@@ -2859,6 +2863,22 @@ if (lang === "kotlin") return node.type === "import_header";
   // descending, or the definitions inside it are lost.
   if (node.type === "export_statement") return node.childForFieldName("source") !== null;
   return node.type === "import_statement" || node.type === "import_from_statement";
+}
+
+/** Every module a Python import statement names. `import a, b as c` names two;
+ * `from m import x, y` names `m`, and keeps each name because it may be a submodule. */
+function pythonImports(node: SyntaxNode): { specifier: string; name?: string }[] {
+  const names = node.namedChildren.flatMap((c) => {
+    if (c.type === "aliased_import") return [c.childForFieldName("name")?.text ?? ""];
+    return c.type === "dotted_name" ? [c.text] : [];
+  });
+  if (node.type === "import_statement") return names.map((specifier) => ({ specifier }));
+  const module = node.childForFieldName("module_name");
+  if (!module) return [];
+  // `from a.b import c` lists the module first, as one more dotted name.
+  if (module.type === "dotted_name") names.shift();
+  const specifier = module.text;
+  return names.length ? names.map((name) => ({ specifier, name })) : [{ specifier }];
 }
 
 function importSpecifier(node: SyntaxNode, lang: Language): string | null {
