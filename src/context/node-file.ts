@@ -123,9 +123,9 @@ export function contextDirFor(root: string, override?: string): string {
  * (anchored `/graft/` or a bare user-owned `graft`), when git already ignores
  * the dir by other means (`.git/info/exclude`, a parent `.gitignore`,
  * `core.excludesFile`), or when the dir lives outside `root`; migrates a
- * legacy unanchored trailing-slash entry (`graft/`) to the anchored form in
- * place (see below). Best-effort: an unwritable `.gitignore` must never abort
- * a build, so write failures are swallowed.
+ * legacy unanchored trailing-slash entry (`graft/`) in an untracked file and
+ * reports the migration for a tracked file. Best-effort: an unwritable
+ * `.gitignore` must never abort a build, so write failures are swallowed.
  */
 const GRAPH_CACHE_NOTE = "graft's local graph cache — regenerable, not committed (run `graft build`).";
 
@@ -165,6 +165,10 @@ export function ensureGitignored(root: string, contextDir: string, note = GRAPH_
   // alongside the stale one (pre-#79, a hand-anchored line didn't stop the hook-triggered
   // build from re-appending the unanchored form, so both could sit in the same file).
   if (lines.some(isLegacy)) {
+    if (runIgnoreGit(root, ["ls-files", "--error-unmatch", "--", ".gitignore"])) {
+      console.warn(`  Legacy rule in tracked .gitignore: replace \`${bare}/\` with \`${entry}\` (or remove the legacy rule if the anchored rule is already present).`);
+      return;
+    }
     const hasAnchored = lines.some((l) => l.trim() === entry);
     const out: string[] = [];
     let placed = hasAnchored;
@@ -205,10 +209,14 @@ const GIT_REPO_ENV = [
  *  create the dir first. `core.fsmonitor` is off because it would run a command named by the
  *  repo's own config. */
 function gitAlreadyIgnores(root: string, rel: string): boolean {
+  return runIgnoreGit(root, ["check-ignore", "-q", "--", `${rel}/`]);
+}
+
+function runIgnoreGit(root: string, args: string[]): boolean {
   try {
     const env = { ...process.env };
     for (const k of GIT_REPO_ENV) delete env[k];
-    const r = spawnSync("git", ["-c", "core.fsmonitor=false", "check-ignore", "-q", "--", `${rel}/`], {
+    const r = spawnSync("git", ["-c", "core.fsmonitor=false", ...args], {
       cwd: root, env, stdio: "ignore", timeout: 5000, windowsHide: true,
     });
     return r.status === 0;
