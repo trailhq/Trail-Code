@@ -60,7 +60,7 @@ test("a call that waits says what it wants in plain words", () => {
   assert.deepEqual(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }, { question: "When?" }] }), { kind: "question", ask: "Which plan?", options: ["Free", "Paid"], more: 1 });
   assert.match(askedByCall("AskUserQuestion", { questions: [{ question: `${"All it has to say first. ".repeat(16)}May it?` }] }).ask, /May it\?$/);
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
-  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
+  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"], best: 0 });
   assert.equal(askedInBox({ recap: "All done." }), null);
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
@@ -316,7 +316,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
   await a.prompt("ship it");
   a.state = { status: "waiting" };
   let during: any;
-  await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
+  const got = await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
     const real = Date.now;
     Date.now = () => real() + 2_000;
     try {
@@ -331,7 +331,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
     }
     return { result: "ok" };
   });
-  assert.deepEqual([during.options, choicesOf(during), a.submitted], [["Free", "Paid"], [], []]);
+  assert.deepEqual([during.options, got, a.submitted], [["Free", "Paid"], { result: "ok" }, []]);
 });
 
 test("an answer that couldn't be sent leaves the question where it was", async () => {
@@ -390,13 +390,19 @@ test("loaded again, or resumed, a session's question keeps its answers in the wo
 
 /** Claude Code's own question, up on its card until something answers it. */
 const CARD = { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "And a finished task?", multiSelect: false, options: [{ label: "Archive it (Recommended)", description: "It can still be found." }, { label: "Delete it", description: "Its history is lost." }] }] };
-const staysUp = () => new Promise(() => {});
+/** Puts it up: nobody answers it on the card. */
+async function cardUp(cc: ReturnType<typeof claudeCode>, card: object = CARD): Promise<{ asked: Promise<any> }> {
+  cc.state = { status: "waiting" };
+  let asked!: Promise<any>;
+  await new Promise<void>((up) => (asked = cc.raise("tool.call", card, () => (up(), new Promise(() => {})))));
+  return { asked };
+}
 
 test("Claude Code's own question takes words in the pane of the chat that asks it, on its card or not, once", async () => {
   const cc = claudeCode({ id: "s-asks" });
   await cc.start();
   await cc.prompt("tidy the board");
-  const asked = cc.raise("tool.call", CARD, staysUp);
+  const { asked } = await cardUp(cc);
   const real = Date.now;
   try {
     Date.now = () => real() + 2_000;
@@ -414,7 +420,7 @@ test("a question card is answered on the card alone from another session's pane,
   const cc = claudeCode({ id: "s-asks" });
   await cc.start();
   await cc.prompt("tidy the board");
-  void cc.raise("tool.call", { ...CARD, questions: [...CARD.questions, { question: "When?", options: [] }] }, staysUp);
+  await cardUp(cc, { ...CARD, questions: [...CARD.questions, { question: "When?", options: [] }] });
   const real = Date.now;
   try {
     Date.now = () => real() + 2_000;
