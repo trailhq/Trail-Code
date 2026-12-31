@@ -502,13 +502,14 @@ const NAME_CHARS = 28
 // they answer, or in need of their approval (a permission, a plan, the next
 // step). One is named, with all it says; several are counted, then named, the
 // stopped ones first. What this chat asks is in this chat, never on the line,
-// and a question that can wait is only in the pane.
+// and a question that can wait is only in the pane. The running count takes in
+// this session, so that every session says the same number.
 export function withAgents(line: Headline | undefined, items: Item[], runs: Running[]): Headline | undefined {
   const theirs = items.filter(i => !i.here && !i.share)
   const blocked = new Map(theirs.filter(i => i.kind === 'question' || (i.kind === 'asked' && i.blocked)).map(i => [i.session, i]))
   const approve = new Map(theirs.filter(i => !blocked.has(i.session) && (holdsUp(i) || i.go)).map(i => [i.session, i]))
   const waits = [...blocked.values(), ...approve.values()].map(i => ({ name: shorter(i.title ?? i.where, NAME_CHARS), does: blocked.has(i.session) ? 'is blocked' : 'needs approval', says: i.headline ?? i.ask }))
-  const count = runs.filter(r => !r.here).length
+  const count = runs.length
   const [one, ...more] = waits
   if (!one) return line?.idle && count ? { ...line, lead: `${count} ${count === 1 ? 'agent' : 'agents'} running` } : line
   const says = more.length ? { lead: `${waits.length} waiting on you`, message: waits.map(w => w.name).join(', ') } : { lead: `${one.name} ${one.does}`, message: one.says }

@@ -677,7 +677,7 @@ test('one agent that needs you is named, with all it says', () => {
 
 test('several are counted and named, each session once, blocked first', () => {
   const both = [agent('Docs', { kind: 'permission' }), agent('Payments', { blocked: true }), agent('Payments', { go: true }), agent('Search', { kind: 'question' })]
-  expect(agentsLine(both, [run('d'), run('here', true)])).toBe('3 waiting on you: Payments, Search, Docs · 1 running')
+  expect(agentsLine(both, [run('d'), run('here', true)])).toBe('3 waiting on you: Payments, Search, Docs · 2 running')
   expect(withAgents(QUIET, both, [])!.tone).toBe('attention')
   expect(withAgents(QUIET, [agent('a', { go: true }), agent('b', { go: true })], [])!.tone).toBe('news')
   // Short of room, the names are cut and the count stays.
@@ -690,6 +690,9 @@ test('a question that can wait, this session and a shared one are not on the lin
   expect(agentsLine(none)).toBe('No agents waiting on you')
   expect(agentsLine(none, [run('a')])).toBe('1 agent running')
   expect(agentsLine(none, [run('a'), run('b')])).toBe('2 agents running')
+  // The same number whichever session it is read in, one at work or not.
+  expect(agentsLine(none, [run('a', true), run('b')])).toBe('2 agents running')
+  expect(agentsLine(none, [run('a', true)])).toBe('1 agent running')
   // Outside a room too, in place of the words on what Trail is; a room to join stays said.
   const outside = headline({ inRoom: false, dir: '/w' } as never)
   expect(withAgents(outside, [], [run('a')])).toMatchObject({ lead: '1 agent running', outside: '/w' })
