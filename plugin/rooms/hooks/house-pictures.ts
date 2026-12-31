@@ -116,9 +116,6 @@ export const BLOCKED_DOT =
   '<style>.g{animation:g 1.6s ease-in-out infinite;transform-origin:7px 7px}@keyframes g{0%,100%{opacity:.15;transform:scale(.7)}50%{opacity:.5;transform:scale(1)}}' +
   '@media (prefers-reduced-motion:reduce){.g{animation:none;opacity:.35}}</style>' +
   '<circle class="g" cx="7" cy="7" r="6.5" fill="#e5484d"/><circle cx="7" cy="7" r="3.5" fill="#e5484d"/></svg>'
-// A session is ready to go on and wants a yes: the same size, amber, a ring, and still.
-export const GO_DOT =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14" width="14" height="14"><circle cx="7" cy="7" r="3.75" fill="none" stroke="#D29922" stroke-width="1.75"/></svg>'
 // Where a todo stands, as a ring that fills: empty to do, half full under
 // way, nearly full in review, and dashed while it waits on others.
 export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting') => {

@@ -19,8 +19,8 @@
 import type { RenderElement, RenderNode } from 'claude-code'
 import type { ListedRoom, OpenRoom, OtherHouse, Place, RoomsHere, SharedSessions } from '../types'
 import type { El } from './house-model'
-import { cafeAlt, cafeSvg, serifHeading, wordmarkSvg } from './cafe-scene'
-import { SURFACE, TRAIL_SVG } from './house-pictures'
+import { CUP_SVG, cafeAlt, cafeSvg, serifHeading, wordmarkSvg } from './cafe-scene'
+import { SURFACE } from './house-pictures'
 import type { SessionActions } from './house-sessions'
 import { drawSessions } from './house-sessions'
 import { listedRoomNote, startNote } from './room'
@@ -595,7 +595,7 @@ function drawStart(el: El, d: SetupData, act: SetupActions): RenderElement {
             </Box>
           ) : (
             <Box key="start-act" flexDirection="column" gap="sm">
-              {wide('start', 'Start a room', () => act.openSetup?.(), TRAIL_SVG)}
+              {wide('start', 'Start a room', () => act.openSetup?.(), CUP_SVG)}
               {note('start-promise', 'Nothing goes out without your yes.', true)}
               {link('start-have', 'Have an invite code?', () => act.openCode?.())}
             </Box>

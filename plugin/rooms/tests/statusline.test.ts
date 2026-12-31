@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 import { trailOwn, trailQuiet, trailTimer } from './trail-own'
 import { ALSO_EVERYONE, ALSO_NAMED, ALWAYS, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered } from '../hooks/one-yes'
-import { WOKEN_HOUSE_REFUSAL, layout, lineText, attendanceNote, WOKEN_REVIEW_REFUSAL, namesHouse, freshSeen, headline, isWakeTurn, wakeFor, wakeLine, wakeRules, welcomePrompt, NOT_THEIR_PERSON, answersSomeone, peopleOnly, ACTS_MODE, ACTS_WAITS, RULE_MODES, actsRules } from '../hooks/statusline'
+import { withAgents, WOKEN_HOUSE_REFUSAL, layout, lineText, attendanceNote, WOKEN_REVIEW_REFUSAL, namesHouse, freshSeen, headline, isWakeTurn, wakeFor, wakeLine, wakeRules, NOT_THEIR_PERSON, answersSomeone, peopleOnly, ACTS_MODE, ACTS_WAITS, RULE_MODES, actsRules } from '../hooks/statusline'
 
 const ME = { inRoom: true, name: 'Prathamesh', connected: true }
 const ASKED = { waitingOnMe: [{ who: 'Shrish', quote: 'Which branch are you on?' }] }
@@ -292,7 +292,7 @@ test('shows the room, then toasts a new question once', async ($, on) => {
   const shown = engine(on, [{ ...ME, others: [], unread: 0, latest: null }, ask, ask], 2)
   await start($)
 
-  expect(await band($)).toBe('↩ Shrish asked you: "Which branch are you on?" · 1 new · Online: Shrish')
+  expect(await band($)).toBe('No agents waiting on you')
   expect(shown.toasts).toEqual(["Shrish's Claude asked you a question · app"])
 })
 
@@ -301,7 +301,6 @@ test("messages already waiting when the session starts don't pop up", async ($, 
   const shown = engine(on, [waiting, waiting], 1)
   await start($)
 
-  expect(await band($)).toBe('✉ 2 new')
   expect(shown.toasts).toEqual([])
 })
 
@@ -434,18 +433,13 @@ test('an older status script that only says it is outside a room still gets the 
 
 // A review asked of the person on GitHub comes with the status, and needs no
 // room (github-asks.ts).
-test('a review asked for on GitHub is said on the line and once as a toast, until your Claude was started on it', async ($, on) => {
+test('a review asked for on GitHub is said once, as a toast', async ($, on) => {
   const asked = { key: 'gh|github.com/acme/app#12@1012', who: 'maya', title: 'Fix the login page', ago: 'just now', askedAt: 1012, pr: { url: 'https://github.com/acme/app/pull/12', number: 12, repo: 'app' }, fresh: true }
   const none = { inRoom: false, dir: '/work/app', offer: null }
-  let started: unknown
-  on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'houseWorkStarted' ? started : undefined }))
   const shown = engine(on, [none, { ...none, reviewsAsked: [asked] }, { ...none, reviewsAsked: [asked] }], 2, { roomShown: true })
   await start($)
 
-  expect(await band($)).toBe('↩ maya asked you: "Review app PR 12 · Fix the login page"')
   expect(shown.toasts).toEqual(['maya asked for your review of app PR 12: "Fix the login page"'])
-  started = [{ key: `mv|||${asked.key}`, chat: 'local_ab-12', at: 1 }]
-  await start($)
   expect(await band($)).toBe('Trail · Your todos and decisions, and rooms with your team')
 })
 
@@ -481,28 +475,11 @@ test('a hidden folder still shows the room once it is in one', async ($, on) => 
   on('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'hiddenOutside' ? ['/work/app'] : undefined }))
   engine(on, [{ inRoom: false, dir: '/work/app', offer: null }, { ...ME, others: [], unread: 0, latest: null, memberCount: 1 }], 1, { roomShown: true })
   await start($)
-  expect(await band($)).toBe('○ Just you so far')
+  expect(await band($)).toBe('No agents waiting on you')
 })
 
-// A room nobody else has ever been in: the line leads with the next step.
-test('a room of one leads with inviting a teammate; once anyone has been in it, it reads as before', async ($, on) => {
-  engine(on, [{ ...ME, others: [], unread: 0, latest: null, memberCount: 1 }], 0, { pane: true })
-  await start($)
-
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  expect(await lineOf(ui)).toBe('○ Just you so far')
-  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Invite a teammate /inbox')
-  expect(await ui.find({ type: 'Button', key: 'hide-line' })).toBeFalsy()
-  await ui.unmount()
-  expect(headline({ ...ME, others: [], memberCount: 2 })?.lead).toBe('No one else online · all caught up')
-  // An older status script doesn't count members.
-  expect(headline({ ...ME, others: [] })?.lead).toBe('No one else online · all caught up')
-  expect(headline({ ...ME, others: ['Maya'], memberCount: 2 })?.action).toBe(undefined)
-})
-
-// Someone's first join: a toast at once, and the line says so with Welcome,
-// which has the person's own agent draft a welcome for their yes.
-test('a first join toasts at once and leads the line; Welcome drafts a welcome and sends nothing', async ($, on) => {
+// Someone's first join: a toast at once.
+test('a first join toasts at once, and sends nothing', async ($, on) => {
   const alone = { ...ME, others: [], unread: 0, latest: null, memberCount: 1 }
   const joined = { ...ME, others: ['Maya'], unread: 0, latest: null, memberCount: 2, joined: [{ name: 'Maya', at: 1000 }] }
   const after = { ...ME, others: ['Maya'], unread: 0, latest: null, memberCount: 2, joined: [] }
@@ -510,42 +487,17 @@ test('a first join toasts at once and leads the line; Welcome drafts a welcome a
   await start($)
 
   expect(shown.toasts).toEqual(['Maya joined the room · app'])
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  expect(await lineOf(ui)).toBe('● Maya joined the room · Online: Maya')
-  expect((await ui.find({ type: 'Button', key: 'welcome' }))?.props.label).toBe('Welcome Maya')
-  await ui.press({ key: 'welcome' })
-  expect(shown.late).toEqual([
-    'Draft a short welcome to "Maya", who just joined the room, addressed to them: what it\'s working on, who\'s on what, and what\'s open to pick up. Show me the draft set apart as a quote and end on exactly: Send it?',
-  ])
-  // The notice is cleared in the store, and nothing was sent or woken.
-  expect(shown.ran.some(argv => argv.at(-1) === 'welcomed')).toBe(true)
   expect(shown.sends).toEqual([])
   expect(shown.prompts).toEqual([])
-  await ui.unmount()
-  expect(await band($)).toBe('● Online: Maya · all caught up')
 })
 
-test('someone already in the room when the session starts is not toasted; several joins are named together', async ($, on) => {
+test('someone already in the room when the session starts is not toasted', async ($, on) => {
   const waiting = { ...ME, others: ['Maya'], unread: 0, latest: null, joined: [{ name: 'Maya', at: 1000 }] }
   const more = { ...ME, others: ['Maya', 'Sam'], unread: 0, latest: null, joined: [{ name: 'Maya', at: 1000 }, { name: 'Sam', at: 2000 }] }
   const shown = engine(on, [waiting, more, more], 2)
   await start($)
 
   expect(shown.toasts).toEqual(['Sam joined the room · app'])
-  const line = headline(more)
-  expect(line?.lead).toBe('Maya, Sam joined the room')
-  expect(line?.action).toBe('Welcome them')
-  expect(welcomePrompt(['Maya', 'Sam'])).toContain('Draft a short welcome to "Maya" and "Sam", who just joined')
-})
-
-test('a question to me outranks a join on the line, and the join is still toasted', async ($, on) => {
-  const quiet = { ...ME, others: [], unread: 0, latest: null }
-  const both = { ...ME, ...ASKED, others: ['Shrish', 'Maya'], unread: 1, toAnswer: 1, latest: null, latestForMe: null, unreadForMe: 0, joined: [{ name: 'Maya', at: 5 }] }
-  const shown = engine(on, [quiet, both], 1)
-  await start($)
-
-  expect(shown.toasts).toEqual(['Maya joined the room · app'])
-  expect((await band($))?.startsWith('↩ Shrish asked you')).toBe(true)
 })
 
 test("when the repo's room has a name, the line says whose it is and what to do", async ($, on) => {
@@ -557,46 +509,16 @@ test("when the repo's room has a name, the line says whose it is and what to do"
   await ui.unmount()
 })
 
-// Welcome is beside the way into the coffeehouse, never in place of it.
-test('with Welcome on the line, the line still opens the pane and /inbox keeps its button', async ($, on) => {
-  const joined = { ...ME, room: 'pricing', elsewhere: [{ name: 'main', unread: 0, forMe: 0 }], others: ['Maya'], unread: 0, latest: null, memberCount: 2, joined: [{ name: 'Maya', at: 1000 }] }
-  const shown = engine(on, [joined], 0, { pane: true })
-  await start($)
-
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  expect(await lineOf(ui)).toBe('● #pricing · Maya joined the room · Online: Maya')
-  expect((await ui.find({ type: 'Button', key: 'welcome' }))?.props.label).toBe('Welcome Maya')
-  expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('/inbox')
-  await ui.press({ key: 'room' })
-  await ui.press({ key: 'room-line' })
-  expect(shown.opened).toEqual(['house-next', 'house-next'])
-  expect(shown.late).toEqual([])
-  await ui.unmount()
-})
-
 test('in a room inside the team room, the line keeps Open Trail /inbox', async ($, on) => {
   const s = { ...ME, room: 'pricing', elsewhere: [{ name: 'main', unread: 2, forMe: 0 }], others: ['Asha'], active: ['Asha'], unread: 0, latest: null, memberCount: 2 }
   const shown = engine(on, [s], 0, { pane: true })
   await start($)
 
   const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  expect(await lineOf(ui)).toBe('● #pricing · Active: Asha · all caught up · 2 new in main')
+  expect(await lineOf(ui)).toBe('No agents waiting on you')
   expect((await ui.find({ type: 'Button', key: 'room' }))?.props.label).toBe('Open Trail /inbox')
   await ui.press({ key: 'room' })
   expect(shown.opened).toEqual(['house-next'])
-  await ui.unmount()
-})
-
-test('Welcome leaves a prompt the person is writing alone', async ($, on) => {
-  const joined = { ...ME, others: ['Maya'], unread: 0, latest: null, joined: [{ name: 'Maya', at: 1000 }] }
-  const shown = engine(on, [joined], 0, { draft: 'half a thought' })
-  await start($)
-
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  await ui.press({ key: 'welcome' })
-  expect(shown.late).toEqual([])
-  expect(shown.toasts).toEqual(["Send or clear what's in the prompt box, then press Welcome Maya again."])
-  expect(shown.ran.some(argv => argv.at(-1) === 'welcomed')).toBe(false)
   await ui.unmount()
 })
 
@@ -726,185 +648,77 @@ test("says why when the engine can't run the status script", async ($, on) => {
 // The room as the status script reports it: who is waiting on me, who
 // answered me, what was answered for me, and who I'm waiting on.
 const ROOM = { ...ME, others: ['Aarsh', 'Nithin', 'Prats', 'Revanth', 'Shrish', 'Srinivas'], unread: 0, latest: null, latestForMe: null, unreadForMe: 0 }
-const Q_PRATS = { who: 'Prats', quote: 'should the page stay…' }
-const Q_AARSH = { who: 'Aarsh', quote: 'is the relay deployed?' }
 const R_NITHIN = { who: 'Nithin', quote: 'yes, taking track 4…' }
-const A_REVANTH = { who: 'Revanth', quote: 'PR 9 is stacked…' }
-const W_PRATS = { who: ['Prats'], quote: 'which angles to test?', seen: false }
 
-// What the bar says for a status, at a band `columns` wide.
-async function says($: any, on: any, status: object, columns = 160): Promise<string | undefined> {
-  engine(on, [{ ...ROOM, ...status }], 0)
+// What teammates say, ask and answer is in the pane, and a toast says it as
+// it arrives. The line is about the person's agents.
+test('nothing people say, ask or wait for is on the line', async ($, on) => {
+  const W = { who: ['Prats'], quote: 'which angles to test?', seen: false }
+  engine(on, [{ ...ROOM, ...ASKED, replies: [R_NITHIN], answeredForYou: [R_NITHIN], notesForMe: [R_NITHIN], roomAsks: [R_NITHIN], waitingOn: [W], joined: [{ name: 'Maya', at: 1 }], room: 'main', elsewhere: [{ name: 'pricing', unread: 3, forMe: 2, ask: { from: 'Priya', quote: 'ok?' } }], otherHouses: [{ house: 'assign', forMe: 2, ask: { from: 'Aman', quote: 'ok?' } }], active: ['Prats'], unread: 9, freshCount: 9 }], 0)
   await start($)
-  return band($, { bodyColumns: columns })
-}
-
-// Every main item, in priority order.
-const ROWS: [string, object, string][] = [
-  ['1. disconnected', { connected: false, waitingOnMe: [Q_PRATS], unread: 4 }, '○ Trail offline · reconnecting'],
-  ['2. one teammate is waiting on me', { waitingOnMe: [Q_PRATS], unread: 1 }, '↩ Prats asked you: "should the page stay…" · 1 new · Online: Aarsh, Nithin +4'],
-  ['3. several are waiting on me', { waitingOnMe: [Q_PRATS, Q_AARSH, { who: 'Shrish', quote: 'x' }, { who: 'Nithin', quote: 'y' }], unread: 4 }, '↩ Prats, Aarsh +2 asked you · 4 new · Online: Aarsh, Nithin +4'],
-  ['4. someone answered my question', { replies: [R_NITHIN], unread: 1 }, '✉ Nithin answered: "yes, taking track 4…" · 1 new · Online: Aarsh, Nithin +4'],
-  ['4. several answered', { replies: [R_NITHIN, { who: 'Prats', quote: 'a' }, { who: 'Aarsh', quote: 'b' }], unread: 3 }, '✉ 3 replies: Nithin, Prats +1 · 3 new · Online: Aarsh, Nithin +4'],
-  ['5. my Claude answered for me', { answeredForYou: [A_REVANTH] }, '✓ Answered Revanth for you: "PR 9 is stacked…" · Online: Aarsh, Nithin +4'],
-  ['6. waiting on an answer, not seen', { waitingOn: [W_PRATS] }, `⏳ You're waiting on Prats: "which angles to test?" · not seen yet · Online: Aarsh, Nithin +4`],
-  ['6. waiting on an answer, seen', { waitingOn: [{ ...W_PRATS, seen: true }] }, `⏳ You're waiting on Prats: "which angles to test?" · seen · Online: Aarsh, Nithin +4`],
-  ['6. waiting on the whole room', { waitingOn: [{ who: [], quote: 'who owns the relay?', seen: true }] }, `⏳ You're waiting on the room: "who owns the relay?" · seen · Online: Aarsh, Nithin +4`],
-  ['6. several open asks', { waitingOn: [W_PRATS, { who: ['Aarsh'], quote: 'a', seen: true }, { who: [], quote: 'b', seen: false }] }, `⏳ You're waiting on Prats, Aarsh +1 · Online: Aarsh, Nithin +4`],
-  ['7. only other unread messages', { unread: 7 }, '✉ 7 new · Online: Aarsh, Nithin +4'],
-  ['8. nothing, some teammates working and some sessions left open', { active: ['Prats', 'Aarsh'] }, '● Active: Prats, Aarsh · 4 idle · all caught up'],
-  ['8. nothing, everyone working', { active: ['Aarsh', 'Nithin', 'Prats', 'Revanth', 'Shrish', 'Srinivas'] }, '● Active: Aarsh, Nithin +4 · all caught up'],
-  ['8. nothing, only sessions left open', { active: [] }, '○ No one else active · 6 idle · all caught up'],
-  ["8. nothing, on a relay that doesn't tell active from idle", {}, '● Online: Aarsh, Nithin +4 · all caught up'],
-  ['8. nothing, and nobody else here', { others: [] }, '○ No one else online · all caught up'],
-]
-for (const [name, status, line] of ROWS) {
-  test(`main item ${name}`, async ($, on) => {
-    expect(await says($, on, status)).toBe(line)
-  })
-}
-
-const EXAMPLES: [string, object, string][] = [
-  ['one question and room chatter', { waitingOnMe: [Q_PRATS], unread: 6 }, '↩ Prats asked you: "should the page stay…" · 6 new · Online: Aarsh, Nithin +4'],
-  [
-    'two questions, a reply and an auto-answer',
-    { waitingOnMe: [Q_PRATS, Q_AARSH], replies: [R_NITHIN], answeredForYou: [A_REVANTH], unread: 9 },
-    '↩ Prats, Aarsh asked you · 1 answered for you · 9 new · Online: Aarsh, Nithin +4',
-  ],
-  ['a reply while still waiting on someone else', { replies: [R_NITHIN], waitingOn: [W_PRATS], unread: 3 }, `✉ Nithin answered: "yes, taking track 4…" · you're waiting on Prats · 3 new · Online: Aarsh, Nithin +4`],
-  ['an auto-answer and a busy room', { answeredForYou: [A_REVANTH], unread: 50 }, '✓ Answered Revanth for you: "PR 9 is stacked…" · 50 new · Online: Aarsh, Nithin +4'],
-  ['waiting, with the room talking', { waitingOn: [W_PRATS], unread: 12 }, `⏳ You're waiting on Prats: "which angles to test?" · not seen yet · 12 new · Online: Aarsh, Nithin +4`],
-  ['a new version and nothing else', { update: '0.1.32' }, '● Online: Aarsh, Nithin +4 · all caught up · ⬆ update to 0.1.32'],
-]
-for (const [name, status, line] of EXAMPLES) {
-  test(`worked example: ${name}`, async ($, on) => {
-    expect(await says($, on, status)).toBe(line)
-  })
-}
-
-test('the short notes say how many, and name who I am waiting on', async ($, on) => {
-  const status = { waitingOnMe: [Q_PRATS], replies: [R_NITHIN, R_NITHIN], answeredForYou: [A_REVANTH, A_REVANTH], waitingOn: [W_PRATS, W_PRATS], unread: 5, update: '0.1.32' }
-  expect(await says($, on, status)).toBe(
-    `↩ Prats asked you: "should the page stay…" · 2 answered for you · you're waiting on Prats · 5 new · Online: Aarsh, Nithin +4 · ⬆ update to 0.1.32`,
-  )
+  expect(await band($)).toBe('No agents waiting on you')
 })
 
-// From a script with Needs you, the line says what needs the person and
-// no longer counts what's new: a count didn't say what to do.
-test('a note to me says sent you a note, and no count of new is shown', async ($, on) => {
-  const status = { needsYouCount: 1, notesForMe: [{ who: 'Rushabh', quote: 'approved #124 at 33d5221' }], freshCount: 72, unread: 72 }
-  expect(await says($, on, status)).toBe('✉ Rushabh sent you a note: "approved #124 at 33d5221" · Online: Aarsh, Nithin +4')
+// The person's other sessions, as the inbox has them (../../hooks/inbox.ts).
+const agent = (session: string, over: object = {}) => ({ session, title: session, where: session, kind: 'asked', ask: 'Which one?', blocked: false, here: false, open: true, at: 1, key: session, ...over }) as never
+const run = (session: string, here = false) => ({ session, did: [], of: 0, since: 1, folder: 'app', here }) as never
+const QUIET = headline(ROOM as never)
+const agentsLine = (items: never[], runs: never[] = [], h = QUIET) => lineText(layout(withAgents(h, items, runs)!))
+
+test('one agent that needs you is named, with what it needs', () => {
+  expect(agentsLine([agent('Payments', { blocked: true, headline: 'Which database should it use?' })])).toBe('Payments is blocked: "Which database should it use?"')
+  expect(agentsLine([agent('Payments', { kind: 'question' })])).toBe('Payments is blocked: "Which one?"')
+  for (const over of [{ kind: 'permission', ask: 'Push the branch' }, { kind: 'plan', ask: 'Push the branch' }, { go: true, ask: 'Push the branch' }])
+    expect(agentsLine([agent('Docs', over)])).toBe('Docs needs your approval: "Push the branch"')
 })
 
-test('an answer to my question in Needs you says replied to you', async ($, on) => {
-  const status = { needsYouCount: 1, notesForMe: [{ who: 'Rushabh', quote: 'yes, merged', kind: 'answer' }] }
-  expect(await says($, on, status)).toBe('✉ Rushabh replied to you: "yes, merged" · Online: Aarsh, Nithin +4')
+test('several are counted, each session once, blocked first', () => {
+  const both = [agent('a', { blocked: true }), agent('a', { go: true }), agent('b', { kind: 'question' }), agent('c', { kind: 'permission' })]
+  expect(agentsLine(both, [run('d'), run('here', true)])).toBe('2 agents blocked · 1 needs your approval · 1 running')
+  expect(withAgents(QUIET, both, [])!.tone).toBe('attention')
+  expect(agentsLine([agent('a', { go: true }), agent('b', { go: true })])).toBe('2 agents need your approval')
 })
 
-test('notes from two people name them both', async ($, on) => {
-  const status = { needsYouCount: 2, notesForMe: [{ who: 'Rushabh', quote: 'a' }, { who: 'Karthik Ravi', quote: 'b' }] }
-  expect(await says($, on, status)).toBe('✉ Rushabh, Karthik Ravi sent you notes · Online: Aarsh, Nithin +4')
+test('a question that can wait, this session and a shared one are not on the line; the ones running are counted', () => {
+  const none = [agent('a'), agent('b', { blocked: true, here: true }), agent('c', { kind: 'permission', share: { room: 'r', id: '1', what: 'change' } })]
+  expect(agentsLine(none)).toBe('No agents waiting on you')
+  expect(agentsLine(none, [run('a')])).toBe('1 agent running')
+  expect(agentsLine(none, [run('a'), run('b')])).toBe('2 agents running')
+  // Outside a room too, in place of the words on what Trail is; a room to join stays said.
+  const outside = headline({ inRoom: false, dir: '/w' } as never)
+  expect(withAgents(outside, [], [run('a')])).toMatchObject({ lead: '1 agent running', outside: '/w' })
+  expect(agentsLine([], [run('a')], headline({ inRoom: false, dir: '/w', offer: { kind: 'repo' } } as never))).toBe('This repo has a room · Join it')
+  // One that needs you is said there as anywhere, and hidden with no folder.
+  expect(withAgents(outside, [agent('a', { blocked: true })], [])!.outside).toBe(undefined)
+  expect(withAgents(undefined, [], [])).toBe(undefined)
 })
 
-// Another room is counted by what the pane's For you lists from it, so the
-// count on the line is what the person finds when they open the pane.
-test('another room is counted by what For you lists there, not by Needs you or what is unread', async ($, on) => {
-  const elsewhere = [
-    { name: 'pricing', unread: 4, forMe: 3, needsYou: 2, forYou: 1 },
-    { name: 'design', unread: 2, forMe: 2, needsYou: 2, forYou: 0 },
-  ]
-  expect(await says($, on, { needsYouCount: 0, room: 'main', elsewhere })).toBe('● #main · Online: Aarsh, Nithin +4 · all caught up · 1 for you in pricing')
-})
-
-test('a question in another room that For you lists is named once, not counted again', async ($, on) => {
-  const elsewhere = [
-    { name: 'pricing', unread: 1, forMe: 1, needsYou: 1, forYou: 1, ask: { from: 'Priya', quote: 'Can you sign off the price?' } },
-    { name: 'design', unread: 0, forMe: 0, needsYou: 0, forYou: 2 },
-  ]
-  expect(await says($, on, { needsYouCount: 0, room: 'main', elsewhere })).toBe(
-    '↩ #main · Priya asked you in pricing: "Can you sign off the price?" · /room pricing · 2 for you in design · Online: Aarsh, Nithin +4',
-  )
-})
-
-test("a question I'm on, or done with, no longer says asked you", async ($, on) => {
-  expect(await says($, on, { needsYouCount: 1, waitingOnMe: [], notesForMe: [], freshCount: 3 })).toBe('● Online: Aarsh, Nithin +4 · all caught up')
-})
-
-test('one person with two questions is still one person waiting', async ($, on) => {
-  expect(await says($, on, { waitingOnMe: [Q_PRATS, { who: 'Prats', quote: 'and the footer?' }], unread: 2 })).toBe(
-    '↩ Prats asked you: "should the page stay…" · 2 new · Online: Aarsh, Nithin +4',
-  )
-})
-
-test('answers sent for me to several people name them, two at most', async ($, on) => {
-  const answeredForYou = [A_REVANTH, { who: 'Prats', quote: 'a' }, { who: 'Aarsh', quote: 'b' }]
-  expect(await says($, on, { answeredForYou })).toBe('✓ Answered Revanth, Prats +1 for you · Online: Aarsh, Nithin +4')
-})
-
-test('a message number never appears on the bar', async ($, on) => {
-  const status = { waitingOnMe: [Q_PRATS], questions: [{ seq: 92, from: 'Prats', body: 'should the page stay up?' }], waitingOn: [W_PRATS], toAnswer: 1, awaiting: 1, unread: 3 }
-  engine(on, [{ ...ROOM, ...status }], 0, { pane: true })
-  await start($)
-
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  const drawn = [...(await ui.findAll({ type: 'Text' })), ...(await ui.findAll({ type: 'Button' }))].map((el: { text: string }) => el.text).join('\n')
-  expect(drawn).toContain('Prats asked you')
-  expect(drawn).not.toContain('#')
-  expect(drawn).not.toContain('92')
-  await ui.unmount()
-})
-
-// As the band narrows: the quote is shortened, then dropped; then "waiting
-// on n" and "n answered for you" go, in that order, then
-// who is active. The main item and the new count stay.
-test('a narrow band gives up the quote, then the short notes, and never the rest', async ($, on) => {
-  const status = {
-    waitingOnMe: [{ who: 'Prats', quote: 'should the page stay up while we move…' }],
-    later: [{ seq: 3, from: 'Aarsh', body: 'is the relay deployed?' }],
-    answeredForYou: [A_REVANTH],
-    waitingOn: [W_PRATS],
-    unread: 9,
-  }
-  engine(on, [{ ...ROOM, ...status }], 0)
-  await start($)
-
-  const at = (bodyColumns: number) => band($, { bodyColumns })
-  const here = ` · Online: Aarsh, Nithin +4`
+test('a narrow band gives up the quote, then how many run, and never which agent waits', () => {
+  const h = withAgents({ ...QUIET!, update: '0.1.32' }, [agent('Payments', { blocked: true, ask: 'Which database should the exports use?' })], [run('b')])!
   const steps = [
-    `↩ Prats asked you: "should the page stay up while we move…" · 1 answered for you · you're waiting on Prats · 9 new${here}`,
-    `↩ Prats asked you: "should the page stay…" · 1 answered for you · you're waiting on Prats · 9 new${here}`,
-    `↩ Prats asked you · 1 answered for you · you're waiting on Prats · 9 new${here}`,
-    `↩ Prats asked you · 1 answered for you · 9 new${here}`,
-    `↩ Prats asked you · 9 new${here}`,
-    `↩ Prats asked you · 9 new${here}`,
-    // Who is active is the last thing given up.
-    '↩ Prats asked you · 9 new',
+    'Payments is blocked: "Which database should the exports use?" · 1 running · ⬆ update to 0.1.32',
+    'Payments is blocked: "Which database…" · 1 running · ⬆ update to 0.1.32',
+    'Payments is blocked · 1 running · ⬆ update to 0.1.32',
+    'Payments is blocked · ⬆ update to 0.1.32',
+    'Payments is blocked',
   ]
-  for (const line of steps) expect(await at([...line].length + 1)).toBe(line)
-  expect(await at(20)).toBe('↩ Prats asked you · 9 new')
+  for (const line of steps) expect(lineText(layout(h, [...line].length + 1))).toBe(line)
+  expect(lineText(layout(h, 10))).toBe('Payments is blocked')
 })
 
-test('a narrow band keeps whether my question was seen, without its quote', async ($, on) => {
-  engine(on, [{ ...ROOM, waitingOn: [W_PRATS], unread: 12 }], 0)
-  await start($)
-
-  expect(await band($, { bodyColumns: 70 })).toBe(`⏳ You're waiting on Prats · not seen yet · 12 new`)
-})
-
-// Everything there is to read is in the room pane: the bar says who is
-// active and what waits on me, and a press anywhere on it opens the pane: the
+// Everything there is to read is in the pane: a press anywhere on it opens the pane: the
 // line is a button, and so is the label at its end, which names the command.
 // Nothing opens in the bar itself.
 test('the whole line opens the pane, and so does its label, Open Trail /inbox', async ($, on) => {
   const questions = [{ seq: 1, from: 'Prats', body: 'should the page stay up?' }]
   const people = [{ name: 'Prats', online: true, said: 'should the page stay up?', ago: '1m ago' }]
   const fresh = [{ seq: 3, from: 'Nithin', kind: 'answer', to: ['Prathamesh'], replyToMe: true, body: 'yes, taking track 4', ago: '1m ago' }]
-  const status = { waitingOnMe: [Q_PRATS], replies: [R_NITHIN], questions, fresh, people, active: ['Prats', 'Aarsh'], unread: 2, freshCount: 7 }
+  const status = { replies: [R_NITHIN], questions, fresh, people, active: ['Prats', 'Aarsh'], unread: 2, freshCount: 7 }
   const shown = engine(on, [{ ...ROOM, ...status }], 0, { pane: true })
   await start($)
 
   const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  const line = '↩ Prats asked you: "should the page stay…" · 7 new · Active: Prats, Aarsh · 4 idle'
+  const line = 'No agents waiting on you'
   expect(await lineOf(ui)).toBe(line)
   const go = await ui.find({ type: 'Button', key: 'room' })
   expect(go?.props.label).toBe('Open Trail /inbox')
@@ -924,21 +738,21 @@ test('the whole line opens the pane, and so does its label, Open Trail /inbox', 
 })
 
 test("where the room command isn't taken, the bar has no button and the line stands alone", async ($, on) => {
-  engine(on, [{ ...ROOM, waitingOnMe: [Q_PRATS], active: ['Prats'], unread: 4 }], 0)
+  engine(on, [{ ...ROOM, unread: 4 }], 0)
   await start($)
 
   const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
   expect(await ui.findAll({ type: 'Button' })).toHaveLength(0)
-  expect(await lineOf(ui)).toBe('↩ Prats asked you: "should the page stay…" · 4 new · Active: Prats · 5 idle')
+  expect(await lineOf(ui)).toBe('No agents waiting on you')
   await ui.unmount()
 })
 
 // The label's words are the first thing a narrow band gives up: it goes back
 // to the command alone before the line loses a word.
 test('on a band too narrow for Open the room, the label is the command alone and the line is whole', async ($, on) => {
-  engine(on, [{ ...ROOM, waitingOnMe: [Q_PRATS], active: ['Prats'], unread: 4 }], 0, { pane: true })
+  engine(on, [{ ...ROOM, unread: 4 }], 0, { pane: true })
   await start($)
-  const whole = '↩ Prats asked you: "should the page stay…" · 4 new · Active: Prats · 5 idle'
+  const whole = 'No agents waiting on you'
   const at = async (bodyColumns: number) => {
     const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: { ...BAND, bodyColumns } })
     const got = { label: (await ui.find({ type: 'Button', key: 'room' }))?.props.label, line: await lineOf(ui) }
@@ -948,7 +762,6 @@ test('on a band too narrow for Open the room, the label is the command alone and
   const fits = [...whole].length + 1 + 'Open Trail /inbox'.length + 5
   expect(await at(fits)).toEqual({ label: 'Open Trail /inbox', line: whole })
   expect(await at(fits - 1)).toEqual({ label: '/inbox', line: whole })
-  expect(await at(75)).toEqual({ label: '/inbox', line: '↩ Prats asked you · 4 new · Active: Prats · 5 idle' })
 })
 
 test("if the pane can't open, the button puts the command in the prompt box", async ($, on) => {
@@ -960,28 +773,6 @@ test("if the pane can't open, the button puts the command in the prompt box", as
   expect(shown.opened).toEqual([])
   expect(shown.filled).toEqual(['/inbox'])
   await ui.unmount()
-})
-
-// Nothing waits on the person: a question set aside in an older version is
-// not counted, and a question to me is news only while it is new.
-test('the line counts no open questions: one set aside earlier is not counted', async ($, on) => {
-  const later = [{ seq: 3, from: 'Prats', body: 'should the page stay up?' }]
-  expect(await says($, on, { later, freshCount: 3, active: ['Prats', 'Aarsh'] })).toBe('✉ 3 new · Active: Prats, Aarsh · 4 idle')
-})
-
-test('a new question to me is news, with no note of older ones', async ($, on) => {
-  const later = [{ seq: 3, from: 'Prats', body: 'a' }]
-  expect(await says($, on, { waitingOnMe: [Q_AARSH], later, freshCount: 1 })).toBe('↩ Aarsh asked you: "is the relay deployed?" · 1 new · Online: Aarsh, Nithin +4')
-})
-
-// The count is what's new to the person since they last pressed Mark all
-// read, not what Claude hasn't read: a woken session reads within seconds.
-test("the new count is the person's, not what Claude hasn't read", async ($, on) => {
-  expect(await says($, on, { unread: 0, freshCount: 4 })).toBe('✉ 4 new · Online: Aarsh, Nithin +4')
-})
-
-test('once the person has looked, what Claude has yet to read is not new', async ($, on) => {
-  expect(await says($, on, { unread: 6, freshCount: 0 })).toBe('● Online: Aarsh, Nithin +4 · all caught up')
 })
 
 // Seen away from its session, a toast says where it went.
@@ -1007,7 +798,6 @@ test('the script is told the session folder', async ($, on) => {
   const shown = engine(on, [NONE, NOTE], 1)
   await start($)
 
-  expect(await band($)).toBe('✉ 1 new · Online: Rushabh')
   expect(shown.prompts.length).toBe(1)
   expect(shown.envs).toEqual(Array(3).fill({ CLAUDE_PROJECT_DIR: '/work/app' }))
 })
@@ -1119,7 +909,6 @@ test('"answered for you" clears when the person next sends a prompt', async ($, 
   const answered = { ...NONE, answeredForYou: [{ who: 'Rushabh', quote: 'HubSpot form…' }] }
   const shown = engine(on, [answered, answered, NONE], 0)
   await start($)
-  expect(await band($)).toBe('✓ Answered Rushabh for you: "HubSpot form…" · Online: Rushabh')
 
   // A turn Coffeehouse starts by itself is not the person coming back.
   await $.prompt.submit({ text: 'a wake', turnId: 't0', wait: false, origin: { kind: 'plugin', name: 'coffeehouse' } })
@@ -1245,7 +1034,6 @@ test("in a team room, a message for everyone neither pops up nor wakes", async (
 
   expect(shown.toasts).toEqual([])
   expect(shown.prompts).toEqual([])
-  expect(await band($)).toBe('✉ 1 new · Online: Rushabh, Shrish')
 })
 
 test('in a team room, a question addressed to me pops up and wakes', async ($, on) => {
@@ -1297,33 +1085,11 @@ test('with no wake pending, a turn with no text keeps every tool', async ($, on)
   await $.turn.complete({ answer: 'done', durationMs: 1, isAborted: false, reason: 'answer', turnId: 't1' })
 })
 
-// It stays in /trail:status: nothing on the bar can be done about it.
-test('a drafted reply shows on the line as ready', async ($, on) => {
-  engine(on, [{ ...ME, waitingOnMe: [{ who: 'Shrish', quote: 'Which branch are you on?', ready: true }] }], 0)
-  await start($)
-  expect(await band($)).toBe('↩ Shrish asked you: "Which branch are you on?" · reply ready')
-})
-
-test("a damaged invite's warning is not on the bar", async ($, on) => {
-  engine(on, [{ ...ME, others: ['Rushabh', 'revanth'], unread: 0, latest: null, unreadableFrom: ['revanth'] }], 0)
-  await start($)
-
-  expect(await band($)).toBe('● Online: Rushabh, revanth · all caught up')
-})
-
-// Nor is who has or hasn't read my messages, except on a question I'm waiting on.
-test("who hasn't seen my messages is not on the bar", async ($, on) => {
-  engine(on, [{ ...ME, others: ['Aarsh'], unread: 3, sentUnread: 3, unseen: [{ name: 'Aarsh', count: 3 }], latest: null }], 0)
-  await start($)
-
-  expect(await band($)).toBe('✉ 3 new · Online: Aarsh')
-})
-
 test('says when a newer Trail is out', async ($, on) => {
   engine(on, [{ ...ME, others: ['Rushabh'], unread: 0, latest: null, update: '0.1.29' }], 0)
   await start($)
 
-  expect(await band($)).toBe('● Online: Rushabh · all caught up · ⬆ update to 0.1.29')
+  expect(await band($)).toBe('No agents waiting on you · ⬆ update to 0.1.29')
 })
 
 const FEEDBACK = 'mcp__plugin_trail_rooms__feedback' as const
@@ -2398,11 +2164,11 @@ test('the line says where the review is', () => {
   expect(kept.lead).toBe("Review of #226 didn't post: the GitHub CLI (gh) said: HTTP 401")
   expect(kept.tail).toBe('/home/sam/.coffeehouse/reviews/abc.result.json')
   // Waiting in the queue, or replaced by a newer head: nothing to say.
-  expect(lead({ state: 'queued' }).lead).toBe('Online: Anay · all caught up')
-  expect(lead({ state: 'outdated' }).lead).toBe('Online: Anay · all caught up')
+  expect(lead({ state: 'queued' }).lead).toBe('No agents waiting on you')
+  expect(lead({ state: 'outdated' }).lead).toBe('No agents waiting on you')
 })
 
-test('a review that needs the person leads before one under way, and a question to them leads before both', () => {
+test('a review that needs the person leads before one under way, and an agent that needs them leads before both', () => {
   const room = { ...ME, others: ['Anay'], unread: 0 }
   const reviews = [
     { pr: '#1', state: 'running', tmux: 'a' },
@@ -2411,8 +2177,8 @@ test('a review that needs the person leads before one under way, and a question 
   const h = headline({ ...room, reviews } as never)!
   expect(h.lead).toBe('Review of #2 is ready: read it, then say post')
   expect(h.notes.reviewing).toBe('Reviewing #1')
-  const asked = headline({ ...room, ...ASKED, reviews } as never)!
-  expect(asked.lead).toBe('Shrish asked you')
+  const asked = withAgents(h, [agent('Payments', { blocked: true })], [])!
+  expect(asked.lead).toBe('Payments is blocked')
   expect(asked.notes.act).toBe('Review of #2 is ready: read it, then say post')
   expect(asked.notes.reviewing).toBe('Reviewing #1')
   // A posted one is news, below one still going.
@@ -2421,9 +2187,9 @@ test('a review that needs the person leads before one under way, and a question 
   expect(both.notes.reviews).toBe('Posted your review of #3 on GitHub')
 })
 
-test('a review that needs the person is said beside a question to them, at any width', () => {
+test('a review that needs the person is said beside an agent that does, at any width', () => {
   const room = { ...ME, others: ['Anay', 'Maya'], unread: 0, answeredForYou: [{ who: 'Maya', quote: 'yes' }] }
-  const long = { waitingOnMe: [{ seq: 4, who: 'Anay', quote: 'could you review PR 226 when you get a moment today?' }] }
+  const long = [agent('Exports', { blocked: true, ask: 'could the exports move off the old queue today?' })]
   for (const [r, full, short] of [
     [{ state: 'needs-trust', tmux: 's' }, 'Review of #226 waits: trust the folder in tmux -L trail attach -t s', 'Review of #226 needs you: trust its folder'],
     [{ state: 'drafted' }, 'Review of #226 is ready: read it, then say post', 'Review of #226 is ready to post'],
@@ -2431,20 +2197,16 @@ test('a review that needs the person is said beside a question to them, at any w
     [{ state: 'failed', why: 'HTTP 401', kept: '/r.json' }, "Review of #226 didn't post: HTTP 401", "Review of #226 didn't post"],
     [{ state: 'failed', why: 'it ended' }, "Review of #226 didn't finish: it ended", "Review of #226 didn't finish"],
   ] as [object, string, string][]) {
-    const h = headline({ ...room, ...long, reviews: [{ pr: '#226', ...r }] } as never)!
-    expect(h.lead).toBe('Anay asked you')
+    const h = withAgents(headline({ ...room, reviews: [{ pr: '#226', ...r }] } as never), long, [])!
+    expect(h.lead).toBe('Exports is blocked')
     expect(lineText(layout(h))).toContain(full)
     const narrow = lineText(layout(h, 80))
-    expect(narrow).toContain('Anay asked you')
+    expect(narrow).toContain('Exports is blocked')
     expect(narrow).toContain(short)
     expect([...narrow].length).toBeLessThan(81)
   }
-  // The same for a question in another room or another coffeehouse of mine.
-  const reviews = [{ pr: '#226', state: 'held' }]
-  expect(lineText(layout(headline({ ...room, elsewhere: [{ name: 'pricing', unread: 1, forMe: 1, ask: { from: 'Maya', quote: 'ok?' } }], reviews } as never)!, 80))).toContain('Review of #226 is held')
-  expect(lineText(layout(headline({ ...room, otherHouses: [{ house: 'acme', forMe: 1, ask: { from: 'Maya', quote: 'ok?' } }], reviews } as never)!, 80))).toContain('Review of #226 is held')
   // More than one: the first, and how many more.
-  expect(lineText(layout(headline({ ...room, ...long, reviews: [{ pr: '#1', state: 'held' }, { pr: '#2', state: 'drafted' }] } as never)!, 80))).toContain('Review of #1 is held (+1 more)')
+  expect(lineText(layout(withAgents(headline({ ...room, reviews: [{ pr: '#1', state: 'held' }, { pr: '#2', state: 'drafted' }] } as never), long, [])!, 80))).toContain('Review of #1 is held (+1 more)')
 })
 
 test('the reviews under way are all said, with who asked, whatever leads and however narrow', () => {
@@ -2460,12 +2222,12 @@ test('the reviews under way are all said, with who asked, whatever leads and how
   const own = headline({ ...room, reviews: [{ pr: '#7', state: 'running', for: 'Maya', inSession: true }] } as never)!
   expect(own.lead).toBe('Reviewing #7 for Maya in one of your sessions')
   expect(own.tail).toBe(undefined)
-  // Beside a question: in full where there is room, in fewer words where not.
-  const asked = headline({ ...room, waitingOnMe: [{ seq: 4, who: 'Anay', quote: 'could you review PR 226 when you get a moment today?' }], reviews: two } as never)!
-  expect(asked.lead).toBe('Anay asked you')
+  // Beside an agent that needs them: in full where there is room, in fewer words where not.
+  const asked = withAgents(both, [agent('Exports', { blocked: true, ask: 'could the exports move off the old queue today?' })], [])!
+  expect(asked.lead).toBe('Exports is blocked')
   expect(lineText(layout(asked))).toContain('Reviewing #241 for Karthik, assign#12 for Rushabh')
   const narrow = lineText(layout(asked, 60))
-  expect(narrow).toContain('Anay asked you')
+  expect(narrow).toContain('Exports is blocked')
   expect(narrow).toContain('Reviewing #241, assign#12')
   expect([...narrow].length).toBeLessThan(61)
   // More than fit in a line are counted.

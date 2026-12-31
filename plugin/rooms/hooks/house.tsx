@@ -2398,7 +2398,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // Where the person went meanwhile stays.
   const at = await read($, view)
   if (!lists && onTodos(at) && same(await read($, nav), first)) await update($, roomOpen, () => false)
-  // The line above the prompt said an answer came: it opens on that answer.
+  // An answer to the person came: it opens on that answer.
   const answer = asked && !joined ? roomActions.answer : null
   if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
     await update($, nav, n => go(n, { kind: 'message', seq: answer }))

@@ -2,17 +2,16 @@
 
 ## Unreleased
 
-- **Home shows which of your sessions need you, and for what.** Your own
-  sessions come first: Blocked, for one that can't go on until you answer, then
-  Needs your go-ahead, for one that has settled on its next step, such as to
-  merge or post, and waits for your yes. Teammates' questions follow, with their
-  faces. A session has one row, and an offer or a question that can wait stays
-  in its own chat. In Minimal, a session's row now starts with its name.
-- **`/inbox` is the one command that opens Trail, and the coffee cup is gone.**
-  `/house`, the name from Coffeehouse, is no longer offered; on a phone,
-  `/inbox` now answers with your room as text, as `/house` did. Trail's own
-  mark is where the cup was: on what came from a room, on Start a room, and in
-  the app at the start of the line above the prompt.
+- **The line above the prompt is about your agents.** It says which of your
+  other sessions is blocked or needs your approval, such as for a permission, a
+  plan or a merge, and what it asks; with several, how many. When none does, it
+  says how many are running. Who asked you, who answered and who is online are
+  in the pane, and a notice still says when something for you arrives.
+- **A teammate's row in the pane has their face,** in place of the coffee cup.
+- **`/inbox` is the one command that opens Trail.** `/house`, the name from
+  Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
+  room as text, as `/house` did. The line above the prompt starts with Trail's
+  own mark in the app, where the cup was.
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,

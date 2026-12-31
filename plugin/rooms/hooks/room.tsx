@@ -391,8 +391,8 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 // on with something else. The line above the prompt says so and /inbox opens
 // on it; `visitJoined` opens it unasked where a pane docks (an app), as
 // house.tsx's start does for one heard of before it.
-// `answer`: the teammate's answer the line above the prompt says came, set by
-// statusline.ts as it draws it: Trail opens on it.
+// `answer`: the teammate's answer that came last, set by statusline.ts as it
+// reads the room: Trail opens on it.
 type Visit = { house: string; host: string }
 export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
 

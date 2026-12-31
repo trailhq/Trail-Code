@@ -10,8 +10,8 @@ import type { RenderNode } from 'claude-code'
 import type { Action, El, OpenedModel, Post, Row, RoomModel, RoomsModel } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, DecRow, SubRow, TodoRow, TodosModel, TodoState } from './house-decisions'
-import { GROUPS, sectionsOf } from './house-decisions'
-import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, fromSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
+import { GROUPS } from './house-decisions'
+import { CARD, CHIP, CLEAR, ICON, LIVE_SVG, ROW_IN, RULE, TL_COL, chevronSvg, stateSvg, tickSvg, toolSvg } from './house-pictures'
 
 // The Rooms tab: a card each, the room's name with what's new at its right,
 // then its newest message beside the face of who said it, or how many are in
@@ -219,18 +219,14 @@ export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderN
   return (
     <Box key="decisions" flexDirection="column" gap="md" flexGrow={1}>
       {kit.reconnecting(m.reconnecting)}
+      {kit.sectionHead('dec-needs-h', 'Decisions', m.count, m.count > 0)}
       {m.empty ? (
         <Box key="dec-empty" flexDirection="column" gap="xs" paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
           {small('dec-empty-t', m.empty.line)}
         </Box>
       ) : null}
-      {sectionsOf(m.rows).map(s => (
-        <Box key={`dec-${s.group}`} flexDirection="column" gap="sm">
-          {kit.sectionHead(`dec-${s.group}-h`, s.title, s.rows.length, s.group === 'blocked')}
-          {list(`dec-${s.group}-list`, s.rows, opened)}
-        </Box>
-      ))}
+      {m.rows.length ? list('dec-list', m.rows, opened) : null}
       {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
       {m.running.rows.length ? list('dec-running', m.running.rows, m.running.focused ? openBody('dec', m.running.focused, null) : null) : null}
       {tasks}
@@ -366,7 +362,7 @@ export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
           <Box flexDirection="row" alignItems={r.open ? 'flex-start' : 'center'} flexGrow={1} flexShrink={1} minWidth={0}>
             {ring(`${r.k}-state`, r.state, r.open)}
             {r.num ? <Box flexShrink={0} width={4.5}><Text size="footnote" dimColor>{`#${r.num}`}</Text></Box> : null}
-            {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? <Pic source={fromSvg(r.asked.on)} alt={r.asked.on === 'github' ? 'From GitHub' : 'From a teammate in a room'} width={16} height={16} /> : null}</Box> : null}
+            {r.asked ? <Box key={`${r.k}-from`} flexShrink={0} width={4.5}>{Pic ? kit.fromIcon(`${r.k}-face`, r.asked.on, r.asked.face ?? null, 16) : null}</Box> : null}
             <Box flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap={r.open ? 'wrap' : 'truncate-end'}>{r.title}</Text></Box>
           </Box>
           {r.stands ? <Box flexShrink={0}><Text size="footnote" dimColor>{r.stands}</Text></Box> : null}

@@ -47,9 +47,9 @@
 //   seen     -> the person is back at the keyboard: drop those notes
 //   handed-over-seen AT -> the room pane said the hand-over made at AT:
 //               status stops listing it for this folder
-//   welcomed -> the person pressed Welcome on the line above the prompt, or
+//   welcomed -> the person wrote to whoever joined from the pane, or
 //               wrote a prompt (their agent offers the welcome then): the
-//               "joined the coffeehouse" notice leaves the line
+//               "joined the coffeehouse" notice goes
 //   visit-check JSON, visit-allow ROOM -> before message_session sends: which
 //               shared session it is for and what the person said about
 //               sending there; and their "Always allow" for it

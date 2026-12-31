@@ -1,6 +1,6 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, after, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
 import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, JOB_RETRY_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
 import { callInput } from './visitor'
 import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
@@ -70,10 +70,8 @@ type State = {
   maybe?: Ask
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
-  tries: number
-  triedAt: number
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', tries: 0, triedAt: 0 })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -176,11 +174,10 @@ export async function answerThere($: EngineInterface, { session, id }: { session
 /** Answers a question of this session's own by what `send` puts in its chat: off the list at once, and back on it if that didn't go. */
 export async function answerHere($: EngineInterface, id: string, send: () => Promise<boolean>): Promise<void> {
   const session = s.session
-  const had = s.asked
-  const ask = had.find(a => a.id === id)
-  s.asked = after(had, id)
+  const ask = s.asked.find(a => a.id === id)
+  s.asked = s.asked.filter(a => a.id !== id)
   offList($, { session, id })
-  if (!(await send()) && ask && s.session === session) s.asked = [...had.filter(a => !s.asked.some(b => b.id === a.id)), ...s.asked].sort((a, b) => a.at - b.at)
+  if (!(await send()) && ask && s.session === session) s.asked = [...s.asked, ask].sort((a, b) => a.at - b.at)
 }
 
 /** The words that answer this session's own question: a choice by its number, as this session knows it, or what the person typed. */
@@ -195,11 +192,11 @@ export async function dismiss($: EngineInterface, { session, id }: { session: st
   const file = fileOf(await folder($), session)
   const kept = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (kept) {
-    const asked = after(kept.asked, id)
+    const asked = kept.asked.filter(a => a.id !== id)
     if (asked.length || kept.blocked) await $.fs.write(file, JSON.stringify({ ...kept, asked }))
     else await $.fs.remove(file)
   }
-  if (session === s.session) s.asked = after(s.asked, id)
+  if (session === s.session) s.asked = s.asked.filter(a => a.id !== id)
   offList($, { session, id })
 }
 
@@ -223,37 +220,30 @@ async function look($: EngineInterface, now: number): Promise<void> {
   $.ui.invalidate('ui.render')
 }
 
-// Whether to ask the session about this question now: once, and once more a
-// while after that came to nothing.
-const BRIEF_TRIES = 2
-function trying(id: string, now: number): boolean {
-  const again = s.briefed === id
-  if (again && (s.tries >= BRIEF_TRIES || now - s.triedAt < JOB_RETRY_MS)) return false
-  Object.assign(s, { briefed: id, tries: again ? s.tries + 1 : 1, triedAt: now })
-  return true
-}
-
-// The session writes what the question it just ended on comes down to, and
-// whether it is stopped by it or wants a yes to its next step: Home shows those
-// alone. Only while it still waits and nothing runs here.
+// The session writes what the question it just ended on comes down to. Once for
+// each, only while it still waits and nothing runs here. Where that comes to
+// nothing the question shows in its own words.
 async function headline($: EngineInterface, now: number): Promise<void> {
   const may = s.maybe
   if (may) {
-    if (s.running || now - may.at < JUDGE_AFTER_MS || !trying(may.id, now)) return
+    if (s.running || now - may.at < JUDGE_AFTER_MS || s.briefed === may.id) return
     const { session } = s
+    s.briefed = may.id
     const said = await $.model.fork({ prompt: judgePrompt(may.ask) }).catch(() => null)
     // Another turn, or the person's answer, has come since.
     if (s.session !== session || s.maybe !== may) return
     s.maybe = undefined
-    // Where it can't say, the question is kept as it was put, and tried again.
+    // Where it can't say, the question shows as it was put: one too many is
+    // cleared with a press, and one left out is a session that stands still.
     if (said?.isAnswered && !waitsIn(said.text)) return
     s.asked = addAsked(s.asked, { ...may, ...(said?.isAnswered ? briefIn(said.text) : null) })
     return
   }
   const ask = s.asked.at(-1)
-  if (!ask || ask.headline || ask.before || s.running || now - ask.at < BRIEF_AFTER_MS || !trying(ask.id, now)) return
+  if (!ask || ask.headline || ask.before || ask.buried || s.running || s.briefed === ask.id || now - ask.at < BRIEF_AFTER_MS) return
   const { session } = s
-  const said = await $.model.fork({ prompt: briefPrompt(ask.ask, ask.options, ask.buried) })
+  s.briefed = ask.id
+  const said = await $.model.fork({ prompt: briefPrompt(ask.ask, ask.options) })
   const wrote = said.isAnswered ? briefIn(said.text) : null
   if (!wrote || s.session !== session) return
   // The next look writes it to the file, where it still waits.

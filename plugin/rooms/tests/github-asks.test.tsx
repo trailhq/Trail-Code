@@ -7,7 +7,6 @@ import { NO_MESSAGE, notStartedOf, reviewToasts, reviewsAskedOf } from '../hooks
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom } from '../hooks/house-scene'
 import { roomView, type Status } from '../hooks/room-scene'
-import { headline, layout, lineText } from '../hooks/statusline'
 import { abilitiesOf } from '../hooks/surface'
 
 // A review asked of the person on GitHub, with no message about it anywhere:
@@ -230,18 +229,8 @@ test('the pane takes only plain words and pull request links', () => {
   expect([x!.title, x!.seq]).toEqual(['Fix it now', NO_MESSAGE])
 })
 
-const line = (s: object) => lineText(layout(headline(s as never)!))
-test('a new one leads the line above the prompt, in a room and in none; those from before the first look don’t', () => {
+test('one your Claude was started on is asked of you no more', () => {
   const fresh = { reviewsAsked: [{ ...LOGIN, fresh: true }, ask(13)] }
-  expect(line({ ...ROOM, ...fresh })).toContain('maya asked you: "Review app PR 12 · Fix')
-  expect(line({ inRoom: false, ...fresh })).toContain('↩ maya asked you: "Review app PR 12 · Fix')
-  // Beside a teammate's in the room, both are named.
-  expect(line({ ...ROOM, ...fresh, waitingOnMe: [{ who: 'Lee', quote: 'Which branch?' }] })).toContain('Lee, maya asked you')
-  for (const quiet of [[LOGIN], [{ ...LOGIN, fresh: true, onTodo: true }]]) {
-    expect(line({ ...ROOM, reviewsAsked: quiet })).toBe(line(ROOM))
-    expect(line({ inRoom: false, reviewsAsked: quiet })).toBe(line({ inRoom: false }))
-  }
-  // Your Claude was started on it: the line has nothing more to ask.
   expect(notStartedOf(fresh, [{ key: `mv|||${LOGIN.key}`, chat: 'local_a', at: 1 }]).map(x => x.pr!.number)).toEqual([13])
   expect(notStartedOf(fresh, undefined).length).toBe(2)
 })
