@@ -2,19 +2,27 @@
 
 ## Unreleased
 
+- **Claude claims a board task before it starts on it.** Ask Claude to work on
+  a task nobody has, and it claims it for you, so your team sees who is on it.
+  It no longer offers to post that in the room. If someone else has the task,
+  it tells you who before it starts.
+
+## 0.35.2
+
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
   tasks on a board, your yes to the first covers the others it adds before it
   finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
   Claude Code may still ask about the board tool itself: choose "don't ask
   again" there, once in each project. Taking a task or a board off for everyone
   now always asks.
-- **Claude claims a board task before it starts on it.** Ask Claude to work on
-  a task nobody has, and it claims it for you, so your team sees who is on it.
-  It no longer offers to post that in the room. If someone else has the task,
-  it tells you who before it starts.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
 - **Remove on a board task is a cross.** It is at the end of the task's line
   once you open it, not one more button under it. It still goes for everyone,
   so it asks first.
@@ -32,6 +40,9 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
 
 ## 0.35.1
 
