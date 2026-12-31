@@ -1,6 +1,7 @@
 import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
+import { testVersionOf } from './test-bar'
 import type { ReadFrom } from './latest'
 
 // The room pane's view of the room, apart from the engine so it can be tested
@@ -116,6 +117,8 @@ export type Status = {
   houses?: { house?: unknown; forMe?: unknown; ask?: { from?: unknown; room?: unknown; quote?: unknown } | null; home?: unknown; kind?: unknown; here?: unknown }[]
   // The coffeehouse shown, when the pane asked for another one.
   lookingAt?: unknown
+  // The test version of Trail this is (test-bar.tsx). Absent in a release.
+  test?: unknown
   // That coffeehouse is one made for a session the person shared.
   shared?: unknown
   // How the person's messages go out, and whether questions are answered
@@ -538,9 +541,10 @@ export function boardOf(s: Pick<Status, 'board'>): Board | null {
 
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
+  const test = testVersionOf(s.test)
   if (!s.inRoom) {
     const houses = otherHouses(s)
-    return { kind: 'outside', ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}), ...waitsOf(s) }
+    return { kind: 'outside', ...(test ? { test } : {}), ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}), ...waitsOf(s) }
   }
   const [share] = sharedOf(s.share)
   const [visit] = visitOf(s.visit)
@@ -559,6 +563,7 @@ export function roomView(s: Status): RoomView {
   const board = boardOf(s)
   return {
     kind: 'room',
+    ...(test ? { test } : {}),
     title: named(s.roomName) ?? named(s.folder),
     ...(typeof s.houseKey === 'string' && s.houseKey ? { houseKey: s.houseKey } : {}),
     ...innerRooms(s),

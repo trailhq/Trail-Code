@@ -22,12 +22,14 @@ export function current(nav: readonly Screen[]): Screen {
 
 // Opening a screen. The room is always the bottom, so Back from anywhere
 // reaches it. A screen already on the way here is gone back to rather than
-// stacked again, so Back never walks a loop.
+// stacked again, so Back never walks a loop. A board opens in the list of them,
+// one at a time, so it takes the place of the one open there.
 export function go(nav: readonly Screen[], to: Screen): Screen[] {
   if (to.kind === 'room') return [HOME]
   const at = nav.findIndex(s => same(s, to))
   if (at >= 0) return nav.slice(0, at + 1)
-  const next = [...(nav.length ? nav : [HOME]), to]
+  const under = to.kind === 'board' && to.id ? nav.filter(s => s.kind !== 'board' || !s.id) : nav
+  const next = [...(under.length ? under : [HOME]), to]
   return next.length > MAX_DEPTH ? [HOME, ...next.slice(-(MAX_DEPTH - 1))] : next
 }
 

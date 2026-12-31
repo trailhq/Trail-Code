@@ -12,7 +12,7 @@
 
 import type { Board } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
-import { taskKey, type BoardPart } from './house-board-tasks'
+import { boardRowKey, taskKey, type BoardPart } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { answerShare } from '../../hooks/asking'
@@ -44,6 +44,7 @@ import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type St
 import { namesOf } from './house-heads'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, clearedId, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
+import { drawTestBar, testBar } from './test-bar'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
 import { LINE_MS, PANE_MS, latest, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
@@ -67,6 +68,7 @@ const shown = atom({ plugin: 'trail', key: 'houseShown' } as const, PAGE)
 const offlineOpen = atom({ plugin: 'trail', key: 'houseOffline' } as const, false)
 const earlierOpen = atom({ plugin: 'trail', key: 'houseEarlierOpen' } as const, false)
 const moreOpen = atom({ plugin: 'trail', key: 'houseMoreOpen' } as const, false)
+const testOpen = atom({ plugin: 'trail', key: 'houseTestOpen' } as const, false)
 const making = atom({ plugin: 'trail', key: 'houseMaking' } as const, false)
 const invite = atom({ plugin: 'trail', key: 'houseInvite' } as const, null, { shape: 'house-invite-1' })
 const copied = atom({ plugin: 'trail', key: 'houseCopied' } as const, false)
@@ -477,7 +479,7 @@ async function firstStop($: EngineInterface, s: Screen): Promise<string | null> 
   }
   if (s.kind === 'peek') return 'peek-join'
   if (s.kind === 'decisions') return 'tab-decisions'
-  if (s.kind === 'board') return s.id ? 'board-back' : 'tab-board'
+  if (s.kind === 'board') return s.id ? boardRowKey(s.id) : 'tab-board'
   if (s.kind === 'rooms' || s.kind === 'houses') return null
   return 'back'
 }
@@ -1748,6 +1750,7 @@ async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Pro
   if (boardAsked.has(key)) return
   boardAsked.add(key)
   try {
+    const from = current(await read($, nav))
     const house = (await read($, viewing))?.house
     const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on a board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
     const why = oneLine(got.said).replace(/^Nothing changed: /, '')
@@ -1755,14 +1758,14 @@ async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Pro
     // What was being typed stays to be tried again.
     if (!got.isError) await update($, boardParts, closeParts)
     await poll($)
-    if (!got.isError) await followBoard($, ask)
+    if (!got.isError) await followBoard($, ask, from)
   } finally {
     boardAsked.delete(key)
   }
 }
-// After one is made, it opens, to be filled; after one is taken off, the list.
-// Only where the person still is on the screen they pressed it on.
-async function followBoard($: EngineInterface, ask: BoardAsk): Promise<void> {
+// After one is made, it opens, to be filled; after one is taken off, none is open.
+// Only where the person still has open what they had as they pressed it (`from`).
+async function followBoard($: EngineInterface, ask: BoardAsk, from: Screen): Promise<void> {
   const at = current(await read($, nav))
   if (at.kind !== 'board') return
   if (ask.remove_board && at.id === ask.on) {
@@ -1770,19 +1773,23 @@ async function followBoard($: EngineInterface, ask: BoardAsk): Promise<void> {
     openers.length = 2
     return await goBack($)
   }
-  if (ask.new_board === undefined || at.id) return
+  if (ask.new_board === undefined || from.kind !== 'board' || at.id !== from.id) return
   const plain = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
   const made = ((await read($, view)) as { board?: Board } | null)?.board?.boards.find(b => plain(b.name) === plain(ask.new_board!))
   if (!made) return
   await openBoard($, made.id)
-  void focusFirst($, ['board-new', 'board-back'])
+  void focusFirst($, ['board-new'])
 }
-// One opened from the list, with nothing open on it yet.
+// One opened in the list, with nothing open on it yet, or closed there. Another
+// that was open closes, so what is under it moves: its row is kept in view, and
+// in a terminal what opened under it.
 async function openBoard($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, () => [])
   await update($, boardOpen, () => null)
+  const at = current(await read($, nav))
+  if (at.kind === 'board' && at.id === id) return await goBack($)
   await goTo($, { kind: 'board', id })
-  scrollSoon($, 'start')
+  scrollSoon($, { key: `${boardRowKey(id)}-${drawnOn?.pageScroll ? 'at' : 'row'}` })
 }
 async function openBoardTask($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
@@ -1793,9 +1800,13 @@ async function showOnBoard($: EngineInterface, id: string): Promise<void> {
   await update($, boardOpen, () => id)
   await showTab($, 'board')
   const r = ((await read($, view)) as { board?: Board } | null)?.board?.tasks.find(x => x.id === id)
-  // On its board, whose Back is to the list, as from there.
-  if (r) await update($, nav, n => go(n, { kind: 'board', id: r.board }))
+  // On its board, open in the list as if it had been pressed there.
   openers.length = 1
+  if (r) {
+    await update($, nav, n => go(n, { kind: 'board', id: r.board }))
+    openers[2] = boardRowKey(r.board)
+    scrollSoon($, { key: `bd-${r.num}-row` })
+  }
   void focusFirst($, [...(r ? [`bd-${r.num}-q`] : []), 'tab-board'])
 }
 
@@ -3094,9 +3105,10 @@ export const houseHooks: Hooks = on => {
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
     noteView($, true)
     // What is open on a board, or in the list of them, but not the folds.
-    if ((await read($, boardParts)).some(p => p !== 'done' && p !== 'closed')) {
+    const onBoards = (await read($, boardParts)).filter(p => p !== 'done' && p !== 'closed')
+    if (onBoards.length) {
       await update($, boardParts, closeParts)
-      void focusFirst($, ['board-new', 'board-make'])
+      void focusFirst($, onBoards.includes('new-board') ? ['board-make'] : ['board-new', 'board-make'])
       return {}
     }
     if (await read($, newTodo)) {
@@ -3254,6 +3266,8 @@ export const houseHooks: Hooks = on => {
         </Box>
       )
     }
+    const bar = testBar(seen, await read($, testOpen))
+    const testLine = bar ? drawTestBar({ Box, Text, Button }, can.cards, bar, () => void update($, testOpen, o => !o)) : undefined
     let start: RenderElement | undefined
     if (seen.kind === 'outside') {
       const found = await read($, setup)
@@ -3313,7 +3327,7 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
         },
       )
-      if (!waitsOutside(seen)) return start
+      if (!waitsOutside(seen)) return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -3335,6 +3349,7 @@ export const houseHooks: Hooks = on => {
         offlineOpen: await read($, offlineOpen),
         earlierOpen: await read($, earlierOpen),
         moreOpen: await read($, moreOpen),
+        ...(testLine ? { testBar: testLine } : {}),
         making: await read($, making),
         invite: await read($, invite),
         copied: await read($, copied),

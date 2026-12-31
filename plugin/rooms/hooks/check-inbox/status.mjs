@@ -20,13 +20,14 @@ import { boardOf } from "../../server/src/board-files.mjs";
 import { sharedLists } from "../../server/src/shared-lists.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, houseKey, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
+import { onStaging, testBatch } from "../../server/src/test-version.mjs";
 import { wakeSince } from "./checks.mjs";
 import { allOtherHouses, otherHousesNews, prsDue, wasCleared, whoseMove, workNow } from "./for-you.mjs";
 import { reviewsAsked } from "./github-asks.mjs";
 import { handOverStatus } from "./hand-over.mjs";
 import { sharedSessions } from "./links.mjs";
 import { lateReview, markToStart, reviewsNow } from "./reviews.mjs";
-import { emit, focused, house, looking, room, store } from "./setup.mjs";
+import { PLUGIN_ROOT, emit, focused, house, looking, room, store } from "./setup.mjs";
 import { ownHouseName } from "./focus.mjs";
 import { heardHere } from "./history.mjs";
 import { furthest, shownAnswers } from "./marks.mjs";
@@ -130,11 +131,12 @@ function tracesHere() {
 // Todos and what waits on the person from outside Coffeehouse, as their own
 // tools left them in the feed folder (server/src/feed.mjs), for the pane's
 // Todos and Decisions. Absent when the folder is empty or missing.
-function feedFor(now = Date.now()) {
+// In a staging room, only the list Trail keeps on this computer (`ownOnly`).
+function feedFor(ownOnly, now = Date.now()) {
   try {
-    const own = readFeed(homeDir());
+    const own = readFeed(homeDir(), undefined, { ownOnly });
     if (!own) return {};
-    const both = sharedLists(homeDir(), now);
+    const both = ownOnly ? { sources: [], todos: [], done: [] } : sharedLists(homeDir(), now);
     const done = [...(own.done ?? []), ...both.done].sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
     const f = { sources: [...own.sources, ...both.sources], todos: [...own.todos, ...both.todos], decisions: own.decisions, ...(done.length && { done }) };
     const since = (t) => ({ ago: ago(Math.max(0, now - t)), minutes: Math.max(0, Math.round((now - t) / 60000)) });
@@ -177,10 +179,15 @@ function reviewsFor(roomId) {
 
 // What waits on the person from outside any room: said in every folder.
 // `moves` and `names`: whose move in the room this folder is in, and who is there.
+// In a staging room, that is the person's own sessions alone: what else waits on
+// them is real, and everything there is made up. `test`: the test version this
+// is, for the pane to say.
 function waitsNow(moves = null, names = []) {
   const waiting = agentsWaiting();
-  const listed = feedFor();
-  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...listed, ...reviewsAsked({ moves, feed: listed.feed, names }) };
+  const staging = onStaging(store);
+  const listed = feedFor(staging);
+  const test = testBatch(path.dirname(PLUGIN_ROOT));
+  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...listed, ...(staging ? {} : reviewsAsked({ moves, feed: listed.feed, names })), ...(test && { test }) };
 }
 
 function printStatus() {
