@@ -177,6 +177,105 @@ test("a Coffeehouse turned off, or on, for one run with --settings is read as Cl
   assert.equal(beside(`claude --settings ${JSON.stringify(set(true))}`), false);
 });
 
+// What Claude Code itself does with each of these was read off its own list of
+// plugins, in throwaway repos (2.1.358).
+function repoNaming() {
+  const user = tmp();
+  const config = path.join(user, ".claude");
+  const put = (file, value) => (fs.mkdirSync(path.dirname(file), { recursive: true }), fs.writeFileSync(file, JSON.stringify(value)));
+  const git = (dir, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", "-C", dir, ...args], { stdio: "pipe" });
+  const set = (on) => ({ enabledPlugins: { "coffeehouse@coffeehouse": on } });
+  // A repo whose shared settings turn Coffeehouse on.
+  const repo = (name) => {
+    const dir = path.join(user, name);
+    put(path.join(dir, ".claude", "settings.json"), set(true));
+    fs.mkdirSync(path.join(dir, "sub"));
+    fs.writeFileSync(path.join(dir, "sub", "a.txt"), "a");
+    git(dir, "init", "-q", "-b", "main");
+    git(dir, "add", ".");
+    git(dir, "commit", "-qm", "a");
+    return dir;
+  };
+  const local = (dir, on) => put(path.join(dir, ".claude", "settings.local.json"), on === null ? {} : set(on));
+  const installs = (...list) => put(path.join(config, "plugins", "installed_plugins.json"), { version: 2, plugins: { "coffeehouse@coffeehouse": list } });
+  const beside = (projectDir, args = "claude") => besideCoffeehouse({ env: {}, projectDir, configDir: config, managedDir: path.join(user, "managed"), args, app: path.join(user, "app") });
+  return { user, config, put, git, set, repo, local, installs, beside };
+}
+
+test("in a linked worktree, Coffeehouse is on or off as the main checkout's own local settings say", () => {
+  const { user, git, repo, local, installs, beside } = repoNaming();
+  const main = repo("app");
+  const inside = path.join(main, ".claude", "worktrees", "wt");
+  const away = path.join(user, "away");
+  for (const wt of [inside, away]) git(main, "worktree", "add", "-q", wt);
+  installs({ scope: "project", projectPath: main });
+  const all = [main, inside, away];
+  assert.deepEqual(all.map((d) => beside(d)), [true, true, true]);
+  // Off for the person, in the file git never sees, so no worktree has it.
+  local(main, false);
+  assert.deepEqual(all.map((d) => beside(d)), [false, false, false]);
+  // It is above the worktree's own, and above a subfolder's.
+  local(inside, true);
+  local(path.join(main, "sub"), true);
+  assert.deepEqual([inside, path.join(main, "sub")].map((d) => beside(d)), [false, false]);
+  local(main, true);
+  local(inside, false);
+  assert.equal(beside(inside), true);
+  // Where it says nothing of Coffeehouse, the worktree's own does.
+  local(main, null);
+  assert.deepEqual([main, inside, away].map((d) => beside(d)), [true, false, true]);
+  // What this one run is given is above them all.
+  local(main, false);
+  assert.equal(beside(away, `claude --settings ${JSON.stringify({ enabledPlugins: { "coffeehouse@coffeehouse": true } })}`), true);
+});
+
+test("a submodule and a bare repo's worktree follow no other checkout's local settings", () => {
+  const { user, config, put, git, set, repo, local, installs, beside } = repoNaming();
+  put(path.join(config, "settings.json"), set(true));
+  installs({ scope: "user" });
+  const main = repo("app");
+  git(main, "submodule", "add", "-q", repo("lib"), "lib");
+  local(main, false);
+  assert.deepEqual([main, path.join(main, "lib")].map((d) => beside(d)), [false, true]);
+  local(path.join(main, "lib"), false);
+  assert.equal(beside(path.join(main, "lib", "sub")), false);
+  const bare = path.join(user, "bare.git");
+  git(main, "clone", "-q", "--bare", main, bare);
+  const wt = path.join(user, "of-bare");
+  git(bare, "worktree", "add", "-q", wt);
+  assert.equal(beside(wt), true);
+  local(wt, false);
+  assert.deepEqual([wt, path.join(wt, "sub")].map((d) => beside(d)), [false, true]);
+});
+
+test("a repo that names Coffeehouse has it on only where it was installed for that repo, or by the person for themselves", () => {
+  const { config, put, git, set, repo, local, installs, beside } = repoNaming();
+  const [main, other] = [repo("app"), repo("other")];
+  const wt = path.join(main, ".claude", "worktrees", "wt");
+  git(main, "worktree", "add", "-q", wt);
+  const both = () => [main, wt].map((d) => beside(d));
+  for (const scope of ["project", "local"]) {
+    installs({ scope, projectPath: other });
+    assert.deepEqual(both(), [false, false], `${scope}, for another repo`);
+    // For any folder of this one, whichever it was installed from.
+    for (const from of [main, wt, path.join(main, "sub")]) {
+      installs({ scope, projectPath: other }, { scope, projectPath: from });
+      assert.deepEqual(both(), [true, true], `${scope}, from ${path.relative(main, from) || "the main checkout"}`);
+    }
+  }
+  installs({ scope: "user" });
+  assert.deepEqual(both(), [true, true]);
+  // Turned on by the person too, any install will do, but there has to be one.
+  installs({ scope: "project", projectPath: other });
+  local(main, true);
+  assert.deepEqual(both(), [true, true]);
+  local(main, null);
+  put(path.join(config, "settings.json"), set(true));
+  assert.deepEqual(both(), [true, true]);
+  installs();
+  assert.deepEqual(both(), [false, false]);
+});
+
 test("todos kept in Coffeehouse's feed folder show, and a change to them is written in Trail's own", () => {
   const { user, old, home } = coffeehouseUser();
   const db = { artifact: "00000000-0000-4000-8000-000000000001", collection: "todos", me: "sam" };

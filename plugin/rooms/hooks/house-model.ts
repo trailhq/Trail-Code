@@ -38,10 +38,6 @@ export type SendBox = 'foot' | 'reply'
 export type Actions = {
   go: (s: Screen) => void
   back: () => void
-  // How to use opened from the ? in the top row.
-  openGuide: () => void
-  // A Try it in How to use: the start of a draft in the chat.
-  tryIt: (use: string, text: string) => void
   replyTo: (m: HouseReply | null) => void
   react: (m: { seq: number; from: string; room?: string }, what: 'done' | 'seen') => void
   // Done on a Waiting on item: hides it on this computer; nothing is sent.
@@ -101,7 +97,7 @@ export type Actions = {
   // Show and Hide, on the earlier invites still open.
   toggleEarlier: () => void
   // Opens and closes the header's menu, where the app keeps Visit your
-  // coffeehouse, How to use and Settings.
+  // coffeehouse and Settings.
   toggleMore: () => void
   toggleForYou: () => void
   toggleRoom: () => void
@@ -115,12 +111,13 @@ export type Actions = {
   // `told`: its text already says to ask first and whose words are information.
   // `review`: a review, which never runs in this chat: with no new session it
   // waits, and says so. `again`: a new session, whatever one did before.
-  // `open`: the person is taken there, as from a row of the Minimal view.
-  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }) => void
+  // `open`: the person is taken there, as from the Minimal view. `page`: the
+  // decision whose page it was pressed on, which is left once it has started.
+  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }, page?: string) => void
   // Post the review your Claude wrote, on the pull request, as a comment under
   // the person's account: this press is their yes. `move`: its todo's change
-  // once it is up.
-  postReview: (x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }) => void
+  // once it is up. `page`: as above, left once it is posted.
+  postReview: (x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }, page?: string) => void
   // Read the lists kept on a board again, now.
   refreshTodos: () => void
   // A new todo that wasn't saved: taken off.
@@ -165,9 +162,9 @@ export type Actions = {
   keepPrivate: () => void
   // Undo on the line ✓ Done leaves: takes the reaction back.
   undoDone: () => void
-  // Decisions (house-decisions.ts). Open one in the list, by its key, or
-  // close it (null).
-  decFocus: (key: string | null) => void
+  // Decisions (house-decisions.ts). Open one's page, by its key, or go back to
+  // the list (null), at the row it was opened from.
+  decFocus: (key: string | null, row?: string) => void
   // The cross on a row of Todos or Decisions: off that tab on this computer
   // (`id`: clearedId).
   clearRow: (id: string) => void
@@ -185,8 +182,12 @@ export type Actions = {
   decHide: (i: Item) => void
   // Answer a question one of your own sessions ended on: with one of its
   // choices, by its number, or with your own words. With no answer, the words
-  // are what is typed in its box.
-  answerAsk: (i: Item, answer?: number | string) => void
+  // are what is typed in its box. It goes at once. `key`: the row it was
+  // answered on.
+  answerAsk: (i: Item, answer?: number | string, key?: string) => void
+  // A press on a decision's own page. `next`: the decision that opens in its
+  // place once this one is answered, or null for the list.
+  decPress: (run: () => void, next: string | null) => void
   // What someone in a session the person shares wants: asked of them again, in
   // this chat.
   askShare: (i: Item) => void
@@ -207,6 +208,14 @@ export type Actions = {
   // Settings: the Rooms tab, and what Home shows, or not.
   setTab: (tab: 'rooms' | 'tasks' | 'people', on: boolean) => void
   setLayout: (layout: Layout) => void
+  // On a card of the Minimal view: off it, back on it, and all of what it asks.
+  cardRemove: (key: string, i?: Item) => void
+  cardUndo: (key: string) => void
+  cardMore: (key: string) => void
+  // The rest of a long inbox, some at a time; and cards or a list.
+  cardsNext: () => void
+  cardsLess: () => void
+  setInboxAs: (to: InboxAs) => void
   // Their yes or no to one board being read and saved to with their account.
 }
 
@@ -228,15 +237,19 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 // The sessions' names in the app, and the ones it no longer lists.
 // Every session the app has open: how many work now, and how many there are.
 export type SessionCount = { running: number; active: number }
-export type SessionInfo = { names: Record<string, string>; gone: string[] }
+// `archived`: the chats of closed sessions that asked something, which the
+// person has archived in the app since.
+export type SessionInfo = { names: Record<string, string>; gone: string[]; archived?: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
 export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 // The two views of Home (Settings, under View): as it has always been, with its
-// tabs and each decision answered in place, or the decisions as one plain list
-// (house-minimal.tsx).
+// tabs and each decision answered in place, or the decisions alone, as a line each
+// or as cards, where a press goes to the session for it (house-cards.tsx).
 export type Layout = 'standard' | 'minimal'
+// How the Minimal view draws what waits: as cards, or a line each.
+export type InboxAs = 'cards' | 'list'
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
   // and its size.
@@ -302,6 +315,12 @@ export type HouseData = {
   // Minimal has no tabs, and nothing on Home but the decisions: with it, what is
   // set of those reads as if it were on for Rooms and off for Home (house.tsx).
   layout?: Layout
+  // The Minimal view's cards with their Undo still up, and those that show all they ask.
+  cardsRemoved?: string[]
+  cardsMore?: string[]
+  // How many of them are drawn, the first ones; and as cards or as a list.
+  cardsShown?: number
+  inboxAs?: InboxAs
   roomsTab?: boolean
   // Todos, and what is assigned to the person, are in Home too (Settings).
   tasksHere?: boolean
@@ -320,7 +339,9 @@ export type HouseData = {
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
+  // `itemsRead`: false until they were read once.
   items?: Item[]
+  itemsRead?: boolean
   // Your sessions with a turn running: what each says of itself, and by name
   // every one the app says works, with those that say nothing.
   running?: Running[]
@@ -655,7 +676,7 @@ function sentFrom(c: Ctx, act: Actions, k: string, m: Msg): Origin | null {
   const open = t.chat
     ? action(`${k}-session`, `View the session this was sent from: ${t.where}`, 'Open session', undefined, () => act.openChat(t.chat!))
     : action(`${k}-session`, `Open session: copies the command that goes back to ${t.where}`, 'Open session', undefined, () => act.copyCommand(t.command))
-  return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '', away: null }
+  return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '' }
 }
 
 // Opening any message opens its whole thread, as in Slack: the first

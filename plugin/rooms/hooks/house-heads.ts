@@ -14,7 +14,9 @@ import { pullName } from './github-asks'
 import { plainTitle } from './house-origin'
 import { preview } from './room-scene'
 
-export type Head = { title: string; brief: string | null }
+// `sum`: the brief for the decision's own page, where that shows what a review
+// found in full under it.
+export type Head = { title: string; brief: string | null; sum?: string }
 
 export const namesOf = (names: string[]): string => {
   const all = [...new Set(names)]
@@ -32,6 +34,26 @@ export function sessionHead(i: Item): Head {
   if (i.kind === 'plan') return { title: `Go ahead with this plan: ${i.ask.replace(/[.:]$/, '')}?`, brief: i.detail ?? null }
   if (i.headline) return { title: i.headline, brief: i.brief ?? null }
   return { title: i.ask, brief: i.detail && i.detail !== i.ask ? cut(i.detail, BRIEF_MAX) : null }
+}
+
+// A question put at length, as a title: the last thing it asks, which is what
+// there is to answer, cut at a word where that is long too.
+export const TITLE_MAX = 70
+export function shortAsk(ask: string, max = TITLE_MAX): string {
+  if (ask.length <= max) return ask
+  const asks = ask.match(/[^.!?]+(?:[.!](?=\S)[^.!?]+)*[.!?]+/g)?.map(s => s.trim()).filter(s => s.endsWith('?')) ?? []
+  return cut(asks.at(-1) ?? ask, max)
+}
+
+// The same for the Minimal view: the title every other view has, never longer than a
+// title is, and in `full` what More shows: all it said where the title isn't that,
+// what it is about, and the choices where nothing there names them already.
+export function cardHead(i: Item): { title: string; full: string[] } {
+  const whole = sessionHead(i).title
+  const title = shortAsk(whole)
+  const names = i.options?.length && !i.options.every(o => i.detail?.includes(`${o}: `)) ? `Choices: ${i.options.join(', ')}` : null
+  const full = [title === whole && (!i.headline || i.headline === i.ask) ? null : i.ask, i.detail !== i.ask ? i.detail : null, names, i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null]
+  return { title, full: full.filter((x): x is string => Boolean(x)) }
 }
 
 // "[Do not merge] Add a Board" as its marks and its name.
@@ -79,7 +101,7 @@ export function askedHead(x: Move, { title, all, review }: Known): Head {
     const { verdict, points } = review.take ?? {}
     const n = (points?.length ?? 0) + (review.take?.more ?? 0)
     // What it found is what there is to decide, so that is the row.
-    if (n) return say(`Review ${n} ${n === 1 ? 'point' : 'points'} on ${pr}${name ? `: ${name}` : ''}`, `Your Claude${verdict ? ` says “${verdict.replace(/\.$/, '')}”` : ' found'}:`, ...points!.slice(0, POINTS_SAID).map(p => ended(cut(p.text, 110))), 'Post the review, or change it first?', mark && `Marked “${mark}”.`)
+    if (n) return { ...say(`Review ${n} ${n === 1 ? 'point' : 'points'} on ${pr}${name ? `: ${name}` : ''}`, `Your Claude${verdict ? ` says “${verdict.replace(/\.$/, '')}”` : ' found'}:`, ...points!.slice(0, POINTS_SAID).map(p => ended(cut(p.text, 110))), 'Post the review, or change it first?', mark && `Marked “${mark}”.`), sum: [`${wait}.`, mark && `Marked “${mark}”.`].filter(Boolean).join(' ') }
     return say(`Post your${verdict ? ` “${verdict.replace(/\.$/, '')}”` : ''} review of ${pr}?`, ...about, `${wait}.`)
   }
   if (review?.step === 'again') return say(`Review ${pr} again?`, ...about, review.line)

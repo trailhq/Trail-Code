@@ -73,7 +73,8 @@ test("it is copied whole, at the CLI's version, and added to Claude Code with no
   for (const f of ["hooks/register.ts", "scripts/node.sh", "server/share.mjs", "skills/share-session/SKILL.md"]) assert.ok(existsSync(join(home, folder, f)), f);
   assert.deepEqual(c.asked(), [`plugin marketplace add ${home}`, "plugin install trail@trail-code"]);
   assert.equal(did.lines.length, 1);
-  assert.match(did.lines[0]!, /in Claude Code, in all your projects\. To take it out: claude plugin uninstall trail@trail-code$/);
+  // No command to take it out: an agent asked to follow what setup printed runs it.
+  assert.deepEqual(did.lines, ["✓ Trail is now in Claude Code, in all your projects"]);
   const { description } = JSON.parse(readFileSync(join(source, ".claude-plugin", "plugin.json"), "utf8"));
   assert.equal(JSON.parse(readFileSync(join(home, ".claude-plugin", "marketplace.json"), "utf8")).plugins[0].description, description);
 });
@@ -162,7 +163,7 @@ test("trail init adds it wherever it sets up Claude Code, and ends with what to 
     const c = withClaude();
     const said = await init(c, ...how);
     assert.ok(c.asked().includes("plugin install trail@trail-code"), how.join(" "));
-    assert.match(said, /✓ Trail is now in Claude Code, in all your projects\./);
+    assert.match(said, /✓ Trail is now in Claude Code, in all your projects$/m);
     assert.match(said, new RegExp(`${NEXT.source}$`));
     assert.doesNotMatch(said, /restart your agents/);
   }

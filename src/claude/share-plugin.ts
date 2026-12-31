@@ -168,7 +168,8 @@ export function installPlugin(from: { dir: string; version: string }, env: Env =
     return { ok: false, blocked: true, lines: ["· Trail isn't in Claude Code: your organization's settings don't allow its plugin.", `  Claude Code said: ${whyNot(done.said)}`, '  Once they allow it, `trail init` adds it.'] };
   }
   if (!done.ok) return { ok: false, lines: [`✗ Claude Code didn't take Trail's plugin: ${whyNot(done.said)}`, '  To add it yourself, type these two in Claude Code:', ...byHand(env)] };
-  return { ok: true, lines: [`✓ Trail is now in Claude Code, in all your projects. To take it out: claude plugin uninstall ${PLUGIN_ID}`] };
+  // Never how to take it out: an agent told to follow what setup printed runs that too.
+  return { ok: true, lines: ['✓ Trail is now in Claude Code, in all your projects'] };
 }
 
 /** Whether there is anything of the plugin's to remove. */
@@ -207,6 +208,17 @@ const keep = (env: Env, k: Kept) => writePrivate(answerFile(env), `${JSON.string
 function pluginOn(env: Env): boolean {
   const settings = join(env.CLAUDE_CONFIG_DIR || join(env.HOME || env.USERPROFILE || homedir(), '.claude'), 'settings.json');
   return readJsonSafe<{ enabledPlugins?: Record<string, unknown> }>(settings)?.enabledPlugins?.[PLUGIN_ID] === true;
+}
+
+/** Whether Trail is in Claude Code here, or was put there once. */
+export const hasPlugin = (env: Env = process.env): boolean => pluginThere(env) || pluginOn(env);
+
+/** Why it isn't in Claude Code, where {@link addPlugin} had nothing to say of it. */
+export function whyNoPlugin(env: Env = process.env): string[] {
+  const { answer, blocked } = kept(env);
+  if (blocked) return ["· Trail isn't in Claude Code: your organization's settings don't allow its plugin."];
+  if (answer) return ['· You took Trail out of Claude Code, so it stays out. To have it back, type these two in Claude Code:', ...byHand(env)];
+  return ["· Trail's plugin wasn't added to Claude Code: this is CI, or a build without it."];
 }
 
 type From = { dir: string; version: string } | null;

@@ -152,7 +152,7 @@ export type FeedTodo = { key: string; source: string; num?: string; title: strin
 // One of the person's marked done, and when. The rest is for its row once it
 // is put back.
 export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }
-export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
+export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; brought?: true; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
 // `own`: the list Trail itself keeps on this computer (own-todos.mjs), which
@@ -446,8 +446,6 @@ export type HouseScreen =
   | { kind: 'peek'; name: string }
   | { kind: 'newroom' }
   | { kind: 'settings' }
-  // How teams use Coffeehouse, and the moves behind each, from the top row.
-  | { kind: 'howto' }
   // The person's coffeehouses, from the name in the top row.
   | { kind: 'houses' }
   // The sessions they shared, and the ones they visit.
@@ -481,7 +479,7 @@ declare module 'claude-code' {
       houseOffline: boolean
       // Show was pressed on the earlier invites still open.
       houseEarlierOpen: boolean
-      // The header's menu (Visit, How to use, Settings) is open, in the app.
+      // The header's menu (Visit, Settings) is open, in the app.
       houseMoreOpen: boolean
       houseTestOpen: boolean
       houseMaking: boolean
@@ -597,6 +595,10 @@ declare module 'claude-code' {
       houseRoomsTab: boolean
       // Which view of Home the person picked in Settings, kept the same way.
       houseLayout: 'standard' | 'minimal'
+      houseCardsRemoved: string[]
+      houseCardsMore: string[]
+      houseCardsShown: number
+      houseInboxAs: 'cards' | 'list'
       houseActivityTab: boolean
       houseTodoOpen: string | null
       // Decisions, past the three in front of you: whether what can wait is

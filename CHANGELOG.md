@@ -2,18 +2,78 @@
 
 ## Unreleased
 
+- **A decision opens on a page of its own.** Press one in the pane, in Standard or
+  in Minimal, and it takes the place of the list: who asks, what to decide, a
+  short summary, and each answer with what it does and which one Claude suggests.
+  Pick an answer or type your own. It goes to Claude at once, and the next
+  decision opens, until none are left. A permission, a plan and a question from
+  another session are still answered there, and the page has a button that takes
+  you to it. A message to a teammate works as before, with five seconds to undo it.
+- **Answer Claude's question card from the pane beside it.** What you pick or type
+  there goes to Claude in words, and the card in the chat closes. A card with
+  several questions is still answered on the card.
+- **A chat's question keeps its answers when Trail is updated or loaded again.**
+  They used to go from the pane, which left only a box to type in.
+- **A new person's `trail init` shows what's pending on them, and does nothing
+  else.** It puts Trail in Claude Code and stops there: no code map, no question
+  about a team, no file in the repo and nothing to commit. Press enter at the end and
+  the Claude app opens on a new session, or Claude Code starts in that terminal
+  without the app. Type `/inbox` there and Home lists the Claude Code sessions
+  you already had open: the ones that asked you something, wait for a permission
+  or stopped part way, and the ones still running. A session from before Trail can only be answered in
+  its own window, which a press opens in the desktop app. If one closes on a
+  question, the question stays. Sessions you closed on a question in the
+  last two days are there too, and those you can answer from the pane. None of
+  that needs a connector or a model. If your Claude is connected to Slack or
+  email, up to five things still open for you join the list as they're found;
+  `--plain` skips that. `trail init --full` is the whole setup, with the map and
+  learnings. If you have Trail already, or name a part of the setup (`--agents`,
+  `--team`, `--pair`), init does what it did. `trail init --inbox` is the short
+  setup for an agent or a script.
+- **Setup no longer prints how to take Trail out of Claude Code.** An agent asked
+  to follow what `trail init` printed could run that command too.
+- **Old sessions leave your decisions sooner.** A question a session ended on
+  stayed in the pane for three days, though the work was often long finished. It
+  now goes once you archive that session in the desktop app. If the session is
+  only closed, it goes after two days, unless the session is blocked or needs your
+  approval: that still stays for up to three days. One you delete takes its
+  questions with it at once, as there is no session left to answer them in.
+- **Minimal is now your Decision Inbox, as a list or as cards.** Under View in
+  Settings there are two views, Standard and Minimal. A toggle at the top of
+  Minimal, beside the Settings cog, has everything that waits on you as the list
+  it was, a line each, or as cards. Both have the same decisions, the newest
+  first, and how many there are, under Trail's name. A card also says who or which session asks, and
+  More shows all of a long question. A click opens the decision. The cross now
+  has Undo for eight seconds: nobody is told, and a session that asks keeps
+  waiting. With more than 15 waiting, the first 12 are shown, with Show more and
+  Show less.
+  The ⋯ menu with Rooms is no longer in Minimal; it is in Standard.
+- **A session you haven't opened yet shows what it asks.** The Claude app can run
+  a session in the background, such as one another session started. What it
+  stopped on, or ended on, wasn't in your inbox until you opened it, and then not
+  at all. It is now, from the start.
+- **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
+  rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns
+  Coffeehouse on and you had turned it off in your main checkout, Trail missed
+  that in the repo's worktrees and stayed off too, so there was no `/inbox` from
+  either. The same happened in a repo that turns Coffeehouse on when you had
+  installed it only for another repo. Trail now reads both as Claude Code does.
 - **The line above the prompt is about your agents.** When one of your other
   sessions is blocked or needs your approval, such as for a permission, a plan
   or a merge, it gives that session's name and all it asks. When several wait,
   it says how many, and their names. When none does, it says how many are
-  running. What this chat asked you is no longer repeated above it. Who asked
-  you, who answered and who is online are in the pane, and a notice still says
-  when something for you arrives.
+  running, this one included, so every session shows the same number. What this
+  chat asked you is no longer repeated above it. Who asked you, who answered and
+  who is online are in the pane, and a notice still says when something for you
+  arrives.
 - **A teammate's row in the pane has their face,** in place of the coffee cup.
 - **`/inbox` is the one command that opens Trail.** `/house`, the name from
   Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
   room as text, as `/house` did. The line above the prompt starts with Trail's
   own mark in the app, where the cup was.
+- **How to use Trail is gone from the pane.** The menu at the top of the pane
+  now holds Visit your room and Settings. The page it opened, with its examples
+  to try, is removed too, and so are the counts of how often it was opened.
 
 ## 0.35.3
 

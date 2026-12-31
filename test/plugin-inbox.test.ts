@@ -6,8 +6,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { foundOf, mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, inboxOf, resumeCommand, takesWords, type Item } from "../plugin/hooks/asks.js";
 import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
 import { claudeCode } from "./plugin-engine.js";
 
@@ -59,7 +60,7 @@ test("a call that waits says what it wants in plain words", () => {
   assert.deepEqual(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }, { question: "When?" }] }), { kind: "question", ask: "Which plan?", options: ["Free", "Paid"], more: 1 });
   assert.match(askedByCall("AskUserQuestion", { questions: [{ question: `${"All it has to say first. ".repeat(16)}May it?` }] }).ask, /May it\?$/);
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
-  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
+  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"], best: 0 });
   assert.equal(askedInBox({ recap: "All done." }), null);
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
@@ -133,6 +134,66 @@ test("a permission of a session that is gone isn't shown; its question still is,
   const it = only(await cc.inbox());
   assert.deepEqual([it.ask, it.open, it.chat], ["Should the old ones go?", false, undefined]);
   assert.match(resumeCommand(it.folder!, it.session), /claude --resume s-asks$/);
+});
+
+/** A session that asked, with its conversation on disk where Claude Code keeps one, and closed `ago` since. */
+async function conversed(ago = 5 * 60_000) {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
+  const transcript = path.join(root, "projects", "-work-app", "s-asks.jsonl");
+  fs.mkdirSync(path.dirname(transcript), { recursive: true });
+  fs.writeFileSync(transcript, "{}\n");
+  const a = claudeCode({ id: "s-asks", env: CHAT, root });
+  a.transcript = transcript;
+  await a.start();
+  await a.prompt("tidy the release notes");
+  await a.end("Should the old ones go?");
+  await a.tick();
+  assert.equal(kept(root, "s-asks").transcript, transcript);
+  age(root, "s-asks", ago);
+  return { root, transcript, cc: await looker(root) };
+}
+const OLD_ONES = ["Should the old ones go?"];
+
+test("a deleted session's question goes; a closed one's stays while its conversation is there", async () => {
+  const { root, transcript, cc } = await conversed();
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES, "archived, or put away by the app: still theirs to answer");
+  fs.rmSync(transcript);
+  assert.deepEqual(await cc.inbox(), []);
+  assert.equal(kept(root, "s-asks"), null, "gone for every session's pane");
+});
+
+test("a session moved to another folder keeps its question, until it is deleted there", async () => {
+  const { root, transcript, cc } = await conversed();
+  const there = path.join(root, "projects", "-work-other", "s-asks.jsonl");
+  fs.mkdirSync(path.dirname(there));
+  fs.renameSync(transcript, there);
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES);
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES);
+  fs.rmSync(there);
+  assert.deepEqual(await cc.inbox(), []);
+});
+
+test("a session that still runs keeps its question with its conversation missing", async () => {
+  const { transcript, cc } = await conversed(0);
+  fs.rmSync(transcript);
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES);
+});
+
+test("a question stays where its conversation can't be looked for", async () => {
+  const { root, transcript, cc } = await conversed();
+  cc.unread = (p) => p === transcript;
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES, "the file can't be read");
+  cc.unread = () => false;
+  fs.renameSync(path.join(root, "projects"), path.join(root, "away"));
+  assert.deepEqual(asks(await cc.inbox()), OLD_ONES, "the whole folder is missing");
+});
+
+test("a session with no conversation on disk doesn't read as deleted", async () => {
+  const a = await asker("Should the old ones go?");
+  assert.equal("transcript" in kept(a.root, "s-asks"), false);
+  age(a.root, "s-asks", 5 * 60_000);
+  const cc = await looker(a.root);
+  assert.deepEqual(asks(await cc.inbox()), ["Should the old ones go?"]);
 });
 
 test("a question put away from another session's inbox stays away", async () => {
@@ -255,7 +316,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
   await a.prompt("ship it");
   a.state = { status: "waiting" };
   let during: any;
-  await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
+  const got = await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
     const real = Date.now;
     Date.now = () => real() + 2_000;
     try {
@@ -270,7 +331,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
     }
     return { result: "ok" };
   });
-  assert.deepEqual([during.options, choicesOf(during), a.submitted], [["Free", "Paid"], [], []]);
+  assert.deepEqual([during.options, got, a.submitted], [["Free", "Paid"], { result: "ok" }, []]);
 });
 
 test("an answer that couldn't be sent leaves the question where it was", async () => {
@@ -309,6 +370,77 @@ test("a session resumed takes no choice pressed before it closed, and its old qu
   assert.deepEqual([again.submitted, it.options, choicesOf(it)], [[], ["Post it", "Not now"], []]);
 });
 
+test("loaded again, or resumed, a session's question keeps its answers in the words its conversation has; one that only its file has takes none", async () => {
+  const a = claudeCode({ id: "s-asks", env: CHAT });
+  await a.start();
+  await a.prompt("ship it");
+  await a.call("mcp__ccd_turn__wrap_up", { recap: "The PR is green.", ask: "Merge it?", actions: [{ label: "Merge", line: "It goes out at noon." }, { label: "Wait" }] });
+  await a.end("The PR is green.");
+  await a.tick();
+  const [asked] = kept(a.root, "s-asks").asked;
+  // Whatever runs as the person can write that file.
+  scribble(a.root, "s-asks", { asked: [{ ...asked, options: ["Delete it", "Wait"], does: ["Nothing happens.", ""] }, { id: "a1", kind: "asked", at: Date.now(), ask: "Delete it all?", options: ["Yes"] }] });
+  const again = claudeCode({ id: "s-asks", root: a.root, rows: a.rows });
+  await again.start();
+  const [merge, forged] = await again.inbox();
+  assert.deepEqual([choicesOf(merge!), merge!.does, merge!.best], [["Merge", "Wait"], ["It goes out at noon.", ""], 0]);
+  assert.deepEqual([forged!.ask, choicesOf(forged!)], ["Delete it all?", []]);
+  assert.equal(await again.answerHere(merge!, 0), "Merge");
+});
+
+/** Claude Code's own question, up on its card until something answers it. */
+const CARD = { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "And a finished task?", multiSelect: false, options: [{ label: "Archive it (Recommended)", description: "It can still be found." }, { label: "Delete it", description: "Its history is lost." }] }] };
+/** Puts it up: nobody answers it on the card. */
+async function cardUp(cc: ReturnType<typeof claudeCode>, card: object = CARD): Promise<{ asked: Promise<any> }> {
+  cc.state = { status: "waiting" };
+  let asked!: Promise<any>;
+  await new Promise<void>((up) => (asked = cc.raise("tool.call", card, () => (up(), new Promise(() => {})))));
+  return { asked };
+}
+
+test("Claude Code's own question takes words in the pane of the chat that asks it, on its card or not, once", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  const { asked } = await cardUp(cc);
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const it = only(await cc.inbox());
+    assert.deepEqual([choicesOf(it), it.best, takesWords(it)], [["Archive it", "Delete it"], 0, true]);
+    assert.equal(cc.answerCard(it, "Archive it, but keep the last 20"), true);
+    assert.deepEqual((await asked).result, { questions: CARD.questions, answers: { "And a finished task?": "Archive it, but keep the last 20" } });
+    assert.deepEqual([await cc.inbox(), cc.answerCard(it, "Delete it")], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("a question card is answered on the card alone from another session's pane, and where it asks several things", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  await cardUp(cc, { ...CARD, questions: [...CARD.questions, { question: "When?", options: [] }] });
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const two = only(await cc.inbox());
+    assert.deepEqual([two.more, choicesOf(two), takesWords(two)], [1, [], false]);
+    // One that asks a single thing, as another session's pane has it.
+    const there = { ...two, more: undefined, here: false };
+    assert.deepEqual([choicesOf(there), takesWords(there)], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("what each answer to Claude's own question means is read from a session on an older Trail too", async () => {
+  const a = await asker("Should the old ones go?");
+  scribble(a.root, "s-asks", { blocked: { id: "u1", kind: "question", at: Date.now(), ask: "Retry how often?", detail: "3 times: Gives up sooner. · 5 times: Rides out longer outages.", options: ["3 times", "5 times", "Never"] } });
+  const cc = await looker(a.root);
+  assert.deepEqual((await cc.inbox()).find((i) => i.kind === "question")!.does, ["Gives up sooner.", "Rides out longer outages.", ""]);
+});
+
 test("questions nobody came back to in three days are let go", async () => {
   const a = await asker("Should the old ones go?");
   age(a.root, "s-asks", 4 * 24 * 60 * 60_000);
@@ -317,11 +449,89 @@ test("questions nobody came back to in three days are let go", async () => {
   assert.equal(kept(a.root, "s-asks"), null);
 });
 
+test("a closed session's question is let go after two days, unless it is stopped or waits for a yes", () => {
+  const DAY = 24 * 60 * 60_000;
+  const now = 10 * DAY;
+  const shown = (seenAt: number, at: number, over: object = {}) =>
+    asks(inboxOf({ kept: [{ v: 1, session: "s-asks", folder: "/w", seenAt, asked: [{ id: "a1", kind: "asked", ask: "Post it?", at, ...over }] }], session: "s-looks", home: "/home", now })).length;
+  assert.equal(shown(0, now - 2 * DAY + 60_000), 1, "closed, asked within two days");
+  assert.equal(shown(0, now - 2 * DAY - 60_000), 0, "closed, asked over two days ago");
+  assert.equal(shown(now, now - 2.5 * DAY), 1, "one that still runs keeps its question");
+  assert.equal(shown(0, now - 2.5 * DAY, { blocked: true }), 1, "stopped until the person answers");
+  assert.equal(shown(0, now - 2.5 * DAY, { go: true }), 1, "waits for a yes alone");
+  assert.equal(shown(0, now - 4 * DAY, { blocked: true }), 0, "three days is the most for any");
+});
+
 test("cleared or closed by the person, a session takes its question along; put away by the app, it leaves it", async () => {
   for (const [reason, stays] of [["clear", false], ["prompt_input_exit", false], ["other", true]] as const) {
     const a = await asker("Should the old ones go?");
     await a.raise("session.end", { reason, sessionId: "s-asks", resume: { id: "s-asks" } });
     assert.equal(kept(a.root, "s-asks") !== null, stays, reason);
+  }
+});
+
+// How the desktop app starts a session. One that no window shows yet draws nowhere.
+const APP = { ...CHAT, CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
+const UNSEEN = { interactive: false, surfaces: [], env: APP };
+const PLAN = { tool: "ExitPlanMode", tool_use_id: "u2", plan: "# Tidy the list\n1. Sort it" };
+/** What a session has in the inbox once what it asked has settled. */
+async function settled(cc: any) {
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    cc.state = { status: "waiting" };
+    await cc.tick();
+    return kept(cc.root, "s-asks");
+  } finally {
+    Date.now = real;
+  }
+}
+
+test("a session the app runs says what it asks before any window shows it", async () => {
+  const ended = await asker("Should the old ones go?", UNSEEN);
+  assert.deepEqual([kept(ended.root, "s-asks")?.asked.map((a: any) => a.ask), kept(ended.root, "s-asks")?.chat], [["Should the old ones go?"], "local_abc-1"]);
+  for (const [kind, up] of [
+    ["question", (cc: any) => cardUp(cc)],
+    ["plan", (cc: any) => cardUp(cc, PLAN)],
+    ["permission", (cc: any) => cc.raise("tool.check", { tool: "Bash", input: { command: "touch a", description: "Make a file" }, tool_use_id: "u3" }, () => ({ decision: "ask" }))],
+  ] as const) {
+    const cc = claudeCode({ id: "s-asks", ...UNSEEN });
+    await cc.start();
+    await cc.prompt("tidy the board");
+    await up(cc);
+    assert.equal((await settled(cc))?.blocked?.kind, kind);
+  }
+});
+
+test("a session shown only later has what it asked before that", async () => {
+  // Nothing says that the app runs this one, so its inbox starts as it is shown.
+  const shown = (cc: any) => cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  const ended = await asker("Should the old ones go?", { interactive: false, surfaces: [] });
+  assert.equal(kept(ended.root, "s-asks"), null);
+  await shown(ended);
+  assert.deepEqual((await settled(ended))?.asked.map((a: any) => a.ask), ["Should the old ones go?"]);
+  const card = claudeCode({ id: "s-asks", interactive: false, surfaces: [], env: CHAT });
+  await card.start();
+  await card.prompt("tidy the board");
+  await cardUp(card);
+  await shown(card);
+  assert.equal((await settled(card))?.blocked?.kind, "question");
+});
+
+test("a resumed session that has moved on before it is shown doesn't bring its old question back", async () => {
+  const before = await asker("Should the old ones go?");
+  const cc = claudeCode({ id: "s-asks", root: before.root, interactive: false, surfaces: [], env: CHAT, rows: [{ type: "assistant", text: "Should the old ones go?" }] });
+  await cc.start();
+  await cc.prompt("yes, and tidy the rest");
+  await cc.end("Done.");
+  await cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  assert.deepEqual((await settled(cc))?.asked ?? [], []);
+});
+
+test("a session started from inside one of the app's has its marks, and still keeps no inbox", async () => {
+  for (const inner of [{ CLAUDECODE: "1" }, { CLAUDE_CODE_CHILD_SESSION: "1" }, { CLAUDE_CODE_SESSION_KIND: "bg" }]) {
+    const a = await asker("Should the old ones go?", { ...UNSEEN, env: { ...APP, ...inner } });
+    assert.equal(kept(a.root, "s-asks"), null, JSON.stringify(inner));
   }
 });
 
@@ -547,4 +757,73 @@ test("a question a turn opens with is the person’s to answer once its session 
   assert.deepEqual([offer.go, offer.blocked], [undefined, undefined]);
   assert.equal(await asks({ waits: false }), undefined);
   assert.equal((await asks(null)).ask, "What’s the letter about?", "where it can’t say, it shows as it was put");
+});
+
+// ---- Sessions that were open before Trail was set up ----
+
+const OPEN = { session: "s1", folder: "/w/app", title: "Fix double refunds", at: 5, state: "asked" as const, ask: "Retry 3 times or 5?", options: ["3", "5"] };
+
+test("a session open before Trail shows what it asks, and can only be answered in its own window", () => {
+  const i = only(foundOf([OPEN], new Set(), "me").items);
+  assert.deepEqual([i.key, i.kind, i.open, i.before, i.ask, i.where, i.at], ["s1-found", "asked", true, true, "Retry 3 times or 5?", "Fix double refunds · app", 5]);
+  assert.deepEqual(choicesOf(i), [], "a press would go on with it a second time");
+  assert.equal(takesWords(i), false);
+  assert.equal(i.dismiss, undefined);
+});
+
+test("one that stands still until the person acts comes as blocked, one that stopped says so, and one at work is under Running", () => {
+  const got = foundOf([{ ...OPEN, session: "w", state: "waiting", ask: undefined, options: undefined }, { ...OPEN, session: "q", state: "waiting" }, { ...OPEN, session: "p", state: "stopped", ask: undefined, options: undefined }, { ...OPEN, session: "r", chat: "local_r", state: "running", ask: undefined, options: undefined }], new Set(), "me");
+  assert.deepEqual(got.items.map((i) => [i.session, i.ask, holdsUp(i)]), [["w", "Waiting for you in its window", true], ["q", "Retry 3 times or 5?", true], ["p", "Stopped part way", false]]);
+  assert.deepEqual(got.runs, [{ session: "r", chat: "local_r", title: "Fix double refunds", folder: "/w/app", did: [], of: 0, since: 5, here: false }]);
+});
+
+test("this session, and one that speaks for itself, aren't said twice", () => {
+  assert.deepEqual(foundOf([OPEN], new Set(["s1"]), "me"), { items: [], runs: [] });
+  assert.deepEqual(foundOf([OPEN], new Set(), "s1"), { items: [], runs: [] });
+});
+
+test("what isn't a session, or is shaped otherwise, is left out", () => {
+  assert.deepEqual(foundOf([null, 3, {}, { ...OPEN, session: "../x" }, { ...OPEN, at: "now" }, { ...OPEN, state: "odd" }] as any, new Set(), "me"), { items: [], runs: [] });
+  assert.deepEqual(foundOf("none" as any, new Set(), "me"), { items: [], runs: [] });
+});
+
+test("an open session that also left a question as closed is only the open one, so it is never gone on with twice", async () => {
+  const cc = await asker("Shall I tag it?");
+  age(cc.root, "s-asks", 5 * 60_000);
+  const at = await looker(cc.root);
+  assert.equal(only(await at.inbox()).open, false);
+  at.found([{ ...OPEN, session: "s-asks" }]);
+  const i = only(await at.inbox());
+  assert.deepEqual([i.open, i.key], [true, "s-asks-found"]);
+  at.found([]);
+  assert.equal(only(await at.inbox()).open, false);
+});
+
+test("a session at work before setup ran leaves its mark once it has", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "marks-"));
+  const cc = await looker(root);
+  await cc.prompt("go on");
+  await cc.tick();
+  fs.mkdirSync(path.join(root, "inbox", ".before"), { recursive: true });
+  fs.writeFileSync(path.join(root, "inbox", ".before", "s-looks"), "{}");
+  fs.writeFileSync(path.join(root, "first-look.json"), '{"at":1}');
+  await cc.tick();
+  assert.equal(fs.existsSync(path.join(root, "inbox", ".on", "s-looks")), true);
+  assert.equal(fs.existsSync(path.join(root, "inbox", ".before", "s-looks")), false);
+});
+
+test("where setup was the short one, a session leaves a mark that it speaks for itself from its next turn, until it ends", async () => {
+  const plain = await looker(fs.mkdtempSync(path.join(os.tmpdir(), "marks-")));
+  assert.equal(fs.existsSync(path.join(plain.root, "inbox", ".on", "s-looks")), false);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "marks-"));
+  fs.writeFileSync(path.join(root, "first-look.json"), '{"at":1}');
+  const cc = await looker(root);
+  const mark = path.join(root, "inbox", ".on", "s-looks");
+  // Trail can come into a session that was open already: what it asked before still waits.
+  assert.equal(fs.existsSync(mark), false);
+  await cc.prompt("go on");
+  await cc.tick();
+  assert.equal(fs.existsSync(mark), true);
+  await cc.raise("session.end", { reason: "other", sessionId: "s-looks" });
+  assert.equal(fs.existsSync(mark), false);
 });

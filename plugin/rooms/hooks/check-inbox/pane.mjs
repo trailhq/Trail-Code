@@ -3,7 +3,6 @@
 
 import { plainLook } from "../../server/src/badge.mjs";
 import { clearSentForYou } from "../../server/src/mode.mjs";
-import { queueGuideEvent } from "../../server/src/guide-events.mjs";
 import { noteHandled } from "../../server/src/handled.mjs";
 import { clearAnswered, noteAnswered } from "../../server/src/inbox.mjs";
 import { publishRoom, roomsHere, unlistRoom } from "../../server/src/rooms.mjs";
@@ -13,7 +12,7 @@ import { claudeHere } from "../../server/src/review-runner.mjs";
 import { resumeWith } from "../../server/src/session-resume.mjs";
 import { noteShown } from "./marks.mjs";
 import { listedHere } from "./no-room.mjs";
-import { args, emit, event, house, MINE, room, store } from "./setup.mjs";
+import { args, emit, event, house, room, store } from "./setup.mjs";
 
 // As long as a message may be (send's limit).
 const MAX_DRAFT_CHARS = 8000;
@@ -77,15 +76,6 @@ function onNoteOffer() {
   const ok = Boolean(room) && isRoomName(name) && name !== MAIN_ROOM && !isPrivate;
   if (ok) house.updateHookState({ noteOffer: { room: name, at: Date.now(), dir: house.projectDir ?? null } });
   emit({ ok });
-}
-
-// The room pane's guide (How to use): one of its moments, queued in this
-// folder's state for the server to send to the relay's usage counts
-// (relay-client.mjs's sendGuideEvents). Anything but a guide event is
-// refused.
-function onGuide() {
-  const change = house.updateHookState((h) => queueGuideEvent(h, { event: args[1], detail: args[2] ?? null }, Date.now(), MINE));
-  emit({ ok: change !== null });
 }
 
 // The room pane's Settings: the character the person picked (JSON), or
@@ -160,7 +150,7 @@ function onClearSent() {
 }
 
 // The events this module answers, for check-inbox.mjs to look up.
-export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, guide: onGuide, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, resume: onResume, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
+export const events = { rooms: onRooms, "share-context": onShareContext, publish: onPublish, unlist: onUnlist, switch: onSwitch, "note-offer": onNoteOffer, look: onLook, "replies-read": onLooked, looked: onLooked, shown: onShown, later: onLater, "undo-later": onLater, suggest: onSuggest, resume: onResume, answered: onAnswered, seen: onAnswered, welcomed: onWelcomed, "clear-sent": onClearSent };
 
 // A room seen to its last message, as the pane's own mark (lookedSeq).
 function seenAll(s) {

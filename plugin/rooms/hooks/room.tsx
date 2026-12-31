@@ -9,6 +9,7 @@ import type { Hooks } from './register'
 import { READ_MS } from './latest'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
+import type { Item } from '../../hooks/asks'
 
 // What the room keeps beside /inbox's pane (house.tsx): the /inbox command,
 // with the room as text for a phone over Remote Control; the café; and the
@@ -380,7 +381,8 @@ export function roomCommand(): string | null {
 // $: house.tsx's sets open, follow and houseChanged, and this file's the
 // café. Until then, open fails (the line then puts /inbox in the prompt box)
 // and the rest do nothing.
-const notStarted = async (): Promise<void> => {
+// `join`: by the line's Join, where the repo has a room.
+const notStarted = async (_join?: boolean): Promise<void> => {
   throw new Error("the room hasn't started")
 }
 const nothingToFollow = async (): Promise<void> => {}
@@ -394,7 +396,11 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 // `answer`: the teammate's answer that came last, set by statusline.ts as it
 // reads the room: Trail opens on it.
 type Visit = { house: string; host: string }
-export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
+// `onCards`: what the Minimal view (house-cards.tsx) has a card for, and null in
+// the other views; `keepUp`: what other sessions took off it is off it here too.
+const noCards = async (): Promise<Item[] | null> => null
+const nothingToKeepUp = async (): Promise<void> => undefined
+export const roomActions = { open: notStarted, onCards: noCards, keepUp: nothingToKeepUp, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
 
 // The room's part of the session's start: /inbox, which opens house.tsx's
 // pane, and the café. Nothing is read here and no timer starts: the line
@@ -421,6 +427,8 @@ export const roomHooks: Hooks = on => {
   clearPresses()
   // Until this load's start runs, nothing reaches the last load's session.
   roomActions.open = notStarted
+  roomActions.onCards = noCards
+  roomActions.keepUp = nothingToKeepUp
   roomActions.follow = nothingToFollow
   roomActions.cafe = nothingToFollow
   roomActions.cafeHere = noCafe

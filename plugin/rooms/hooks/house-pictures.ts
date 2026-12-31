@@ -161,14 +161,34 @@ export const LOGO = 22
 export const TRAIL_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 4.5 25 25" width="${LOGO}" height="${LOGO}">` +
   '<path d="M29 11.3407V13.3948H22.4359V26.9435H20.3973V11.3407H29ZM17.8977 20.4411V26.9435H15.8591V20.4411H17.8977ZM13.6432 15.6256V26.9435H11.6046V17.6798H5V15.6256H13.6432ZM17.8977 11.3407V18.0471H15.8591V13.3948H5V11.3407H17.8977ZM29 15.6256V17.6798H24.814V15.6256H29ZM29 7.05566V9.10987H13.7927V7.05566H29ZM11.4146 7.05566V9.10987H5V7.05566H11.4146Z" fill="#F23030"/></svg>'
+// "Trail" beside the mark, as trailhq.com sets it: Erode Medium, a serif. The
+// pane's text can't be given a font, so these are the letters' own outlines, with
+// a thin line round them to read bold this small. Its ink is the pane's, light and dark.
+export const WORD = { width: 39, height: 16 }
+export const WORD_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WORD.width} ${WORD.height}" width="${WORD.width}" height="${WORD.height}">` +
+  '<style>path{fill:#141413;stroke:#141413}@media (prefers-color-scheme: dark){path{fill:#FAF9F5;stroke:#FAF9F5}}</style>' +
+  '<path stroke-width="0.5" stroke-linejoin="round" d="M6.44 12.95V3.15H7.87C8.92 3.15 9.51 3.86 9.66 5.12H10.43V2.22H0.5V5.12H1.3C1.42 3.86 2.01 3.15 3.06 3.15H4.51V12.97C4.51 13.77 4.22 14 3.38 14.17V14.91H7.56V14.17C6.72 14 6.44 13.75 6.44 12.95ZM14.95 14.91V14.17C14.26 14.04 13.88 13.81 13.88 13.02V7.01L16.33 7.49H16.8V5.27C15.75 5.35 14.61 5.92 13.79 6.46V5.41H12.93L10.87 6.19V6.93C11.59 7.05 11.95 7.26 11.95 8.04V13.04C11.95 13.79 11.61 14 10.87 14.17V14.91ZM25.53 12.41V8.42C25.53 6.25 24.19 5.29 22.15 5.29C20.85 5.29 19.74 5.67 18.81 6.13V8.21H19.65C20.01 6.78 20.83 6.3 21.86 6.3C22.95 6.3 23.6 6.9 23.6 7.98V9.59H22.26C19.65 9.59 18.04 10.79 18.04 12.62C18.04 14.09 19.17 15.05 20.79 15.05C22.13 15.05 23.14 14.42 23.79 13.77L24.44 14.97H24.78L26.62 14.28V13.54C25.85 13.44 25.53 13.18 25.53 12.41ZM21.92 13.77C20.7 13.77 20.03 13.18 20.03 12.24C20.03 11.08 21.1 10.41 22.53 10.41H23.6V13.31C23.12 13.58 22.59 13.77 21.92 13.77ZM28.62 2.66C28.62 3.38 29.17 3.9 29.88 3.9C30.57 3.9 31.12 3.38 31.12 2.66C31.12 1.99 30.57 1.45 29.88 1.45C29.17 1.45 28.62 1.99 28.62 2.66ZM32.08 14.91V14.17C31.35 14 31.01 13.79 31.01 13.04V5.41H30.13L28.01 6.19V6.93C28.72 7.05 29.08 7.26 29.08 8.04V13C29.08 13.77 28.77 14 28.01 14.17V14.91ZM37.59 14.91V14.17C36.87 14 36.51 13.79 36.51 13.04V0.5H35.63L33.53 1.21V1.95C34.25 2.07 34.6 2.29 34.6 3.06V13.04C34.6 13.79 34.27 14 33.53 14.17V14.91Z"/></svg>'
 // The page it opens is open: the cog in the accent colour, no fill behind.
 export const cogSvg = (open: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="${COG}" fill="${open ? '#d97757' : '#8a877f'}" fill-rule="evenodd"/></svg>`
-// How to use: a question mark in a ring, in the cog's colours.
-export const helpSvg = (open: boolean) => {
-  const c = open ? '#d97757' : '#8a877f'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="${c}" stroke-width="1.4"/><path d="M6.1 6.3a1.95 1.95 0 1 1 2.7 1.8c-.5.2-.8.6-.8 1.1v.5" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".85" fill="${c}"/></svg>`
+// The Decision Inbox as cards, one above the other, or as a list, in the cog's grey. Which is picked is
+// the fill behind it, in both.
+export const inboxAsSvg = (as: 'cards' | 'list') => {
+  const c = '#8a877f'
+  const drawn = as === 'cards'
+    ? [2.2, 9].map(y => `<rect x="1.8" y="${y}" width="12.4" height="4.8" rx="1.4"/>`).join('')
+    : [3.5, 8, 12.5].map(y => `<path d="M6 ${y}h8.2"/><circle cx="2.4" cy="${y}" r=".5" fill="${c}"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${drawn}</g></svg>`
 }
+// The Decision Inbox with nothing in it: an empty tray, and a tick.
+export const EMPTY_INBOX = { width: 132, height: 104 }
+export const EMPTY_INBOX_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 104" width="${EMPTY_INBOX.width}" height="${EMPTY_INBOX.height}">` +
+  '<ellipse cx="66" cy="96" rx="46" ry="4" fill="rgba(128,128,128,0.14)"/>' +
+  '<path d="M22 56 36.6 28.4A8 8 0 0 1 43.7 24h44.6a8 8 0 0 1 7.1 4.4L110 56v24a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8Z" fill="rgba(128,128,128,0.10)" stroke="#8a877f" stroke-width="2.4" stroke-linejoin="round"/>' +
+  '<path d="M22 56h24.5a4 4 0 0 1 3.6 2.2l2.8 5.6a4 4 0 0 0 3.6 2.2h19a4 4 0 0 0 3.6-2.2l2.8-5.6a4 4 0 0 1 3.6-2.2H110" fill="none" stroke="#8a877f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<circle cx="98" cy="26" r="14" fill="#2EA043"/><path d="m91.8 26.4 4.4 4.4 8-8.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 // Where the tree's line turns from the owner's line to an agent: the
 // stroke in the middle, as the line is, rounded on the last one.
