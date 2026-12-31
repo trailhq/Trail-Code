@@ -24,6 +24,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { inviteIn } from "./invite-of.mjs";
 
+// The servers this starts are not counted as usage.
+process.env.COFFEEHOUSE_NO_COUNT = "1";
 const relay = process.argv[2] || "http://localhost:8787";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
@@ -32,7 +34,8 @@ const open = [];
 
 async function person({ agent = false } = {}) {
   const userHome = tmp("mode-e2e-home-");
-  const env = { ...plain, HOME: userHome, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake", ...(agent && { TRAIL_ROOMS_HOME: path.join(userHome, ".trail", "agents", "alice") }) };
+  const env = { ...plain, HOME: userHome, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" };
+  if (agent) env.TRAIL_ROOMS_HOME = path.join(userHome, ".trail", "agents", "alice");
   return {
     async session(dir) {
       const client = new Client({ name: "claude-code", version: "2.1.348" });
