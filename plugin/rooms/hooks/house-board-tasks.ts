@@ -8,7 +8,7 @@ import type { Board, BoardTask, TeamBoard } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
 import type { TodoRow } from './house-decisions'
 import { feedPrompt, openWords, sessionOn, todoKey, workOf, workWords } from './house-decisions'
-import { action, keyOf, type Action, type Actions, type Ctx, type Faceable } from './house-model'
+import { action, keyOf, type Action, type Actions, type Ctx, type Faceable, type ToolIcon } from './house-model'
 import { initialsOf, seatOf } from './house-scene'
 
 type State = BoardTask['state']
@@ -76,16 +76,18 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const mine = r.who === b.me
   const has = (part: 'give' | 'move' | 'remove') => open && (c.d.boardParts ?? []).includes(`${part}|${r.id}`)
   const to = (ask: BoardAsk, said: string) => act.changeBoard({ number: r.num, ...ask }, said)
-  const part = (id: string, label: string, name: string, p: 'give' | 'move' | 'remove') => action(`${k}-${id}`, label, name, undefined, () => act.toggleBoardPart(`${p}|${r.id}`))
-  const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), undefined, () => act.openLink(r.link!)) : null
-  const remove = open && r.mayEdit ? part('remove', `Take “${r.title}” off its board`, '×', 'remove') : null
+  const part = (p: 'give' | 'move' | 'remove', label: string, name: string, icon: ToolIcon) => action(`${k}-${p}`, label, name, icon, () => act.toggleBoardPart(`${p}|${r.id}`))
+  const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), 'open', () => act.openLink(r.link!)) : null
+  const remove = open && r.mayEdit ? part('remove', `Take “${r.title}” off its board`, '×', 'clear') : null
   const others = b.boards.filter(x => x.id !== r.board)
+  // Each has a picture, which the app draws beside its name: one with none
+  // stands out from the rest.
   const acts = (r.state === 'done' || r.state === 'closed'
-    ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', undefined, () => to({ state: 'open' }, `Reopened #${r.num}.`)), link]
+    ? [action(`${k}-reopen`, `Reopen “${r.title}”`, 'Reopen', 'reply', () => to({ state: 'open' }, `Reopened #${r.num}.`)), link]
     : [
         mine ? workFor(c, act, b, r, `${k}-work`).act : null,
-        mine && c.d.tasksHere ? action(`${k}-task`, `Show “${r.title}” in Home`, 'Show in Home', undefined, () => act.showInInbox(r.id)) : null,
-        part('give', `Say who “${r.title}” is for`, r.who ? 'Reassign' : 'Assign', 'give'),
+        mine && c.d.tasksHere ? action(`${k}-task`, `Show “${r.title}” in Home`, 'Show in Home', 'home', () => act.showInInbox(r.id)) : null,
+        part('give', `Say who “${r.title}” is for`, r.who ? 'Reassign' : 'Assign', 'assign'),
         others.length ? part('move', `Move “${r.title}” to another board`, 'Move', 'move') : null,
         action(`${k}-done`, `Mark “${r.title}” done`, 'Mark done', 'done', () => to({ state: 'done' }, `#${r.num} is done.`)),
         link,

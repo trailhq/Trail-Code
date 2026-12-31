@@ -5,9 +5,14 @@ import { expect, test } from 'claude-code/testing'
 // person in their Decisions. What it says after a press is the real one's code
 // (server/src/board.mjs), with no files, and the relay's part of it in put().
 import { CHANGES, boardChange, boardView, type BoardAsk, type BoardPut, type BoardTask, type MadeBoard } from '../server/src/board.mjs'
+import { TOOL_PATHS, toolSvg } from '../hooks/house-pictures'
+import type { ToolIcon } from '../hooks/house-model'
 
 type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>
-type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown> }
+type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown>; drawn: () => Promise<unknown> }
+type Drawn = { type?: string; key?: unknown; props?: { key?: unknown; source?: unknown }; children?: unknown[] }
+const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
+const PICTURES = new Map((Object.keys(TOOL_PATHS) as Exclude<ToolIcon, 'claude'>[]).map(icon => [toolSvg(icon), icon]))
 
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 const ROOM = { inRoom: true, name: 'Maya', connected: true, room: 'general', rooms: [{ name: 'general', joined: true, here: true }], elsewhere: [], members: [{ name: 'Maya', me: true, state: 'active' }, { name: 'Bea', state: 'idle' }], people: [], needsYou: [], needsYouCount: 0, fresh: [], freshSeqs: [], freshCount: 0, moves: { yours: [], waiting: [], closed: [], github: 'on' } }
@@ -90,12 +95,17 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     await ui.press({ key: String(b.key) })
   }
   const label = async (key: string) => String((await ui.findAll({ type: 'Button' })).find(x => plain(x.key) === key)?.props.label)
+  // The picture in each button whose key starts so, by the rest of its key.
+  const pictures = async (start: string) => {
+    const buttons = under(await ui.drawn()).flatMap(n => (n.type === 'Button' ? [[plain(n.props?.key ?? n.key), n] as const] : []))
+    return Object.fromEntries(buttons.filter(([key]) => key.startsWith(start)).map(([key, b]) => [key.slice(start.length), under(b).filter(n => n.type === 'Svg').map(n => PICTURES.get(String(n.props?.source)) ?? 'another').join(' ') || 'none']))
+  }
   // To one board, from the list of them.
   const openOn = async (board = 'general') => {
     await press('tab-board')
     await press(`bo-${board}`)
   }
-  return { ui, seen, label, keys, words, press, type, openOn }
+  return { ui, seen, label, keys, words, press, type, openOn, pictures }
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -222,6 +232,23 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press('board-done')
     await press('bd-1-reopen')
     expect([tasks(w)[0]!.state, tasks(w)[0]!.who]).toEqual(['assigned', 'Bea'])
+  })
+
+  test(`every button of an opened task has a picture in the app, and none in a terminal (${surface})`, async ($, on) => {
+    // Nobody's, the person's, a teammate's and one that is done: between them
+    // they have every button there is but Remove, which is a cross.
+    const link = 'https://example.com/1'
+    const w = made(world(['Bea', { id: 'a', title: 'One', link }], ['Bea', { id: 'b', title: 'Two', link, who: 'Maya' }], ['Bea', { id: 'c', title: 'Three', link, who: 'Bea' }], ['Bea', { id: 'd', title: 'Four', link }]), ['launch', 'Launch', 'Bea'])
+    w.rows[3] = { ...w.rows[3]!, state: 'done' }
+    const { press, openOn, pictures } = await open($, on, surface, w, true)
+    await openOn()
+    await press('board-done')
+    const its = { give: 'assign', move: 'move', done: 'done', open: 'open' }
+    for (const [n, has] of [[1, its], [2, { work: 'work', task: 'home', ...its }], [3, its], [4, { reopen: 'reply', open: 'open' }]] as const) {
+      await press(`bd-${n}-q`)
+      const { q: _, ...buttons } = await pictures(`bd-${n}-`)
+      expect([n, buttons]).toEqual([n, surface === 'desktop' ? has : Object.fromEntries(Object.keys(has).map(k => [k, 'none']))])
+    }
   })
 
   test(`one Claude closed is shown with why, and opens again (${surface})`, async ($, on) => {
