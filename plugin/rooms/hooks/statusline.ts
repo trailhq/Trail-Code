@@ -297,6 +297,8 @@ export type Headline = {
   outside?: string
   // The answer the line says came: Trail opens on it.
   opens?: number
+  // A review that is ready, and waits for the person to post it.
+  ready?: boolean
   // Who just joined: the button drafts a welcome for them instead of opening
   // the room.
   welcome?: string[]
@@ -435,13 +437,15 @@ function wokenFeedback(e: { tool: string }): boolean {
 // The engine's own tools that only read, and the input that says where.
 const READS: Record<string, string> = { Read: 'file_path', Grep: 'path', Glob: 'path' }
 
+const heldElsewhere = () => (beside.on ? [] : waiting().filter(i => !i.here && holdsUp(i)))
+
 // What waits on the person outside the rooms (../../hooks/inbox.ts): this
 // session's own question, when it went on without them and the question
 // scrolled away, or else what waits in their other sessions.
 function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried: boolean; row: RenderElement } | null {
   const { Box, Button, Text } = $.ui.resolve(e)
   const buried = buriedHere()
-  const others = beside.on ? [] : waiting().filter(i => !i.here && holdsUp(i))
+  const others = heldElsewhere()
   const sessions = new Set(others.map(i => i.session)).size
   if (!buried && !others.length) return null
   const putAway = async () => {
@@ -457,6 +461,19 @@ function waitingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>): { buried
     buried ? h(Button, { key: 'dismiss-here', label: 'Dismiss', plain: true, dimColor: true, onPress: putAway }) : h(Button, { key: 'open-waiting', label: 'Open', onPress: open }),
   ) as RenderElement
   return { buried: Boolean(buried), row }
+}
+
+// How many decisions wait, as the Cards view has the line say it, with the way
+// to them.
+function pendingRow($: EngineInterface, e: RenderInput<'AbovePrompt'>, says: string): RenderElement {
+  const { Box, Button, Text } = $.ui.resolve(e)
+  const name = roomCommand()
+  return h(
+    Box,
+    { key: 'pending', flexDirection: 'row', gap: 1, alignItems: 'center' },
+    h(Box, { flexShrink: 1, minWidth: 0 }, h(Text, { wrap: 'truncate-end' }, says)),
+    h(Button, { key: 'open-pending', label: name ? `Open /${name}` : 'Open', onPress: () => void roomActions.open().catch(() => undefined) }),
+  ) as RenderElement
 }
 
 // A woken review turn may load one of the person's own skills, so the review
@@ -703,7 +720,7 @@ export function headline(s: Status): Headline | undefined {
     leads = 'act'
     const first = toAct[0]!
     const ready = first.state === 'drafted'
-    return { ...rest, lead: first.lead, ...(first.tail ? { tail: first.tail } : {}), icon: ready ? '✓' : '↩', tone: ready ? 'news' : 'attention', notes: below('answered', 'waiting') }
+    return { ...rest, lead: first.lead, ...(first.tail ? { tail: first.tail } : {}), icon: ready ? '✓' : '↩', tone: ready ? 'news' : 'attention', ...(ready ? { ready } : {}), notes: below('answered', 'waiting') }
   }
   if (replies.length) {
     const main =
@@ -1871,7 +1888,10 @@ async function startHeadline($: EngineInterface, e: SessionStartInput): Promise<
   await loadHidden($, hidden).catch(() => undefined)
   await safePoll($, seen, session, shown, unattended)
   const reads = oneAtATime()
-  $.clock.every(POLL_MS, () => reads(() => timedPoll($, seen, session, shown, unattended)))
+  $.clock.every(POLL_MS, () => {
+    void roomActions.keepUp().catch(() => undefined)
+    return reads(() => timedPoll($, seen, session, shown, unattended))
+  })
 }
 
 // The headline's start, in this file so it passes $ only to its own
@@ -1929,6 +1949,17 @@ export const headlineHooks: Hooks = on => {
     return node
   }
 
+  // With the Cards view on (house-cards.tsx), the band is one row: how many
+  // decisions wait, while any do, and else the room's. Both at once were two
+  // counts, with two buttons to the same place. A visit that just opened goes
+  // first, as the person asked for it.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const owner = (e as { plugin?: string }).plugin
+    if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
+    const pending = await roomActions.pending().catch(() => null)
+    return !pending || roomActions.visit ? next(e) : pendingRow($, e, pending)
+  })
+
   // Coffeehouse's row of the band above the prompt: the main item in its tone's
   // color, then the rest, dim, fitted to the band's width, then the label that
   // names what a press does, `Open Trail /inbox`. The whole row opens the
@@ -1936,13 +1967,14 @@ export const headlineHooks: Hooks = on => {
   // said are read: the line is a button, and so is its label, so a press
   // anywhere on it lands. Nothing opens in the band itself. A survey has the
   // band to itself.
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : shown.current
     // A newer engine gives each plugin a row of its own and names whose this
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.
     const owner = (e as { plugin?: string }).plugin
     if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
-    const waits = waitingRow($, e)
+    // The Cards view has said what waits on the person; the rest they took off it.
+    const waits = (await roomActions.pending().catch(() => null)) === null ? waitingRow($, e) : null
     // A question of this session's that scrolled away comes before the rooms;
     // what waits elsewhere, only where the rooms have nothing to say.
     if (waits && (waits.buried || !headline || headline.outside !== undefined)) return waits.row
@@ -2005,7 +2037,7 @@ export const headlineHooks: Hooks = on => {
     // that fails, the command goes in the prompt box for them to run.
     const open = async () => {
       try {
-        await roomActions.open()
+        await roomActions.open(headline.action === JOIN ? 'join' : 'line')
       } catch {
         await $.prompt.fill({ text: command })
       }

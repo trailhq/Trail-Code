@@ -383,7 +383,9 @@ export function roomCommand(): string | null {
 // $: house.tsx's sets open, follow and houseChanged, and this file's the
 // café. Until then, open fails (the line then puts /house in the prompt box)
 // and the rest do nothing.
-const notStarted = async (): Promise<void> => {
+// Opened by a press on that line, or by its Join, where the repo has a room.
+export type ByLine = 'line' | 'join'
+const notStarted = async (_by?: ByLine): Promise<void> => {
   throw new Error("the room hasn't started")
 }
 const nothingToFollow = async (): Promise<void> => {}
@@ -395,9 +397,14 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 // on it; `visitJoined` opens it unasked where a pane docks (an app), as
 // house.tsx's start does for one heard of before it.
 // `answer`: the teammate's answer the line above the prompt says came, set by
-// statusline.ts as it draws it: Trail opens on it.
+// statusline.ts as it draws it: Trail opens on it. In the Cards view only a
+// press on that line does (ByLine), and on a teammate's question too.
 type Visit = { house: string; host: string }
-export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
+// `pending`: what the Cards view (house-cards.tsx) has the line above the prompt
+// say, '' with nothing waiting, and null in the other views; `keepUp`: what other sessions took off it is off it here too.
+const nothingPending = async (): Promise<string | null> => null
+const nothingToKeepUp = async (): Promise<void> => undefined
+export const roomActions = { open: notStarted, pending: nothingPending, keepUp: nothingToKeepUp, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
 
 // The room's part of the session's start: /house, which opens house.tsx's
 // pane, and the café. Nothing is read here and no timer starts: the line
@@ -427,6 +434,8 @@ export const roomHooks: Hooks = on => {
   clearPresses()
   // Until this load's start runs, nothing reaches the last load's session.
   roomActions.open = notStarted
+  roomActions.pending = nothingPending
+  roomActions.keepUp = nothingToKeepUp
   roomActions.follow = nothingToFollow
   roomActions.cafe = nothingToFollow
   roomActions.cafeHere = noCafe

@@ -3367,12 +3367,12 @@ test('Settings turns Rooms off and on, kept for next time, and has no switch for
 
 const switches = (keys: string[]) => keys.filter(k => /^tabs-/.test(k))
 
-test('Settings has two views: Standard until Minimal is picked, kept for next time, and back again as it was', async ($, on) => {
+test('Settings has its views: Standard until Minimal is picked, kept for next time, and back again as it was', async ($, on) => {
   const { kept } = await house($, on, 'desktop', true, FED, { ...FIRST_TIME, housePeopleHere: false })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await keysOf(ui)).toEqual(expect.arrayContaining(['tab-decisions', 'tab-rooms', 'todo-new']))
   await pressKeyed(ui, 'settings')
-  expect((await ui.findAll({ type: 'Button' })).map(b => String((b as { props?: { label?: string } }).props?.label)).filter(l => l.startsWith('View: ')).map(l => l.split('.')[0])).toEqual(['View: Standard, picked', 'View: Minimal'])
+  expect((await ui.findAll({ type: 'Button' })).map(b => String((b as { props?: { label?: string } }).props?.label)).filter(l => l.startsWith('View: ')).map(l => l.split('.')[0])).toEqual(['View: Standard, picked', 'View: Minimal', 'View: Cards'])
   expect(switches(await keysOf(ui))).toEqual(['tabs-rooms', 'tabs-people', 'tabs-tasks'])
   await pressKeyed(ui, 'view-minimal')
   expect(kept).toMatchObject({ houseLayout: 'minimal' })

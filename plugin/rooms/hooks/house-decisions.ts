@@ -42,13 +42,14 @@
 // opens; VS Code says where that session is instead.
 //
 // The Minimal view (Settings) shows the same decisions as a line each, which a
-// press takes to its session (`line`, minimalModel, house-minimal.tsx).
+// press takes to its session (`line`, minimalModel, house-minimal.tsx). The Cards
+// view has the person's own sessions alone (cardsModel, house-cards.tsx).
 
 import { askingOf } from './house-asked'
 import type { Meta, Origin, Own } from './house-origin'
 import { joined, plainTitle } from './house-origin'
 import type { Head } from './house-heads'
-import { askedHead, namesOf, namesPull, sessionHead } from './house-heads'
+import { askedHead, cardHead, namesOf, namesPull, sessionHead } from './house-heads'
 import { runHead, runMore, type Run } from './house-running'
 import { giveChoices, sharedFrom, sharedLine, whoChoices } from './house-shared'
 import { boardKey } from './house-artifact-list'
@@ -1007,6 +1008,51 @@ export function minimalModel(c: Ctx, act: Actions, now = Date.now()): MinimalMod
     empty: emptyOf(c.d, waits.length, all.length),
     reconnecting: !c.d.start && !c.d.view.connected,
   }
+}
+
+// The Cards view's: a card for each of the person's own sessions that waits, a
+// review's own among them, as what teammates ask is not in this view.
+// `full`: what More shows, while it is open. `go`: none on this chat's own, as
+// the person is there. `removed`: what is said in its place while its cross can
+// be undone.
+export type Card = { k: string; key: string; blocked: boolean; from: From; session: string; title: string; full: string[]; wait: string; go: Action | null; more: Action | null; remove: Action | null; removed: { line: string; undo: Action } | null }
+export type CardsModel = { rows: Card[]; empty: DecisionsModel['empty'] }
+/** What the Cards view has a card for, and the line above the message box counts. */
+export const pendingItems = (items: readonly Item[], hidden: readonly string[]): Item[] => items.filter(i => !hidden.includes(hiddenItem(i)) && !hidden.includes(clearedId('decisions', hiddenItem(i))))
+/** What that line says, or null where nothing waits. */
+export const pendingWords = (n: number): string | null => (n ? `${n} pending ${n === 1 ? 'decision' : 'decisions'} waiting on you` : null)
+// What stands still first, the longest waiting at the top; then the questions
+// of finished work, the newest first.
+const cardsOrder = (a: Item, b: Item) => Number(holdsUp(b)) - Number(holdsUp(a)) || (holdsUp(a) ? a.at - b.at : b.at - a.at)
+function cardOf(c: Ctx, act: Actions, i: Item, now: number): Card {
+  const { k, key, from, origin, line } = itemDecision(c, act, i, now)
+  const { title, full } = cardHead(i)
+  const blocked = holdsUp(i)
+  const ago = line.at === null ? '' : agoOfMs(now - line.at)
+  const wait = !ago ? '' : blocked ? waited(ago) : now - line.at! < 60_000 ? 'asked just now' : `asked ${ago}`
+  const open = c.d.cardsMore?.includes(key) === true
+  const name = open ? 'Less' : 'More'
+  return {
+    k,
+    key,
+    blocked,
+    from,
+    session: i.share ? origin.words : i.here ? 'This session' : i.title && i.title !== title ? i.title : 'Session',
+    title,
+    full: open ? full : [],
+    wait: wait.replace(/^./, x => x.toUpperCase()),
+    go: i.here && !i.share ? null : action(`${k}-q`, [`${i.share ? 'Answer in this chat' : 'Open the session that asks'}: ${title}`, blocked && BLOCKED, wait].filter(Boolean).join(', '), 'Open', undefined, line.go),
+    more: full.length ? action(`${k}-more`, `Show ${name.toLowerCase()} of ${title}`, name, undefined, () => act.cardMore(key)) : null,
+    // What someone in a shared session wants has its own no.
+    remove: i.share ? null : action(`${k}-x`, `Remove “${title}” from the inbox`, 'Remove', 'clear', () => act.cardRemove(i)),
+    removed: c.d.cardsRemoved?.includes(key) ? { line: blocked ? 'Removed. Claude is still waiting.' : 'Removed.', undo: action(`${k}-undo`, `Undo: put “${title}” back`, 'Undo', undefined, () => act.cardUndo(key)) } : null,
+  }
+}
+export function cardsModel(c: Ctx, act: Actions, now = Date.now()): CardsModel {
+  // One just removed is there until its Undo is over.
+  const hidden = (c.d.decHidden ?? []).filter(k => !c.d.cardsRemoved?.includes(k))
+  const rows = pendingItems(c.d.items ?? [], hidden).sort(cardsOrder).map(i => cardOf(c, act, i, now))
+  return { rows, empty: rows.length ? null : { title: 'Nothing is waiting on you.', line: 'When a session needs an answer, it shows up here.' } }
 }
 
 export function pendingOf(c: Ctx, act: Actions): Pending | null {

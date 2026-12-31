@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A third view of the pane: Cards, for where your own sessions are blocked.**
+  Pick it in Settings, under View. Home becomes your Decision Inbox: a card for
+  each of your sessions that needs a decision, with the session's name, what it
+  asks and how long it has waited. What has stopped comes first, the longest
+  waiting at the top, and questions at the end of finished work come last. A
+  click opens the session. More shows all of a long question. The cross takes a
+  card off your inbox, with Undo for eight seconds; the session isn't told and
+  keeps waiting. The cog at the top opens Settings. While any
+  decision waits, the line above the message box is just how many. Rooms and
+  what teammates ask aren't in this view: with no decision waiting, the line
+  says when one of them asks you something, and a press on it opens the
+  question. Standard and Minimal are as they were.
 - **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
   rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns
   Coffeehouse on and you had turned it off in your main checkout, Trail missed
