@@ -27,6 +27,22 @@ const NONE = 'You have no decisions pending.'
 const LIST = { houseInboxAs: 'list' }
 const lots = (n: number) => Array.from({ length: n }, (_, i) => ({ session: `s-${i}`, kind: 'permission', message: `Deploy part ${i + 1}`, title: `Part ${i + 1}`, chat: `local_${i}` }))
 
+// The inbox has the newest first, so a millisecond between two of them would change
+// which are drawn: it did on a slow computer.
+test('sessions a test puts in the inbox together have one time, however long that takes', () => {
+  const slow = [...lots(3), DONE].map(w => ({
+    ...w,
+    get session() {
+      for (const from = Date.now(); Date.now() < from + 2; );
+      return w.session
+    },
+  }))
+  const files = [...trailInbox(() => undefined, slow).values()]
+  expect(files.length).toBe(4)
+  expect(new Set(files.map(f => (f.blocked ?? f.asked[0]).at)).size).toBe(1)
+  expect(new Set(files.map(f => f.seenAt)).size).toBe(1)
+})
+
 type Node = { type: string; key?: unknown; props?: Record<string, unknown>; hover?: Record<string, unknown>; children?: unknown[] }
 const kids = (n: Node): Node[] => (n.children ?? []).filter((c): c is Node => typeof c === 'object' && c !== null && 'type' in c)
 const named = (n: Node) => plain(n.key ?? n.props?.key).split('-').at(-1)
