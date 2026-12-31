@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-- **A chat you have open keeps up with Trail.** After an upgrade and
-  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
-  until you started a new chat, so claiming a task on a board said "board isn't
-  available in this session". The server now moves to the new version by itself
-  within a minute, and the pane's new buttons work. A chat that began on 0.35.1
-  or earlier can't do this: start a new one once after this upgrade. Until a
-  chat has caught up, the pane says so and what to do.
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
@@ -29,6 +28,13 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **A chat you have open keeps up with Trail.** After an upgrade and
+  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
+  until you started a new chat, so claiming a task on a board said "board isn't
+  available in this session". The server now moves to the new version by itself
+  within a minute, and the pane's new buttons work. A chat that began on 0.35.1
+  or earlier can't do this: start a new one once after this upgrade. Until a
+  chat has caught up, the pane says so and what to do.
 
 ## 0.35.1
 
