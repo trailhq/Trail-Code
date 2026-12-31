@@ -19,7 +19,7 @@ const squash = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 function gh(args, cwd) {
   return new Promise((resolve, reject) => {
-    execFile("gh", args, { cwd, timeout: TIMEOUT_MS, encoding: "utf8", maxBuffer: 4 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } }, (err, stdout, stderr) =>
+    execFile("gh", args, { cwd, timeout: TIMEOUT_MS, encoding: "utf8", maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" } }, (err, stdout, stderr) =>
       err ? reject(Object.assign(err, { stderr })) : resolve(stdout),
     );
   });
@@ -98,7 +98,7 @@ async function onGithub(store, pr, { cache, run, log }) {
 }
 
 function git(args, cwd) {
-  return new Promise((resolve) => execFile("git", args, { cwd, timeout: 3000, encoding: "utf8" }, (err, stdout) => resolve(err ? "" : stdout.trim())));
+  return new Promise((resolve) => execFile("git", args, { cwd, timeout: 3000, encoding: "utf8", windowsHide: true }, (err, stdout) => resolve(err ? "" : stdout.trim())));
 }
 
 // The folder's GitHub repository (owner/name), from its origin remote.

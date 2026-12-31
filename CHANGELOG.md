@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Checking GitHub no longer flashes terminal windows on Windows.** The room
+  server's background `gh` and `git` calls run hidden.
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,

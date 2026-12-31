@@ -18,7 +18,7 @@ export { cleanLabel };
 import { isPlainName, sameRelay } from "./store.mjs";
 
 function git(dir, ...args) {
-  return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  return execFileSync("git", ["-C", dir, ...args], { encoding: "utf8", timeout: 3000, stdio: ["ignore", "pipe", "ignore"], windowsHide: true }).trim();
 }
 
 // The repo's first commits, sorted: more than one when unrelated histories
