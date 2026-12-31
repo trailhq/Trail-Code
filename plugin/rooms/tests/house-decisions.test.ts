@@ -3,8 +3,8 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredRows, clearedId, collect, decisionKey, decisionsHome, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, ringAfter, rulesLink, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
-import type { DecKeys, DecisionsModel } from '../hooks/house-decisions'
+import { answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, rulesLink, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-board'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
@@ -54,7 +54,7 @@ const EL = { Box: 'Box', Text: 'Text', Button: 'Button', Markdown: 'Markdown', I
 function data(status: Status = STATUS, over: Partial<HouseData> = {}): HouseData {
   const view = roomView(status) as InRoom
   return {
-    can: abilitiesOf({ surface: 'terminal', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, EL),
+    can: abilitiesOf({ surface: 'desktop', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, EL),
     nav: [{ kind: 'room' }, { kind: 'decisions' }] as Screen[],
     view,
     heard: [],
@@ -108,17 +108,16 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   expect(m.focused).toBe(null)
   expect(m.rows.map(r => r.open)).toEqual([false, false, false, false])
   expect(m.count).toBe(4)
-  expect(m.order).toEqual(all.map(x => x.key))
   expect([m.rows[0]!.origin.words, m.rows[0]!.origin.wait]).toEqual(['Prats', 'waiting 2h'])
   m.rows[0]!.select.run()
-  expect(did.at(-1)).toEqual(['decFocus', PRATS, 'dec-o1'])
+  expect(did.at(-1)).toEqual(['decFocus', PRATS])
   // Open, it keeps its place in the list, and its row closes it.
   const open = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act)
   expect(listed(open)).toEqual(listed(m))
   expect(open.focused?.who).toBe('Prats')
   expect(open.rows.map(r => r.open)).toEqual([true, false, false, false])
   open.rows[0]!.select.run()
-  expect(did.at(-1)).toEqual(['decFocus', null, 'dc-seq_150_Prats-q'])
+  expect(did.at(-1)).toEqual(['decFocus', null])
   // Neither is on Home: Rules is in Settings, and what went out today on it.
   expect(rulesLink(contextOf(data()), act).name).toBe('1 on')
   expect(rulesModel(contextOf(data()), act).answered.name).toBe('Answered today · 1')
@@ -212,7 +211,7 @@ test('a review of your own pull request: Done takes it off For you and sends not
   expect(f.own).toBe(null)
   f.options.find(o => o.act.name === 'Done')!.act.run()
   // Cleared on this computer, as Activity's Done does: no reaction goes to the room.
-  expect(did).toEqual([['clearMove', own, 'tab-decisions']])
+  expect(did).toEqual([['clearMove', own]])
   // A teammate's review keeps On it, Done and the box.
   const theirs = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act).focused!
   expect(theirs.options.map(o => o.act.name)).toContain('On it')
@@ -282,46 +281,6 @@ test("Answered today lists your answers from here and what went without asking, 
     ['You', 'To Prats: Staging first'],
     ['Auto', 'To Rushabh: Please review PR 193.'],
   ])
-})
-
-test('the line of keys names u only while there is an answer to undo', () => {
-  const keys = (over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(STATUS, over)), recorder().act).keys
-  expect(keys()).toBe('Keys: j / k open the next or the one before')
-  expect(keys({ decPending: { key: 'x', text: 'Sending' } })).toBe('Keys: j / k open the next or the one before · u undo')
-})
-
-test('the keys: 1 to 4 answer, j and k open the next and the one before, u undoes; never in the box for your own words, with a modifier, or off Decisions', () => {
-  const keys: DecKeys = { order: ['a', 'b', 'c'], focused: 'b', firsts: new Map([['a', 'dec-o1'], ['b', 'dec-o1'], ['c', 'dec-hide']]), options: 3 }
-  // In Todos, u undoes a delete still held; not while typing, nor with the ring elsewhere.
-  expect(decisionKey('u', {}, 'td-board_62-undo', null, false, 'board:62')).toEqual({ keep: 'board:62' })
-  expect(decisionKey('u', {}, 'td-board_62-sub-title', null, false, 'board:62')).toEqual({ pass: true })
-  expect(decisionKey('u', {}, 'todo-title', null, false, 'board:62')).toEqual({ pass: true })
-  expect(decisionKey('u', {}, 'td-board_62-q', null, false)).toEqual({ pass: true })
-  expect(decisionKey('1', {}, 'dec-o1', keys, false)).toEqual({ answer: 1 })
-  expect(decisionKey('3', {}, 'tab-decisions', keys, false)).toEqual({ answer: 3 })
-  expect(decisionKey('4', {}, 'dec-o1', keys, false)).toEqual({ pass: true })
-  expect(decisionKey('j', {}, 'dc-x-q', keys, false)).toEqual({ focus: 'c', first: 'dec-hide' })
-  expect(decisionKey('k', {}, 'dec-o2', keys, false)).toEqual({ focus: 'a', first: 'dec-o1' })
-  expect(decisionKey('k', {}, 'dec-o2', { ...keys, focused: 'a' }, false)).toEqual({ nothing: true })
-  // With none open: the row the ring is on, or else the first; and nothing to answer.
-  const closed: DecKeys = { ...keys, focused: null, options: 0, rows: new Map([['a', 'dc-a-q'], ['b', 'dc-b-q'], ['c', 'dc-c-q']]) }
-  expect(decisionKey('j', {}, 'tab-decisions', closed, false)).toEqual({ focus: 'a', first: 'dec-o1' })
-  expect(decisionKey('j', {}, 'dc-b-q', closed, false)).toEqual({ focus: 'b', first: 'dec-o1' })
-  expect(decisionKey('k', {}, 'dc-b-q', closed, false)).toEqual({ focus: 'a', first: 'dec-o1' })
-  expect(decisionKey('k', {}, 'tab-decisions', closed, false)).toEqual({ nothing: true })
-  expect(decisionKey('1', {}, 'dc-b-q', closed, false)).toEqual({ pass: true })
-  // Once one is answered the ring goes to the row after it, or the one before.
-  expect(ringAfter(closed, 'b')).toEqual(['dc-c-q', 'dc-a-q', 'tab-decisions'])
-  expect(ringAfter(closed, 'c')).toEqual(['dc-b-q', 'tab-decisions'])
-  expect(ringAfter(null, 'c')).toEqual(['tab-decisions'])
-  expect(decisionKey('u', {}, 'dec-o1', keys, true)).toEqual({ undo: true })
-  expect(decisionKey('u', {}, 'dec-o1', keys, false)).toEqual({ pass: true })
-  // Typing in the box, a chord, a control that isn't Decisions', or another screen.
-  expect(decisionKey('1', {}, 'dec-own', keys, false)).toEqual({ pass: true })
-  expect(decisionKey('1', { ctrl: true }, 'dec-o1', keys, false)).toEqual({ pass: true })
-  expect(decisionKey('1', {}, 'say', keys, false)).toEqual({ pass: true })
-  expect(decisionKey('1', {}, null, keys, false)).toEqual({ pass: true })
-  expect(decisionKey('1', {}, 'dec-o1', null, false)).toEqual({ pass: true })
 })
 
 test('what the status says of your sessions and rules is taken plainly, and an older script says nothing', () => {
@@ -605,13 +564,6 @@ test('a new todo opens its box, and is for the list the feed comes from, by its 
   expect(see({ ...FEED, sources: [mail, { ...FEED.sources[0]!, todos: 0, list: true }], todos: [] }).create?.label).toBe('New todo in Todo board')
   expect(see({ ...FEED, sources: [mail], todos: [] }).create).toBe(null)
   expect(see(null).create).toBe(null)
-})
-
-test('Decisions is home only with Activity off, in a room with Whose move, outside a room', () => {
-  expect(decisionsHome(data(FED))).toBe(true)
-  expect(decisionsHome(data(FED, { activityTab: true }))).toBe(false)
-  expect(decisionsHome(data(FED, { roomOpen: true }))).toBe(false)
-  expect(decisionsHome(data({ ...FED, moves: undefined } as unknown as Status))).toBe(false)
 })
 
 test('the feed in a status is taken plainly: https links, short words, and an older script says nothing', () => {
@@ -1309,10 +1261,8 @@ test('the cross clears a row from its own list alone', () => {
   const at = all.findIndex(r => r.title === 'Late')
   expect(all[at]!.clear!.label).toBe('Clear “Late” from Home')
   all[at]!.clear!.run()
-  const [name, id, near] = did.at(-1)! as [string, string, string[]]
+  const [name, id] = did.at(-1)! as [string, string]
   expect([name, id]).toEqual(['clearRow', clearedId('todos', 'board:3')])
-  // The ring goes to the row after it, or else the one before, or the tab.
-  expect(near).toEqual([`${all[at + 1]!.k}-q`, `${all[at - 1]!.k}-q`, 'tab-decisions'])
   expect(rows({ decHidden: [id] }).map(r => r.title)).toEqual(all.map(r => r.title).filter(t => t !== 'Late'))
   const none = todosModel(contextOf(data(FED, { decHidden: all.map(r => clearedId('todos', r.key)) })), act, NOW)
   expect([none.groups, none.empty?.title]).toEqual([[], 'Nothing else on your list.'])
@@ -1326,7 +1276,7 @@ test('the cross clears a row from its own list alone', () => {
   // Todos has what Decisions cleared, as it was.
   const titles = (over: Partial<HouseData>) => rows(over, STATUS).map(r => [r.title, r.state])
   expect(titles({ decHidden: [gone] })).toEqual(titles({}))
-  const empty = decisionsModel(contextOf(data(STATUS, { decHidden: m.order.map(k => clearedId('decisions', k)) })), act)
+  const empty = decisionsModel(contextOf(data(STATUS, { decHidden: collect(contextOf(data()), act).map(x => clearedId('decisions', x.key)) })), act)
   expect(empty.empty?.title).toBe('Nothing else is waiting on you.')
 })
 

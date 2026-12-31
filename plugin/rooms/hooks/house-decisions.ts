@@ -39,10 +39,9 @@
 // press here, as /trail:mode is in words. Answered today lists what the
 // pane sent and what went out without asking.
 //
-// Whether an action exists is decided here, once, for every surface
-// (AGENTS.md, principle 7). The one a terminal leaves out is opening one of
-// your sessions' chats, a claude:// link only the desktop app opens; the
-// terminal says where that session is instead.
+// Whether an action exists is decided here. The one not every app can draw is
+// opening one of your sessions' chats, a claude:// link only the desktop app
+// opens; VS Code says where that session is instead.
 
 import { askingOf } from './house-asked'
 import type { Meta, Origin, Own } from './house-origin'
@@ -69,7 +68,7 @@ import { githubActs, githubAsks, githubAsksOn, githubChoices, githubLine, github
 // asked for, and what came back on a pull request of yours. A note (any
 // other message) and an answer to your own question are only to read.
 const DECIDED = new Set(['review', 'answer', 'fix', 'approved', 'changes', 'comments'])
-// The most numbered answers a decision has, keys 1 to 4.
+// The most numbered answers a decision has.
 export const MAX_OPTIONS = 4
 
 // `session`: it is the way into a Claude session, which is drawn filled where
@@ -97,8 +96,7 @@ export type Body = {
   more: Action[]
 }
 // The one that is open has the same keys whichever it is (dec-o1 to dec-o4,
-// dec-open, dec-type, ...), so moving to the next leaves the terminal's ring
-// where it was; its row in the list is keyed by the decision.
+// dec-open, dec-type, ...); its row in the list is keyed by the decision.
 export type Decision = Body & {
   // Its row's key, and the key Undo, focus and hiding go by.
   k: string
@@ -118,8 +116,6 @@ export type Decision = Body & {
   select: Action
   // What the cross on its row does, where taking it off this list isn't all.
   hide?: () => void
-  // The control the terminal's ring goes to when it opens.
-  first: string
   // Where it stands in line (rankOf), and what kind it is: a teammate's
   // ask, a session of yours, an item of the feed's, or a todo to review.
   rank: number
@@ -172,27 +168,19 @@ export type DecisionsModel = {
   focused: Shown | null
   // The tab's count: all of them.
   count: number
-  // What j and k move through, in order, and the control each puts the
-  // ring on.
-  order: string[]
-  firsts: [string, string][]
   empty: { title: string; line: string } | null
   // Their sessions at work now, in rows like the others, and the open one's body.
   running: { rows: DecRow[]; focused: (Body & { origin: Origin }) | null }
   // The person's sessions on this computer; null where none are known of.
   sessions: { blocked: number; rest: string; label: string } | null
-  keys: string
 }
 // Cleared with the cross on its row: off its own list in Home alone (`tab`), on
 // this computer. The other list, whoever asked and the list it is on keep it as it is, so this is
 // read where a list's rows are made, and never in `collect`.
 export const clearedId = (tab: 'todos' | 'decisions', key: string) => `x-${tab}|${key}`
 const isCleared = (c: Ctx, tab: 'todos' | 'decisions', key: string) => c.d.decHidden?.includes(clearedId(tab, key)) ?? false
-// `rows`: all of the list's, in the order drawn, for where the ring goes next.
-function clearOf(act: Actions, tab: 'todos' | 'decisions', rows: readonly { k: string; key: string; title: string; hide?: () => void }[], at: number): Action {
-  const { k, key, title, hide } = rows[at]!
-  const near = [rows[at + 1], rows[at - 1]].flatMap(r => (r ? [`${r.k}-q`] : []))
-  return action(`${k}-x`, `Clear “${title}” from Home`, '×', 'clear', hide ?? (() => act.clearRow(clearedId(tab, key), [...near, 'tab-decisions'])))
+function clearOf(act: Actions, tab: 'todos' | 'decisions', { k, key, title, hide }: { k: string; key: string; title: string; hide?: () => void }): Action {
+  return action(`${k}-x`, `Clear “${title}” from Home`, '×', 'clear', hide ?? (() => act.clearRow(clearedId(tab, key))))
 }
 // The key of the Box a decision's row is drawn in, to bring it into view.
 export const decRowKey = (x: { k: string }) => `${x.k}-row`
@@ -311,7 +299,7 @@ function askedDecision(c: Ctx, act: Actions, x: Move, also: Move[] = []): Decisi
   // Adding to your message is a press away, in the thread.
   const yourOwn = Boolean(x.clear)
   const seen = { id: 'seen', label: 'On it', says: `Tells ${all} you're on it`, run: send('seen', `On it, for ${all}`) }
-  const done = { id: 'done', label: 'Done', says: yourOwn ? 'Takes it off For you. Nothing is sent' : `Tells ${all} it’s done`, run: yourOwn ? () => act.clearMove(x, 'tab-decisions') : send('done', `Done, for ${all}`) }
+  const done = { id: 'done', label: 'Done', says: yourOwn ? 'Takes it off For you. Nothing is sent' : `Tells ${all} it’s done`, run: yourOwn ? () => act.clearMove(x) : send('done', `Done, for ${all}`) }
   // Said to be done in a message of yours that was no reply to it: Done comes
   // before On it, and is still your press.
   choices.push(...(yourOwn || review ? [done] : x.looksDone ? [done, seen] : [seen, done]))
@@ -341,8 +329,7 @@ function askedDecision(c: Ctx, act: Actions, x: Move, also: Move[] = []): Decisi
       away: null,
     },
     options: optionsOf(github ? githubChoices(choices, () => act.askDone(key, x)) : choices),
-    select: action(`${k}-q`, `${all}: ${title}`, 'Open', undefined, () => act.decFocus(key, 'dec-o1')),
-    first: 'dec-o1',
+    select: action(`${k}-q`, `${all}: ${title}`, 'Open', undefined, () => act.decFocus(key)),
     lane: 'team',
     ...(x.urgent ? { urgent: true } : {}),
     ...(review?.blocked ? { blocked: true } : {}),
@@ -501,7 +488,6 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const { title, brief } = sessionHead(i)
   const gone = i.chat ? c.d.sessionInfo?.gone.includes(i.chat) === true : false
   const { choices, own, chat, start, away } = askingOf('dec', key, i, act, { typing: c.d.typing, gone, words: workWords(c, key), work: sessionWork(i, title, brief) })
-  const first = choices.length ? 'dec-o1' : start ? start.id : `${k}-q`
   return {
     k,
     key,
@@ -513,10 +499,9 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     title,
     origin: { ...(i.share ? {} : { meta: metaOf(act, k, i.here ? `${i.title ?? 'This session'} (this chat)` : (i.title ?? null), title, i.folder, i.here || gone || i.bg ? null : (i.chat ?? null)) }), words: i.share ? `Your shared session “${i.where}”` : '', open: null, wait: waited(agoOfMs(now - i.at)), away: i.share ? null : away },
     options: choices.map((act, at) => ({ n: at + 1, session: false, act })),
-    select: action(`${k}-q`, `${who}: ${title}`, 'Open', undefined, () => act.decFocus(key, first)),
+    select: action(`${k}-q`, `${who}: ${title}`, 'Open', undefined, () => act.decFocus(key)),
     // What visitors wait for has its own no.
     ...(i.share ? {} : { hide: () => act.decHide(i) }),
-    first,
     lane: 'agent',
     ...(holdsUp(i) ? { blocked: true } : {}),
     ...LOOSE,
@@ -586,8 +571,7 @@ function feedDecision(c: Ctx, act: Actions, f: FeedDecision, now: number, last?:
       away: null,
     },
     options: optionsOf(choices),
-    select: action(`${k}-q`, `${who}: ${f.title}`, 'Open', undefined, () => act.decFocus(hiddenFeed(f), 'dec-o1')),
-    first: 'dec-o1',
+    select: action(`${k}-q`, `${who}: ${f.title}`, 'Open', undefined, () => act.decFocus(hiddenFeed(f))),
     lane: 'feed',
     ...LOOSE,
     brief: f.text?.trim() || null,
@@ -730,9 +714,8 @@ function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decisio
       away: null,
     },
     options: optionsOf(choices),
-    select: action(`${k}-q`, `${t.source}: ${title}`, 'Open', undefined, () => act.decFocus(key, 'dec-o1')),
+    select: action(`${k}-q`, `${t.source}: ${title}`, 'Open', undefined, () => act.decFocus(key)),
     hide: () => act.feedHide(reviewId(t)),
-    first: 'dec-o1',
     lane: 'review',
     ...LOOSE,
     context: did ? handledLines(did) : [],
@@ -743,10 +726,6 @@ function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decisio
 // What comes next on a todo: what its source says, or its first step left.
 const nextOf = (t: FeedTodo): string | null => t.next ?? t.left?.[0] ?? null
 const cutTo = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
-
-// Decisions is the pane's home when Activity is off (Settings),
-// in a coffeehouse with Whose move: it draws on the room screen itself.
-export const decisionsHome = (d: HouseData) => !d.activityTab && !d.roomOpen && Boolean(d.view.moves)
 
 // What answered today: your answers from here, and what went out without
 // asking (auto), each with its time.
@@ -895,7 +874,7 @@ function runningRows(c: Ctx, act: Actions, now: number): DecisionsModel['running
     const origin: Origin = { meta: metaOf(act, k, r.here ? `${r.title ?? 'This session'} (this chat)` : (r.title ?? null), title, r.folder, go), words: r.review ? `for ${r.review.who}` : '', open: null, wait: r.since ? `running ${agoOfMs(now - r.since).replace(/\s*ago$/, '')}` : '', away: null }
     const open = d.decFocus === key
     if (open) focused = { ...LOOSE_BODY, context: runMore(r, title), chat: go ? action('dec-chat', `View the session: ${title}`, VIEW, undefined, () => act.openChat(go)) : null, origin }
-    const press = () => act.decFocus(open ? null : key, `${k}-q`)
+    const press = () => act.decFocus(open ? null : key)
     return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
   })
   return { rows, focused }
@@ -928,7 +907,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
   const open = all.find(x => x.key === d.decFocus) ?? null
   const { select: _row, ...shown } = open ?? ({} as Decision)
   return {
-    rows: all.map((x, i) => ({
+    rows: all.map(x => ({
       k: x.k,
       blocked: x.blocked === true,
       from: x.from,
@@ -938,62 +917,21 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       // Its link is there once it is open.
       origin: x === open ? x.origin : { ...x.origin, open: null },
       open: x === open,
-      select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : null, x.origin.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null, x.select.id) } : {}) },
-      clear: clearOf(act, 'decisions', all, i),
-      more: moreOf(x.k, x.title, x.brief, x === open, x === open ? () => act.decFocus(null, x.select.id) : x.select.run),
+      select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : null, x.origin.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null) } : {}) },
+      clear: clearOf(act, 'decisions', x),
+      more: moreOf(x.k, x.title, x.brief, x === open, x === open ? () => act.decFocus(null) : x.select.run),
     })),
     focused: open && shown,
     count: all.length,
-    order: all.map(x => x.key),
-    firsts: all.map(x => [x.key, x.first]),
     empty: all.length ? null : waits.length ? { title: 'Nothing else is waiting on you.', line: 'What you cleared here still waits where it was asked.' } : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     running: runningRows(c, act, now),
     sessions: sessionsFoot(c, waits),
-    keys: `Keys: ${open?.options.length ? `${open.options.length > 1 ? `1–${Math.min(open.options.length, MAX_OPTIONS)}` : '1'} answer · ` : ''}j / k open the next or the one before${d.decPending ? ' · u undo' : ''}`,
   }
 }
 
 export function pendingOf(c: Ctx, act: Actions): Pending | null {
   const p = c.d.decPending
   return p ? { text: p.text, undo: action('dec-undo', `Undo: ${p.text}. It isn’t sent`, 'Undo', undefined, act.decUndo) } : null
-}
-
-// ------------------------------------------------------------ keys
-
-// What a key does on Decisions, in a terminal: 1 to 4 answer the open one as
-// its numbered buttons do, j and k open the next one or the one before, and u
-// is Undo while an answer waits to go. Only while the ring is on one of
-// Decisions' buttons or a tab: in the box for your own words, or anywhere the
-// pane can't tell, the key goes on as typed. `order`: every decision's key,
-// in line; `firsts`: the control the ring goes to when each opens; `rows`:
-// the press each one's row is, so that with none open j opens the row the
-// ring is on; `options`: how many answers the open one has.
-export type DecKeys = { order: string[]; focused: string | null; firsts: ReadonlyMap<string, string>; rows?: ReadonlyMap<string, string>; options: number }
-export type KeyDoes = { pass: true } | { undo: true } | { focus: string; first: string } | { answer: number } | { nothing: true } | { keep: string }
-export const DECISION_KEYS = ['1', '2', '3', '4', 'j', 'k', 'u'] as const
-export function decisionKey(key: string, mods: { ctrl?: boolean; meta?: boolean }, ring: string | null, keys: DecKeys | null, waiting: boolean, held: string | null = null): KeyDoes {
-  // Tasks has one key: `u`, while a delete there can still be undone. On the
-  // tab, an answer waiting to go comes first.
-  if (key === 'u' && held && !mods.ctrl && !mods.meta && ring !== null && ((ring === 'tab-decisions' && !waiting) || (/^td-/.test(ring) && !ring.endsWith('-sub-title')))) return { keep: held }
-  const onDecisions = ring !== null && ring !== 'dec-own' && (/^dec-/.test(ring) || /^dc-.+-(?:q|x|go)$/.test(ring) || /^tab-/.test(ring))
-  if (!keys || !onDecisions || mods.ctrl || mods.meta) return { pass: true }
-  if (key === 'u') return waiting ? { undo: true } : { pass: true }
-  if (key === 'j' || key === 'k') {
-    const at = keys.order.indexOf(keys.focused ?? '')
-    const ringed = at < 0 ? keys.order.findIndex(x => keys.rows?.get(x) === ring.replace(/-(?:x|go)$/, '-q')) : -1
-    const to = keys.order[key === 'j' ? (at < 0 ? Math.max(0, ringed) : at + 1) : (at < 0 ? ringed : at) - 1]
-    return to ? { focus: to, first: keys.firsts.get(to) ?? 'dec-o1' } : { nothing: true }
-  }
-  const n = Number(key)
-  return Number.isInteger(n) && n >= 1 && n <= keys.options ? { answer: n } : { pass: true }
-}
-
-// Where the ring goes once this one is off the list: the row after it, or
-// else the one before, or else the tab.
-export function ringAfter(keys: DecKeys | null, key: string): string[] {
-  const at = keys?.order.indexOf(key) ?? -1
-  const near = at < 0 ? [] : [keys!.order[at + 1], keys!.order[at - 1]]
-  return [...near.flatMap(k => (k ? (keys!.rows?.get(k) ?? []) : [])), 'tab-decisions']
 }
 
 // ------------------------------------------------------------ todos
@@ -1579,8 +1517,7 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
     .map((g): TodoGroup => ({ k: `td-g-${g}`, title: GROUPS[g], state: g, rows: [...(g === 'todo' ? added : []), ...asks.filter(r => r.state === g), ...list.filter(t => groupOf(t) === g).sort(order).map(row), ...read.filter(r => r.state === g)] }))]
     .filter(g => g.rows.length > 0)
   const kept = all.map(g => ({ ...g, rows: g.rows.filter(r => !isCleared(c, 'todos', r.key)) })).filter(g => g.rows.length > 0)
-  const inOrder = kept.flatMap(g => g.rows)
-  const groups = kept.map(g => ({ ...g, rows: g.rows.map(r => (r.undo || added.includes(r) ? r : { ...r, clear: clearOf(act, 'todos', inOrder, inOrder.indexOf(r)) })) }))
+  const groups = kept.map(g => ({ ...g, rows: g.rows.map(r => (r.undo || added.includes(r) ? r : { ...r, clear: clearOf(act, 'todos', r) })) }))
   // Read again with one press: only the todos kept on a board, which a person
   // may have said No to when Trail asked. Nothing else in the feed is.
   const refused = (s: FeedSource) => Boolean(s.db && d.boardsOk?.[boardKey(s.db)] === false)

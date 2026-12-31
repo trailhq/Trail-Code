@@ -1,15 +1,13 @@
-// The room pane in an app (the desktop app, VS Code): cards, pictures, and
-// bars that show under the pointer. It draws a model from house-model.ts
-// and decides only how it looks; it never adds or drops an action
-// (AGENTS.md, principle 7), save where it can't draw one:
+// How the room pane's split screens look: cards, pictures, and bars that show
+// under the pointer. It draws a model from house-model.ts and never adds or
+// drops an action, save where the app can't draw one:
 // - the claude:// link to the chat working on an item, which only the
-//   desktop app opens (surface.ts's linksOpen; listed in
-//   plugin/tests/surface-allowlist.ts), and
+//   desktop app opens (surface.ts's linksOpen), and
 // - an item's tool bar where the app draws no pictures: a bar of icons
-//   with none to show. (Today's surfaces that draw this pane all do.)
+//   with none to show.
 
 import type { RenderNode } from 'claude-code'
-import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel, ToolIcon } from './house-model'
+import type { Action, El, HomeModel, MoveItem, OpenedModel, Post, Row, RoomModel, RoomsModel } from './house-model'
 import { keyOf, scopeOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { AgentOn, DecisionsModel, DecRow, SubRow, TodoRow, TodosModel, TodoState } from './house-decisions'
@@ -140,7 +138,7 @@ export function appHome(el: El, kit: Kit, can: Abilities, m: HomeModel, happenin
 
 // The Rooms tab: a card each, the room's name with what's new at its right,
 // then its newest message beside the face of who said it, or how many are in
-// it. The terminal's, terminalRooms, is the same two lines without the card.
+// it.
 export function appRooms(el: El, kit: Kit, m: RoomsModel): RenderNode {
   const { Box, Text, Button } = el
   const { Pic, face, small, edge, round, pressedKey, pressing } = kit
@@ -262,7 +260,7 @@ export function appRow(el: El, kit: Kit) {
       )
     }
     const f = r.forYou
-    const forYou = f ? (f.held ? draftBlock(f.held, { onIt, indent: false }) : Pic ? (onIt ? <Box key={`${k}-acts`} flexDirection="row">{onIt}</Box> : null) : plain(f)) : null
+    const forYou = f ? (f.held ? draftBlock(f.held, { onIt }) : Pic ? (onIt ? <Box key={`${k}-acts`} flexDirection="row">{onIt}</Box> : null) : plain(f)) : null
     const under = [forYou, r.reply ? replyBox(r.reply.m, r.reply.to) : null].filter(Boolean)
     return (
       <Box key={`${k}-at`} flexDirection="column">
@@ -330,9 +328,8 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
 
 // Decisions: one plain list of all that waits on you, a line between each.
 // One opens in place under its own row, with its answers and what else can
-// be done with it; Rules and Answered today are at the foot. The terminal's,
-// terminalDecisions, is the same without the lines.
-export function appDecisions(el: El, kit: Kit, can: Abilities, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
+// be done with it; Rules and Answered today are at the foot.
+export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
   const { small, edge, hair, decRow, openBody } = kit
   const x = m.focused
@@ -376,9 +373,9 @@ const WHY = 'todo-why'
 // empty list.
 export const newTodo = ({ Text }: El, { press }: Kit, m: TodosModel): RenderNode | null =>
   m.create ? press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>) : null
-export function appTodos(el: El, kit: Kit, can: Abilities, m: TodosModel): RenderNode {
+export function appTodos(el: El, kit: Kit, m: TodosModel): RenderNode {
   const { Box, Text, Button, Input } = el
-  const { Pic, edge, round, face, small, press, pressedKey, pressing, toolWords, takeView, clearX } = kit
+  const { Pic, edge, round, face, small, press, pressedKey, pressing, takeView, clearX } = kit
   const ring = (key: string, state: TodoState, top = false) => (
     <Box key={key} width={3} flexShrink={0} alignItems="center" {...(top ? { paddingTop: 0.15 } : {})}>
       {Pic ? <Pic source={stateSvg(state)} alt={STATE_WORDS[state]} width={14} height={14} /> : <Text dimColor>○</Text>}

@@ -45,36 +45,35 @@ type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 const ROOM = { inRoom: true, name: 'Sam', connected: true, room: 'main', rooms: [{ name: 'main', joined: true, here: true }], elsewhere: [], members: [{ name: 'Sam', me: true, state: 'active' }], people: [], moves: { yours: [], waiting: [], closed: [], github: 'on' } }
 
-async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', status: object) {
+async function open($: Kit[0], on: Kit[1], status: object) {
   const out = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => out(e.argv.includes('status') ? status : e.argv.includes('history') ? { messages: [] } : { ok: true }))
   ;(on as any)('store.get', () => ({ value: undefined }))
-  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
+  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', ['desktop']], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
   for (const [name, value] of quiet) (on as any)(name, () => ({ value }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/work', surface, isInteractive: true })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as unknown as Mounted
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
   const has = async () => (await ui.findAll({ type: 'Button' })).some(b => b.key === 'test-version')
   return { words, has, press: () => ui.press({ key: 'test-version' }) }
 }
 
-for (const surface of ['desktop', 'terminal'] as const)
-  for (const [where, status] of [['in a room', ROOM], ['in no room', { inRoom: false }], ['in no room, with todos', { inRoom: false, feed: { sources: [{ id: '@todos', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 0, decisions: 0 }], todos: [], decisions: [] } }]] as const) {
-    test(`${where}, the label is there and a press opens and closes what to try (${surface})`, async ($, on) => {
-      const p = await open($, on, surface, { ...status, test: BATCH })
-      expect(await p.words()).toContain('Test plugin 0.35.2-test.1')
-      expect(await p.words()).not.toContain('#1055')
-      await p.press()
-      expect(await p.words()).toContain('#1055 Shared Board')
-      expect(await p.words()).toContain('trail use latest')
-      await p.press()
-      expect(await p.words()).not.toContain('#1055')
-    })
-    test(`${where}, a release has none (${surface})`, async ($, on) => {
-      const p = await open($, on, surface, status)
-      expect(await p.has()).toBe(false)
-    })
-  }
+for (const [where, status] of [['in a room', ROOM], ['in no room', { inRoom: false }], ['in no room, with todos', { inRoom: false, feed: { sources: [{ id: '@todos', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 0, decisions: 0 }], todos: [], decisions: [] } }]] as const) {
+  test(`${where}, the label is there and a press opens and closes what to try`, async ($, on) => {
+    const p = await open($, on, { ...status, test: BATCH })
+    expect(await p.words()).toContain('Test plugin 0.35.2-test.1')
+    expect(await p.words()).not.toContain('#1055')
+    await p.press()
+    expect(await p.words()).toContain('#1055 Shared Board')
+    expect(await p.words()).toContain('trail use latest')
+    await p.press()
+    expect(await p.words()).not.toContain('#1055')
+  })
+  test(`${where}, a release has none`, async ($, on) => {
+    const p = await open($, on, status)
+    expect(await p.has()).toBe(false)
+  })
+}

@@ -5,6 +5,11 @@
 - **A session you delete takes its decisions with it.** What it had asked you
   stayed under Decisions for up to three days, with no session left to answer
   it in. One you archive still keeps its questions there.
+- **The Trail pane looks the same in a terminal as in the Claude desktop app.**
+  It is built for the app, and a terminal now draws that same layout, without
+  the pictures. The separate terminal layout is gone, with its key shortcuts,
+  key hints and sizes. The `trail` command, room agents and the line above the
+  prompt work as before.
 
 ## 0.35.2
 
