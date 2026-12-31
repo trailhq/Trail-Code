@@ -17,6 +17,7 @@ import type { Language, WalkCtx } from "./extract.js";
  * lexical position. */
 export class FileBindings {
   private map = new Map<string, string>();
+  private locals = new Map<string, [from: number, to: number][]>();
 
   set(scopePath: string, name: string, type: string): void {
     const key = `${scopePath}|${name}`;
@@ -30,13 +31,42 @@ export class FileBindings {
     this.map.set(`${scopePath}|${name}`, "");
   }
 
+  /** `name` is a local of the function at `scopePath` (a parameter, a loop or lambda variable
+   * or a local `val`/`var`, not a member or a file-level declaration) between the source
+   * offsets `from` and `to`. */
+  declareLocal(scopePath: string, name: string, from: number, to: number): void {
+    const key = `${scopePath}|${name}`;
+    const ranges = this.locals.get(key);
+    if (ranges) ranges.push([from, to]);
+    else this.locals.set(key, [[from, to]]);
+  }
+
   /** Innermost-first: for scope ["a","b"] name "x", tries `a.b|x`, `a|x`, `|x`. */
   lookup(scope: string[], name: string): string | null {
+    return this.find(scope, name) || null;
+  }
+
+  /** Is the innermost declaration of `name` one whose type we cannot read? Unlike `lookup`,
+   * which answers null for it and for a name never declared, this tells the two apart. */
+  isHidden(scope: string[], name: string): boolean {
+    return this.find(scope, name) === "";
+  }
+
+  /** Is `name` a local of a function enclosing `scope`, in sight at source offset `at`? */
+  isLocal(scope: string[], name: string, at: number): boolean {
+    for (let i = scope.length; i >= 0; i--) {
+      const ranges = this.locals.get(`${scope.slice(0, i).join(".")}|${name}`);
+      if (ranges?.some(([from, to]) => at >= from && at < to)) return true;
+    }
+    return false;
+  }
+
+  private find(scope: string[], name: string): string | undefined {
     for (let i = scope.length; i >= 0; i--) {
       const hit = this.map.get(`${scope.slice(0, i).join(".")}|${name}`);
-      if (hit !== undefined) return hit || null;
+      if (hit !== undefined) return hit;
     }
-    return null;
+    return undefined;
   }
 }
 
@@ -68,6 +98,7 @@ export function defName(node: SyntaxNode, lang: Language): string | null {
   }
   if (lang === "r") return rDefName(node);
   if (lang === "swift") return swiftDefName(node);
+  if (lang === "kotlin") return kotlinDefName(node);
   if (lang === "php") {
     const phpDefTypes = new Set([
       "class_declaration",
@@ -134,6 +165,28 @@ function swiftDefName(node: SyntaxNode): string | null {
   if (node.type === "init_declaration") {
     const owner = node.parent?.parent; // class_body / protocol_body → the declaration
     return owner ? swiftDefName(owner) : null;
+  }
+  return null;
+}
+
+/** Kotlin definitions that push a scope segment, mirroring extract.ts's describeKotlin:
+ * types and objects by their `type_identifier`, functions by their `simple_identifier`,
+ * a secondary constructor under its class, and a top-level property under its name. An
+ * unnamed `companion object` pushes nothing, so its members scope under the outer class. */
+function kotlinDefName(node: SyntaxNode): string | null {
+  if (node.type === "class_declaration" || node.type === "object_declaration" || node.type === "type_alias") {
+    return node.namedChildren.find((c) => c.type === "type_identifier")?.text ?? null;
+  }
+  if (node.type === "function_declaration") {
+    return node.namedChildren.find((c) => c.type === "simple_identifier")?.text ?? null;
+  }
+  if (node.type === "secondary_constructor") {
+    const owner = node.parent?.parent;
+    return owner ? kotlinDefName(owner) : null;
+  }
+  if (node.type === "property_declaration" && node.parent?.type === "source_file") {
+    const decl = node.namedChildren.find((c) => c.type === "variable_declaration");
+    return decl?.namedChildren.find((c) => c.type === "simple_identifier")?.text ?? null;
   }
   return null;
 }
@@ -223,9 +276,13 @@ export function resolveRecvType(
   // PHP static call `Foo::bar()`: the scope operand is a class name, so it *is*
   // the receiver type. (Member calls pass a `$var` receiver, filtered by the `$`.)
   if (ctx.lang === "php" && !receiver.startsWith("$")) return receiver;
-  return (
+  const bound =
     (ctx.lang === "go" && receiver === ctx.goReceiverVar ? ctx.enclosingClass : undefined) ??
-    ctx.bindings.lookup(ctx.scope, receiver) ??
+    ctx.bindings.lookup(ctx.scope, receiver);
+  if (bound) return bound;
+  // A name declared with a type we cannot read is a value, so it never reads as a type below.
+  if (ctx.bindings.isHidden(ctx.scope, receiver)) return undefined;
+  return (
     // Java static call `Strings.trim(s)`: an uppercase receiver with no local binding is the
     // class itself (types are UpperCamelCase, values lowerCamelCase — and a shadowing binding
     // was already tried above). A constant such as `LOG.info()` or a JDK type (`List.of()`)
@@ -234,7 +291,7 @@ export function resolveRecvType(
     // Swift type-member call `Animal.staticThing()`: an uppercase receiver with no
     // local binding is the type itself (Swift naming: types are UpperCamelCase,
     // values lowerCamelCase — and a shadowing binding was already tried above).
-    (ctx.lang === "swift" && /^[A-Z]/.test(receiver) ? receiver : undefined) ??
+    ((ctx.lang === "swift" || ctx.lang === "kotlin") && /^[A-Z]/.test(receiver) ? receiver : undefined) ??
     // Python type-member call `SomeClass.method()`: classmethods and staticmethods
     // are invoked on the class itself, so an uppercase receiver with no local
     // binding is the type. Same shape as Swift above, and PEP 8 gives the same
@@ -269,6 +326,7 @@ function isClassNode(node: SyntaxNode, lang: Language): boolean {
   if (lang === "swift") {
     return node.type === "class_declaration" || node.type === "protocol_declaration";
   }
+  if (lang === "kotlin") return node.type === "class_declaration" || node.type === "object_declaration";
   return false;
 }
 
@@ -339,6 +397,7 @@ function visit(
   else if (lang === "r") void 0;
   else if (lang === "java") handleJava(node, scope, classScope, bindings);
   else if (lang === "swift") handleSwift(node, scope, classScope, bindings);
+  else if (lang === "kotlin") handleKotlin(node, scope, classScope, bindings);
   else if (lang === "php") handlePhp(node, scope, bindings);
   else handleTs(node, scope, classScope, bindings, aliases);
 
@@ -419,6 +478,109 @@ function handleSwift(
   const target = isField ? (classScope ?? scopePath) : scopePath;
   bindings.set(target, name, type);
   if (isField) bindings.set(target, `self.${name}`, type);
+}
+
+/** Kotlin variable->type bindings from the syntax-local clues: a `val`/`var` constructor
+ * parameter (a field), a function parameter, and a `val`/`var` with a declared type or a
+ * constructor-call initializer (`val repo = Repo()`), as a field in a class body or a
+ * local elsewhere. A plain constructor parameter (no `val`/`var`) is not visible to the
+ * methods, so it binds nothing. */
+function handleKotlin(
+  node: SyntaxNode,
+  scope: string[],
+  classScope: string | null,
+  bindings: FileBindings,
+): void {
+  const scopePath = scope.join(".");
+  const typeOf = (n: SyntaxNode) =>
+    kotlinTypeName(n.namedChildren.find((c) => c.type === "user_type" || c.type === "nullable_type"));
+  const bindLocal = (name: string, type: string | null | undefined, from: number, to: number): void => {
+    if (type) bindings.set(scopePath, name, type);
+    else bindings.shadow(scopePath, name);
+    bindings.declareLocal(scopePath, name, from, to);
+  };
+  if (node.type === "function_declaration") {
+    // A function declared inside another function or a lambda is a local callable, in sight in its whole block.
+    const name = node.namedChildren.find((c) => c.type === "simple_identifier")?.text;
+    if (name && node.parent?.type === "statements") bindings.declareLocal(scopePath, name, node.startIndex, node.parent.endIndex);
+    return;
+  }
+  if (node.type === "class_parameter") {
+    if (!node.namedChildren.some((c) => c.type === "binding_pattern_kind")) return;
+    const name = node.namedChildren.find((c) => c.type === "simple_identifier")?.text;
+    const type = typeOf(node);
+    if (!name || !type) return;
+    const target = classScope ?? scopePath;
+    bindings.set(target, name, type);
+    bindings.set(target, `self.${name}`, type);
+    return;
+  }
+  if (node.type === "parameter") {
+    // A name inside a function type (`cb: (handle: Int) -> Unit`) only documents it; it declares nothing.
+    if (node.parent?.type !== "function_value_parameters") return;
+    const name = node.namedChildren.find((c) => c.type === "simple_identifier")?.text;
+    // A parameter is in sight throughout the function it belongs to.
+    if (name) bindLocal(name, typeOf(node), node.startIndex, node.parent?.parent?.endIndex ?? node.endIndex);
+    return;
+  }
+  if (node.type === "variable_declaration" && KOTLIN_LOOSE_DECLARATIONS.has(node.parent?.type ?? "")) {
+    // A lambda parameter, a `for` variable or a destructured name: it hides a field of the
+    // same name, and its type is only known when written out.
+    const name = node.namedChildren.find((c) => c.type === "simple_identifier")?.text;
+    if (name) bindLocal(name, typeOf(node), ...kotlinLooseRange(node));
+    return;
+  }
+  if (node.type !== "property_declaration") return;
+  const decl = node.namedChildren.find((c) => c.type === "variable_declaration");
+  const name = decl?.namedChildren.find((c) => c.type === "simple_identifier")?.text;
+  if (!decl || !name) return;
+  const isField = node.parent?.type === "class_body";
+  const target = isField ? (classScope ?? scopePath) : scopePath;
+  const type = typeOf(decl) ?? kotlinCtorTypeName(node.namedChildren.find((c) => c.type === "call_expression"));
+  if (!type) {
+    bindings.shadow(target, name);
+  } else {
+    bindings.set(target, name, type);
+    if (isField) bindings.set(target, `self.${name}`, type);
+  }
+  // A local is not in sight in its own initializer, only after the declaration to the end of its block.
+  if (!isField && node.parent?.type !== "source_file") {
+    bindings.declareLocal(scopePath, name, node.endIndex, node.parent?.endIndex ?? node.endIndex);
+  }
+}
+
+const KOTLIN_LOOSE_DECLARATIONS = new Set(["lambda_parameters", "for_statement", "multi_variable_declaration"]);
+
+/** Where a lambda parameter, a `for` variable or a destructured name is in sight: from the name (a lambda),
+ * after the iterable (a loop) or after the initializer (a destructuring `val`), to the end of the lambda,
+ * the loop or the block that holds the `val`. */
+function kotlinLooseRange(node: SyntaxNode): [from: number, to: number] {
+  let owner = node.parent;
+  if (owner?.type === "multi_variable_declaration") owner = owner.parent;
+  if (owner?.type === "lambda_parameters") return [node.startIndex, owner.parent?.endIndex ?? owner.endIndex];
+  if (owner?.type === "property_declaration") return [owner.endIndex, owner.parent?.endIndex ?? owner.endIndex];
+  const iterable = owner?.namedChildren.find((c) => c.startIndex >= node.endIndex);
+  return [iterable?.endIndex ?? node.endIndex, owner?.endIndex ?? node.endIndex];
+}
+
+/** A Kotlin type node's bare name: a `user_type`'s LAST type_identifier (a qualified
+ * `a.b.Repo` binds as `Repo`; generic arguments live in nested nodes), unwrapping a
+ * nullable (`Repo?`). Function types, collections and the like bind nothing. */
+function kotlinTypeName(node: SyntaxNode | null | undefined): string | null {
+  if (!node) return null;
+  if (node.type === "nullable_type") return kotlinTypeName(node.namedChildren.find((c) => c.type === "user_type"));
+  if (node.type !== "user_type") return null;
+  return node.namedChildren.filter((c) => c.type === "type_identifier").at(-1)?.text ?? null;
+}
+
+/** The type built by a constructor call (`Repo()` -> `Repo`), or null when the callee is
+ * not a bare UpperCamelCase name: a lowercase callee is a function whose return type a
+ * single-file pass cannot know. */
+function kotlinCtorTypeName(call: SyntaxNode | null | undefined): string | null {
+  if (call?.type !== "call_expression") return null;
+  const fn = call.namedChildren[0];
+  if (fn?.type !== "simple_identifier") return null;
+  return /^[A-Z]/.test(fn.text) ? fn.text : null;
 }
 
 /** A Swift type node's bare name: a `user_type`'s LAST type_identifier (so a
