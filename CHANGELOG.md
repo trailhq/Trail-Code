@@ -22,6 +22,9 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
 
 ## 0.35.1
 

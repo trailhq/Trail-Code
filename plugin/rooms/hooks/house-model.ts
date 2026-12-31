@@ -432,7 +432,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'clear'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'assign' | 'open' | 'home' | 'delete' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a
