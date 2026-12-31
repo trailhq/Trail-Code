@@ -43,6 +43,7 @@ import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type St
 import { namesOf } from './house-heads'
 import { DECISION_KEYS, GROUPS, WORK_FOR_MS, clearedId, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
+import { drawTestBar, testBar } from './test-bar'
 import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
 import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
 import { LINE_MS, PANE_MS, latest, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
@@ -66,6 +67,7 @@ const shown = atom({ plugin: 'trail', key: 'houseShown' } as const, PAGE)
 const offlineOpen = atom({ plugin: 'trail', key: 'houseOffline' } as const, false)
 const earlierOpen = atom({ plugin: 'trail', key: 'houseEarlierOpen' } as const, false)
 const moreOpen = atom({ plugin: 'trail', key: 'houseMoreOpen' } as const, false)
+const testOpen = atom({ plugin: 'trail', key: 'houseTestOpen' } as const, false)
 const making = atom({ plugin: 'trail', key: 'houseMaking' } as const, false)
 const invite = atom({ plugin: 'trail', key: 'houseInvite' } as const, null, { shape: 'house-invite-1' })
 const copied = atom({ plugin: 'trail', key: 'houseCopied' } as const, false)
@@ -3182,6 +3184,8 @@ export const houseHooks: Hooks = on => {
         </Box>
       )
     }
+    const bar = testBar(seen, await read($, testOpen))
+    const testLine = bar ? drawTestBar({ Box, Text, Button }, can.cards, bar, () => void update($, testOpen, o => !o)) : undefined
     let start: RenderElement | undefined
     if (seen.kind === 'outside') {
       const found = await read($, setup)
@@ -3241,7 +3245,7 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
         },
       )
-      if (!waitsOutside(seen)) return start
+      if (!waitsOutside(seen)) return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -3263,6 +3267,7 @@ export const houseHooks: Hooks = on => {
         offlineOpen: await read($, offlineOpen),
         earlierOpen: await read($, earlierOpen),
         moreOpen: await read($, moreOpen),
+        ...(testLine ? { testBar: testLine } : {}),
         making: await read($, making),
         invite: await read($, invite),
         copied: await read($, copied),

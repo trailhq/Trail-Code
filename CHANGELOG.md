@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A chat you have open keeps up with Trail.** After an upgrade and
+  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
+  until you started a new chat, so claiming a task on a board said "board isn't
+  available in this session". The server now moves to the new version by itself
+  within a minute, and the pane's new buttons work. A chat that began on 0.35.2
+  or earlier can't do this: start a new one once after this upgrade. Until a
+  chat has caught up, the pane says so and what to do.
+
+## 0.35.2
+
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
   tasks on a board, your yes to the first covers the others it adds before it
   finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
@@ -19,13 +29,6 @@
 - **Remove on a board task is a cross.** It is at the end of the task's line
   once you open it, not one more button under it. It still goes for everyone,
   so it asks first.
-- **A chat you have open keeps up with Trail.** After an upgrade and
-  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
-  until you started a new chat, so claiming a task on a board said "board isn't
-  available in this session". The server now moves to the new version by itself
-  within a minute, and the pane's new buttons work. A chat that began on 0.35.1
-  or earlier can't do this: start a new one once after this upgrade. Until a
-  chat has caught up, the pane says so and what to do.
 - **Closing a shared session no longer ends in an error now and then.** The
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried

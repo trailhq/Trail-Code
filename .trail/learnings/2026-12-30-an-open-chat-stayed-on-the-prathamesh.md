@@ -34,5 +34,5 @@ In the code: `trailVersion` in `plugin/rooms/server/src/swap.mjs`, `refusal` and
 - Giving Claude the new tools too: an older pane and older hooks wouldn't check what it sends with them.
 
 ## Watch out
-- The process that does the moving never replaces itself in a chat. A fix to it reaches only chats started after the release, so a chat begun on 0.35.1 or earlier needs a new chat once.
+- The process that does the moving never replaces itself in a chat. A fix to it reaches only chats started after the release, so a chat begun on 0.35.2 or earlier needs a new chat once.
 - The move tests passed all along because they laid the folders out as Coffeehouse's own plugin did, without the rooms folder inside each version. Keep the test layout the one Trail installs.
