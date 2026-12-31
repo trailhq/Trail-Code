@@ -10,7 +10,8 @@ process.env.TZ = "UTC";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promptSkills } from "../src/claude/prompt-skills.js";
 import { runSheetPath, readRunSheet } from "../src/trace/runs.js";
@@ -23,6 +24,22 @@ const addCmd = (name: string, runId: string) => `trail skills add ${name} --run 
 /** The session's own folder: the box's `src`, which holds the shop checkout and is not one itself. */
 const parentOf = (b: Box) => join(b.root, "src");
 
+/** A box under a folder whose name reads as a secret, as the temp folder's own random names do now and then. */
+function boxInRandomFolder(): Box {
+  const was = { TMPDIR: process.env.TMPDIR, TEMP: process.env.TEMP };
+  const dir = join(mkdtempSync(join(tmpdir(), "skills-parent-")), "aB3dE5fG7hJ9kL2mN4pQ6rS8tU1vW3xY5zA7bC9");
+  mkdirSync(dir);
+  process.env.TMPDIR = process.env.TEMP = dir;
+  try {
+    return box();
+  } finally {
+    for (const k of ["TMPDIR", "TEMP"] as const) {
+      if (was[k] === undefined) delete process.env[k];
+      else process.env[k] = was[k];
+    }
+  }
+}
+
 /**
  * A release that worked. `fromParent`: the session sits in the parent folder, and the first call cds into the
  * checkout and fetches; the calls after it run in the checkout, as the host records them.
@@ -32,7 +49,8 @@ function release(b: Box, sec: number, fromParent: boolean): void {
   append(b, [typed("publish 1.4.3", first)]);
   const id = nextId(b);
   // The lab's shape: the fold can't follow this cd, so the call is put down to the parent folder (no repo, no folder).
-  const fetch = fromParent ? `cd "${b.repo}" 2>/dev/null || { echo "repo not found"; exit 1; }\ngit fetch -q origin` : "git fetch -q origin";
+  // By $HOME, not b.repo: mkdtemp's random names in the text can read as a secret, and then the fold keeps none of the call.
+  const fetch = fromParent ? `cd "$HOME/src/shop" 2>/dev/null || { echo "repo not found"; exit 1; }\ngit fetch -q origin` : "git fetch -q origin";
   append(b, [toolUse(id, "Bash", { command: fetch, description: "run it" }, { ...first, timestamp: iso(sec + 5) }), toolResult(id, "", false, { ...first, timestamp: iso(sec + 6) })]);
   bash(b, sec + 10, "npm run build", "built in 2.1s");
   bash(b, sec + 20, "npm publish acme-cli-1.4.3.tgz --access public", "+ acme-cli@1.4.3");
@@ -97,7 +115,7 @@ test("an offer's yes (moment 2) from a session that started in a parent folder s
 });
 
 test("a run sheet whose checkout names another repo is not used: with no checkout of the run's to fall back on, the save is refused", () => {
-  const b = box();
+  const b = boxInRandomFolder();
   release(b, 0, true);
   stop(b, 50);
   const runId = realAsk(b, 70, "save this as a skill");
