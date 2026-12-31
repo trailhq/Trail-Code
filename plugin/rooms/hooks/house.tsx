@@ -1,4 +1,4 @@
-// The room pane: what /house and the line above the prompt open in a room,
+// The room pane: what /inbox and the line above the prompt open in a room,
 // and what opens by itself there. It reads the room from check-inbox status
 // and history, and acts through Coffeehouse's tools; the room is laid out
 // in house-screens.tsx (after the "first look" canvas): the room as a
@@ -217,7 +217,7 @@ const stopId = (house: string | null, x: Move) => [house ?? '', x.room ?? '', x.
 // still exactly that: Esc takes it out again, and another suggestion may
 // replace it. Null once the person sends or there is none.
 let suggested: string | null = null
-// What a line typed in a message box is when it is a slash command: /house,
+// What a line typed in a message box is when it is a slash command: /inbox,
 // /trail:join K7QM… A path (/tmp/x) or a lone slash isn't one.
 const CHAT_COMMAND = /^\s*\/[a-z][\w:-]*(\s|$)/i
 // Done on an ask your Claude dealt with for you: it leaves Todos and
@@ -697,7 +697,7 @@ async function elsewhereNow($: EngineInterface, what: string): Promise<boolean> 
   return Boolean(v)
 }
 
-// New room's Create: the press is the yes, as the /house pane's is.
+// New room's Create: the press is the yes, as the /inbox pane's is.
 async function createRoom($: EngineInterface, typed: string): Promise<void> {
   if (await elsewhereNow($, 'A new room')) return
   const name = typed.trim().replace(/^#/, '').toLowerCase()
@@ -2251,7 +2251,7 @@ async function seatInvite($: EngineInterface, value: string): Promise<void> {
 const joinedAt = atom({ plugin: 'trail', key: 'houseJoinedAt' } as const, null as number | null)
 
 // The invite last pasted into the chat in this session, until it is used or
-// put away: the pane opens on its seat, by itself or with /house.
+// put away: the pane opens on its seat, by itself or with /inbox.
 let pasted: PastedInvite | null = null
 
 // Enter the coffeehouse, pressed on a saved seat: joined here and now, as
@@ -2361,7 +2361,7 @@ function toTop($: EngineInterface): void {
   void $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
 }
 
-// `asked`: by the person (/house, the line above the prompt).
+// `asked`: by the person (/inbox, the line above the prompt).
 async function openHouse($: EngineInterface, asked = false): Promise<void> {
   if (asked) await $.store.delete(CLOSED)
   // The pane opens on this folder's own coffeehouse, or on the shared session
@@ -2398,7 +2398,7 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
   // Where the person went meanwhile stays.
   const at = await read($, view)
   if (!lists && onTodos(at) && same(await read($, nav), first)) await update($, roomOpen, () => false)
-  // The line above the prompt said an answer came: it opens on that answer.
+  // An answer to the person came: it opens on that answer.
   const answer = asked && !joined ? roomActions.answer : null
   if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
     await update($, nav, n => go(n, { kind: 'message', seq: answer }))
@@ -2450,7 +2450,7 @@ async function changed($: EngineInterface, said: string, entered = false, joined
   await update($, copied, () => false)
   // Started or joined from the chat: in the app, where the pane docks beside
   // the chat, it opens by itself, as it does when a session starts in a
-  // room, so the person sees where they landed without pressing /house. It
+  // room, so the person sees where they landed without pressing /inbox. It
   // takes no keys (they may be typing). Entering a coffeehouse is a fresh ask, so a pane
   // closed before opens too.
   if (entered && !open && (await inApp($))) {
@@ -2492,7 +2492,7 @@ async function inApp($: EngineInterface): Promise<boolean> {
   return docksPanes(await $.session.surfaces())
 }
 
-// The session's start: /house and the line above the prompt open this pane
+// The session's start: /inbox and the line above the prompt open this pane
 // (room.tsx's roomActions.open), and it opens unasked only where a pane docks
 // beside the chat (an app), and not once the person has closed it.
 async function startHouse($: EngineInterface): Promise<void> {

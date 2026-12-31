@@ -47,7 +47,7 @@ test('rows with long names still draw in the app, each lighting up its own title
   any('clock.now', () => ({ value: Date.now() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const ui = (await $.ui.mount(PANE)) as unknown as { findAll: (q: { type: string }) => Promise<(Drawn & { text?: unknown })[]> }
   const words = (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
   expect(words).toContain(TITLE)
