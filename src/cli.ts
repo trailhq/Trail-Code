@@ -70,6 +70,7 @@ import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
 import { beginLookBack, finishLookBack, type FoundSkill, type SessionsKept } from "./init/run.js";
 import { beginFirstTodos, findFirstTodos } from "./init/first-todos.js";
+import { endWithClaude } from "./init/open-claude.js";
 import { runInboxOnly, trailCommitted, wantsInboxOnly } from "./init/inbox-only.js";
 import { PANE_LINE, planEnding, sayEnding, tryLines, type Ending } from "./init/first-minute.js";
 import { discoverOffThread } from "./init/discover-worker.js";
@@ -1393,9 +1394,10 @@ grouped(program.command("init"), GROUP.setup)
     if ((opts.inbox || opts.dryRun || terminal) && wantsInboxOnly(resolve(dir), opts)) {
       // Said before this run sends anything.
       if (!opts.dryRun && !usageStatsSaid && offReason() === null) console.error(inBrand(NOTICE));
-      await runInboxOnly({ plain: opts.plain === true, dryRun: opts.dryRun === true, person: terminal, cliPath: fileURLToPath(import.meta.url) });
+      const ready = await runInboxOnly({ plain: opts.plain === true, dryRun: opts.dryRun === true, person: terminal, cliPath: fileURLToPath(import.meta.url) });
       // No repo with it: its id would be written there.
       if (!opts.dryRun) track("init_completed", { agents: "claude", consent: "unasked", scope: "inbox" });
+      if (ready) await endWithClaude({ person: terminal });
       return;
     }
     if (opts.connect !== undefined) await runConnectInit(dir, opts);

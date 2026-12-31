@@ -71,15 +71,15 @@ export function wantsInboxOnly(repo: string, opts: InboxOptions, { env = process
   return !trailCommitted(repo) && !isJustMe(repo, env) && !readStamp(repo);
 }
 
-/** Does it, and says so on stderr. */
-export async function runInboxOnly(opts: { plain?: boolean; dryRun?: boolean; person: boolean; cliPath: string; env?: Env }): Promise<void> {
+/** Does it, and says so on stderr. Whether Trail is in Claude Code now, for open-claude.ts to take them there. */
+export async function runInboxOnly(opts: { plain?: boolean; dryRun?: boolean; person: boolean; cliPath: string; env?: Env }): Promise<boolean> {
   const env = opts.env ?? process.env;
   const say = (l: string) => console.error(l);
   if (opts.dryRun) {
     const plan = pluginTargets(env);
     for (const w of plan) say(`  ${w.path}  ${w.what}`);
     say(plan.length ? "· nothing written, and nothing in this folder would be" : "· nothing to add: Trail is set up in Claude Code already, or was taken out of it");
-    return;
+    return false;
   }
   const home = env.HOME || env.USERPROFILE || homedir();
   // Someone who has Trail keeps the init and the Home they had.
@@ -101,8 +101,8 @@ export async function runInboxOnly(opts: { plain?: boolean; dryRun?: boolean; pe
   } catch {
     /* Home starts with what sessions say from here on */
   }
-  if (!plugin.on) return;
+  if (!plugin.on) return false;
   const looking = await beginFirstTodos({ asked: opts.person, person: opts.person, plain: opts.plain === true, cliPath: opts.cliPath, env });
   if (looking) say(looking.line);
-  say("  Open a new Claude Code session and type /inbox");
+  return true;
 }

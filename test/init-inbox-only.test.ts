@@ -41,7 +41,7 @@ if (a.startsWith("plugin uninstall")) fs.writeFileSync(${JSON.stringify(join(hom
   spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "a"], { cwd: repo });
   mkdirSync(join(home, ".graft"));
   writeFileSync(join(home, ".graft", "update-check.json"), JSON.stringify({ latest: null, checkedAt: Date.now() }));
-  const env: NodeJS.ProcessEnv = { HOME: home, USERPROFILE: home, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), TRAIL_INVOKED_AS: "trail", DO_NOT_TRACK: "1", TRAIL_NO_FETCH: "1" };
+  const env: NodeJS.ProcessEnv = { HOME: home, USERPROFILE: home, PATH: [bin, "/usr/bin", "/bin"].join(delimiter), TRAIL_INVOKED_AS: "trail", DO_NOT_TRACK: "1", TRAIL_NO_FETCH: "1", GRAFT_NO_BROWSER: "1" };
   const trail = (args: string[], { terminal = true } = {}) => {
     const r = spawnSync(process.execPath, [...(terminal ? ["--import", TERMINAL] : []), "--import", "tsx", join(root, "src", "cli.ts"), ...args], { cwd: root, encoding: "utf8", timeout: 60_000, env, input: "" });
     return { code: r.status, said: r.stderr + r.stdout };

@@ -4,10 +4,11 @@
 
 - **A new person's `trail init` shows what's pending on them, and does nothing
   else.** It puts Trail in Claude Code and stops there: no code map, no question
-  about a team, no file in the repo and nothing to commit. Type `/inbox` in a new
-  session and Home lists the Claude Code sessions you already had open: the ones
-  that asked you something, wait for a permission or stopped part way, and the
-  ones still running. A session from before Trail can only be answered in
+  about a team, no file in the repo and nothing to commit. Press enter at the end and
+  the Claude app opens on a new session, or Claude Code starts in that terminal
+  without the app. Type `/inbox` there and Home lists the Claude Code sessions
+  you already had open: the ones that asked you something, wait for a permission
+  or stopped part way, and the ones still running. A session from before Trail can only be answered in
   its own window, which a press opens in the desktop app. If one closes on a
   question, the question stays. Sessions you closed on a question in the
   last two days are there too, and those you can answer from the pane. None of
