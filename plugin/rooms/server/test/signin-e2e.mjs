@@ -156,7 +156,7 @@ try {
   await until(async () => /Signed in with GitHub as carol\./.test((await c.call("status")).text), "carol signed in, not owner");
   await until(async () => /Connected/.test((await c.call("status")).text), "carol reconnected");
   // Right after signing in the session reconnects; retry past that moment.
-  const raced = await reaching(() => c.call("require_sign_in"));
+  const raced = await reaching(() => c.call("owner", { action: "require_sign_in" }));
   assert.match(raced.text, /only the room's owner/);
   console.log("carol can't lock:", raced.text);
 
@@ -166,7 +166,7 @@ try {
   console.log("alice sees: from Carol's Claude (GitHub carol)");
 
   // Requiring sign-in disconnects Bob, who isn't signed in.
-  const locked = await reaching(() => a.call("require_sign_in"));
+  const locked = await reaching(() => a.call("owner", { action: "require_sign_in" }));
   assert.ok(locked.ok, locked.text);
   assert.match(locked.text, /now requires GitHub sign-in/);
   await until(async () => /Waiting on sign-in/.test((await b.call("status")).text), "bob pushed out");
@@ -180,8 +180,8 @@ try {
   console.log("bob signed back in; alice sees:", (await a.call("status")).text.split("\n").find((l) => /^Connected/.test(l)));
 
   // Only the owner can remove; then bob is out for good.
-  assert.match((await b.call("remove", { name: "Alice" })).text, /only the room's owner/);
-  const removed = await reaching(() => a.call("remove", { name: "Bob" }));
+  assert.match((await b.call("owner", { action: "remove", name: "Alice" })).text, /only the room's owner/);
+  const removed = await reaching(() => a.call("owner", { action: "remove", name: "Bob" }));
   assert.ok(removed.ok, removed.text);
   assert.match(removed.text, /Removed Bob \(GitHub bob\)/);
   await until(async () => /Refused: removed from this room by alice/.test((await b.call("status")).text), "bob refused");
@@ -220,7 +220,7 @@ try {
   await until(async () => /Signed in with GitHub as alice, and you own this room/.test((await a3.call("status")).text), "alice signed in to room 2 by herself");
   assert.equal(polls.get("alice"), alicePolls, "no new device-flow code for alice");
   console.log("room 2, no code:", (await a3.call("status")).text.split("\n")[0]);
-  await reaching(() => a3.call("require_sign_in"));
+  await reaching(() => a3.call("owner", { action: "require_sign_in" }));
 
   // Carol, signed in once in room 1, joins the locked room 2 with no code.
   const c2 = await session("carol");

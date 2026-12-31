@@ -11,4 +11,4 @@ The user wants this room to be private. Before calling anything, tell them what 
 - It can't be undone: a private room never becomes public again.
 - Only the room's creator can do it.
 
-On a yes, call `make_private` and report the result. If it says only the creator can, say so.
+On a yes, call `owner` with action `make_private` and report the result. If it says only the creator can, say so.

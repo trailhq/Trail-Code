@@ -269,7 +269,26 @@ test("the tools are named for what they do in a room, with no pair_ prefix left 
   const s = await plainSession({ home, cwd: tmp("coffeehouse-names-proj-") });
   try {
     const tools = (await s.client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ["auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "make_private", "message_session", "mode", "react", "read_shared_session", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
+    assert.deepEqual(tools, ["auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "join", "leave", "message_session", "mode", "owner", "react", "read_shared_session", "review", "room", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
+  } finally {
+    await s.client.close();
+  }
+});
+
+test("the owner tool says what is missing, and changes nothing in a folder with no room", async () => {
+  const s = await plainSession({ home: tmp("coffeehouse-owner-home-"), cwd: tmp("coffeehouse-owner-proj-") });
+  const owner = (args) => s.client.callTool({ name: "owner", arguments: args });
+  try {
+    for (const action of ["make_private", "require_sign_in", "rotate", "invites"]) {
+      const r = await owner({ action });
+      assert.equal(r.isError, true, action);
+      assert.match(r.content[0].text, /[Nn]ot in a room|isn't in a room/, action);
+    }
+    const unnamed = await owner({ action: "remove" });
+    assert.equal(unnamed.isError, true);
+    assert.match(unnamed.content[0].text, /who to remove/);
+    assert.equal((await owner({ action: "remove", name: "Bob" })).isError, true);
+    assert.equal((await owner({ action: "close" }).catch(() => ({ isError: true }))).isError, true);
   } finally {
     await s.client.close();
   }

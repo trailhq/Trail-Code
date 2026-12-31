@@ -102,7 +102,7 @@ try {
   console.log("a Codex client is refused:", refused.text.split(".")[0]);
 
   // Alice is still creator while the offer is open.
-  assert.ok(!/Only the room's creator/.test((await alice.call("rotate")).text), "alice rotates before the hand-over");
+  assert.ok(!/Only the room's creator/.test((await alice.call("owner", { action: "rotate" })).text), "alice rotates before the hand-over");
 
   // Bob accepts (retry: his session learns of the offer from the relay).
   const accepted = await until(async () => {
@@ -114,11 +114,11 @@ try {
 
   // Alice's rotate now fails; Bob's succeeds.
   const aliceRotate = await until(async () => {
-    const r = await alice.call("rotate");
+    const r = await alice.call("owner", { action: "rotate" });
     return r.ok ? null : r;
   }, "alice no longer creator");
   assert.match(aliceRotate.text, /Only the room's creator/);
-  const bobRotate = await bob.call("rotate");
+  const bobRotate = await bob.call("owner", { action: "rotate" });
   assert.ok(bobRotate.ok, bobRotate.text);
   console.log("alice can't rotate; bob can");
 
