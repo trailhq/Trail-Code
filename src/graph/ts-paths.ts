@@ -27,6 +27,10 @@ export interface TsPathConfig {
 
 const MAX_EXTENDS_DEPTH = 32;
 
+/** TypeScript 5.5 template: the directory of the config being used, not of the config
+ * that spells it, so a shared base can describe each package that extends it. */
+const CONFIG_DIR_TEMPLATE = "${configDir}";
+
 interface ParsedConfig {
   extends?: string | string[];
   compilerOptions?: Record<string, unknown>;
@@ -63,7 +67,7 @@ export function readTsAliases(root: string, repoFiles: string[]): TsPathConfig[]
 
   for (const file of configFiles) {
     const abs = posix.normalize(file);
-    const effective = readEffectiveConfig(abs, rootAbs, parsed, new Set(), 0);
+    const effective = readEffectiveConfig(abs, rootAbs, posix.dirname(abs), parsed, new Set(), 0);
     if (!effective.baseUrl && !effective.paths?.length) continue;
     const relDir = posix.relative(rootAbs, posix.dirname(abs));
     configs.push({
@@ -121,6 +125,8 @@ export function resolveTsAlias(
 function readEffectiveConfig(
   file: string,
   root: string,
+  /** Directory of the config the `extends` chain started from. */
+  configDir: string,
   parsed: Map<string, ParsedConfig | null>,
   active: Set<string>,
   depth: number,
@@ -141,7 +147,7 @@ function readEffectiveConfig(
       for (const parentRef of parents) {
         const parent = resolveRelativeExtends(abs, parentRef);
         if (!parent || active.has(parent)) continue;
-        const inherited = readEffectiveConfig(parent, root, parsed, active, depth + 1);
+        const inherited = readEffectiveConfig(parent, root, configDir, parsed, active, depth + 1);
         if (inherited.baseUrl !== undefined) effective.baseUrl = inherited.baseUrl;
         if (inherited.paths !== undefined) effective.paths = inherited.paths;
       }
@@ -150,11 +156,14 @@ function readEffectiveConfig(
     const options = local.compilerOptions;
     if (!options) return effective;
     if (typeof options.baseUrl === "string") {
-      effective.baseUrl = resolveConfigPath(posix.dirname(abs), options.baseUrl);
+      const own = expandConfigDir(options.baseUrl);
+      effective.baseUrl = own !== null
+        ? resolveConfigPath(configDir, own)
+        : resolveConfigPath(posix.dirname(abs), options.baseUrl);
     }
     if (Object.prototype.hasOwnProperty.call(options, "paths")) {
       const base = effective.baseUrl ?? posix.dirname(abs);
-      effective.paths = compilePaths(options.paths, base, root);
+      effective.paths = compilePaths(options.paths, base, root, configDir);
     }
     return effective;
   } finally {
@@ -198,7 +207,14 @@ function resolveConfigPath(base: string, path: string): string {
   return posix.normalize(posix.join(base, normalized));
 }
 
-function compilePaths(value: unknown, base: string, root: string): TsPathPattern[] {
+/** The part after a leading `${configDir}`, relative to that directory; null without one. */
+function expandConfigDir(path: string): string | null {
+  return path.toLowerCase().startsWith(CONFIG_DIR_TEMPLATE.toLowerCase())
+    ? `./${path.slice(CONFIG_DIR_TEMPLATE.length)}`
+    : null;
+}
+
+function compilePaths(value: unknown, base: string, root: string, configDir: string): TsPathPattern[] {
   if (!isRecord(value)) return [];
   const patterns: TsPathPattern[] = [];
   for (const [key, rawTargets] of Object.entries(value)) {
@@ -209,11 +225,13 @@ function compilePaths(value: unknown, base: string, root: string): TsPathPattern
     const suffix = wildcard ? key.slice(keyStar + 1) : "";
     if (!Array.isArray(rawTargets)) continue;
     const targets: TsPathTarget[] = [];
-    for (const raw of rawTargets) {
-      if (typeof raw !== "string") continue;
+    for (const rawTarget of rawTargets) {
+      if (typeof rawTarget !== "string") continue;
+      const own = expandConfigDir(rawTarget);
+      const raw = own ?? rawTarget;
       const star = raw.indexOf("*");
       if (star !== raw.lastIndexOf("*") || (star >= 0 && !wildcard)) continue;
-      const targetBase = posix.relative(root, base) || ".";
+      const targetBase = posix.relative(root, own !== null ? configDir : base) || ".";
       targets.push({
         baseDir: targetBase,
         prefix: star >= 0 ? raw.slice(0, star) : raw,
