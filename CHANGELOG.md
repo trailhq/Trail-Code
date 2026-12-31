@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A board task has a description.** Add a task has a second box for it, up to
+  1,500 characters, and it keeps its lines. Whoever can change a task has an
+  Edit button on it, for its title and description. Every link in either gets a
+  button of its own. Until now only Claude could write one, on a single line of
+  500 characters. A teammate on an older version sees the first 500, on one
+  line.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

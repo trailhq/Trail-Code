@@ -592,6 +592,8 @@ declare module 'claude-code' {
       // The boards: the task opened, by its id, and what is open there.
       houseBoardOpen: string | null
       houseBoardParts: string[]
+      houseTaskTyped: { title?: string; note?: string }
+      houseTaskWas: { title?: string; note?: string }
       houseNewTodo: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.

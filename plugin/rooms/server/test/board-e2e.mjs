@@ -11,6 +11,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { NOTE_MAX } from "../src/board.mjs";
 import { inviteIn } from "./invite-of.mjs";
 
 process.env.COFFEEHOUSE_NO_COUNT = "1";
@@ -56,6 +57,14 @@ try {
   await ok(ana.ask("board", { add: [{ title: "Fix the login page", note: "It fails on Safari" }, { title: "Write the release notes" }] }));
   await until("Bea sees both", () => bea.board().tasks.length === 2);
   assert.deepEqual([row(bea, 1).state, row(bea, 1).mayEdit, row(ana, 1).mayEdit], ["open", false, true]);
+
+  // The longest description there may be, with its lines, in a script that
+  // takes the most room: the relay takes it, and the other pane has it whole.
+  const long = `${"\u4e2d".repeat(NOTE_MAX - 20)}\n\n- one\n- two`;
+  await ok(ana.ask("board", { number: 1, note: long }));
+  await until("Bea has the whole description", () => row(bea, 1).note === long);
+  assert.equal((await ana.ask("board", { number: 1, note: `${long}${"x".repeat(20)}` })).isError, true);
+  assert.ok((await ok(bea.ask("board", { number: 1 }))).includes("- two"), "one task asked for is whole");
 
   // Both claim one at the same moment: one has it, and the other is told who.
   const both = await Promise.all([ana.ask("board", { number: 1, claim: true }), bea.ask("board", { number: 1, claim: true })]);

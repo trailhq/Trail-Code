@@ -1,15 +1,17 @@
 import { boardCheck, boardWords } from '../hooks/board-asks'
+import { boardOf } from '../hooks/room-scene'
+import { linksIn } from '../hooks/house-board-tasks'
 import { expect, test } from 'claude-code/testing'
 
 // The boards in the pane: their tab, one opened, and what is assigned to the
 // person in their Decisions. What it says after a press is the real one's code
 // (server/src/board.mjs), with no files, and the relay's part of it in put().
-import { CHANGES, boardChange, boardView, type BoardAsk, type BoardPut, type BoardTask, type MadeBoard } from '../server/src/board.mjs'
+import { CHANGES, NOTE_MAX, boardChange, boardView, type BoardAsk, type BoardPut, type BoardTask, type MadeBoard } from '../server/src/board.mjs'
 import { TOOL_PATHS, toolSvg } from '../hooks/house-pictures'
 import type { ToolIcon } from '../hooks/house-model'
 
 type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => unknown>>
-type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string }) => Promise<unknown>; drawn: () => Promise<unknown> }
+type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown; props: Record<string, unknown> }[]>; press: (q: { key: string }) => Promise<unknown>; input: (q: { key: string; text: string; kind?: 'change' }) => Promise<unknown>; drawn: () => Promise<unknown> }
 type Drawn = { type?: string; key?: unknown; props?: { key?: unknown; source?: unknown }; children?: unknown[] }
 const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
 const PICTURES = new Map((Object.keys(TOOL_PATHS) as Exclude<ToolIcon, 'claude'>[]).map(icon => [toolSvg(icon), icon]))
@@ -34,15 +36,18 @@ function put(w: World, by: string, p: BoardPut) {
   }
   if (p.remove) return void (w.rows = w.rows.filter(r => r.id !== p.task))
   const had = w.rows.find(r => r.id === p.task)
+  // New words take the place of all it had.
+  if (had && p.words) (delete had.note, delete had.link)
   const next = { ...(had ?? { board: 'general', id: p.task, num: w.rows.length + 1, by, at: 0 }), ...(p.board ? { board: p.board } : {}), ...p.words, version: p.version + 1, state: p.state, who: p.assignee ?? '', changedBy: by, changedAt: Date.now() } as BoardTask
   w.rows = had ? w.rows.map(r => (r === had ? next : r)) : [...w.rows, next]
 }
 
 // `todos`: Settings has todos in Home on.
 async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World, todos = false) {
-  const seen = { toasts: [] as string[], asks: [] as object[], started: [] as Record<string, unknown>[], said: [] as string[] }
+  const seen = { toasts: [] as string[], opened: [] as string[], asks: [] as object[], started: [] as Record<string, unknown>[], said: [] as string[] }
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
+    if (/^https:/.test(e.argv.at(-1) ?? '')) seen.opened.push(e.argv.at(-1)!)
     if (e.argv.includes('status')) return ran({ ...ROOM, board: boardView({ ...at(w), tasks: tasks(w), ended: ended(w) }) })
     if (e.argv.includes('history')) return ran({ messages: [] })
     return ran({ ok: true })
@@ -86,6 +91,9 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
   // Typed in a box, and Enter.
   const type = async (key: string, text: string) => void (await ui.input({ key, text }))
+  // Typed, and not sent yet.
+  const fill = async (key: string, text: string) => void (await ui.input({ key, text, kind: 'change' }))
+  const field = async (key: string) => (await ui.findAll({ type: 'Input' })).find(x => x.key === key)?.props
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => plain(b.key))
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
@@ -105,7 +113,7 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     await press('tab-board')
     await press(`bo-${board}`)
   }
-  return { ui, seen, label, keys, words, press, type, openOn, pictures }
+  return { ui, seen, label, keys, words, press, type, fill, field, openOn, pictures }
 }
 
 for (const surface of ['desktop', 'terminal'] as const) {
@@ -277,17 +285,124 @@ for (const surface of ['desktop', 'terminal'] as const) {
     // Nobody's, the person's, a teammate's and one that is done: between them
     // they have every button there is but Remove, which is a cross.
     const link = 'https://example.com/1'
-    const w = made(world(['Bea', { id: 'a', title: 'One', link }], ['Bea', { id: 'b', title: 'Two', link, who: 'Maya' }], ['Bea', { id: 'c', title: 'Three', link, who: 'Bea' }], ['Bea', { id: 'd', title: 'Four', link }]), ['launch', 'Launch', 'Bea'])
+    const w = made(world(['Bea', { id: 'a', title: 'One', link }], ['Maya', { id: 'b', title: 'Two', link, note: 'https://example.com/2', who: 'Maya' }], ['Bea', { id: 'c', title: 'Three', link, who: 'Bea' }], ['Bea', { id: 'd', title: 'Four', link }]), ['launch', 'Launch', 'Bea'])
     w.rows[3] = { ...w.rows[3]!, state: 'done' }
     const { press, openOn, pictures } = await open($, on, surface, w, true)
     await openOn()
     await press('board-done')
     const its = { give: 'assign', move: 'move', done: 'done', open: 'open' }
-    for (const [n, has] of [[1, its], [2, { work: 'work', task: 'home', ...its }], [3, its], [4, { reopen: 'reply', open: 'open' }]] as const) {
+    for (const [n, has] of [[1, its], [2, { work: 'work', task: 'home', ...its, edit: 'edit', 'open-2': 'open' }], [3, its], [4, { reopen: 'reply', open: 'open' }]] as const) {
       await press(`bd-${n}-q`)
-      const { q: _, ...buttons } = await pictures(`bd-${n}-`)
+      const { q: _, remove: __, ...buttons } = await pictures(`bd-${n}-`)
       expect([n, buttons]).toEqual([n, surface === 'desktop' ? has : Object.fromEntries(Object.keys(has).map(k => [k, 'none']))])
     }
+  })
+
+  test(`a task is added with a description, from either box or the button (${surface})`, async ($, on) => {
+    const w = world()
+    const { words, press, type, fill, field, openOn, seen } = await open($, on, surface, w)
+    await openOn()
+    await press('board-new')
+    expect(Number((await field('board-note'))!.rows)).toBeGreaterThan(1)
+    await fill('board-title', ' Fix the login ')
+    await fill('board-note', 'It fails on Safari.\n\nSteps:\n- open it')
+    await press('board-add-now')
+    await press('board-new')
+    // Enter in one takes what is in the other.
+    await fill('board-note', 'Second')
+    await type('board-title', 'Two')
+    await press('board-new')
+    await fill('board-title', 'Three')
+    await type('board-note', 'Third')
+    expect(seen.asks).toEqual([
+      { on: 'general', add: [{ title: 'Fix the login', note: 'It fails on Safari.\n\nSteps:\n- open it' }] },
+      { on: 'general', add: [{ title: 'Two', note: 'Second' }] },
+      { on: 'general', add: [{ title: 'Three', note: 'Third' }] },
+    ])
+    await press('bd-1-q')
+    for (const t of ['It fails on Safari.', 'Steps:', '- open it']) expect(await words()).toContain(t)
+  })
+
+  test(`a description with no title is kept until it has one, and nothing left over goes on the next task (${surface})`, async ($, on) => {
+    const w = world()
+    const { press, type, fill, field, openOn, seen } = await open($, on, surface, w)
+    await openOn()
+    await press('board-new')
+    await type('board-note', 'Just this')
+    expect(seen.asks).toEqual([])
+    expect(seen.toasts.at(-1)).toContain('title')
+    expect(await field('board-note')).toBeTruthy()
+    // Closed and opened again, it is a new one.
+    await press('board-new')
+    await press('board-new')
+    await fill('board-title', 'One')
+    await press('board-add-now')
+    expect(seen.asks).toEqual([{ on: 'general', add: [{ title: 'One' }] }])
+  })
+
+  test(`whoever may changes a task's title and description, and only what changed is sent (${surface})`, async ($, on) => {
+    const w = world(['Maya', { id: 'a', title: 'One', note: 'First\nSecond' }], ['Bea', { id: 'b', title: 'Two', note: 'Hers' }])
+    const { keys, words, press, fill, field, openOn, seen } = await open($, on, surface, w)
+    await openOn()
+    await press('bd-2-q')
+    expect(await keys()).not.toContain('bd-2-edit')
+    await press('bd-1-q')
+    await press('bd-1-edit')
+    // Both boxes hold what it says now.
+    expect([(await field('bd-1-title'))!.value, (await field('bd-1-note'))!.value]).toEqual(['One', 'First\nSecond'])
+    await fill('bd-1-note', 'First\nThird')
+    await press('bd-1-save')
+    expect(await words()).toContain('Third')
+    expect(await field('bd-1-note')).toBeFalsy()
+    expect(seen.asks).toEqual([{ number: 1, note: 'First\nThird' }])
+  })
+
+  test(`Enter saves a title alone, an emptied description goes, and nothing changed sends nothing (${surface})`, async ($, on) => {
+    const w = world(['Maya', { id: 'a', title: 'One', note: 'First' }])
+    const { press, type, fill, field, openOn, seen } = await open($, on, surface, w)
+    await openOn()
+    await press('bd-1-q')
+    await press('bd-1-edit')
+    await type('bd-1-title', 'Uno')
+    await press('bd-1-edit')
+    await fill('bd-1-note', '')
+    await press('bd-1-save')
+    expect(seen.asks).toEqual([{ number: 1, title: 'Uno' }, { number: 1, note: '' }])
+    expect([tasks(w)[0]!.title, tasks(w)[0]!.note]).toEqual(['Uno', undefined])
+    await press('bd-1-edit')
+    await press('bd-1-save')
+    expect([seen.asks.length, await field('bd-1-title')]).toEqual([2, undefined])
+  })
+
+  test(`a change that is refused leaves what was typed to try again (${surface})`, async ($, on) => {
+    const w = world(['Maya', { id: 'a', title: 'One' }])
+    const { press, fill, field, openOn, seen } = await open($, on, surface, w)
+    await openOn()
+    await press('bd-1-q')
+    await press('bd-1-edit')
+    await fill('bd-1-note', 'x'.repeat(NOTE_MAX + 1))
+    await press('bd-1-save')
+    expect(seen.toasts.at(-1)).toContain('a description is')
+    expect(await field('bd-1-note')).toBeTruthy()
+    await fill('bd-1-title', 'Uno')
+    await fill('bd-1-note', 'Short')
+    await press('bd-1-save')
+    expect([tasks(w)[0]!.title, tasks(w)[0]!.note]).toEqual(['Uno', 'Short'])
+  })
+
+  test(`every link in a task's title or description has a button named by its address, one each (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'Broken -> https://x.slack.com/archives/C1/p1?thread_ts=1.2&cid=C1', link: 'https://example.com/1', note: 'See https://github.com/a/b/pull/12, https://example.com/1 and\nhttps://x.slack.com/archives/C1/p2.', who: 'Maya' }])
+    const { keys, label, press, openOn, seen } = await open($, on, surface, w, true)
+    await openOn()
+    await press('bd-1-q')
+    expect((await keys()).filter(k => k.startsWith('bd-1-open'))).toEqual(['bd-1-open', 'bd-1-open-2', 'bd-1-open-3', 'bd-1-open-4'])
+    const said = await Promise.all(['', '-2', '-3', '-4'].map(n => label(`bd-1-open${n}`)))
+    expect(said.map(s => s.split(',')[0])).toEqual(['Open example.com', 'Open in Slack', 'Open PR #12', 'Open in Slack (2)'])
+    await press('bd-1-open-3')
+    expect(seen.opened.at(-1)).toContain('https://github.com/a/b/pull/12')
+    // The same ones where it is the person's, in Home.
+    await press('bd-1-task')
+    expect((await keys()).filter(k => k.startsWith('td-board_a-open'))).toEqual(['td-board_a-open', 'td-board_a-open-2', 'td-board_a-open-3', 'td-board_a-open-4'])
   })
 
   test(`one Claude closed is shown with why, and opens again (${surface})`, async ($, on) => {
@@ -427,6 +542,20 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect((await keys()).filter(k => /^td-|^board-/.test(k))).toEqual([])
   })
 }
+
+test('links are read out of words without the punctuation around them, https alone, each once', () => {
+  expect(linksIn('(see https://a.example/x_(y)), https://a.example/x_(y). [b](https://b.example/z) http://c.example <https://d.example>')).toEqual(['https://a.example/x_(y)', 'https://b.example/z', 'https://d.example'])
+  // One that reads as another site than it opens gets no button.
+  expect(linksIn('https://github.com@evil.example/x https://')).toEqual([])
+  expect(linksIn('https://medium.com/@maya/post')).toEqual(['https://medium.com/@maya/post'])
+})
+
+test('the pane takes a description as long as the server does, with its lines', () => {
+  const note = `One\n\n${'x'.repeat(NOTE_MAX - 5)}`
+  const board = { me: 'Maya', people: [], boards: [{ id: 'general', name: 'General' }], tasks: [{ id: 'a', num: 1, state: 'open', title: 'A\nB', note: `${note}yyy`, board: 'general' }] }
+  const [r] = boardOf({ board } as unknown as Parameters<typeof boardOf>[0])!.tasks
+  expect([r!.title, r!.note]).toEqual(['A B', note])
+})
 
 test('Claude reads the boards freely, and changes them only in a turn the person typed', () => {
   // Every change the server takes is one here, or it would go with nobody there.

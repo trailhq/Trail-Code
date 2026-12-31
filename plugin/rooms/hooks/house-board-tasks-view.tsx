@@ -9,8 +9,10 @@ import type { Asking, BoardModel, BoardRow, BoardsModel } from './house-board-ta
 import { CARD, CHIP, ICON, RULE, chevronSvg, boardTaskSvg, toolSvg } from './house-pictures'
 import type { Abilities } from './surface'
 
-type Box = NonNullable<BoardModel['box']>
-const boxOf = ({ Input }: El, b: Box) => (Input ? <Input key={b.key} placeholder={b.placeholder} autoFocus rows={1} submitLabel={b.submitLabel} onSubmit={value => b.submit(value)} /> : null)
+type Box = NonNullable<BoardsModel['box']>
+const boxOf = ({ Input }: El, b: Box, first = true) => (Input ? <Input key={b.key} placeholder={b.placeholder} {...(b.value === undefined ? {} : { value: b.value })} {...(first ? { autoFocus: true as const } : {})} rows={b.rows ?? 1} submitLabel={b.submitLabel} {...(b.typed ? { onInput: b.typed } : {})} onSubmit={value => b.submit(value)} /> : null)
+// A description's lines, an empty one kept as the space it is.
+const aboutOf = ({ Box, Text }: El, r: BoardRow, size: { size?: 'footnote' }) => (r.about.length ? <Box key={`${r.k}-about`} flexDirection="column" minWidth={0}>{r.about.map((text, i) => <Text key={`${r.k}-a${i}`} {...size} wrap="wrap">{text || ' '}</Text>)}</Box> : null)
 // Faces on a card before it says how many more.
 const FACES = 4
 
@@ -77,7 +79,7 @@ function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
   // What a press asks next, on a task or on the board itself.
   const asking = (key: string, n: Asking) => (
     <Box key={key} flexDirection="column" gap="sm" minWidth={0}>
-      {n.box ? boxOf(el, n.box) : null}
+      {n.boxes.map((b, i) => boxOf(el, b, i === 0))}
       <Box flexDirection="row" flexWrap="wrap" alignItems="center" gap="sm">
         <Text size="footnote" dimColor wrap="wrap">{n.ask}</Text>
         {n.acts.map(a => chip(a))}
@@ -115,6 +117,7 @@ function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
           {r.remove ? <Box key={`${r.k}-remove-at`} flexShrink={0} paddingRight={X} paddingTop={Y}>{clearX(r.remove, 'Remove')}</Box> : null}
         </Box>
         <Box key={`${r.k}-opened`} flexDirection="column" gap="md" paddingLeft={3} paddingBottom="xs" minWidth={0}>
+          {aboutOf(el, r, { size: 'footnote' })}
           {r.lines.map((text, i) => <Text key={`${r.k}-l${i}`} size="footnote" dimColor={i === r.lines.length - 1} wrap="wrap">{text}</Text>)}
           <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" gap="sm">{r.acts.map(a => chip(a, a.id === r.main))}</Box>
           {r.next ? asking(`${r.k}-next`, r.next) : null}
@@ -127,7 +130,7 @@ function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
       {toolWords('board-edit', m.edit)}
       {m.next ? asking('board-next', m.next) : null}
       <Box key="board-add" flexDirection="row" flexShrink={0}>{boardAdd(el, kit, m)}</Box>
-      {m.box ? boxOf(el, m.box) : null}
+      {m.adding ? asking('board-adding', m.adding) : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
           <Text weight="semibold">{m.empty.title}</Text>
@@ -187,7 +190,7 @@ function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderN
   // What a press asks next, on a task or on the board itself.
   const asking = (key: string, n: Asking) => [
     <Text key={`${key}-ask`} dimColor wrap="wrap">{n.ask}</Text>,
-    n.box ? boxOf(el, n.box) : null,
+    ...n.boxes.map((b, i) => boxOf(el, b, i === 0)),
     n.acts.length ? <Box key={key} flexDirection="row" flexWrap="wrap" columnGap={2}>{n.acts.map(a => toolWords(`${a.id}-at`, [a]))}</Box> : null,
   ]
   const row = (r: BoardRow) => (
@@ -200,6 +203,7 @@ function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderN
       </Box>
       {r.open ? (
         <Box key={`${r.k}-opened`} flexDirection="column" paddingLeft={2} minWidth={0}>
+          {aboutOf(el, r, {})}
           {r.lines.map((text, i) => <Text key={`${r.k}-l${i}`} dimColor wrap="wrap">{text}</Text>)}
           <Box key={`${r.k}-tools`} flexDirection="row" flexWrap="wrap" columnGap={2}>{r.acts.map(a => toolWords(`${a.id}-at`, [a]))}</Box>
           {r.next ? asking(`${r.k}-next`, r.next) : null}
@@ -214,7 +218,7 @@ function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderN
         {m.next ? asking('board-next', m.next) : null}
         {toolWords('board-new-at', [{ ...m.create, name: `[+] ${m.create.name}` }])}
       </Box>
-      {m.box ? boxOf(el, m.box) : null}
+      {m.adding ? <Box key="board-adding-at" flexDirection="column" flexShrink={0} minWidth={0}>{asking('board-adding', m.adding)}</Box> : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" flexShrink={0}>
           <Text weight="semibold">{m.empty.title}</Text>

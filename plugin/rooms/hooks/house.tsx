@@ -12,7 +12,7 @@
 
 import type { Board } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
-import { boardRowKey, taskKey, type BoardPart } from './house-board-tasks'
+import { boardRowKey, taskKey, type BoardPart, type TaskWords } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { answerShare } from '../../hooks/asking'
@@ -194,6 +194,9 @@ const BOARDS_KEY = 'houseBoardsOk'
 // The boards: the task opened, by its id, and what is open there (BoardPart).
 const boardOpen = atom({ plugin: 'trail', key: 'houseBoardOpen' } as const, null as string | null)
 const boardParts = atom({ plugin: 'trail', key: 'houseBoardParts' } as const, [] as BoardPart[])
+// A task's words while they are typed, and what they were when Edit was pressed.
+const taskTyped = atom({ plugin: 'trail', key: 'houseTaskTyped' } as const, {} as TaskWords)
+const taskWas = atom({ plugin: 'trail', key: 'houseTaskWas' } as const, {} as TaskWords)
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Todos and Decisions: Rooms unless the person turns it off in
@@ -1762,6 +1765,31 @@ async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Pro
     boardAsked.delete(key)
   }
 }
+// A part of a board or of a task opens, or closes. Boxes for a task's words open
+// with nothing typed, and with what it says now.
+async function toggleBoardPart($: EngineInterface, part: BoardPart): Promise<void> {
+  if (part === 'new' || part.startsWith('edit|')) {
+    const r = ((await read($, view)) as { board?: Board } | null)?.board?.tasks.find(x => `edit|${x.id}` === part)
+    await update($, taskTyped, () => ({}))
+    await update($, taskWas, () => (r ? { title: r.title, note: r.note ?? '' } : {}))
+  }
+  await update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part]))
+}
+// The words typed for a task, sent: a new one's, or what changed in one.
+async function saveTask($: EngineInterface, to: { on: string; name: string } | { number: number }, last: TaskWords = {}): Promise<void> {
+  await update($, taskTyped, t => ({ ...t, ...last }))
+  const typed = await read($, taskTyped)
+  const was = await read($, taskWas)
+  const now = (at: 'title' | 'note') => (typed[at] === undefined || typed[at]!.trim() === (was[at] ?? '') ? undefined : typed[at]!.trim())
+  const [title, note] = [now('title'), now('note')]
+  if (title === undefined && note === undefined) {
+    await update($, boardParts, closeParts)
+    return
+  }
+  if ('on' in to ? !title : title === '') return $.ui.toast('It needs a title: say what needs doing', { timeoutMs: 6000 })
+  if ('on' in to) return await changeBoard($, { on: to.on, add: [{ title: title!, ...(note ? { note } : {}) }] }, `It’s on ${to.name}.`)
+  await changeBoard($, { number: to.number, ...(title === undefined ? {} : { title }), ...(note === undefined ? {} : { note }) }, `Changed #${to.number}.`)
+}
 // After one is made, it opens, to be filled; after one is taken off, none is open.
 // Only where the person still has open what they had as they pressed it (`from`).
 async function followBoard($: EngineInterface, ask: BoardAsk, from: Screen): Promise<void> {
@@ -3298,6 +3326,7 @@ export const houseHooks: Hooks = on => {
         newTodo: await read($, newTodo),
         boardOpen: await read($, boardOpen),
         boardParts: await read($, boardParts),
+        taskWas: await read($, taskWas),
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
@@ -3498,8 +3527,9 @@ export const houseHooks: Hooks = on => {
         changeBoard: (ask, said) => void changeBoard($, ask, said),
         openBoard: id => void openBoard($, id),
         openBoardTask: id => void openBoardTask($, id),
-        toggleBoardPart: part =>
-          void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),
+        toggleBoardPart: part => void toggleBoardPart($, part),
+        typeTask: typed => void update($, taskTyped, t => ({ ...t, ...typed })),
+        saveTask: (to, typed) => void saveTask($, to, typed),
         showOnBoard: id => void showOnBoard($, id),
         showInInbox: id => void toTodo($, taskKey(id)),
         openLink: url => void openLink($, url),

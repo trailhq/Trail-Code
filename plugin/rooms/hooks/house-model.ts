@@ -8,7 +8,7 @@
 // principle 7).
 
 import type { BoardAsk } from '../server/src/board.mjs'
-import type { BoardPart } from './house-board-tasks'
+import type { BoardPart, TaskWords } from './house-board-tasks'
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
 import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
@@ -222,6 +222,10 @@ export type Actions = {
   openBoard: (id: string) => void
   openBoardTask: (id: string) => void
   toggleBoardPart: (part: BoardPart) => void
+  // A task's title or description as it is typed, and the two sent: to a board
+  // as a new one, or to the one with this number. `typed`: what Enter was in.
+  typeTask: (typed: TaskWords) => void
+  saveTask: (to: { on: string; name: string } | { number: number }, typed?: TaskWords) => void
   showOnBoard: (id: string) => void
   showInInbox: (id: string) => void
   // An https link a feed gave, in the person's browser.
@@ -339,6 +343,8 @@ export type HouseData = {
   newTodo?: boolean
   boardOpen?: string | null
   boardParts?: string[]
+  // What the task being changed said when Edit was pressed, which its boxes open with.
+  taskWas?: TaskWords
   // What the person said of each board (boardKey), and whether one can be
   // reached from here at all.
   boardsOk?: Record<string, boolean>
@@ -434,7 +440,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'assign' | 'open' | 'home' | 'delete' | 'clear'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'assign' | 'open' | 'home' | 'edit' | 'delete' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it on desktop: pressed.ts), what a screen reader says, the word a

@@ -517,6 +517,8 @@ export function boardOf(s: Pick<Status, 'board'>): Board | null {
   const b = s.board as { me?: unknown; people?: unknown; tasks?: unknown; boards?: unknown } | undefined
   if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
   const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
+  // A description, with its lines, as long as the server lets it be (NOTE_MAX).
+  const lines = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
   const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
   const id = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '')
   const boards = (Array.isArray(b.boards) ? b.boards : []).flatMap((x: Record<string, unknown>): Board['boards'] => {
@@ -529,7 +531,7 @@ export function boardOf(s: Pick<Status, 'board'>): Board | null {
     const title = text(x?.title, 200)
     const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
     if (!title || !state || !n(x.num) || !id(x.id)) return []
-    const [note, why] = [text(x.note, 500), text(x.why, 120)]
+    const [note, why] = [lines(x.note, 1500), text(x.why, 120)]
     const link = typeof x.link === 'string' && /^https:\/\/[^\s@]+$/.test(x.link) ? x.link : ''
     const board = boards.find(k => k.id === x.board) ?? boards[0]!
     return [{ board: board.id, num: n(x.num), id: id(x.id), title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]

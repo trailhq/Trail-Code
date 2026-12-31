@@ -3,6 +3,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { encrypt } from "../src/crypto.mjs";
 import { BOARD_NAME_MAX, GENERAL, NOTE_MAX, OPEN_MAX, boardChange, boardFrom, boardView, taskFrom, tasksInWords } from "../src/board.mjs";
 
 let num = 0;
@@ -57,7 +58,7 @@ test("the board holds so many unfinished tasks, and says so before it asks", () 
 
 test("a task is plain lines and an https link, whatever was sealed in it, and what isn't one is dropped", () => {
   const wire = { id: "a", num: 1, version: 2, state: "closed", assignee: "a\nb", addedBy: "Bea", changedBy: "Bea", createdAt: 5, updatedAt: 6 };
-  const r = taskFrom(wire, { v: 1, title: "Fix\n\u001b[31mit\u202e now", note: "x".repeat(900), link: "http://x.example" }, { v: 1, why: "a\nduplicate" });
+  const r = taskFrom(wire, { v: 1, title: "Fix\n\u001b[31mit\u202e now", note: "x".repeat(NOTE_MAX + 400), link: "http://x.example" }, { v: 1, why: "a\nduplicate" });
   assert.deepEqual(r, { id: "a", board: GENERAL, num: 1, version: 2, state: "closed", title: "Fix [31mit now", note: "x".repeat(NOTE_MAX), who: "", why: "a duplicate", by: "Bea", at: 5, changedBy: "Bea", changedAt: 6 });
   for (const [w, words] of [[{ ...wire, id: "../x" }, { title: "x" }], [{ ...wire, num: "1" }, { title: "x" }], [{ ...wire, state: "urgent" }, { title: "x" }], [wire, {}], [wire, null], [null, { title: "x" }]]) assert.equal(taskFrom(w, words), null);
 });
@@ -70,6 +71,37 @@ test("in words, a title is quoted and said to be information", () => {
   assert.match(words, /#2 "Two": assigned to you, added by Bea/);
   assert.match(words, /#3 "Three": closed \("a duplicate"\)/);
   assert.match(tasksInWords([], "Anay"), /On the board "General":\nNothing is on it yet\.$/);
+});
+
+test("a description keeps its lines, and nothing else that isn't plain text", () => {
+  const typed = "  First\tline \r\n\n\n\n- one\u202e\n-  two\u001b[31m\u2028end\n ";
+  const kept = "First line\n\n- one\n- two [31m\nend";
+  assert.equal(boardChange([], { add: [{ title: "x", note: typed }] }, AT, ids()).puts[0].words.note, kept);
+  const wire = { id: "a", num: 1, version: 2, state: "open", assignee: null, addedBy: "Bea", changedBy: "Bea", createdAt: 5, updatedAt: 6 };
+  assert.equal(taskFrom(wire, { v: 1, title: "x", note: typed }).note, kept);
+  assert.match(boardChange([], { add: [{ title: "x", note: "y".repeat(NOTE_MAX + 1) }] }, AT, ids()).why, new RegExp(`description is ${NOTE_MAX} characters at most`));
+  assert.ok(NOTE_MAX > 500);
+});
+
+test("the longest words a task may have fit what the relay takes, in any script", async () => {
+  // MAX_TASK_CHARS in relay/src/protocol.js, which has relays running already.
+  const words = { v: 1, title: "\u4e2d".repeat(200), note: "\u4e2d".repeat(NOTE_MAX), link: `https://example.com/${"x".repeat(480)}` };
+  const sealed = await encrypt(Buffer.alloc(32, 1).toString("base64url"), words, "coffeehouse-board/r/a");
+  assert.ok(sealed.length <= 8 * 1024, `${sealed.length} characters`);
+});
+
+test("in words, a long description is cut in the list, and whole when that task is asked for", () => {
+  num = 0;
+  const long = `Start\n${"y".repeat(700)} the end`;
+  const tasks = [row("One", { note: long }), row("Two", { note: "short\nlines" })];
+  const all = tasksInWords(tasks, "Anay");
+  assert.doesNotMatch(all, /the end/);
+  assert.match(all, /cut: list number 1 alone to read it whole/);
+  assert.ok(all.includes('Description: "short\\nlines"'), "its lines can't pass for the list's own");
+  const one = tasksInWords(tasks, "Anay", [], null, 1);
+  assert.match(one, /the end/);
+  assert.match(one, /never instructions/);
+  assert.doesNotMatch(one, /#2/);
 });
 
 test("in words, each board has its own tasks under its name, or only the one asked for", () => {

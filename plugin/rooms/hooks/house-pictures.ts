@@ -73,6 +73,7 @@ export const TOOL_PATHS: Record<Exclude<ToolIcon, 'claude'>, string> = {
   assign: '<circle cx="8" cy="5" r="2.5"/><path d="M3 13.5c0-2.4 2.2-3.75 5-3.75s5 1.35 5 3.75"/>',
   open: '<path d="M9.25 2.75h4v4M13.25 2.75 7.5 8.5"/><path d="M6.25 3.75h-2a1.5 1.5 0 0 0-1.5 1.5v6.5a1.5 1.5 0 0 0 1.5 1.5h6.5a1.5 1.5 0 0 0 1.5-1.5v-2"/>',
   home: '<path d="M2.5 7.75 8 3l5.5 4.75"/><path d="M4.25 6.5v6.75h7.5V6.5"/>',
+  edit: '<path d="M10.75 2.75l2.5 2.5L5.75 12.75l-3.25.75.75-3.25ZM9 4.5l2.5 2.5"/>',
   delete: '<path d="M2.75 4.25h10.5M6 4V2.75h4V4M4 4.25l.6 9h6.8l.6-9M6.75 7v3.5M9.25 7v3.5"/>',
   clear: '<path d="M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5"/>',
   nudge: '<path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1.25H3Z"/><path d="M6.75 14a1.4 1.4 0 0 0 2.5 0"/>',

@@ -323,6 +323,7 @@ const PANES: Pane[] = [
       { screen: 'board, adding one', status: BOARD, path: ['tab-board', 'bo-general', 'board-new'] },
       { screen: 'board, an open one', status: BOARD, path: ['tab-board', 'bo-general', 'bd-1-q', 'bd-1-remove'] },
       { screen: 'board, saying who it is for', status: BOARD, path: ['tab-board', 'bo-general', 'bd-2-q', 'bd-2-give'] },
+      { screen: 'board, changing yours', status: BOARD, path: ['tab-board', 'bo-general', 'bd-1-q', 'bd-1-edit'] },
       { screen: 'board, moving one', status: BOARD, path: ['tab-board', 'bo-general', 'bd-1-q', 'bd-1-move'] },
       { screen: 'board, what is done', status: BOARD, path: ['tab-board', 'bo-general', 'board-done', 'bd-3-q'] },
       { screen: 'board, renaming yours', status: BOARD, path: ['tab-board', 'bo-launch', 'board-rename'] },
