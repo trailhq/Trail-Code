@@ -49,8 +49,8 @@ import { terminalDecisions, terminalHome, terminalMessage, terminalRoom, termina
 import { appDecisions, appHome, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import type { TodosModel } from './house-decisions'
 import { answeredModel, decisionsModel, pendingOf, rulesLink, rulesModel, tasksModel } from './house-decisions'
-import { boardModel, boardTodos, boardsModel } from './house-board-tasks'
-import { appBoard, appBoards, boardAdd, terminalBoard, terminalBoards } from './house-board-tasks-view'
+import { boardTodos, boardsModel } from './house-board-tasks'
+import { appBoards, boardAdd, terminalBoards } from './house-board-tasks-view'
 import { kitOf } from './house-kit'
 import { keysLine } from './surface'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
@@ -663,8 +663,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     const onBoard = screen.kind === 'board'
     const toDecide = decisionsModel(c, act).count
     const list = onDecisions && d.tasksHere ? tasks() : null
-    // The boards' count is what is the person's, and what nobody has yet, on all of them.
-    const free = view.board?.tasks.filter(r => r.state === 'open' || (r.state === 'assigned' && r.who === view.board!.me)).length ?? 0
+    // How many boards, not their tasks: each board says what is on it, in the list.
+    const boards = view.board?.boards.length ?? 0
     const forYou = moves?.yours.length ?? 0
     const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     // On Decisions the keyboard starts on their own tab: 1 to 4
@@ -681,13 +681,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {/* Room enough between tabs that one's highlight never meets the next. */}
         <Box key="tabs-list" flexDirection="row" alignItems="center" gap={2} {...(inline ? { flexShrink: 0 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 })} {...PRESS.in} {...PRESS.out}>
           {tab('tab-decisions', 'Home', toDecide, onDecisions, () => act.tab('decisions'))}
-          {view.board ? tab('tab-board', 'Boards', free, onBoard, () => act.tab('board')) : null}
+          {view.board ? tab('tab-board', 'Boards', boards, onBoard, () => act.tab('board')) : null}
           {all ? tab('tab-activity', 'Activity', forYou, onActivity, () => act.tab('activity')) : null}
           {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
         </Box>
         {/* The terminal has it over its list, where a narrow pane has room. */}
         {graphic && list && !list.empty ? <Box key="tabs-new" flexShrink={0}>{newTodo(el, kit, list)}</Box> : null}
-        {graphic && onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, openedBoard(screen) ? boardModel(c, act, view.board, openedBoard(screen)!) : boardsModel(c, act, view.board))}</Box> : null}
+        {graphic && onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, boardsModel(c, act, view.board, openedBoard(screen)))}</Box> : null}
       </Box>
     )
   }
@@ -1002,13 +1002,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   }
   const boardScreen = (s: Screen) => {
     if (!view.board) return decisionsScreen()
-    const id = openedBoard(s)
-    if (!id) {
-      const all = boardsModel(c, act, view.board)
-      return graphic ? appBoards(el, kit, all) : terminalBoards(el, kit, can, all)
-    }
-    const m = boardModel(c, act, view.board, id)
-    return graphic ? appBoard(el, kit, m) : terminalBoard(el, kit, can, m)
+    const m = boardsModel(c, act, view.board, openedBoard(s))
+    return graphic ? appBoards(el, kit, m) : terminalBoards(el, kit, can, m)
   }
   const roomScreen = () => {
     // Without Activity (Settings), home is who's here, then
@@ -1783,14 +1778,14 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   if (d.start)
     return (
       <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-        {keep([onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
+        {keep([d.testBar ?? null, onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act)), screen.kind === 'rooms' ? null : keysHint])}
       </Box>
     )
 
   if (visit)
     return (
       <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-        {keep([drawVisit(el, kit, { graphic, short }, visitModel(c, act, visit)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null])}
+        {keep([d.testBar ?? null, drawVisit(el, kit, { graphic, short }, visitModel(c, act, visit)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null])}
       </Box>
     )
 
@@ -1801,7 +1796,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // A short terminal pane draws the tabs in the name's row and no blank
     // rows between the parts, so what is new and the box fit.
     <Box flexDirection="column" gap={short ? 'sm' : 'md'} {...(graphic ? { minHeight: '100%' } : { height: '100%' })}>
-      {keep([houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
+      {keep([d.testBar ?? null, houseRow(short && moves && onTab && !switching ? topTabs(true) : null), switching && !menuOpen ? null : moves ? (onTab && !short ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), footKeys, graphic ? <Box key="foot-room" height={1} flexShrink={0} /> : null, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
     </Box>
   )
 }

@@ -327,9 +327,10 @@ const namesIn = (dir) => {
 };
 
 // Every source, by its file's name. Absent or unreadable files are left out;
-// a file that isn't one is not an error.
-export function readFeed(home, from = oldHome()) {
-  const names = [...new Set([...namesIn(home), ...(from ? namesIn(from) : [])])].sort().slice(0, MAX_FILES * 4);
+// a file that isn't one is not an error. `ownOnly`: the person's own list
+// alone, for a room on the staging relay (test-version.mjs).
+export function readFeed(home, from = oldHome(), { ownOnly = false } = {}) {
+  const names = ownOnly ? [] : [...new Set([...namesIn(home), ...(from ? namesIn(from) : [])])].sort().slice(0, MAX_FILES * 4);
   const sources = [];
   const todos = [];
   const decisions = [];

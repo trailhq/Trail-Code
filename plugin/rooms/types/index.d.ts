@@ -196,15 +196,19 @@ export type OtherHouse = { name: string; forMe: number; ask: { from: string; roo
 export type SharedHere = { house: string; topic: string; left: string | null; open: number; link: string | null; asking?: { name: string; canDrive: boolean }[] }
 export type VisitHere = { house: string; host: string; topic: string; left: string | null; hostOpen: boolean; link: string | null }
 export type SharedSessions = { shared: SharedHere[]; visiting: VisitHere[] }
+// The test version of Trail this is, and the pull requests in it (`relay`: to
+// be tried only where the staging relay is). Absent in a release.
+export type TestVersion = { version: string; prs: { number: number; title: string; relay: boolean }[] }
 export type RoomView =
   // Outside a coffeehouse: the person's coffeehouses, this folder's repos'
   // first, to move this session to one. Absent when there is none.
   // `feed`, `agentsWaiting`, `sessionQuestions`, `reviewsAsked`: as in a room, for Todos and
   // Decisions, which need none.
-  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; reviewsAsked?: Move[] }
+  | { kind: 'outside'; test?: TestVersion; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; reviewsAsked?: Move[] }
   | { kind: 'error'; why: string }
   | {
       kind: 'room'
+      test?: TestVersion
       // What the header calls the room: its own name, else this folder's;
       // null from an older script.
       title: string | null
@@ -503,6 +507,7 @@ declare module 'claude-code' {
       houseEarlierOpen: boolean
       // The header's menu (Visit, How to use, Settings) is open, in the app.
       houseMoreOpen: boolean
+      houseTestOpen: boolean
       houseMaking: boolean
       houseInvite: Shaped<MadeInvite | null>
       houseCopied: boolean

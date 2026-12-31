@@ -12,11 +12,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpRepo } from "./helpers.js";
-import { runProbes } from "../src/skills/probes.js";
 import { installRecordPath, readInstallRecord, recordInstall, snapInstall } from "../src/init/install-record.js";
-import { cand, shipSkill } from "./skills-recall-fixtures.js";
+import { cleanTree as clean } from "./skills-probe-fixtures.js";
 
-const NOW = new Date("2026-10-20T10:00:00.000Z");
 const GIT_ENV = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "ignore", env: GIT_ENV });
 const commit = (repo: string) => {
@@ -62,19 +60,6 @@ const WIRING: Record<string, string> = {
   ".claude/helpers/trail-hooks.cjs": "// shim\n",
   ".trail/README.md": "learnings live here\n",
 };
-
-let tick = 0;
-/** One clean probe, past the 10-minute cache each time. */
-function clean(b: { repo: string; env: NodeJS.ProcessEnv }) {
-  const at = new Date(NOW.getTime() + ++tick * 11 * 60_000);
-  // A slow git (a shared Windows runner) can run past the probes' 300 ms and return nothing; nothing is cached
-  // then, so the same probe at the same instant is simply asked again.
-  for (let k = 0; k < 5; k++) {
-    const r = runProbes(cand(shipSkill({ ready: "git status --porcelain" })).skill, b.repo, at, b.env)[0];
-    if (r) return r;
-  }
-  return undefined;
-}
 
 test("right after init, the paths it recorded read clean: a first init's untracked folders and a changed tracked file", () => {
   const b = box("fresh", { ".mcp.json": "{}\n" });
