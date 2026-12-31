@@ -368,7 +368,6 @@ export function inviteToPaste(made: { install: string; join: string }): string {
 // The command that opens the pane, typed as /inbox, or null where this client
 // didn't take it: the line above the prompt offers it only where it works.
 let command: string | null = null
-const INBOX = 'inbox'
 export function roomCommand(): string | null {
   return command
 }
@@ -404,8 +403,8 @@ export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: no
 async function startRoom($: EngineInterface): Promise<void> {
   roomActions.cafe = () => openCafe($)
   roomActions.cafeHere = () => cafeHere($)
-  await $.command.register({ name: INBOX, description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
-  command = INBOX
+  await $.command.register({ name: 'inbox', description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
+  command = 'inbox'
   // The line above the prompt drew before this: let it add its button.
   $.ui.invalidate('ui.render')
 }
@@ -441,7 +440,7 @@ export const roomHooks: Hooks = on => {
     return started
   })
 
-  on('command.run', { command: INBOX }, async ($, e, next) => {
+  on('command.run', { command: 'inbox' }, async ($, e, next) => {
     if (beside.on) return next(e)
     // Typed on a phone or the web over Remote Control, where no pane shows:
     // the pane still opens on the computer, and the phone gets the room as
