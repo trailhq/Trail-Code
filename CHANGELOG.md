@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **In auto, Trail stops asking about more changes to a board.** Claude can
+  reword a task, or make or rename a board, without a question from Trail each
+  time, as it already could add tasks. Say "don't change it yet" or "show me
+  first" and it asks. Taking a task or a board off still always asks.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

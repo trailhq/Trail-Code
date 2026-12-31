@@ -88,7 +88,8 @@ for (const mode of ['manual', 'auto']) {
     c.asked.length = 0
     const others = [{ number: 1, remove: true }, { on: 'Launch', remove_board: true }, { number: 1, note: 'By Friday' }, { ...add('Open sign-ups'), new_board: 'Talks' }]
     for (const x of others) expect(await c.board(x)).toBe('Changed.')
-    expect(c.asked).toEqual(others)
+    // In auto, new words and a new board need no yes of their own.
+    expect(c.asked).toEqual(mode === 'auto' ? others.slice(0, 2) : others)
     expect(await Promise.all(others.map(c.says))).toEqual([BOARD_REMOVES, BOARD_REMOVES, BOARD_NOT_SEEN, BOARD_NOT_SEEN])
   })
 }
@@ -105,6 +106,68 @@ test('in auto, tasks Claude adds are not asked about, but for another team room'
   await c.ends()
   await c.types('a background task finished', 'task')
   expect(await c.board(add('Write the post'))).toContain(NOBODY)
+})
+
+const CHANGED = [{ number: 1, title: 'Book the big room' }, { number: 1, note: 'By Friday', link: 'https://example.com/room' }, { number: 1, title: 'Book it', move_to: 'Bugs', for: 'Bea' }, { new_board: 'Talks' }, { ...add('Open sign-ups'), new_board: 'Sign-ups' }, { on: 'Talks', rename_board: 'Speakers' }]
+
+test('in auto, a task reworded and a board made or renamed are not asked about', async ($, on) => {
+  const c = calls($, on, { mode: 'auto' })
+  await c.types('tidy up the launch tasks and boards')
+  for (const x of CHANGED) expect(await c.board(x)).toBe('Changed.')
+  expect(c.asked).toEqual([])
+})
+
+test('in auto, what takes something off or says why one is closed is asked about, whatever comes with it', async ($, on) => {
+  const c = calls($, on, { mode: 'auto' })
+  await c.types('tidy up the launch tasks and boards')
+  const asks = [{ number: 1, remove: true, title: 'Book it' }, { on: 'Talks', remove_board: true, rename_board: 'Speakers' }, { number: 1, state: 'closed', why: 'Nobody uses it' }, { number: 1, title: 'Book it', why: 'Nobody uses it' }]
+  for (const x of asks) await c.board(x)
+  expect(c.asked).toEqual(asks)
+})
+
+for (const [mode, house] of [['manual', {}], [null, {}], ['auto', { house: 'acme' }]] as const) {
+  test(`new words and boards are asked about each time ${mode === 'auto' ? 'for another team room, in auto too' : `in ${mode ?? 'no mode chosen'}`}`, async ($, on) => {
+    const c = calls($, on, { mode })
+    const all = CHANGED.map(x => ({ ...x, ...house }))
+    await c.types('tidy up the launch tasks and boards')
+    for (const x of all) await c.board(x)
+    expect(c.asked).toEqual(all)
+  })
+}
+
+test('in auto, no change goes from a subagent or a turn the person did not type', async ($, on) => {
+  const c = calls($, on, { mode: 'auto' })
+  await c.types('tidy up the launch tasks and boards')
+  for (const x of CHANGED) expect(await c.board({ ...x, agentId: 'agent-1' })).toContain(NOBODY)
+  await c.ends()
+  await c.types('a background task finished', 'task')
+  for (const x of CHANGED) expect(await c.board(x)).toContain(NOBODY)
+  expect(c.asked).toEqual([])
+})
+
+test('in auto, changes they said not to make yet are asked about', async ($, on) => {
+  const c = calls($, on, { mode: 'auto' })
+  const [reword, , , make, , rename] = CHANGED
+  const held = [
+    ["find a better title for task 1 but don't change it yet", reword],
+    ['reword task 1 and show me first', reword],
+    ['draft a clearer title for task 1', reword],
+    ['let me see it before you rename the board', rename],
+    ["think of a name for a new board, don't make it", make],
+    ["suggest a new name, but don't do it yet", rename],
+  ] as const
+  for (const [said, x] of held) {
+    c.asked.length = 0
+    await c.types(said)
+    await c.board(x!)
+    expect([said, c.asked]).toEqual([said, [x]])
+    await c.ends()
+  }
+  // A board or a task that is called a draft is no reason to ask.
+  c.asked.length = 0
+  await c.types('rename the Draft board to something clearer')
+  expect(await c.board(rename!)).toBe('Changed.')
+  expect(c.asked).toEqual([])
 })
 
 test('in auto, tasks they said not to add yet are asked about, once', async ($, on) => {

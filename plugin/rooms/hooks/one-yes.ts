@@ -240,6 +240,17 @@ export function toldNotToAdd(from = 0): boolean {
   const typed = (said.prompts ?? []).slice(from).join('\n')
   return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
 }
+// The same of a change to what is there: a task's words, or a board's name.
+const CHANGING = 'chang|edit|renam|reword|rewrit|updat|mak|call|touch|sav'
+const NOT_TO_CHANGE = new RegExp(
+  `\\b(?:do not|don['’]?t|dont|never|without)\\s+(?:(?:actually|just|even|yet)\\s+)?(?:(?:${CHANGING})\\w*|do(?:ing)?\\b)|\\bbefore (?:you )?(?:${CHANGING})\\w*`,
+  'i',
+)
+const TO_CHANGE = new RegExp(`\\b(?:add|put|creat|${CHANGING})\\w*`, 'i')
+export function toldNotToChange(): boolean {
+  const typed = (said.prompts ?? []).join('\n')
+  return NOT_TO_ADD.test(typed) || NOT_TO_CHANGE.test(typed) || (/\bdraft\b/i.test(typed) && !TO_CHANGE.test(typed))
+}
 export function typedSoFar(): number {
   return said.prompts?.length ?? 0
 }

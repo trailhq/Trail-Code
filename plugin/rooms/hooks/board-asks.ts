@@ -1,13 +1,14 @@
-import { seenByPerson, sentByPerson, toldNotToAdd, typedSoFar, typedTurn } from './one-yes'
+import { seenByPerson, sentByPerson, toldNotToAdd, toldNotToChange, typedSoFar, typedTurn } from './one-yes'
 import { coffeehouseTool } from './tool-names'
 
 // Claude's own use of the house's boards (the board tool), held to what the
 // person asked: everyone in the house sees what goes on them. Read freely. A
 // change needs a turn they typed, and words in it they haven't seen are asked
-// about, as a message's are. Tasks added are asked about once in a turn, and in
-// auto not at all, as what they ask to send isn't. Taking a task or a board off
-// is always asked about. The pane's presses don't come through here: the press
-// is the yes.
+// about, as a message's are. Tasks added are asked about once in a turn. In
+// auto neither those, nor new words for a task, nor a board made or renamed are
+// asked about, as what they ask to send isn't. Taking a task or a board off is
+// always asked about. The pane's presses don't come through here: the press is
+// the yes.
 export const BOARD_TOOL = coffeehouseTool('board')
 
 // The same list as the server's (server/src/board.mjs), which a test holds it
@@ -34,6 +35,10 @@ type Input = Record<string, unknown> | null | undefined
 const asks = (input: unknown, k: string) => (input as Input)?.[k] !== undefined
 // Only new tasks, and who they are for: nothing already on a board changes.
 export const onlyAdds = (input: unknown): boolean => asks(input, 'add') && CHANGES.every(k => ['add', 'for', 'claim'].includes(k) || !asks(input, k))
+// What auto lets go: tasks added or reworded, and a board made or renamed. Each
+// is named, so a change the tool learns later is asked about until it is here.
+const IN_AUTO = ['add', 'claim', 'for', 'state', 'title', 'note', 'link', 'move_to', 'new_board', 'rename_board']
+export const autoCovers = (input: unknown): boolean => boardWords(input).length > 0 && CHANGES.every(k => IN_AUTO.includes(k) || !asks(input, k))
 const houseOf = (input: unknown) => String((input as Input)?.house ?? '')
 const keyOf = (input: unknown) => JSON.stringify(['number', 'on', 'house', ...CHANGES].map(k => (input as Input)?.[k] ?? null))
 
@@ -52,13 +57,13 @@ export function added(input: unknown, went: boolean): void {
   asked = null
 }
 
-// An add that auto lets go, unless they said not to add it or to show it first,
-// as for a send, for the permission check that follows it.
+// A change that auto lets go, unless they said not to make it or to show it
+// first, as for a send, for the permission check that follows it.
 let auto: string | null = null
-export function letAdd(input: unknown): void {
-  if (!toldNotToAdd()) auto = keyOf(input)
+export function letGo(input: unknown): void {
+  if (!(onlyAdds(input) ? toldNotToAdd() : toldNotToChange())) auto = keyOf(input)
 }
-export function dropAdd(): void {
+export function dropLetGo(): void {
   auto = null
 }
 
@@ -71,7 +76,8 @@ export function boardCheck(input: unknown, agentId: unknown, woken: boolean): 'o
   if (woken || !sentByPerson(agentId)) return 'nobody'
   if (asks(input, 'remove') || asks(input, 'remove_board')) return 'removes'
   if (boardWords(input).every(body => seenByPerson({ body }, true))) return 'on'
+  if (auto === keyOf(input)) return 'on'
   if (!onlyAdds(input)) return 'unseen'
-  if (auto === keyOf(input) || (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input) && !toldNotToAdd(yes.typed))) return 'on'
+  if (yes !== null && yes.turn === typedTurn() && yes.house === houseOf(input) && !toldNotToAdd(yes.typed)) return 'on'
   return 'adds'
 }
