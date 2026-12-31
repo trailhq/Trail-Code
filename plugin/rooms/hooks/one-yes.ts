@@ -290,24 +290,28 @@ const HOLDS =
 // "tell Anay don't share it" is for Anay to not do, so that isn't one.
 const NOT_TO_SEND =
   /(?<!\b(?:tell|ask|remind|message|ping|let)\s+(?:\S+\s+(?:and|to|that)\s+)?\S+\s+(?:to\s+|that\s+)?)\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:send|sending|message|messaging|post|posting|ping|pinging|share|sharing|tell(?!\s+(?:me|us)\b)|telling(?!\s+(?:me|us)\b))\b|\bbefore (?:you )?send(?:ing)?\b/i
+// What can hold something back this turn: an answer in the pane that started
+// it, a choice's words too, then what they typed.
+const heldBy = (s: Said): string[] => [...(s.pane ? [s.pane] : []), ...(s.prompts ?? [])]
 const notToSend = (s: Said, body: string) => {
   // Words of the message itself say nothing about sending it.
-  const typed = [...(s.prompts ?? []), s.pane ?? ''].join('\n').split(body || '\0').join(' ')
+  const typed = heldBy(s).join('\n').split(body || '\0').join(' ')
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
 }
 // The same of tasks for a board: not to add them, or to show them first.
 const NOT_TO_ADD =
   /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
-// Read from what they typed alone, never from the tasks: Claude writes those,
-// and could word one to hide it. So a task they dictated that says "don't share
-// it" may cost a question. `from`: how many of the things they typed this turn
-// to leave out, as said before a yes.
+// Read from what they typed or pressed alone, never from the tasks: Claude
+// writes those, and could word one to hide it. So a task they dictated that says
+// "don't share it" may cost a question. `from`: how many of those to leave out,
+// as said before a yes (typedSoFar).
 export function toldNotToAdd(from = 0): boolean {
-  const typed = (said.prompts ?? []).slice(from).join('\n')
+  const typed = heldBy(said).slice(from).join('\n')
   return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
 }
+// An answer in the pane counts here too, so a yes given after it covers the rest.
 export function typedSoFar(): number {
-  return said.prompts?.length ?? 0
+  return heldBy(said).length
 }
 // A first name as people type it: "anay", "Anay's", or "shubhras" for
 // Shubhra. Nothing looser: one letter out, "any" and "away" are Anay and

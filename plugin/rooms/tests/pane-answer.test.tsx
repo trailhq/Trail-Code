@@ -13,7 +13,7 @@ type Sent = { deny?: string }
 const SEND = 'mcp__plugin_trail_rooms__send'
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'desktop', props: { title: 'Trail', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 const REVIEW = { kind: 'ask', to: ['Anay'], body: 'Please review PR 1078: open chats follow the release.' }
-const CHOICES = ['Send it to Anay', "Don't send it", '/trail:mode auto', 'Post it']
+const CHOICES = ['Send it to Anay', "Don't send it", '/trail:mode auto', 'Post it', "Don't add them yet", 'Add them']
 // Claude's answer: a draft, and the question it ends on with its choices.
 const ASKS = `Here is the request to Anay:\n\n> ${REVIEW.body}\n\nWant me to send this to Anay?\n\n${CHOICES.map(c => `- ${c}`).join('\n')}`
 
@@ -161,6 +161,24 @@ for (const [how, says] of [['pressed', "Don't send it"], ['typed', "don't send i
     // asks the person, though their own setting allows every send.
     await sends($)
     expect(await verdict($, REVIEW)).toBe('ask')
+  })
+}
+
+// Tasks for a board, which auto lets Claude add unasked: the same words hold
+// them, and a yes to the first still covers the rest of the turn.
+const BOARD = 'mcp__plugin_trail_rooms__board'
+for (const [how, says, questions] of [['pressed', "Don't add them yet", 1], ['typed', "don't add them yet", 1], ['pressed', 'Add them', 0]] as const) {
+  test(`in auto, "${says}" ${how} in the pane ${questions ? 'has tasks asked about, once' : 'lets tasks be added'}`, async ($, on) => {
+    const questioned: unknown[] = []
+    ;(on as any)('classic.PermissionRequest', (_: unknown, e: { tool_input: unknown }) => {
+      questioned.push(e.tool_input)
+      return { decision: { behavior: 'allow' } }
+    })
+    const { types, chooses } = await asked($, on)
+    await (how === 'typed' ? types(says) : chooses(says))
+    await starts($, says)
+    for (const title of ['Book a room', 'Open sign-ups']) await $.tool.call({ tool: BOARD, on: 'Launch', add: [{ title }] } as never)
+    expect(questioned).toHaveLength(questions)
   })
 }
 

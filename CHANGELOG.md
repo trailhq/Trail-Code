@@ -5,8 +5,9 @@
 - **A yes you give in the pane sends the message.** When Claude ended by asking
   whether to send something and you answered it in Trail's pane, the message was
   refused as one you hadn't asked for. Your answer there now counts as yours, for
-  the one turn it starts. "Don't send it" there still holds the message, and
-  nothing else that starts a turn counts as you.
+  the one turn it starts. "Don't send it" there still holds the message, "Don't
+  add them yet" holds tasks for a board, and nothing else that starts a turn
+  counts as you.
 
 ## 0.35.2
 
