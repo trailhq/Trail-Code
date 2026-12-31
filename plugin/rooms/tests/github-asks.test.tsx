@@ -20,7 +20,7 @@ const feed = (todos: object[], decisions: object[] = []) => ({ sources: [{ id: '
 
 function ctx(status: object, over: Partial<HouseData> = {}) {
   const view = roomView({ ...ROOM, ...status } as unknown as Status) as InRoom
-  const can = abilitiesOf({ surface: 'terminal', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, { Box: 'Box', Text: 'Text', Button: 'Button' } as never)
+  const can = abilitiesOf({ surface: 'desktop', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, { Box: 'Box', Text: 'Text', Button: 'Button' } as never)
   return contextOf({ can, nav: [{ kind: 'room' }], view, heard: [], people: peopleOf(view, []), me: 'Sam', items: [], tasksHere: true, ...over } as unknown as HouseData)
 }
 function recorder() {
@@ -48,7 +48,7 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
 test('it is under Decisions while it waits on the person, and under Tasks once their Claude is on it: never both', () => {
   const both = (over: object, d: Partial<HouseData> = {}) => {
     const c = ctx({ reviewsAsked: [{ ...LOGIN, ...over }] }, d)
-    return [collect(c, recorder().act).length, tasksModel(c, recorder().act, []).groups.flatMap(g => g.rows).length]
+    return [collect(c, recorder().act).length, tasksModel(c, recorder().act).groups.flatMap(g => g.rows).length]
   }
   expect(both({})).toEqual([1, 0])
   const started = { workStarted: [{ key: 'mv|||gh|github.com/acme/app#12@1012', chat: 'local_ab-12', at: Date.now() - 10 * 60_000 }] }
@@ -264,7 +264,7 @@ type Kit = Parameters<Extract<Parameters<typeof test>[1], (...args: never[]) => 
 type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown; text?: unknown }[]>; press: (q: { key: string }) => Promise<unknown> }
 const PANE = { plugin: 'trail', component: 'Pane', requestId: 'house-next', props: { title: 'Trail', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} } } as const
 
-async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', status: object, asks: object[] = [LOGIN]) {
+async function open($: Kit[0], on: Kit[1], status: object, asks: object[] = [LOGIN]) {
   const ran: string[][] = []
   const did = { ran, answer: { ok: true } as object, asks }
   const out = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
@@ -278,15 +278,15 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
     return out(e.argv.includes('history') ? { messages: [] } : { ok: true })
   })
   ;(on as any)('store.get', (_: unknown, e: { key: string }) => ({ value: e.key === 'houseTasksHere' ? true : undefined }))
-  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', [surface]], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
+  const quiet: [string, unknown][] = [['tool.list', []], ['session.id', 'here'], ['env.get', undefined], ['fs.exists', false], ['session.cwd', '/work'], ['session.root', '/work'], ['session.surfaces', ['desktop']], ['ui.open', { isPlaced: true }], ['ui.close', undefined], ['ui.panes', [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }]], ['ui.log', undefined], ['store.set', undefined], ['store.delete', undefined], ['clock.every', undefined], ['clock.sleep', undefined], ['clock.now', Date.now()]]
   for (const [name, value] of quiet) (on as any)(name, () => ({ value }))
   const toasts: string[] = []
   on('ui.toast', (_, e) => (toasts.push(e.text), { value: undefined }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/work', surface, isInteractive: true })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as unknown as Mounted
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const buttons = async () => ui.findAll({ type: 'Button' })
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
@@ -298,41 +298,39 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', stat
   return Object.assign(did, { toasts, words, press })
 }
 
-for (const surface of ['desktop', 'terminal'] as const) {
-  for (const status of [{ inRoom: false }, ROOM]) {
-    const where = status.inRoom ? 'in a room' : 'with no room and no list'
-    test(`${where} it is in Decisions, and Done takes it off and sends nothing (${surface})`, async ($, on) => {
-      const p = await open($, on, surface, status)
-      await p.press(/^tab-decisions$/)
-      expect((await p.words()).match(/Fix the login page/g)).toHaveLength(1)
-      await p.press(/^dc-.*-q$/)
-      await p.press(/^dec-o2$/)
-      expect(p.ran).toEqual([['ask-done', LOGIN.key]])
-      expect(await p.words()).not.toContain('Fix the login page')
-      expect(p.toasts).toEqual([])
-    })
-  }
-  test(`a todo that is theirs again says why, and moved back to Waiting on others it is settled (${surface})`, async ($, on) => {
-    const list = { ...feed([WAITING]), sources: [{ id: 'board', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 1, decisions: 0 }] }
-    const p = await open($, on, surface, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
+for (const status of [{ inRoom: false }, ROOM]) {
+  const where = status.inRoom ? 'in a room' : 'with no room and no list'
+  test(`${where} it is in Decisions, and Done takes it off and sends nothing`, async ($, on) => {
+    const p = await open($, on, status)
     await p.press(/^tab-decisions$/)
-    expect(await p.words()).toContain('Needs your review')
-    expect(await p.words()).toContain(surface === 'desktop' ? '2 new commits' : 'maya pushed 2 commits since your review')
-    await p.press(/^td-board_7-q$/)
-    expect(await p.words()).toContain('maya pushed 2 commits since your review, 2h ago (app PR 12).')
-    await p.press(/^td-board_7-move$/)
-    await p.press(/^td-board_7-to-waiting$/)
-    expect(p.ran).toEqual([['ask-done', LOGIN.key]])
-    expect(await p.words()).toContain('Waiting on others')
-    expect(await p.words()).not.toContain('Needs your review')
-  })
-  test(`a Done that can’t be kept puts it back, and says why (${surface})`, async ($, on) => {
-    const p = await open($, on, surface, ROOM)
-    p.answer = { why: 'the disk is full' }
-    await p.press(/^tab-decisions$/)
+    expect((await p.words()).match(/Fix the login page/g)).toHaveLength(1)
     await p.press(/^dc-.*-q$/)
     await p.press(/^dec-o2$/)
-    expect(p.toasts).toEqual(['Couldn’t take “Fix the login page” off your lists: the disk is full'])
-    expect(await p.words()).toContain('Fix the login page')
+    expect(p.ran).toEqual([['ask-done', LOGIN.key]])
+    expect(await p.words()).not.toContain('Fix the login page')
+    expect(p.toasts).toEqual([])
   })
 }
+test('a todo that is theirs again says why, and moved back to Waiting on others it is settled', async ($, on) => {
+  const list = { ...feed([WAITING]), sources: [{ id: 'board', name: 'Your todos', own: true, list: true, updatedAt: 1, ago: 'just now', minutes: 0, todos: 1, decisions: 0 }] }
+  const p = await open($, on, { inRoom: false, feed: list }, [{ ...PUSHED, onTodo: true }])
+  await p.press(/^tab-decisions$/)
+  expect(await p.words()).toContain('Needs your review')
+  expect(await p.words()).toContain('2 new commits')
+  await p.press(/^td-board_7-q$/)
+  expect(await p.words()).toContain('maya pushed 2 commits since your review, 2h ago (app PR 12).')
+  await p.press(/^td-board_7-move$/)
+  await p.press(/^td-board_7-to-waiting$/)
+  expect(p.ran).toEqual([['ask-done', LOGIN.key]])
+  expect(await p.words()).toContain('Waiting on others')
+  expect(await p.words()).not.toContain('Needs your review')
+})
+test('a Done that can’t be kept puts it back, and says why', async ($, on) => {
+  const p = await open($, on, ROOM)
+  p.answer = { why: 'the disk is full' }
+  await p.press(/^tab-decisions$/)
+  await p.press(/^dc-.*-q$/)
+  await p.press(/^dec-o2$/)
+  expect(p.toasts).toEqual(['Couldn’t take “Fix the login page” off your lists: the disk is full'])
+  expect(await p.words()).toContain('Fix the login page')
+})

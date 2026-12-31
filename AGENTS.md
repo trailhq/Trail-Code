@@ -24,8 +24,25 @@ Node `^20.16.0 || >=22.3.0`. CI runs `npm test` on Node 20, so don't use APIs ne
 - `src/notes/`, `src/learn/`: learnings.
 - `src/init/`: `trail init`.
 - `viewer/`: the browser viewer for the map.
+- `plugin/`: the Claude Code plugin. `plugin/rooms/` is the Trail pane, rooms and
+  their MCP server.
 - `relay/`: the Cloudflare Worker that rooms and shared sessions go through, with its own `package.json` and tests ([relay/README.md](relay/README.md)).
 - `test/`: `node:test` tests, one `*.test.ts` per area, with fixtures beside them.
+
+## The plugin is app-first
+
+`plugin/` is built for the Claude desktop app, where most people use it. The
+Trail pane has one layout, the app's. The terminal is still supported: it draws
+that same layout, with no special handling.
+
+- Design, build and check pane changes in the desktop app. Don't add a second
+  layout, key shortcuts, key hints or sizes for the terminal, or a second run of
+  each pane test there.
+- Code that asks whether a person is at the session (`isInteractive`,
+  `session.terminal`) isn't terminal UI. Hooks, wakes and consent depend on it,
+  so keep it. The same goes for room agents and pull request reviews, which run
+  `claude` in a window of their own.
+- This is about the plugin only. The `trail` CLI still runs in a terminal.
 
 ## Before you start
 

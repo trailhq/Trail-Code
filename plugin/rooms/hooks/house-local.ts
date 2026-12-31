@@ -1,6 +1,6 @@
 // The person's own todo list, the one Trail keeps on this computer for
 // someone whose tools write none: changed straight from the pane, as
-// house-board.ts does for a list on a claude.ai board, with no account, no
+// house-artifact-list.ts does for a list on a claude.ai board, with no account, no
 // network and no model. It is a feed source like any other (`own` on it, from
 // server/src/feed.mjs), so the pane reads it back with the rest of the feed.
 //
@@ -12,7 +12,7 @@
 
 import type { EngineInterface } from 'claude-code'
 import type { Errand } from './house-model'
-import { fieldsOf, sameTitle } from './house-board'
+import { fieldsOf, sameTitle } from './house-artifact-list'
 import { noNodeIn } from './node'
 
 type Todo = { num: number; version?: number; title: string } & Record<string, unknown>

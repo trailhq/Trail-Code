@@ -22,14 +22,12 @@ export function current(nav: readonly Screen[]): Screen {
 
 // Opening a screen. The room is always the bottom, so Back from anywhere
 // reaches it. A screen already on the way here is gone back to rather than
-// stacked again, so Back never walks a loop. A board opens in the list of them,
-// one at a time, so it takes the place of the one open there.
+// stacked again, so Back never walks a loop.
 export function go(nav: readonly Screen[], to: Screen): Screen[] {
   if (to.kind === 'room') return [HOME]
   const at = nav.findIndex(s => same(s, to))
   if (at >= 0) return nav.slice(0, at + 1)
-  const under = to.kind === 'board' && to.id ? nav.filter(s => s.kind !== 'board' || !s.id) : nav
-  const next = [...(under.length ? under : [HOME]), to]
+  const next = [...(nav.length ? nav : [HOME]), to]
   return next.length > MAX_DEPTH ? [HOME, ...next.slice(-(MAX_DEPTH - 1))] : next
 }
 
@@ -67,8 +65,6 @@ export function titleOf(s: Screen): string {
       return 'How to use'
     case 'decisions':
       return 'Home'
-    case 'board':
-      return 'Boards'
     case 'rules':
       return 'Rules'
     case 'answered':
@@ -375,3 +371,11 @@ export function stopAgentPrompt(s: Seat): string {
   return `Stop my room agent "${s.name}"`
 }
 
+// Which rows show, where the pane holds more than fits. As it opens, a list
+// (Todos, Decisions, the ways into a room) is read from its top. A room's
+// messages open at the newest, and a seat asks for the name at the foot.
+export function opensAtFoot(o: { seated: boolean; view: RoomView | null; depth: number; roomOpen: boolean }): boolean {
+  if (o.seated) return true
+  if (o.view?.kind !== 'room' || o.depth > 1) return false
+  return !o.view.moves || Boolean(o.view.visit) || o.roomOpen
+}

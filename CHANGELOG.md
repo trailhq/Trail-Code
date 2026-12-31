@@ -1,5 +1,39 @@
 # Changelog
 
+## Unreleased
+
+- **Boards are gone from team rooms.** The Boards tab, the tasks on them that
+  showed on Home and Claude's `board` tool are all taken out, to keep Trail to
+  what it's for. Your own todos stay as they are, and so does a list of yours
+  kept on claude.ai. Once a team room's relay is updated, the tab goes from
+  older versions of Trail too. Tasks already on a board are no longer shown
+  anywhere, and nothing deletes them from the relay.
+- **A Minimal view of the pane.** Under View in Settings, pick Minimal and Home
+  is just your decisions, one line each: where it's from, what it is and how
+  long it has waited, the newest first. Click one and you're in the session that
+  asks. What has no session yet, such as a review a teammate asked for, gets one
+  started on it, which asks before it posts anything. A cross to clear a row
+  shows when you point at it. There are no tabs: Rooms is in the ⋯ menu.
+  Standard, the view you have now, stays as it is and is what you get until you
+  pick the other.
+- **Trail's own logo is at the top of the pane,** where the cup was.
+- **The command that reopens a session works in a folder with a space in its
+  name.** When you copied it from the pane for a folder under your home folder,
+  the `~` was inside quotes, where a shell doesn't read it, so it couldn't find
+  the folder.
+- **The Trail pane looks the same in a terminal as in the Claude desktop app.**
+  It is built for the app, and a terminal now draws that same layout, without
+  the pictures. The separate terminal layout is gone, with its key shortcuts,
+  key hints and sizes. The `trail` command, room agents and the line above the
+  prompt work as before.
+- **The Activity tab is gone. Home is where you see what needs your decision.**
+  Activity listed the same questions, review requests and pull request feedback
+  a second time. Its Waiting on list, what you had asked others and not heard
+  back on, is gone too, with its Nudge and Done, and so are its lists of what
+  was sent for you and what closed on GitHub. If you had Activity on, the pane
+  now opens on Home, and its switch is gone from Settings. Home says when Trail
+  is reconnecting, so it never looks up to date when it isn't.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

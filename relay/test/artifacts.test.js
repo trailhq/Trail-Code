@@ -181,7 +181,7 @@ test("a room from before artifacts gains the tables and keeps its snapshot", opt
   const again = new Room(state, {});
   assert.equal(again.sql.exec(`SELECT data FROM snapshot`).one().data, "kept");
   assert.equal(again.sql.exec(`SELECT count(*) AS n FROM artifact_pieces`).one().n, 0);
-  assert.equal(again.meta("schema"), "14");
+  assert.equal(again.meta("schema"), "13");
 });
 
 test("a bad file id, place or body is refused", opts, async () => {

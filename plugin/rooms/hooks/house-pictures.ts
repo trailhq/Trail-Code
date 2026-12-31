@@ -1,7 +1,6 @@
 // The room pane's pictures and the app's look: SVGs drawn as strings, and
-// the greys and sizes of its cards. The terminal draws none of it
-// (house-terminal.tsx says what it draws instead); the app renderer
-// (house-app.tsx) and the screens not split yet (house-screens.tsx) do.
+// the greys and sizes of its cards, for house-app.tsx and
+// house-screens.tsx.
 
 import { agentBlob } from './face-art'
 import { BADGE_SIZE, ON_BADGE, badgeColour } from './room-scene'
@@ -63,16 +62,13 @@ export const chevronSvg = (lit: boolean, up: boolean, accent = false) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="${up ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}" fill="none" stroke="${lit && accent ? '#d97757' : '#8a877f'}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`
 // A message's tools: a 16px stroke on a 16 by 16 frame, the Claude one in
 // the accent colour.
-export const TOOL_PATHS: Record<Exclude<ToolIcon, 'claude'>, string> = {
+const TOOL_PATHS: Record<Exclude<ToolIcon, 'claude'>, string> = {
   reply: '<path d="M6.5 4 3 7.5 6.5 11"/><path d="M3.5 7.5h6a3.5 3.5 0 0 1 3.5 3.5v1"/>',
   seen: '<path d="M1.75 8S4 3.75 8 3.75 14.25 8 14.25 8 12 12.25 8 12.25 1.75 8 1.75 8Z"/><circle cx="8" cy="8" r="2"/>',
   done: '<circle cx="8" cy="8" r="5.75"/><path d="M5.6 8.1 7.3 9.8 10.5 6.4"/>',
   chat: '<path d="M4 2.75h8a1.75 1.75 0 0 1 1.75 1.75v5A1.75 1.75 0 0 1 12 11.25H7.5L4.5 13.75v-2.5H4A1.75 1.75 0 0 1 2.25 9.5v-5A1.75 1.75 0 0 1 4 2.75Z"/>',
   work: '<path d="M5 3.25v9.5L12.5 8Z"/>',
   move: '<path d="M2.75 8h10.5M9.25 4l4 4-4 4"/>',
-  assign: '<circle cx="8" cy="5" r="2.5"/><path d="M3 13.5c0-2.4 2.2-3.75 5-3.75s5 1.35 5 3.75"/>',
-  open: '<path d="M9.25 2.75h4v4M13.25 2.75 7.5 8.5"/><path d="M6.25 3.75h-2a1.5 1.5 0 0 0-1.5 1.5v6.5a1.5 1.5 0 0 0 1.5 1.5h6.5a1.5 1.5 0 0 0 1.5-1.5v-2"/>',
-  home: '<path d="M2.5 7.75 8 3l5.5 4.75"/><path d="M4.25 6.5v6.75h7.5V6.5"/>',
   delete: '<path d="M2.75 4.25h10.5M6 4V2.75h4V4M4 4.25l.6 9h6.8l.6-9M6.75 7v3.5M9.25 7v3.5"/>',
   clear: '<path d="M4.25 4.25l7.5 7.5M11.75 4.25l-7.5 7.5"/>',
   nudge: '<path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1.25H3Z"/><path d="M6.75 14a1.4 1.4 0 0 0 2.5 0"/>',
@@ -133,9 +129,6 @@ export const stateSvg = (state: 'todo' | 'doing' | 'review' | 'waiting') => {
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">${drawn[state]}</svg>`
 }
-// A task on a board: open, someone has it, done, or it won't be done.
-export const boardTaskSvg = (state: 'open' | 'assigned' | 'done' | 'closed') =>
-  state === 'done' ? tickSvg(true) : state === 'closed' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.25" fill="none" stroke="#8a877f" stroke-width="1.5"/><path d="M5.5 8h5" stroke="#8a877f" stroke-width="1.5" stroke-linecap="round"/></svg>` : stateSvg(state === 'open' ? 'todo' : 'doing')
 // A todo's session is shared now: it goes out both ways, in green.
 export const LIVE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="1.7" fill="#2EA043"/><path d="M5.2 10.8a4 4 0 0 1 0-5.6M10.8 5.2a4 4 0 0 1 0 5.6M3.05 12.95a7 7 0 0 1 0-9.9M12.95 3.05a7 7 0 0 1 0 9.9" fill="none" stroke="#2EA043" stroke-width="1.4" stroke-linecap="round"/></svg>'
 // A subtask's circle: empty, or filled with a tick.
@@ -183,6 +176,12 @@ const LOGO_DOTS = [
   '................',
 ]
 export const LOGO = 22
+// Trail's mark, the brand kit's own shape and red (Trail-Logo-Icon.svg), cut
+// close to its edges so that it fills its place. It reads on a light pane and a
+// dark one. The cup under it is a room's.
+export const TRAIL_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 4.5 25 25" width="${LOGO}" height="${LOGO}">` +
+  '<path d="M29 11.3407V13.3948H22.4359V26.9435H20.3973V11.3407H29ZM17.8977 20.4411V26.9435H15.8591V20.4411H17.8977ZM13.6432 15.6256V26.9435H11.6046V17.6798H5V15.6256H13.6432ZM17.8977 11.3407V18.0471H15.8591V13.3948H5V11.3407H17.8977ZM29 15.6256V17.6798H24.814V15.6256H29ZM29 7.05566V9.10987H13.7927V7.05566H29ZM11.4146 7.05566V9.10987H5V7.05566H11.4146Z" fill="#F23030"/></svg>'
 // The steam moves: its dots swap sides every 0.8 s, as pixel steam rises,
 // fainter as it goes up. Drawn as an image, the SVG's own CSS runs it; it
 // stays still for anyone who asks for less motion.
