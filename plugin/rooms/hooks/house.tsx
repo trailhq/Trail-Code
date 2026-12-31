@@ -10,9 +10,9 @@
 // reading and acting below are this file's own.
 
 import { beside } from './beside'
-import type { Item } from '../../hooks/asks'
+import { choicesOf, type Item } from '../../hooks/asks'
 import { answerShare, askShare } from '../../hooks/asking'
-import { answerClosed, answerHere, answerThere, dismiss, listOnly, lookAgain, saysHere, runningNow, showFound, waiting } from '../../hooks/inbox'
+import { answerCard, answerClosed, answerHere, answerThere, dismiss, listOnly, lookAgain, saysHere, runningNow, showFound, waiting, waitingRead } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
@@ -1274,7 +1274,7 @@ async function readBoards($: EngineInterface): Promise<void> {
 // to the review as it is shown there. Coffeehouse posts it as a comment under
 // their account and tells whoever asked.
 const postingReviews = new Set<string>()
-async function postReview($: EngineInterface, x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }): Promise<void> {
+async function postReview($: EngineInterface, x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }, page?: string): Promise<void> {
   const house = x.house ?? (await read($, viewing))?.house
   const key = `${house ?? ''}|${x.room ?? ''}|${x.seq}`
   if (postingReviews.has(key)) return
@@ -1287,6 +1287,7 @@ async function postReview($: EngineInterface, x: { seq: number; who: string; roo
     const { said, isError } = await callServer($, 'review', { action: 'post', seq: x.seq, ...(x.room ? { room: x.room } : {}), ...(house ? { house } : {}) }, `The user pressed Post the review for “${x.title}” (${x.who}’s request #${x.seq}) in the Trail pane.`)
     if (isError || !/^Posted |already posted on GitHub/.test(said)) return void say(`Your review of “${cut(x.title, 50)}” isn’t posted: ${oneLine(said) || 'Trail refused it'}`)
     say(`Your review is posted. It waits on ${x.who} now.`, 5000)
+    if (page) await closeRow($, page)
     if (x.move) await saveTodo($, x.move, true)
   } catch (err) {
     say(`Your review of “${cut(x.title, 50)}” isn’t posted: ${oneLine(err instanceof Error ? err.message : String(err))}`)
@@ -1303,7 +1304,7 @@ async function postReview($: EngineInterface, x: { seq: number; who: string; roo
 const APP_SESSIONS = 'ccd_session'
 const starting = new Set<string>()
 const ASK_FIRST = 'Read it where it lives first, then do what it needs. Ask me before you merge, send or publish anything, or do anything that can’t be undone.'
-async function startWork($: EngineInterface, w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }): Promise<void> {
+async function startWork($: EngineInterface, w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }, page?: string): Promise<void> {
   if (starting.has(w.key)) return
   starting.add(w.key)
   try {
@@ -1333,6 +1334,7 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
         const next = [...(await read($, workStarted)).filter(x => x.key !== w.key && Date.now() - x.at < WORK_FOR_MS), { key: w.key, chat, at: Date.now() }]
         await update($, workStarted, () => next)
         await $.store.set(WORK_KEY, next).catch(() => undefined)
+        if (page) await closeRow($, page)
         if (w.open) await openChat($, chat)
         else $.ui.toast(`Your Claude started on “${cut(w.title, 50)}” in a new session.`, { timeoutMs: 5000 })
         if (w.move) await saveTodo($, { ...w.move, chat }, true)
@@ -1510,17 +1512,20 @@ async function boxFor($: EngineInterface, key: string | null): Promise<void> {
   await setDec($, unsent ?? '')
 }
 
-// One opens in place, or closes: the page stays where it is.
 // Words typed as an answer that couldn't be sent, by the decision they are
 // for: in its box again when it is opened.
 const unsentWords = new Map<string, string>()
-async function decFocus($: EngineInterface, key: string | null): Promise<void> {
+// One opens on a page of its own, from its top; back on the list, the row it was
+// opened from is in sight. A Running row opens and closes where it is.
+async function decFocus($: EngineInterface, key: string | null, row?: string): Promise<void> {
   await update($, decFocusAt, () => key)
   await boxFor($, key)
+  if (key === null ? row : !key.startsWith('run|')) scrollSoon($, key === null ? { key: row! } : 'start')
 }
 
 // From a decision to its todo, opened.
 async function toTodo($: EngineInterface, key: string): Promise<void> {
+  await decFocus($, null)
   await unclear($, clearedId('todos', key))
   await update($, todoOpen, () => key)
   await showTab($, 'decisions')
@@ -1778,12 +1783,24 @@ async function closeRow($: EngineInterface, key: string): Promise<void> {
   if (open || (await read($, typing)) === key) await boxFor($, null)
 }
 
-// An answer to a question one of the person's sessions ended on. In this chat
-// it is said here. Another session is handed the choice's number, or the words
-// typed, and says them itself (../../hooks/inbox.ts). A closed one goes on
-// with the answer in the background. No answer given: the words are those
-// typed in its box.
-async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
+// A press on a decision's page (house-page.ts): which decision comes after that
+// one, and when an answer last opened one by itself. A press this soon after
+// that is the second of a double click, meant for the decision before, and an
+// answer can't be taken back.
+const TWICE_MS = 700
+let comesNext: string | null = null
+let movedOnAt = 0
+function decPress(run: () => void, next: string | null): void {
+  if (Date.now() - movedOnAt < TWICE_MS) return
+  comesNext = next
+  run()
+}
+
+// An answer to a question one of the person's sessions asks. It goes at once.
+// Given on its page, the next decision opens in its place, and the list is back
+// after the last. No answer given: the words are those typed in its box. `key`:
+// the row it was given on, which for a review is the review's.
+async function answerAsk($: EngineInterface, i: Item, given?: number | string, key = hiddenItem(i)): Promise<void> {
   if (i.share) {
     if (typeof given !== 'number') return
     try {
@@ -1795,23 +1812,48 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
     await update($, decFocusAt, () => null)
     return
   }
-  if (!i.dismiss) return
-  const { id } = i.dismiss
+  if (!i.dismiss && !i.card) return
   const answer = given ?? (await read($, decText))
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
-  const said = i.here ? saysHere(id, answer) : null
-  if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
-  else if (!i.here && !i.open) {
-    if (!(await goOnWith($, i, answer)) && typeof answer === 'string') return
-  } else {
-    const sent = !i.here && (await answerThere($, i.dismiss, answer).catch(() => false))
-    const typed = typeof answer === 'string'
-    $.ui.toast(sent ? `Sent to that session: ${typed ? cut(answer.trim(), 60) : i.options?.[answer]}` : `That session isn’t waiting on this any more.${typed ? ' Nothing was sent.' : ''}`, { timeoutMs: 4000 })
-    if (!sent) void lookAgain($)
-    // What was typed stays in its box.
-    if (!sent && typed) return
+  // Pressed twice, it is one answer.
+  if (answerStarting === key) return
+  answerStarting = key
+  try {
+    unsentWords.delete(key)
+    const next = (await read($, decFocusAt)) === key ? comesNext : null
+    if (next) movedOnAt = Date.now()
+    await update($, decHidden, h => [...h.filter(k => k !== key), key])
+    await decFocus($, next)
+    await sendAsk($, i, answer, key)
+  } finally {
+    if (answerStarting === key) answerStarting = null
   }
-  await closeRow($, hiddenItem(i))
+}
+
+// In this chat it is said here, or answers the card Claude asks with. Another
+// session is handed the choice's number, or the words typed, and says them
+// itself (../../hooks/inbox.ts). A closed one goes on with the answer in the
+// background.
+async function sendAsk($: EngineInterface, i: Item, answer: number | string, key: string): Promise<void> {
+  const id = i.dismiss?.id ?? ''
+  const typed = typeof answer === 'string'
+  const said = i.here && !i.card ? saysHere(id, answer) : null
+  let sent = true
+  if (i.card) {
+    sent = answerCard($, i.card, typed ? answer : (choicesOf(i)[answer] ?? ''))
+    if (!sent) $.ui.toast('It was answered in the chat already. Nothing was sent.', { timeoutMs: 4000 })
+  } else if (said) void answerHere($, id, () => runNow($, said, typed ? 'Send on an answer' : `“${i.options?.[answer]}”`))
+  else if (!i.here && !i.open) sent = await goOnWith($, i, answer)
+  else {
+    sent = !i.here && (await answerThere($, i.dismiss!, answer).catch(() => false))
+    $.ui.toast(sent ? `Sent to that session: ${typed ? cut(answer.trim(), 60) : i.options?.[answer]}` : 'That session isn’t waiting on this any more. Nothing was sent.', { timeoutMs: 4000 })
+    if (!sent) await lookAgain($)
+  }
+  // Its box has what was typed, should it still wait.
+  if (!sent && typed) unsentWords.set(key, answer)
+  // An answered one is off your sessions' own list by now. One that didn't go, or
+  // came to nothing there, shows again.
+  await update($, decHidden, h => h.filter(k => k !== key))
 }
 
 // Nothing opens: what that session asks next comes to Home like any other.
@@ -2922,6 +2964,7 @@ export const houseHooks: Hooks = on => {
         undo: await read($, lastDone),
         decFocus: await read($, decFocusAt),
         items: await asksNow($),
+        itemsRead: waitingRead(),
         running: runningNow(),
         working: await read($, working),
         ...(start ? { start } : {}),
@@ -3059,8 +3102,8 @@ export const houseHooks: Hooks = on => {
         addPeople: (room, typed) => void addPeople($, room, typed),
         openCafe: () => void roomActions.cafe().catch(() => undefined),
         openChat: id => void openChat($, id),
-        startWork: w => void startWork($, w),
-        postReview: x => void postReview($, x),
+        startWork: (w, page) => void startWork($, w, page),
+        postReview: (x, page) => void postReview($, x, page),
         refreshTodos: () => void refreshTodos($),
         deleteAdded: e => void deleteAdded($, e),
         saveTodo: s => void saveTodo($, s),
@@ -3096,7 +3139,7 @@ export const houseHooks: Hooks = on => {
         unlistFromRepo: () => void unlistFromRepo($),
         keepPrivate: () => void keepPrivate($),
         undoDone: () => void undoDone($),
-        decFocus: key => void decFocus($, key),
+        decFocus: (key, row) => void decFocus($, key, row),
         decAnswer: (key, x, how, text, also) => void decAnswer($, key, x, how, text, also),
         decType: text => void typeDec($, text),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
@@ -3104,7 +3147,8 @@ export const houseHooks: Hooks = on => {
         decUndo: () => void decUndo($),
         clearRow: id => void clearRow($, id),
         decHide: i => void decHide($, i),
-        answerAsk: (i, answer) => void answerAsk($, i, answer),
+        answerAsk: (i, answer, key) => void answerAsk($, i, answer, key),
+        decPress,
         askShare: i => void askShare($, i).catch(() => $.ui.toast('That didn’t go through. Try again.', { timeoutMs: 6000 })),
         copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, last) => void feedHide($, key, last),

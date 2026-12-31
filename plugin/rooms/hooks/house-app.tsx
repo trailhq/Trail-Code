@@ -203,14 +203,11 @@ export function appRoom(el: El, kit: Kit, m: RoomModel, facesRow: () => RenderNo
   )
 }
 
-// Decisions: one plain list of all that waits on you, a line between each.
-// One opens in place under its own row, with its answers and what else can
-// be done with it; Rules and Answered today are at the foot.
+// Decisions: one plain list of all that waits on you, a line between each. A press
+// opens one's own page (house-decision-page.tsx). Running, under them, opens in place.
 export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderNode = null): RenderNode {
   const { Box, Text } = el
   const { small, edge, hair, decRow, openBody } = kit
-  const x = m.focused
-  const opened = x ? openBody('dec', x, x.origin.away) : null
   const list = (key: string, rows: DecRow[], body: RenderNode | null) => (
     <Box key={key} flexDirection="column" gap="sm" {...edge}>
       {rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, body)])}
@@ -226,10 +223,10 @@ export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderN
           {small('dec-empty-t', m.empty.line)}
         </Box>
       ) : null}
-      {m.rows.length ? list('dec-list', m.rows, opened) : null}
+      {m.rows.length ? list('dec-list', m.rows, null) : null}
       {m.looking && !m.empty ? small('dec-looking', m.looking) : null}
       {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
-      {m.running.rows.length ? list('dec-running', m.running.rows, m.running.focused ? openBody('dec', m.running.focused, null) : null) : null}
+      {m.running.rows.length ? list('dec-running', m.running.rows, m.running.focused ? openBody('dec', m.running.focused) : null) : null}
       {tasks}
       {kit.decFoot(m)}
     </Box>

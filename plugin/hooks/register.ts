@@ -1,7 +1,7 @@
 import type { AgentSpawnInput, EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult, ToolCheckInput } from 'claude-code'
 
 import { engine, links, TRAIL_MS } from './engine'
-import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
+import { callBegan, callEnded, checked, inbox, orInPane, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
 import { CHANGES_FILES, inRepo, reachesTrail } from './keep-out'
@@ -979,7 +979,7 @@ export const register: Register = on => {
     const next: Next = async x => {
       callBegan(shell, x)
       try {
-        return await through(x)
+        return await orInPane(x, through(x))
       } finally {
         callEnded(x)
       }

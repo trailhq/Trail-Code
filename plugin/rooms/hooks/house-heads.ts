@@ -14,7 +14,9 @@ import { pullName } from './github-asks'
 import { plainTitle } from './house-origin'
 import { preview } from './room-scene'
 
-export type Head = { title: string; brief: string | null }
+// `sum`: the brief for the decision's own page, where that shows what a review
+// found in full under it.
+export type Head = { title: string; brief: string | null; sum?: string }
 
 export const namesOf = (names: string[]): string => {
   const all = [...new Set(names)]
@@ -37,10 +39,10 @@ export function sessionHead(i: Item): Head {
 // A question put at length, as a title: the last thing it asks, which is what
 // there is to answer, cut at a word where that is long too.
 export const TITLE_MAX = 70
-function shortAsk(ask: string): string {
-  if (ask.length <= TITLE_MAX) return ask
+export function shortAsk(ask: string, max = TITLE_MAX): string {
+  if (ask.length <= max) return ask
   const asks = ask.match(/[^.!?]+(?:[.!](?=\S)[^.!?]+)*[.!?]+/g)?.map(s => s.trim()).filter(s => s.endsWith('?')) ?? []
-  return cut(asks.at(-1) ?? ask, TITLE_MAX)
+  return cut(asks.at(-1) ?? ask, max)
 }
 
 // The same for the Minimal view: the title every other view has, never longer than a
@@ -99,7 +101,7 @@ export function askedHead(x: Move, { title, all, review }: Known): Head {
     const { verdict, points } = review.take ?? {}
     const n = (points?.length ?? 0) + (review.take?.more ?? 0)
     // What it found is what there is to decide, so that is the row.
-    if (n) return say(`Review ${n} ${n === 1 ? 'point' : 'points'} on ${pr}${name ? `: ${name}` : ''}`, `Your Claude${verdict ? ` says “${verdict.replace(/\.$/, '')}”` : ' found'}:`, ...points!.slice(0, POINTS_SAID).map(p => ended(cut(p.text, 110))), 'Post the review, or change it first?', mark && `Marked “${mark}”.`)
+    if (n) return { ...say(`Review ${n} ${n === 1 ? 'point' : 'points'} on ${pr}${name ? `: ${name}` : ''}`, `Your Claude${verdict ? ` says “${verdict.replace(/\.$/, '')}”` : ' found'}:`, ...points!.slice(0, POINTS_SAID).map(p => ended(cut(p.text, 110))), 'Post the review, or change it first?', mark && `Marked “${mark}”.`), sum: [`${wait}.`, mark && `Marked “${mark}”.`].filter(Boolean).join(' ') }
     return say(`Post your${verdict ? ` “${verdict.replace(/\.$/, '')}”` : ''} review of ${pr}?`, ...about, `${wait}.`)
   }
   if (review?.step === 'again') return say(`Review ${pr} again?`, ...about, review.line)

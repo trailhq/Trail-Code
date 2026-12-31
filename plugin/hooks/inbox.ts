@@ -1,6 +1,6 @@
-import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
+import type { EngineInterface, On, ToolCallInput, ToolCallResult, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, foundOf, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedBefore, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, foundOf, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Row, type Running } from './asks'
 import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, JOB_RETRY_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
 import { callInput } from './visitor'
 import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
@@ -20,7 +20,8 @@ import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
 // which are taken only as the answer to a question that session waits on, for a
 // minute and once (asks.ts answerTo), and shown there as sent from the pane.
 // Whatever runs as the person can write that file, so permissions, plans and
-// Claude Code's own questions are answered in the session that asks. Nothing
+// Claude Code's own questions are answered in the session that asks: the last on
+// their card, or in the pane beside it, which passes through no file. Nothing
 // leaves the computer.
 
 const TICK_MS = 3_000
@@ -37,6 +38,10 @@ type State = {
   session: string
   /** Calls whose permission check came to an ask, by their id. The mode may still settle one by itself. */
   pending: Map<string, Ask>
+  /** Which of those is up now, as this session's file was given it. */
+  up?: Ask
+  /** Claude Code's own questions whose card is up here, by their call, each with what answers it. */
+  cards: Map<string, (words: string) => void>
   asked: Ask[]
   /** What the desktop app's box said in this turn: undefined when it wasn't filled. */
   box: ReturnType<typeof askedInBox> | undefined
@@ -76,7 +81,7 @@ type State = {
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set(), spoke: 'no' })
+const fresh = (): State => ({ session: '', pending: new Map(), cards: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set(), spoke: 'no' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -183,6 +188,7 @@ async function keep($: EngineInterface, now: number): Promise<void> {
       return sent
     })
   const blocked = await waitsNow($, now)
+  s.up = blocked
   const doing = doingNow()
   if (!blocked && !s.asked.length && !doing) {
     if (s.wrote) await $.fs.remove(file).catch(() => undefined)
@@ -271,7 +277,8 @@ async function look($: EngineInterface, now: number): Promise<void> {
     // Nobody is left to take out what a session that crashed was asking, nor
     // one the person deleted.
     if (now - k.seenAt >= OPEN_MS && (!k.asked.some(a => now - a.at < KEPT_MS) || (await deleted($, k)))) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
-    else kept.push(k)
+    // What is up in this chat is known here, so what is pressed on it is never the file's.
+    else kept.push(k.session === s.session ? { ...k, blocked: s.up } : k)
   }
   s.items = inboxOf({ kept, session: s.session, home: await homeOf($), now })
   s.runs = runningOf({ kept, session: s.session, now })
@@ -368,14 +375,28 @@ export async function answerClosed($: EngineInterface, { session, id }: { sessio
   return false
 }
 
-// A session resumed goes on with the questions it closed on.
+// How far back in its conversation a session looks for the questions it ended
+// on: they are at its end, or just before what has gone on by itself since.
+const ROWS_BACK = 60
+async function rowsHere($: EngineInterface): Promise<readonly Row[]> {
+  try {
+    const rows = await $.session.messages({ last: ROWS_BACK })
+    return Array.isArray(rows) ? (rows as Row[]) : []
+  } catch {
+    return []
+  }
+}
+
+// A session resumed goes on with the questions it closed on, and one that loads
+// this plugin again (an update, /reload-plugins) with those it has.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
   Object.assign(s, { session: id, spoke: 'no', pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
-  Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
+  const asked = had.asked.length ? askedBefore(had.asked, await rowsHere($)) : []
+  Object.assign(s, { asked, you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
 const found = () => foundOf(s.open, s.known, s.session)
@@ -387,6 +408,8 @@ export const waiting = (): Item[] => {
   const live = new Set([...items, ...runs].map(i => i.session))
   return [...s.shares, ...s.items.filter(i => !live.has(i.session)), ...items]
 }
+/** Whether that was read at all yet: a session just started, or reloaded, hasn't. */
+export const waitingRead = (): boolean => s.drawn !== ''
 /** The person's sessions that work now, as last read. */
 export const runningNow = (): Running[] => [...s.runs, ...found().runs]
 /** Whether they were set up for this list alone: Home is theirs with nothing on it too. */
@@ -444,6 +467,32 @@ export function callBegan(shell: Shell, e: ToolCallInput): void {
   if (e.tool === 'AskUserQuestion' || e.tool === 'ExitPlanMode') pend(shell, e.tool_use_id, e.tool, callInput(e))
 }
 export const callEnded = (e: ToolCallInput): void => void s.pending.delete(e.tool_use_id)
+
+/**
+ * Claude Code's own question, asked on its card (`card`) and in this chat's pane:
+ * whichever is answered first counts. Answered in the pane, the card closes, and
+ * the words are read as those typed on it would be.
+ */
+export async function orInPane(e: ToolCallInput, card: Promise<ToolCallResult>): Promise<ToolCallResult> {
+  const questions = e.tool === 'AskUserQuestion' ? (callInput(e).questions as { question: string }[] | undefined) : undefined
+  if (!Array.isArray(questions) || questions.length !== 1) return card
+  const pane = new Promise<ToolCallResult>(ok => s.cards.set(e.tool_use_id, words => ok({ result: { questions, answers: { [questions[0]!.question]: words } } })))
+  try {
+    return await Promise.race([card, pane])
+  } finally {
+    s.cards.delete(e.tool_use_id)
+  }
+}
+/** Answers the card that is up here with the person's words: off the list at once. False where it isn't up any more. */
+export function answerCard($: EngineInterface, call: string, words: string): boolean {
+  const answer = s.cards.get(call)
+  if (!answer || !words.trim()) return false
+  s.pending.delete(call)
+  s.items = s.items.filter(i => i.card !== call)
+  $.ui.invalidate('ui.render')
+  answer(words.trim())
+  return true
+}
 
 export function turnBegan(theirs: () => boolean = () => false): void {
   s.box = undefined

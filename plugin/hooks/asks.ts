@@ -4,7 +4,8 @@
 import type { OpenSession } from '../rooms/server/src/open-sessions.mjs'
 import type { Change } from './visitor'
 
-export { askedAtEnd } from '../rooms/server/src/asked-at-end.mjs'
+import { askedAtEnd } from '../rooms/server/src/asked-at-end.mjs'
+export { askedAtEnd }
 
 export type Kind = 'permission' | 'question' | 'plan' | 'asked'
 export type Ask = {
@@ -15,17 +16,23 @@ export type Ask = {
   /** What it is about: the command, the plan, what was said just before. */
   detail?: string
   options?: string[]
+  /** What each of `options` comes to if it is picked, in the same order, as the session said it; '' where it didn't. */
+  does?: string[]
+  /** Which of `options` the session would pick, by its place. */
+  best?: number
   /** What to decide, and where things stand, as the session wrote them for the inbox (brief.ts). */
   headline?: string
   brief?: string
   /** Questions asked together with this one. */
   more?: number
+  /** It takes several of its answers at once. */
+  multi?: true
   /** The visitor whose turn needs it. */
   visitor?: string
   at: number
   /** The session went on since, without the person: the question isn't at its end any more. */
   buried?: boolean
-  /** Asked before its session was closed and resumed, so all that is known of it came from its file. */
+  /** Asked before its session was closed and resumed, or loaded this plugin again, and not in its conversation: all that is known of it came from its file. */
   before?: boolean
   /** The session said it can't go on until the person answers. The desktop app's box says so, or the session does with its headline (brief.ts). */
   blocked?: boolean
@@ -74,9 +81,14 @@ export type Item = {
   ask: string
   detail?: string
   options?: string[]
+  does?: string[]
+  best?: number
   headline?: string
   brief?: string
   more?: number
+  multi?: true
+  /** Claude Code's own question, while its card is up: the call that asks it, which an answer in that chat's pane goes to (inbox.ts answerCard). */
+  card?: string
   you?: string
   /** The session's name. */
   title?: string
@@ -107,15 +119,25 @@ export type Item = {
 export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>): boolean => i.kind !== 'asked' || i.blocked === true
 
 /**
- * The choices a press in the pane can answer with. Only a question a turn ended
- * on has them. Its session is told where it runs, and goes on with the answer
- * where it is closed. Claude Code's own questions, a permission and a plan are
- * answered in their session alone.
+ * Whether the pane of the chat that asks can answer Claude Code's own question
+ * there, beside its card. What goes is words, never a press on one of the
+ * card's own choices, so what the pane offers needn't be on the card. One that
+ * asks several things at once is answered on its card.
  */
-export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'>): string[] => (i.kind === 'asked' && !(i.open && i.before) ? (i.options ?? []) : [])
+const byWords = (i: Partial<Pick<Item, 'kind' | 'here' | 'card' | 'more'>>): boolean => i.kind === 'question' && i.here === true && i.card !== undefined && !i.more
+
+/**
+ * The choices a press in the pane can answer with, in the words that go. A
+ * question a turn ended on has them: its session is told where it runs, and goes
+ * on with the answer where it is closed. So has Claude Code's own question in
+ * the chat that asks it. In any other session's pane that one, and a permission
+ * and a plan everywhere, are answered in their session alone.
+ */
+export const choicesOf = (i: Pick<Item, 'kind' | 'open' | 'before' | 'options'> & Partial<Pick<Item, 'here' | 'card' | 'more' | 'multi'>>): string[] =>
+  byWords(i) && !i.multi ? (i.options ?? []).map((o) => o.replace(PICKED, '')) : i.kind === 'asked' && !(i.open && i.before) ? (i.options ?? []) : []
 
 /** Whether the person can type an answer to it in the pane: the questions a press can answer, choices or none, and any this chat ended on, as their words go straight into it. */
-export const takesWords = (i: Pick<Item, 'kind' | 'open' | 'before' | 'share'> & { here?: boolean }): boolean => i.kind === 'asked' && (i.here === true || !(i.open && i.before)) && !i.share
+export const takesWords = (i: Pick<Item, 'kind' | 'open' | 'before' | 'share'> & Partial<Pick<Item, 'here' | 'card' | 'more'>>): boolean => byWords(i) || (i.kind === 'asked' && (i.here === true || !(i.open && i.before)) && !i.share)
 
 /** Words typed in another session's pane count for this long, and up to this many characters. */
 export const TYPED_MS = 60_000
@@ -174,26 +196,62 @@ export function mayAsk(answer: string): string | null {
   return found ? cut(found, 300) : null
 }
 
+/** Its answers, with what each does and the one it would pick, where it says. */
+function answersOf(all: { label: string; does: string }[], best: number): Pick<Ask, 'options' | 'does' | 'best'> {
+  const said = all.filter((a) => a.label)
+  // One answer alone is no pick.
+  const pick = said.length > 1 && best >= 0 ? said.indexOf(all[best]!) : -1
+  return { ...(said.length && { options: said.map((a) => a.label) }), ...(said.some((a) => a.does) && { does: said.map((a) => a.does) }), ...(pick >= 0 && { best: pick }) }
+}
+const DOES_MAX = 160
+
 /** The desktop app's next-step box, which says what a turn leaves to the person better than its text does. */
 export const BOX_TOOL = /(?:^|__)wrap_up$/
-export function askedInBox(input: Record<string, unknown>): { ask: string; detail?: string; options?: string[]; blocked?: true } | null {
+export function askedInBox(input: Record<string, unknown>): ({ ask: string; detail?: string; blocked?: true } & Pick<Ask, 'options' | 'does' | 'best'>) | null {
   const ask = line(str(input.ask))
   if (!ask) return null
-  const options = (Array.isArray(input.actions) ? input.actions : []).map((a) => cut(str((a as { label?: unknown } | null)?.label), 80)).filter(Boolean)
+  const actions = (Array.isArray(input.actions) ? input.actions : []) as ({ label?: unknown; line?: unknown } | null)[]
+  // The box has the one it would pick first. A press of the app's own, such as Commit, has no name here.
+  const answers = answersOf(actions.map((a) => ({ label: cut(str(a?.label), 80), does: cut(line(str(a?.line)), DOES_MAX) })), 0)
   const detail = line(str(input.recap))
-  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...(options.length && { options }), ...(input.blocked === true && { blocked: true }) }
+  return { ask: cut(ask, 300), ...(detail && { detail: cut(detail, 400) }), ...answers, ...(input.blocked === true && { blocked: true }) }
 }
 
+/** One message of a session's conversation, as Claude Code gives it. */
+export type Row = { role: string; text: string; toolUses: readonly { tool: string; input: Record<string, unknown> }[] }
+/**
+ * The questions in a session's file, once it was loaded again or resumed, in
+ * the words its own conversation has for them, read there as they were when
+ * each was asked. That file alone isn't enough to press an answer by, as
+ * whatever runs as the person can write it: one the conversation doesn't have
+ * is marked `before`.
+ */
+export function askedBefore(asked: Ask[], rows: readonly Row[]): Ask[] {
+  const own = rows.filter((r) => r.role === 'assistant')
+  const boxes = own.flatMap((r) => r.toolUses.filter((t) => BOX_TOOL.test(t.tool)).map((t) => askedInBox(t.input)))
+  const texts = own.flatMap((r) => [mayAsk(r.text), askedAtEnd(r.text)].map((x) => (typeof x === 'string' ? { ask: x } : x)))
+  return asked.map((a) => {
+    const same = (x: { ask: string } | null) => x?.ask === a.ask
+    const said = boxes.findLast(same) ?? texts.findLast(same)
+    if (!said) return { ...a, before: true }
+    const { before: _before, detail: _detail, options: _options, does: _does, best: _best, ...rest } = a
+    return { ...rest, ...said }
+  })
+}
+
+/** How Claude Code's own question marks the answer it would pick, at the end of its name. */
+export const PICKED = /\s*\(recommended\)\s*$/i
+
 /** What a call that waits for the person asks of them. */
-export function askedByCall(tool: string, input: Record<string, unknown>): Pick<Ask, 'kind' | 'ask' | 'detail' | 'options' | 'more'> {
+export function askedByCall(tool: string, input: Record<string, unknown>): Pick<Ask, 'kind' | 'ask' | 'detail' | 'options' | 'does' | 'best' | 'more' | 'multi'> {
   if (tool === 'AskUserQuestion') {
-    const all = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; options?: { label?: unknown; description?: unknown }[] }[]
+    const all = (Array.isArray(input.questions) ? input.questions : []) as { question?: unknown; multiSelect?: unknown; options?: { label?: unknown; description?: unknown }[] }[]
     const listed = Array.isArray(all[0]?.options) ? all[0].options : []
-    const options = listed.map((o) => cut(str(o?.label), 80)).filter(Boolean)
+    const answers = answersOf(listed.map((o) => ({ label: cut(str(o?.label), 80), does: cut(line(str(o?.description)), DOES_MAX) })), listed.findIndex((o) => PICKED.test(str(o?.label))))
     // Its choices aren't pressed from the inbox, so what each means is read there.
     const means = listed.filter((o) => str(o?.label) && str(o?.description)).map((o) => `${line(str(o.label))}: ${line(str(o.description))}`).join(' · ')
     // Whole: what it asks may come last, after all it has to say first.
-    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 1_000), ...(means && { detail: cut(means, 400) }), ...(options.length && { options }), ...(all.length > 1 && { more: all.length - 1 }) }
+    return { kind: 'question', ask: cut(line(str(all[0]?.question)) || 'It has a question for you', 1_000), ...(means && { detail: cut(means, 400) }), ...answers, ...(all.length > 1 && { more: all.length - 1 }), ...(all[0]?.multiSelect === true && { multi: true as const }) }
   }
   if (tool === 'ExitPlanMode') {
     const [title = '', ...rest] = str(input.plan).split('\n').filter((l) => l.trim())
@@ -231,14 +289,22 @@ export function readKept(text: string): Kept | null {
 const short = (folder: string, home: string): string => (home && (folder === home || folder.startsWith(`${home}/`)) ? `~${folder.slice(home.length)}` : folder)
 const base = (folder: string): string => folder.split(/[\\/]/).filter(Boolean).at(-1) ?? folder
 
+/** What each answer to Claude Code's own question means, from the one line a session on an older Trail says them all in: "Name: what it means · Name: what it means". */
+function meansOf(a: Ask): Pick<Ask, 'does'> {
+  if (a.does || a.kind !== 'question') return a.does ? { does: a.does } : {}
+  const said = (a.detail ?? '').split(' · ')
+  const does = (a.options ?? []).map((o) => said.find((x) => x.startsWith(`${o}: `))?.slice(o.length + 2) ?? '')
+  return does.some(Boolean) ? { does } : {}
+}
+
 export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: string; home: string; now: number }): Item[] {
   const items: Item[] = []
   for (const k of kept) {
     const open = now - k.seenAt < OPEN_MS
     const common = { ...(k.title && { title: k.title }), where: k.title ? `${k.title} · ${base(k.folder)}` : base(k.folder), here: k.session === session, open, session: k.session, chat: k.chat, ...(k.bg && open && { bg: true as const }), folder: short(k.folder, home), you: k.you }
-    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, ...(a.headline && { headline: a.headline }), ...(a.brief && { brief: a.brief }), more: a.more, at: a.at })
+    const of = (a: Ask) => ({ ...common, key: `${k.session}-${a.id}`, kind: a.kind, ...(a.visitor && { visitor: a.visitor }), ask: a.ask, detail: a.detail, options: a.options, ...meansOf(a), ...(a.best !== undefined && { best: a.best }), ...(a.headline && { headline: a.headline }), ...(a.brief && { brief: a.brief }), more: a.more, ...(a.multi && { multi: true as const }), at: a.at })
     // A prompt that was up is gone with its session.
-    if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true })
+    if (k.blocked && open) items.push({ ...of(k.blocked), blocked: true, ...(k.blocked.kind === 'question' && { card: k.blocked.id }) })
     // One answered from a pane is on its way there. Where that comes to
     // nothing, a closed session's shows again.
     const sent = k.answer && (open || ('at' in k.answer && now - k.answer.at < TYPED_MS)) ? k.answer.id : null

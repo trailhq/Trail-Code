@@ -111,12 +111,13 @@ export type Actions = {
   // `told`: its text already says to ask first and whose words are information.
   // `review`: a review, which never runs in this chat: with no new session it
   // waits, and says so. `again`: a new session, whatever one did before.
-  // `open`: the person is taken there, as from a row of the Minimal view.
-  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }) => void
+  // `open`: the person is taken there, as from the Minimal view. `page`: the
+  // decision whose page it was pressed on, which is left once it has started.
+  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }, page?: string) => void
   // Post the review your Claude wrote, on the pull request, as a comment under
   // the person's account: this press is their yes. `move`: its todo's change
-  // once it is up.
-  postReview: (x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }) => void
+  // once it is up. `page`: as above, left once it is posted.
+  postReview: (x: { seq: number; who: string; room?: string; house?: string; title: string; move?: Change }, page?: string) => void
   // Read the lists kept on a board again, now.
   refreshTodos: () => void
   // A new todo that wasn't saved: taken off.
@@ -161,9 +162,9 @@ export type Actions = {
   keepPrivate: () => void
   // Undo on the line ✓ Done leaves: takes the reaction back.
   undoDone: () => void
-  // Decisions (house-decisions.ts). Open one in the list, by its key, or
-  // close it (null).
-  decFocus: (key: string | null) => void
+  // Decisions (house-decisions.ts). Open one's page, by its key, or go back to
+  // the list (null), at the row it was opened from.
+  decFocus: (key: string | null, row?: string) => void
   // The cross on a row of Todos or Decisions: off that tab on this computer
   // (`id`: clearedId).
   clearRow: (id: string) => void
@@ -181,8 +182,12 @@ export type Actions = {
   decHide: (i: Item) => void
   // Answer a question one of your own sessions ended on: with one of its
   // choices, by its number, or with your own words. With no answer, the words
-  // are what is typed in its box.
-  answerAsk: (i: Item, answer?: number | string) => void
+  // are what is typed in its box. It goes at once. `key`: the row it was
+  // answered on.
+  answerAsk: (i: Item, answer?: number | string, key?: string) => void
+  // A press on a decision's own page. `next`: the decision that opens in its
+  // place once this one is answered, or null for the list.
+  decPress: (run: () => void, next: string | null) => void
   // What someone in a session the person shares wants: asked of them again, in
   // this chat.
   askShare: (i: Item) => void
@@ -334,7 +339,9 @@ export type HouseData = {
   // How the person's sessions are doing, by id; null where the app can't say.
   sessions?: Sessions | null
   // What your sessions and the ones you share wait on you for (../../hooks/asks.ts).
+  // `itemsRead`: false until they were read once.
   items?: Item[]
+  itemsRead?: boolean
   // Your sessions with a turn running: what each says of itself, and by name
   // every one the app says works, with those that say nothing.
   running?: Running[]
@@ -669,7 +676,7 @@ function sentFrom(c: Ctx, act: Actions, k: string, m: Msg): Origin | null {
   const open = t.chat
     ? action(`${k}-session`, `View the session this was sent from: ${t.where}`, 'Open session', undefined, () => act.openChat(t.chat!))
     : action(`${k}-session`, `Open session: copies the command that goes back to ${t.where}`, 'Open session', undefined, () => act.copyCommand(t.command))
-  return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '', away: null }
+  return { words: `You ${m.kind === 'ask' ? 'asked' : 'sent'} this in ${t.where}`, open, wait: '' }
 }
 
 // Opening any message opens its whole thread, as in Slack: the first

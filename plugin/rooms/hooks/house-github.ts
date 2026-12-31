@@ -47,7 +47,7 @@ export function githubActs(act: Actions, acts: Action[], k: string, x: Move, don
 // and in Decisions, where its page is a link beside who asked.
 export const githubChoices = <T extends { id: string }>(choices: T[], done: () => void) => [
   ...choices.filter(o => !NEEDS_ROOM.test(o.id)),
-  { id: 'done', label: 'Done', says: 'Takes it off your lists. Nothing is sent', run: done },
+  { id: 'done', label: 'Done', says: 'Takes it off your lists. Nothing is sent', at: 'aside' as const, run: done },
 ]
 
 // What made it theirs: in words, short for the end of a todo's line, and whole.
