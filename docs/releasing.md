@@ -5,7 +5,7 @@ A release is one button. On GitHub, open **Actions → Release → Run workflow*
 The run (`.github/workflows/release.yml`):
 
 1. sets the version in `package.json`, the lockfile and `server.json`, and gives the changelog's `## Unreleased` section that name;
-2. runs every CI job on that commit;
+2. runs every CI job on that commit. If `main`'s own CI has already passed on the commit you release, it runs only the tests that read the version, which saves about 8 minutes;
 3. builds and packs `@trailhq/trail-code` and `@nanonets/graft`, installs each file and starts its command;
 4. deploys the relay, if it changed since the last release: to staging, through the end-to-end tests there, then live ([below](#the-relay));
 5. puts the version commit on `main` and tags it `v<version>`;
@@ -13,6 +13,7 @@ The run (`.github/workflows/release.yml`):
 7. waits until npm serves both, usually 5 to 8 minutes after the upload;
 8. makes a GitHub Release from the changelog section, so what GitHub calls Latest can be installed.
 
+- **To get the faster run:** wait until CI is green on `main`'s latest commit, then press the button. Pressed earlier, or for a `test` release, the run does all of CI itself.
 - **A job failed:** press "Re-run failed jobs". Nothing already done is done twice.
 - **"Wait until npm has it" failed:** both packages were published, but npm didn't serve them within 20 minutes. Look at [status.npmjs.org](https://status.npmjs.org), then press "Re-run failed jobs": it only waits again, then makes the GitHub Release.
 - **`main` moved during the run:** nothing was published. Press the button again. The relay is not deployed once `main` has moved, so an older one can't replace a fix put live meanwhile. If it was deployed before that, it stays live, which older plugins are fine with.
@@ -45,7 +46,7 @@ The workflow pushes the version commit to `main` itself. If `main` starts taking
 
 A release deploys the relay (`relay/`) when its code, migrations, dependencies or our config (`wrangler.trailhq.jsonc`) changed since the last release's tag. Its README, licence and tests don't count (`scripts/relay-changed.mjs`). Merging deploys nothing.
 
-For a relay fix that shouldn't wait for a release, open **Actions → Relay → Run workflow** on `main`. Either way the run (`.github/workflows/relay.yml`) tests the relay, puts it on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests.
+For a relay fix that shouldn't wait for a release, open **Actions → Relay → Run workflow** on `main`. Either way the run (`.github/workflows/relay.yml`) runs the relay's tests (a release has already run them in CI), puts the relay on staging, runs the end-to-end tests of Trail's rooms and of Coffeehouse's latest release there, and then puts it live. Tick **Stop after staging** to go no further than the tests.
 
 - **A change needs a new relay and a new release:** the release does both, the relay first. Older plugins keep working with a newer relay.
 - **A relay change that was deployed is reverted before the next release:** press the Relay button after the revert. A release compares with the last release's tag, not with what is live, so it sees no change and leaves the reverted code live.

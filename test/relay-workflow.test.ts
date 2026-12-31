@@ -32,12 +32,30 @@ test("the relay is deployed only by hand or by a release, and only from main", (
   assert.equal(w.concurrency["cancel-in-progress"], false, "a deploy is never cut short");
 });
 
+test("the relay's own tests run from its button, and not again in a release, whose CI ran them", () => {
+  const [guard, ...rest] = workflow("relay.yml").jobs.test.steps;
+  assert.equal(guard.if, "github.ref != 'refs/heads/main'", "asked in a release too");
+  assert.ok(rest.some((s) => /npm test/.test(s.run ?? "")));
+  for (const step of rest) assert.equal(step.if, "${{ !inputs.ref }}", step.name ?? step.uses);
+  assert.ok(runs(workflow("ci.yml").jobs.relay).includes("npm test"));
+});
+
 test("production follows staging, and both plugins' end-to-end tests there", () => {
   const { jobs } = workflow("relay.yml");
   assert.deepEqual(needs(jobs.staging), ["test"]);
   assert.deepEqual(needs(jobs.e2e), ["staging"]);
   assert.deepEqual(needs(jobs.production), ["e2e"]);
-  assert.doesNotMatch(jobs.production.if ?? "", /always\(\)|cancelled\(\)|failure\(\)/, "a failed test stops it");
+  // Each goes on only from the success of the one before, and says so itself:
+  // skipped by a job skipped in the release, they would leave the relay undeployed
+  // in a run that still counts as passed.
+  const goes = (job: Job, before: string, result: string, cancelled = false) =>
+    new Function("cancelled", "inputs", "needs", `return ${(job.if ?? "").replace(/^\$\{\{|\}\}$/g, "")}`)(() => cancelled, {}, { [before]: { result } }) as boolean;
+  for (const [name, before] of [["staging", "test"], ["e2e", "staging"], ["production", "e2e"]] as const) {
+    assert.match(jobs[name].if ?? "", /!cancelled\(\)/, name);
+    assert.equal(goes(jobs[name], before, "success"), true, name);
+    assert.equal(goes(jobs[name], before, "success", true), false, `${name}: a cancelled run`);
+    for (const result of ["failure", "skipped", "cancelled"]) assert.equal(goes(jobs[name], before, result), false, `${name} after ${before}: ${result}`);
+  }
   const e2e = JSON.stringify(jobs.e2e);
   assert.match(e2e, /plugin\/rooms\/server\/test\/e2e\.mjs/);
   assert.match(e2e, /trailhq\/coffeehouse/);
@@ -77,7 +95,14 @@ test("a release deploys the relay when it changed, at the commit it publishes", 
   assert.ok(at(jobs.prepare, /node scripts\/relay-changed\.mjs/) > at(jobs.prepare, /git commit/), "asked of the release's own commit");
   assert.equal(jobs.prepare.outputs?.relay, "${{ steps.relay.outputs.changed }}");
   assert.equal(jobs.relay.uses, "./.github/workflows/relay.yml");
-  assert.equal(jobs.relay.if, "needs.prepare.outputs.relay == 'true'");
+  const goes = (relay: string, results: Record<string, string> = {}) =>
+    new Function("cancelled", "needs", `return ${(jobs.relay.if ?? "").replace(/^\$\{\{|\}\}$/g, "")}`)(
+      () => false,
+      Object.fromEntries(["prepare", "test", "pack"].map((k) => [k, { result: results[k] ?? "success", outputs: { relay } }])),
+    ) as boolean;
+  assert.equal(goes("true"), true);
+  assert.equal(goes("false"), false);
+  for (const failed of ["test", "pack"]) assert.equal(goes("true", { [failed]: "failure" }), false, failed);
   assert.deepEqual(needs(jobs.relay), ["prepare", "test", "pack"], "only once the release itself can go out");
   assert.deepEqual(jobs.relay.with, { ref: "${{ needs.prepare.outputs.sha }}", test: "${{ inputs.bump == 'test' }}" });
   // By name, so the relay's jobs get these two and none of the repo's others.

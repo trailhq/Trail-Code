@@ -3,7 +3,7 @@
 # someone with write access clicks Run workflow (Actions, Relay) on main. Either
 # way, this does the rest:
 #
-#   the relay's tests
+#   the relay's tests, which a release has already passed in CI
 #   → its database migrations and its code to the staging Worker
 #   → the end-to-end tests there, of Trail's rooms and of Coffeehouse's latest
 #     release: people run both plugins on this relay
@@ -70,21 +70,29 @@ jobs:
         run: |
           echo "::error::Run Relay on main, not ${GITHUB_REF}."
           exit 1
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The Relay button's run only: a release passes a ref, and these same tests
+      # have passed in CI by then.
+      - if: ${{ !inputs.ref }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Empty but for a release: the commit that started the run.
           ref: ${{ inputs.ref }}
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - if: ${{ !inputs.ref }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '22'
       - name: Test
+        if: ${{ !inputs.ref }}
         run: npm ci && npm test
         working-directory: relay
 
   staging:
     name: To staging
     needs: test
+    # This and the next two are spelled out: if a job skipped in the release that
+    # called this skipped them too, the release would go on with no relay deployed.
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
     runs-on: ubuntu-latest
     # Holds the Cloudflare token. Only main can deploy to it, so a copy of this
     # file edited on another branch can't.
@@ -129,6 +137,7 @@ jobs:
   e2e:
     name: End to end on staging
     needs: staging
+    if: ${{ !cancelled() && needs.staging.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -161,7 +170,7 @@ jobs:
   production:
     name: To production
     needs: e2e
-    if: ${{ !inputs.staging_only && !inputs.test }}
+    if: ${{ !inputs.staging_only && !inputs.test && !cancelled() && needs.e2e.result == 'success' }}
     runs-on: ubuntu-latest
     environment: relay
     steps:
