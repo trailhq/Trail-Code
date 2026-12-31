@@ -70,6 +70,7 @@ import { aboutTerms, currentSessionCost } from "./notes/session-cost.js";
 import { flatLine, unmarkedWords } from "./notes/flatten.js";
 import { beginLookBack, finishLookBack, type FoundSkill, type SessionsKept } from "./init/run.js";
 import { beginFirstTodos, findFirstTodos } from "./init/first-todos.js";
+import { runInboxOnly, trailCommitted, wantsInboxOnly } from "./init/inbox-only.js";
 import { PANE_LINE, planEnding, sayEnding, tryLines, type Ending } from "./init/first-minute.js";
 import { discoverOffThread } from "./init/discover-worker.js";
 import { keepCommand } from "./init/keep.js";
@@ -496,7 +497,8 @@ grouped(program.command("upgrade"), GROUP.setup)
     if (result.ran && !result.ok) process.exit(1);
     // Someone set up before init added Trail's plugin gets it here, where init set Claude Code up for the whole
     // laptop (never with --no-global). npx leaves no package to keep it current.
-    if (result.ran && commandOnPath("claude") && existsSync(join(globalHelpersDir(homedir()), "graft-hooks.cjs"))) {
+    // Someone whose init was the short one has the plugin alone, and its copy is brought up to date.
+    if (result.ran && commandOnPath("claude") && (pluginThere() || existsSync(join(globalHelpersDir(homedir()), "graft-hooks.cjs")))) {
       const { on, lines } = addPlugin();
       if (on && lines.length) lines.push('  Next: start a new Claude Code session.', `  ${PANE_LINE}`);
       for (const l of lines) console.log(l);
@@ -1346,6 +1348,8 @@ grouped(program.command("init"), GROUP.setup)
       : "Wire Graft into the AI coding agents used with this repo (instruction files + MCP server; full hooks + statusline + MCP for Claude Code)",
   )
   .argument("[dir]", "target repo directory", ".")
+  .option("--full", "the whole setup: the map of this repo and what past sessions worked out, for every agent here; plain init does this too where trail is set up already")
+  .option("--inbox", "only Trail in Claude Code, showing what's pending on you: nothing goes in this repo (what plain init does for someone new; an agent or a script says it)")
   .option("--no-build", "skip building the graph (wire files only)")
   .option("--agents <ids...>", `wire only these; removes ${brand()}'s wiring for unlisted agents, including user-level files (unless --no-global); pass every agent you use (${hostIds().join(", ")}, claude), or auto: repo files for Claude Code, Cursor, Codex and OpenCode, plus files and laptop settings for the agents installed here`)
   .option("--all-agents", "write instruction files for every known agent, detected or not")
@@ -1378,6 +1382,20 @@ grouped(program.command("init"), GROUP.setup)
     if (opts.connect !== undefined && opts.pair !== undefined) {
       console.error("✗ --connect and --pair are two ways in: use the one your Trail page gave you");
       process.exitCode = 1;
+      return;
+    }
+    if (opts.inbox && opts.full) {
+      console.error("✗ --inbox and --full are two setups: give one");
+      process.exitCode = 1;
+      return;
+    }
+    const terminal = Boolean(process.stdin.isTTY && process.stderr.isTTY);
+    if ((opts.inbox || opts.dryRun || terminal) && wantsInboxOnly(resolve(dir), opts)) {
+      // Said before this run sends anything.
+      if (!opts.dryRun && !usageStatsSaid && offReason() === null) console.error(inBrand(NOTICE));
+      await runInboxOnly({ plain: opts.plain === true, dryRun: opts.dryRun === true, person: terminal, cliPath: fileURLToPath(import.meta.url) });
+      // No repo with it: its id would be written there.
+      if (!opts.dryRun) track("init_completed", { agents: "claude", consent: "unasked", scope: "inbox" });
       return;
     }
     if (opts.connect !== undefined) await runConnectInit(dir, opts);
@@ -1607,7 +1625,7 @@ function printLines(lines: string[]): void {
 }
 
 /** `graft init`'s flags, as commander hands them over. */
-interface InitOptions { build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
+interface InitOptions { inbox?: boolean; full?: boolean; build?: boolean; agents?: string[]; allAgents?: boolean; listAgents?: boolean; mcp?: boolean; hooks?: boolean; statusline?: boolean; dryRun?: boolean; yes?: boolean; global?: boolean; verbose?: boolean; connect?: string; pair?: string; server?: string; plain?: boolean; lookBack?: boolean; claudeMemory?: string }
 
 /** What `init --connect` and `--pair` hear from a run of init, as it happens: the stages the web page ticks off. */
 interface InitProgress {
@@ -2222,12 +2240,6 @@ async function runInitCommand(dir: string, opts: InitOptions, progress?: InitPro
       { repo },
     );
     return { ids, laptop: laptop ?? ids };
-}
-
-/** The repo's team committed `.trail/`: trail is shared here already. */
-function trailCommitted(repo: string): boolean {
-  const r = spawnSync("git", ["ls-files", "--", ".trail"], { cwd: repo, encoding: "utf8", windowsHide: true });
-  return r.status === 0 && r.stdout.trim().length > 0;
 }
 
 /** A plan with the out-of-repo writes only for `laptop`'s hosts; the plan itself when every host may write there. */
