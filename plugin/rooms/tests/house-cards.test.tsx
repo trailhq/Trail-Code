@@ -364,7 +364,7 @@ for (const [how, kept] of [['the cards', {}], ['the list', LIST]] as const)
 for (const [how, kept] of [['cards', {}], ['a list', LIST]] as const)
   test(`as ${how} the inbox says by its name how many wait, drawn or not`, async ($: any, on: any) => {
     const { tree, press } = await open($, on, { waits: lots(30), kept })
-    const top = async () => said((await tree()).find(n => named(n) === 'top')!)
+    const top = async () => said((await tree()).find(n => plain(n.key ?? n.props?.key) === 'cards-h')!)
     expect(await top()).toBe('Decision Inbox30')
     await press(/s-3.*-x$/)
     expect(await top()).toBe('Decision Inbox29')
@@ -374,7 +374,7 @@ for (const [how, kept] of [['cards', {}], ['a list', LIST]] as const)
 
 test('with nothing waiting there is no number', async ($: any, on: any) => {
   const { tree } = await open($, on, { waits: [] })
-  expect(said((await tree()).find(n => named(n) === 'top')!)).toBe('Decision Inbox')
+  expect(said((await tree()).find(n => plain(n.key ?? n.props?.key) === 'cards-h')!)).toBe('Decision Inbox')
 })
 
 test('the two are the same but for how they are drawn: what, in which order, how many and where a press goes', async ($: any, on: any) => {
@@ -382,7 +382,7 @@ test('the two are the same but for how they are drawn: what, in which order, how
   const now = async () => ({
     rows: (await buttons()).filter(b => /-q$/.test(plain(b.key))).map(b => [plain(b.key), b.props?.label]),
     crosses: (await buttons()).filter(b => /-x$/.test(plain(b.key))).map(b => b.props?.label),
-    top: said((await tree()).find(n => named(n) === 'top')!),
+    top: said((await tree()).find(n => plain(n.key ?? n.props?.key) === 'cards-h')!),
     more: (await buttons()).filter(b => /^cards-(all|less)$/.test(plain(b.key))).map(b => b.props?.label),
   })
   const list = await now()
@@ -710,6 +710,18 @@ test('the top row is as tall as the cog with its press, so its top isn’t cut o
   const { tree } = await open($, on)
   const top = (await tree()).find(n => plain(n.key ?? n.props?.key) === 'cards-top')!
   expect(Number(top.props?.minHeight) * 20).toBeGreaterThanOrEqual(32)
+})
+
+test('the top row says Trail, and the inbox’s name is over the cards and not over Settings', async ($: any, on: any) => {
+  const { tree, press } = await open($, on)
+  const row = async (key: string) => (await tree()).filter(n => plain(n.key ?? n.props?.key) === key).map(said)
+  // The word is a picture, in Trail’s own font.
+  const trail = async () => (await tree()).filter(n => n.type === 'Svg' && n.props?.alt === 'Trail').length
+  expect(await trail()).toBe(1)
+  expect(await row('cards-h')).toEqual(['Decision Inbox2'])
+  await press(/^settings$/)
+  expect(await trail()).toBe(1)
+  expect(await row('cards-h')).toEqual([])
 })
 
 test('More is right after the time, whatever the time says', async ($: any, on: any) => {

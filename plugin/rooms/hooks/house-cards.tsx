@@ -30,8 +30,8 @@ const LINE_ROWS = 1.8
 // A line's own room, inside its press and not around it: it is as wide as the pane
 // and reaches the rules over and under it, so all of it lights.
 const ROOM = { paddingX: 'sm' as const, paddingY: 'sm' as const }
-// What of the pane isn't the inbox's: its top row, and the room at its foot.
-const AROUND = 5
+// What of the pane isn't the inbox's: its top row, its name, and the room at its foot.
+const AROUND = 7
 // The fewest rows a pane has room in for the empty inbox's picture and its words.
 const PICTURE_ROWS = 15
 // How wide a time's own small letters are in the app: the ones far from the usual
@@ -155,14 +155,17 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
   )
 
   return (
-    <Box key="cards" flexDirection="column" gap="md" flexGrow={1} {...(m.list && !m.empty ? {} : edge)}>
+    <Box key="cards" flexDirection="column" gap="md" flexGrow={1}>
       {/* What teammates ask may be behind while the room can't be reached. */}
-      {m.reconnecting ? <Box key="offline-at" {...(m.list && !m.empty ? edge : {})}>{small('offline', 'Reconnecting…')}</Box> : null}
-      {m.empty ? empty(m.empty) : (
-        <Box key="cards-list" flexDirection="column" flexShrink={0} {...(m.list ? {} : { gap: 'xs' as const })}>
-          {m.rows.flatMap((r, i) => [m.list && i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, drawnRow(r)])}
-        </Box>
-      )}
+      {m.reconnecting ? <Box key="offline-at" {...edge}>{small('offline', 'Reconnecting…')}</Box> : null}
+      <Box key="cards-under" flexDirection="column" flexShrink={0} gap="xs">
+        {kit.sectionHead('cards-h', 'Decision Inbox', m.count, m.count > 0)}
+        {m.empty ? empty(m.empty) : (
+          <Box key="cards-list" flexDirection="column" flexShrink={0} {...(m.list ? {} : { ...edge, gap: 'xs' as const })}>
+            {m.rows.flatMap((r, i) => [m.list && i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, drawnRow(r)])}
+          </Box>
+        )}
+      </Box>
       {m.more || m.less ? <Box key="cards-all-at" flexDirection="row" justifyContent="center" gap="xs" flexShrink={0}>{m.more ? kit.rowButton(m.more) : null}{m.less ? kit.rowButton(m.less) : null}</Box> : null}
     </Box>
   )
