@@ -450,8 +450,10 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   ) : row)
   // Where a row came from, as an icon: whoever asked in a room by their face,
   // the rest by the logo of what it came from.
-  const fromIcon = (key: string, from: DecRow['from'], who: Faceable | null, px: number): RenderNode =>
-    from === 'coffeehouse' && who ? face(key, who, px) : Pic ? <Pic source={fromSvg(from)} alt={FROM_WORDS[from]} width={px} height={px} /> : null
+  const fromIcon = (key: string, from: DecRow['from'], who: Faceable | null, px: number): RenderNode => {
+    if (who && from === 'coffeehouse') return face(key, who, px)
+    return Pic ? <Pic source={fromSvg(from)} alt={FROM_WORDS[from]} width={px} height={px} /> : null
+  }
   // `opened`: what is drawn under the row that is open.
   const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
