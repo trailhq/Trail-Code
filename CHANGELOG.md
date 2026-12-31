@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
   tasks on a board, your yes to the first covers the others it adds before it
