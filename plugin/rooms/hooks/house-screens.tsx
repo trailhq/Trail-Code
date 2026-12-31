@@ -687,7 +687,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         </Box>
         {/* The terminal has it over its list, where a narrow pane has room. */}
         {graphic && list && !list.empty ? <Box key="tabs-new" flexShrink={0}>{newTodo(el, kit, list)}</Box> : null}
-        {graphic && onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, openedBoard(screen) ? boardModel(c, act, view.board, openedBoard(screen)!) : boardsModel(c, act, view.board))}</Box> : null}
+        {graphic && onBoard && view.board && !openedBoard(screen) ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, boardsModel(c, act, view.board))}</Box> : null}
       </Box>
     )
   }

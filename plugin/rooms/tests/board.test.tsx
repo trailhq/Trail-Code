@@ -236,6 +236,35 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect([seen.asks, tasks(w)[0]!.state]).toEqual([[{ number: 1, state: 'open' }], 'open'])
   })
 
+  test(`Add a task is inside the board, under its Rename and Remove and what they ask, and over its box (${surface})`, async ($, on) => {
+    const w = made(world(['Bea', { id: 'a', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'])
+    const { ui, keys, press } = await open($, on, surface, w)
+    const within = (n: any): string[] => (n && typeof n === 'object' ? [...(n.type === 'Button' ? [String(n.props?.key ?? n.key).replace(/~\d+$/, '')] : []), ...[n.children ?? []].flat(Infinity).flatMap(within)] : [])
+    const inBox = async (key: string) => within((await ui.findAll({ type: 'Box' })).find(b => b.key === key))
+    const onBoard = async () => (await keys()).filter(k => /^board-|^bd-/.test(k))
+    await press('tab-board')
+    // The list of boards keeps New board where it was.
+    if (surface === 'desktop') expect((await inBox('tabs')).at(-1)).toBe('board-make')
+    await press('bo-launch')
+    expect((await inBox('tabs')).filter(k => k.startsWith('tab-'))).toEqual(['tab-decisions', 'tab-board', 'tab-rooms'])
+    expect(await inBox('tabs')).not.toContain('board-new')
+    expect(await inBox('board-head')).toEqual(['board-back', 'board-rename', 'board-drop'])
+    expect(await onBoard()).toEqual(['board-back', 'board-rename', 'board-drop', 'board-new', 'bd-1-q'])
+    // Under what Remove asks, too.
+    await press('board-drop')
+    const asked = await onBoard()
+    expect(asked.indexOf('board-new')).toBeGreaterThan(asked.indexOf('board-drop-now'))
+    // Its box opens straight under it.
+    await press('board-new')
+    const kids = [((await ui.findAll({ type: 'Box' })).find(b => b.key === 'board') as any).children].flat(Infinity).filter(Boolean)
+    const add = kids.findIndex((n: any) => within(n).includes('board-new'))
+    expect(kids[add + 1].type).toBe('Input')
+    // And it is there on a board with nothing on it.
+    await press('board-back')
+    await press('bo-general')
+    expect(await onBoard()).toEqual(['board-back', 'board-new'])
+  })
+
   test(`one added by mistake is taken off only on a second press (${surface})`, async ($, on) => {
     const w = world(['Maya', { id: 'a', title: 'One' }], ['Maya', { id: 'b', title: 'Two' }])
     const { keys, press, seen, openOn } = await open($, on, surface, w)

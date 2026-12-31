@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **Add a task is inside the board it adds to.** It sat above the board's own
+  Rename and Remove. Now it is under them, right over the tasks. New board
+  stays where it was.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.

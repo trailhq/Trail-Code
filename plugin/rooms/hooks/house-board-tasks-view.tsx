@@ -122,6 +122,7 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
         {toolWords('board-edit', m.edit)}
       </Box>
       {m.next ? asking('board-next', m.next) : null}
+      <Box key="board-add" flexDirection="row" flexShrink={0}>{boardAdd(el, kit, m)}</Box>
       {m.box ? boxOf(el, m.box) : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -145,7 +146,7 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
     </Box>
   )
 }
-// Adding a board, or a task to the one opened, at the end of the tabs.
+// + New board, at the end of the tabs; + Add a task, under the opened one's head.
 export const boardAdd = ({ Text }: El, { press }: Kit, m: BoardModel | BoardsModel): RenderNode => press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>)
 
 // The same list in a terminal: a board to a row, its name, then what is on it.
@@ -200,10 +201,11 @@ export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): 
       <Box key="board-head" flexDirection="column" flexShrink={0} minWidth={0}>
         <Text key="board-title" weight="semibold" wrap="truncate-end">{m.name}</Text>
         <Box key="board-tools" flexDirection="row" flexWrap="wrap" columnGap={2}>
-          {[m.back, { ...m.create, name: `[+] ${m.create.name}` }, ...m.edit].map(a => toolWords(`${a.id}-at`, [a]))}
+          {[m.back, ...m.edit].map(a => toolWords(`${a.id}-at`, [a]))}
         </Box>
       </Box>
       {m.next ? <Box key="board-next-at" flexDirection="column" flexShrink={0} minWidth={0}>{asking('board-next', m.next)}</Box> : null}
+      <Box key="board-add" flexDirection="row" flexShrink={0}>{toolWords('board-add-at', [{ ...m.create, name: `[+] ${m.create.name}` }])}</Box>
       {m.box ? boxOf(el, m.box) : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" flexShrink={0}>
