@@ -136,6 +136,9 @@ jobs:
   relay:
     name: Relay
     runs-on: ubuntu-latest
+    # Takes about half a minute. Without this, a test that never ends holds the
+    # run for GitHub's six hours.
+    timeout-minutes: 5
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
