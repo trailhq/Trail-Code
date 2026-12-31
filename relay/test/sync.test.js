@@ -10,12 +10,41 @@ import { randomRoomId } from "../src/protocol.js";
 import { BOB, HOST, START, advance, share } from "./share-kit.js";
 
 const BIG = "\u0001".repeat(65536);
-const tick = (ms = 60) => new Promise((r) => setTimeout(r, ms));
+const real = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+// The longest the relay waits between two looks at a slow connection.
+const LOOK = 1000;
 const got = (ws) => ws.sent.filter((f) => f.type === "msg").map((f) => f.seq);
 const upTo = (n) => Array.from({ length: n }, (_, i) => i + 1);
 
+// Time in these moves only when told to, timers with it. Returns how many ran.
+// Never wait on real time here instead: the relay looks again later and later,
+// so on a busy machine a fixed wait can end before its next look. The test then
+// fails, and the look it left waiting keeps the process, and CI, from ending.
+function clock(t) {
+  const due = new Set();
+  globalThis.setTimeout = (run, ms = 0) => {
+    const timer = { run, at: Date.now() + ms, unref() {} };
+    due.add(timer);
+    return timer;
+  };
+  globalThis.clearTimeout = (timer) => void due.delete(timer);
+  t.after(() => Object.assign(globalThis, real));
+  return async (ms) => {
+    const end = Date.now() + ms;
+    for (let ran = 0; ; ran++) {
+      const next = [...due].filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+      // Never back: one that is overdue runs now.
+      t.mock.timers.setTime(Math.max(Date.now(), next?.at ?? end));
+      if (!next) return ran;
+      due.delete(next);
+      next.run();
+      await new Promise((done) => setImmediate(done));
+    }
+  };
+}
+
 // From now on this connection takes in only what drain() lets through.
-function slow(ws) {
+function slow(ws, pass) {
   let waiting = 0;
   const send = ws.send;
   ws.send = function (wire) {
@@ -26,7 +55,7 @@ function slow(ws) {
   Object.defineProperty(ws, "bufferedAmount", { get: () => waiting, configurable: true });
   ws.drain = async () => {
     waiting = 0;
-    await tick();
+    await pass(LOOK);
   };
   ws.drainAll = async () => {
     for (let n = -1; n !== ws.sent.length; ) {
@@ -46,9 +75,10 @@ async function long(t, { rid = null, query = "" } = {}) {
     if (rid) s.room.sql.exec(`INSERT INTO room_messages (rid, seq, sender, ts, cid, payload) VALUES (?, ?, 'Anay', ?, ?, ?)`, rid, seq, START, `m${seq}`, BIG);
     else s.room.sql.exec(`INSERT INTO messages (sender, ts, cid, payload) VALUES ('Anay', ?, ?, ?)`, START, `m${seq}`, BIG);
   }
-  slow(ws);
+  const pass = clock(t);
+  slow(ws, pass);
   ws.sent.length = 0;
-  return { ...s, ws, sync: (since = 0) => s.say(ws, { type: "sync", since, ...(rid && { room: rid }) }) };
+  return { ...s, ws, wait: pass, sync: (since = 0) => s.say(ws, { type: "sync", since, ...(rid && { room: rid }) }) };
 }
 
 test("a long sync waits for a slow connection, and is whole, in order and ends with the read marks", opts, async (t) => {
@@ -65,7 +95,7 @@ test("a long sync waits for a slow connection, and is whole, in order and ends w
     };
     await s.sync();
     assert.ok(got(s.ws).length < 6, `${got(s.ws).length} sent at once`);
-    await tick();
+    await s.wait(LOOK);
     assert.ok(got(s.ws).length < 6, "still waiting");
     assert.equal(s.ws.sent.some((f) => f.type === "read"), false);
     await s.ws.drainAll();
@@ -150,30 +180,6 @@ test("a room's sync stops for someone who left it", opts, async (t) => {
 });
 
 // ---- Before its first sync ----
-
-// Time in these moves only when told to, timers with it. Returns how many ran.
-function clock(t) {
-  const due = new Set();
-  const { setTimeout: set, clearTimeout: clear } = globalThis;
-  globalThis.setTimeout = (run, ms = 0) => {
-    const timer = { run, at: Date.now() + ms, unref() {} };
-    due.add(timer);
-    return timer;
-  };
-  globalThis.clearTimeout = (timer) => void due.delete(timer);
-  t.after(() => Object.assign(globalThis, { setTimeout: set, clearTimeout: clear }));
-  return async (ms) => {
-    const end = Date.now() + ms;
-    for (let ran = 0; ; ran++) {
-      const next = [...due].filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
-      t.mock.timers.setTime(next?.at ?? end);
-      if (!next) return ran;
-      due.delete(next);
-      next.run();
-      await new Promise((done) => setImmediate(done));
-    }
-  };
-}
 
 // Two members of an ordinary room, connected as the plugin does, who haven't
 // asked for anything yet.

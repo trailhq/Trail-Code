@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
 - **Claude claims a board task before it starts on it.** Ask Claude to work on
   a task nobody has, and it claims it for you, so your team sees who is on it.
   It no longer offers to post that in the room. If someone else has the task,
@@ -20,6 +26,12 @@
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
   them. Trail now says nothing about it when git can't answer in time.
+- **One button says who a board task is for.** An open task had both Claim and
+  Assign. Now it has Assign, and You is the first name under it. If someone
+  took it before you, you're still told who.
+- **Won't do is gone from a board task.** Mark it done, or remove one you added.
+  When one won't be done, ask Claude to close it and say why. It still shows
+  under Closed, and can be reopened.
 
 ## 0.35.1
 
