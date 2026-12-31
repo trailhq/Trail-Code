@@ -38,6 +38,8 @@ export interface ProbeOpts {
   /** At most 300; the prompt hook passes what its deadline leaves. */
   budgetMs?: number;
   git?: ProbeGit;
+  /** What the budget is counted on (default: the wall clock); the prompt hook passes its deadline's. */
+  clock?: () => number;
 }
 
 export const PROBE_BUDGET_MS = 300;
@@ -98,7 +100,8 @@ function socketWords(path: string): { why: string; fix: string } {
   return { why: `${shown(path)} isn't there`, fix: 'Start what it belongs to first, or ask the person.' };
 }
 
-const defaultGit: ProbeGit = (args, cwd, timeoutMs) => {
+/** Runs git for a probe, stopped at `timeoutMs`. Exported for tests that give it longer. */
+export const defaultGit: ProbeGit = (args, cwd, timeoutMs) => {
   try {
     const out = execFileSync('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
       cwd, timeout: timeoutMs, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 20,
@@ -169,6 +172,7 @@ function runOne(probe: string, f: Form, checkout: string, env: NodeJS.ProcessEnv
         if (r.code !== 0) return null;
         // D120 (2): the paths `trail init` recorded writing here, still as it left them, are not the person's.
         const clean = r.out.trim() === '' || onlyTrailChanges(r.out, checkout, gitRun, Math.max(1, Math.min(GIT_MS, left())), env);
+        if (clean === null) return null;
         return clean ? { probe, ok: true } : { probe, ok: false, why: 'Uncommitted changes here', fix: "Tell the person; don't commit or stash for them." };
       }
       if (f.kind === 'verify') {
@@ -203,8 +207,9 @@ const fresh = (e: CacheEntry | undefined, now: Date) => {
 /** Allowlisted local probes only, without a shell, 300 ms total, cached 10 min in <home>/state/probes.json keyed by checkout+probe. */
 export function runProbes(s: ParsedSkill, checkout: string, now: Date = new Date(), env: NodeJS.ProcessEnv = process.env, opts: ProbeOpts = {}): ProbeResult[] {
   const budget = Math.max(0, Math.min(PROBE_BUDGET_MS, opts.budgetMs ?? PROBE_BUDGET_MS));
-  const deadline = Date.now() + budget;
-  const left = () => deadline - Date.now();
+  const clock = opts.clock ?? Date.now;
+  const deadline = clock() + budget;
+  const left = () => deadline - clock();
   const probes = readyProbes(s).map((p) => ({ probe: p, form: formOf(p) })).filter((x): x is { probe: string; form: Form } => x.form !== null);
   if (!probes.length) return [];
   const cache = readCache(env);

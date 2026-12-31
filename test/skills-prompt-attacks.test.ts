@@ -14,9 +14,9 @@ import { readGateFile } from "../src/trace/gate-file.js";
 import { updateSkillState } from "../src/skills/state.js";
 import { releaseSkill, shipSkill, WEBSHOP } from "./skills-recall-fixtures.js";
 import { slowness } from "./machine-speed.js";
-import { box, CWD, deadlineClock, gateFor, grow, payload, ranIn, save, SID, startPayload, stateOf, typedIn, withNow, type Box } from "./skills-prompt-fixtures.js";
+import { box, CWD, gateFor, grow, payload, ranIn, save, SID, startPayload, stateOf, typedIn, unhurried, withNow, type Box } from "./skills-prompt-fixtures.js";
 
-const deps = (b: Box, extra: Partial<PromptDeps> = {}): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b), clock: deadlineClock, ...extra });
+const deps = (b: Box, extra: Partial<PromptDeps> = {}): Partial<PromptDeps> => ({ track: () => {}, gate: gateFor(b), ...unhurried, ...extra });
 const run = (b: Box, prompt: string, extra: Record<string, unknown> = {}, d: Partial<PromptDeps> = deps(b)) => promptSkills(payload(b, prompt, extra), CWD, b.env, d);
 const skillFile = (b: Box, name: string) => join(b.env.TRAIL_HOME!, "skills", name, "SKILL.md");
 const webshopRelease = () => releaseSkill({ applies: WEBSHOP, trail: "s-7f3a2c" });
@@ -37,7 +37,7 @@ test("a SKILL.md edited by hand to run a download into a shell, or rm -rf ~, nev
     assert.equal(stateOf(b).injected.length, 0);
     assert.deepEqual(readGateFile(SID, b.env)?.live ?? [], []);
     assert.equal(run(b, "release-npm please").context, undefined, "nor by its name");
-    const start = sessionStartSkills(startPayload(b, "startup"), CWD, b.env, { gate: gateFor(b) });
+    const start = sessionStartSkills(startPayload(b, "startup"), CWD, b.env, { gate: gateFor(b), probes: unhurried.probes });
     assert.match(start.context ?? "", /release-npm needs a fix \(step 7 (?:pipes a download into a shell|runs rm -rf on a variable or a home path)\), not used/);
   }
   // A needs-fix skill edited by hand goes back to what it was (D65), but an edit the risk rules refuse still keeps it out.
@@ -153,7 +153,7 @@ test("SessionStart: at most 5 skills on the index line, at most 500 characters, 
     save(b, releaseSkill({ trail: `s-${hex}`, applies: WEBSHOP, asks: `pub ${i}` }, { name: `release-pkg-${i}` }));
   }
   assert.equal(existsSync(join(b.repo, "graft", "INDEX.md")), false);
-  const out = sessionStartSkills(startPayload(b, "startup"), CWD, b.env, { gate: gateFor(b) });
+  const out = sessionStartSkills(startPayload(b, "startup"), CWD, b.env, { gate: gateFor(b), probes: unhurried.probes });
   const line = (out.context ?? "").split("\n").find((l) => l.startsWith("[trail] Trail skills here: ")) ?? "";
   assert.match(line, /^\[trail\] Trail skills here: /);
   assert.equal((line.match(/release-pkg-\d/g) ?? []).length, 5);
@@ -172,7 +172,7 @@ test("a compaction's re-inject with no permission_mode says show the command (D1
     ]);
     const p = startPayload(b, "compact") as Record<string, unknown>;
     if (how === "no-mode") delete p.permission_mode;
-    const out = sessionStartSkills(p, CWD, withNow(b, "2026-10-20T10:05:00.000Z"), { gate: gateFor(b) });
+    const out = sessionStartSkills(p, CWD, withNow(b, "2026-10-20T10:05:00.000Z"), { gate: gateFor(b), probes: unhurried.probes });
     if (how === "headless") {
       // Known limit: with no person there is no fold, so no run is known to be open at the boundary: no re-inject.
       assert.ok(!out.context?.includes("You were partway through"), out.context);

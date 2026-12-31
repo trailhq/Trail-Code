@@ -17,6 +17,10 @@ dist/
 # OS
 .DS_Store
 
+# Wrangler's local state and secrets (relay/)
+.wrangler/
+.dev.vars
+
 # Session transcripts and prompt traces — local analysis, not product.
 transcripts/
 
@@ -34,3 +38,14 @@ transcripts/
 
 # The @trailhq/trail package, laid out by scripts/pack-trail.mjs.
 /build/
+
+# The share server, bundled into the plugin by scripts/build-plugin.mjs.
+/plugin/server/
+# What a test version holds, written by scripts/test-batch.mjs.
+/plugin/test-batch.json
+# Types Claude Code writes beside a plugin it loads from a folder.
+/plugin/.claude-plugin/types/
+/plugin/tsconfig.json
+
+# Plans and specs the superpowers skills write while working: each person's own.
+/docs/superpowers/

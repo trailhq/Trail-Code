@@ -10,7 +10,7 @@ import { createInterface } from 'node:readline';
 import { endMcpSession, handleMcpStdoutError, installMcpParentWatchdog } from '../mcp/stdio.js';
 import { shareHome } from './records.js';
 import { ShareRunner } from './runner.js';
-import { closeShare, shareSession, type Answer, type Desk } from './share-session.js';
+import { closeShare, shareNow, shareSession, type Answer, type Desk } from './share-session.js';
 import { DEFAULT_HOURS, MAX_HOURS } from './visitors.js';
 
 const PROTOCOL_VERSION = '2025-06-18';
@@ -22,14 +22,15 @@ export const SHARE_TOOLS = [
   {
     name: 'share_session',
     description:
-      'Share this Claude Code session as a live page that anyone with the link can read, and where they can ask this session questions, which it answers by itself. The artifacts the session publishes show on the page too. Use only when the user asks to share the session. ' +
-      'Write the topic and summary yourself from the session. The user asking to share is their yes: call it once and it shares. Only when they ask to see it first, call with preview: true, which shares nothing, and call again with confirm: true after their yes.',
+      'Share this Claude Code session as a live page for whoever the user chooses, where they read it, watch it and can write to this session, which answers them in words. It is private until the user picks on its page who else can open it and what they may do. The artifacts the session publishes show on the page too. Use only when the user asks to share the session. ' +
+      'Write the topic and summary yourself from the session. The user asking to share is their yes: call it once and it shares. Only when they ask to see it first, call with preview: true, which shares nothing, and call again with confirm: true after their yes. Never ask who can open it: that is set on the page Trail opens for the user.',
     inputSchema: {
       type: 'object',
       properties: {
         topic: text('What was worked on, as a phrase that completes "invited you to collaborate on …" (e.g. "the parser crash on empty input")', { minLength: 3, maxLength: 80 }),
         summary: text("A few plain sentences: what was found and the options considered. It stays on this computer", { minLength: 10, maxLength: 1200 }),
-        name: text("The user's name as visitors should see it, in plain letters. Left out: the one they used last", { maxLength: 32 }),
+        name: text("Leave it out: the user's name is found. Only when the user asked to be shown under another name, that name, in plain letters. Never the session's title or topic", { maxLength: 32 }),
+        people: { type: 'array', items: { type: 'string' }, maxItems: 20, description: 'Only when the user named who can open it: those names, emails or teams, as the user wrote them. The page fills them in; the user still saves there' },
         hours: { type: 'integer', minimum: 1, maximum: MAX_HOURS, description: `How long the share stays open, in hours, when the user said; left out, ${DEFAULT_HOURS}` },
         drop_outside: yes('Only when the user chose to leave out the steps on files outside the repo, as the preview listed them'),
         preview: yes('Only when the user asked to see what would be shared before sharing: returns a preview and shares nothing'),
@@ -41,16 +42,32 @@ export const SHARE_TOOLS = [
   },
   {
     name: 'close_share',
-    description: 'Close a session the user shared (share_session): its page then says it was closed, and nobody can read or ask there again. Use only when the user asks to close a shared session.',
-    inputSchema: { type: 'object', properties: { share: text('Which share, by its topic, when the user named one. Left out with one share open: that one', { maxLength: 80 }) } },
+    description: 'Close a session the user shared (share_session): its page then says it was closed, and nobody can read or ask there again. Also one that ended and can still be read. Its answer says what is done and what is still to do: tell the user in those words. Use only when the user asks to close a shared session.',
+    inputSchema: { type: 'object', properties: { share: text('Which share, by its topic, when the user named one. Left out: the one that is open, or the only one that ended', { maxLength: 80 }) } },
     run: closeShare,
   },
 ];
 
+/**
+ * One share made by this process alone, for the plugin: a session's own server
+ * can be an older Trail's until that session ends. It is let go at once, and
+ * whichever server is up keeps it live.
+ */
+export async function shareAtOnce(input: string, env: NodeJS.ProcessEnv = process.env): Promise<Answer> {
+  const log = (line: string) => void process.stderr.write(`${line}\n`);
+  const home = shareHome(env);
+  const runner = new ShareRunner(home, log, process.pid, env);
+  try {
+    return await shareNow({ home, env, runner, pid: process.ppid, log }, JSON.parse(input));
+  } finally {
+    runner.stop();
+  }
+}
+
 export function startShareServer(env: NodeJS.ProcessEnv = process.env): void {
   const log = (line: string) => void process.stderr.write(`${line}\n`);
   const home = shareHome(env);
-  const runner = new ShareRunner(home, log);
+  const runner = new ShareRunner(home, log, process.pid, env);
   const desk: Desk = { home, env, runner, pid: process.ppid, log };
 
   process.stdout.on('error', handleMcpStdoutError);

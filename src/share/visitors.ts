@@ -1,126 +1,135 @@
 /**
- * What visitors of a share may do and are told. Everyone may talk: their
- * question is a turn that answers in words. Someone the person let in may use
- * the session: what they write runs as a turn (`drive`). That is kept in the
- * share's record, for this share only, and is gone with it.
+ * What visitors of a share get from the session: a message they write to it
+ * starts a turn there, once it is idle, which answers in words and runs no
+ * tool. What no turn could answer waits for the person (replies.ts). And what
+ * visitors are told by itself, and how long a share is open.
  */
-import { blank } from './clean.js';
-import { isPlainName } from './names.js';
-import { shareOf, updateShare, type Share, type Way } from './records.js';
-import { openRoom, type Message } from './room.js';
-import { forgetTurn, noteTurn, roomsOf, sessionOpen, turnOf } from './turns.js';
-import { driveLine, driveRules, talkLine, talkRules } from './visitor-turn.js';
+import { countTurn, overLimit } from './limit.js';
+import { approved, claimRun, runOf, suggestionOf, unclaimRun, type Yes } from './changes.js';
+import { isIn, mayDo } from './access.js';
+import { roomsOf, forgetTurn, noteTurn, sessionOpen, turnOf, type Turn } from './turns.js';
+import { shareOf, updateShare, type Share } from './records.js';
+import { openMessages, waitingMessages } from './replies.js';
+import { isNotice, openRoom, type Message } from './room.js';
+import { approvedRules, driveLine, fullRules, ownerRules, suggestRules, talkLine, talkRules } from './visitor-turn.js';
 
 const MIN_MS = 60_000;
 const HOUR_MS = 60 * MIN_MS;
 export const DEFAULT_HOURS = 3;
 export const MAX_HOURS = 24;
-const ANSWERS_AN_HOUR = 30;
-
-// ---- Who may do what ----
-
-/** What the person decided for this visitor, or null when they haven't. */
-export function visitorWay(share: Share, name: string): Way | null {
-  const way = Object.hasOwn(share.visitors ?? {}, name) ? share.visitors![name] : null;
-  return way === 'drive' || way === 'talk' ? way : null;
-}
-
-/** Who wrote in this share, first to write first. canDrive: they are on its page, which shows what their turn does. */
-export function wroteIn(share: Share): { name: string; canDrive: boolean }[] {
-  const seen = new Map<string, boolean>();
-  for (const m of openRoom(share.folder).messages()) if (m.from !== share.name) seen.set(m.from, seen.get(m.from) === true || m.web);
-  return [...seen].map(([name, canDrive]) => ({ name, canDrive }));
-}
-/** Those the person hasn't decided on. */
-export const askingVisitors = (share: Share) => wroteIn(share).filter((v) => visitorWay(share, v.name) === null);
-
-/** The person's decision on someone who wrote there. False when it can't be. Only a person's own action may call this. */
-export function allowVisitor(home: string, room: string, name: string, way: Way): boolean {
-  const share = shareOf(home, room);
-  const visitor = share && wroteIn(share).find((v) => v.name === name);
-  if (!visitor || !isPlainName(name) || (way !== 'drive' && way !== 'talk') || (way === 'drive' && !visitor.canDrive)) return false;
-  updateShare(home, room, (s) => ({ ...s, visitors: { ...s.visitors, [name]: way } }));
-  return true;
-}
-
-// ---- The hour's limit ----
-
-const lately = (share: Share, now: number) => share.answered.filter((at) => now - at < HOUR_MS);
-export const overLimit = (share: Share, now = Date.now()): boolean => lately(share, now).length >= ANSWERS_AN_HOUR;
-export const noteAnswered = (home: string, room: string, now = Date.now()): void => updateShare(home, room, (s) => ({ ...s, answered: [...lately(s, now), now] }));
 
 // ---- Which message is next ----
 
 /** How long after each try a question still open gets another turn: one can fail, or be stopped. After the last it is the person's. */
 const AGAIN_MS = [MIN_MS, 10 * MIN_MS];
+/** Since when a message is the person's, as no turn will answer it: one for someone else there, one left to them (`giveBack`, and stream.ts `answerTalk`), or tried as often as one is. Null while a turn may. */
+const leftSince = (share: Share, m: Message): number | null => {
+  if (m.aside) return m.heard ?? m.ts;
+  const tried = openRoom(share.folder).claimOf(m.seq);
+  if (share.access && !tried?.left) {
+    // A change waits in its own list, and its turn isn't run again: one that ended with nothing said is the person's to hear of.
+    const run = runOf(share, m.seq);
+    if (run) return run.state === 'done' ? run.endedAt! + MIN_MS : null;
+    if (suggestionOf(share, m.seq)) return null;
+  }
+  if (tried?.left) return tried.left;
+  return tried?.at && tried.n > AGAIN_MS.length ? tried.at + MIN_MS : null;
+};
 
-/** What waits for an answer or a turn. A message that ran waits for nothing. */
-function waiting(share: Share): { message: Message; way: Way }[] {
-  const room = openRoom(share.folder);
-  return room
-    .open(share.name)
-    .filter((m) => room.claimed(m.seq) !== 'drive')
-    .map((message) => ({ message, way: visitorWay(share, message.from) === 'drive' && message.web ? 'drive' : 'talk' }));
-}
+/** The messages for the session: one with someone else's @name in it isn't. */
+const forIt = (share: Share): Message[] => waitingMessages(share).filter((m) => !m.aside);
 
-/** The message this session should have a turn for now, or null. */
-export function nextMessage(home: string, share: Share, session: string, now = Date.now()): { message: Message; way: Way } | null {
-  if (now >= share.expiresAt) return null;
+/** Whether someone may ask for anything now: in a share with permissions, only while they are let in. */
+const isHeard = (share: Share, m: Message, now: number): boolean => !share.access || isIn(share, m, now);
+
+const isOf = (yes: Yes, m: Message): boolean => yes.seq === m.seq && yes.from === m.from && yes.text === m.body;
+/** The message this session should have a turn for now, or null. In a share with permissions, a change the person said yes to (`yeses`) comes first. */
+export function nextMessage(home: string, share: Share, session: string, now = Date.now(), yeses: Yes[] = []): Message | null {
   const room = openRoom(share.folder);
-  const full = overLimit(share, now);
+  // With nobody to send its answer, a turn would only be run again.
+  if (now >= share.expiresAt || overLimit(share, now) || room.outdated(share.access)) return null;
+  const yes = share.access ? approved(share, now, yeses) : null;
+  const asked = yes && room.messages().find((m) => isOf(yes, m));
+  if (asked) return asked;
   const running = turnOf(home, session);
-  const due = ({ message, way }: { message: Message; way: Way }) => {
-    if (way === 'talk' && full) return false;
-    const tried = room.claimOf(message.seq);
+  const due = (m: Message) => {
+    const tried = room.claimOf(m.seq);
+    if (tried?.left || !isHeard(share, m, now)) return false;
+    if (share.access && (runOf(share, m.seq) || suggestionOf(share, m.seq))) return false;
     if (!tried?.at) return true;
     const again = AGAIN_MS[tried.n - 1];
-    return again !== undefined && now - tried.at >= again && !(running?.room === share.room && running.seq === message.seq);
+    return again !== undefined && now - tried.at >= again && !(running?.room === share.room && running.seq === m.seq);
   };
-  return waiting(share).find(due) ?? null;
+  return forIt(share).find(due) ?? null;
 }
+
+/** What the person is shown, as no turn will answer it: also that someone has the context, which asks for nothing, and every message while no answer could be sent. */
+export function leftToPerson(share: Share, now = Date.now()): Message[] {
+  const outdated = openRoom(share.folder).outdated(share.access);
+  return openMessages(share).filter((m) => isHeard(share, m, now) && (outdated || isNotice(m) || (leftSince(share, m) ?? Infinity) <= now));
+}
+/** When a message was the person's to answer, as [from, until]. One a turn answered in time never was. */
+export const waitsOf = (share: Share): [number, number][] =>
+  openRoom(share.folder)
+    .asked(share.name)
+    .flatMap(({ m, answer }) => {
+      const from = isNotice(m) ? null : leftSince(share, m);
+      const until = answer ? (answer.heard ?? answer.ts) : Infinity;
+      return from === null || until <= from ? [] : [[from, until]];
+    });
 
 export interface Claimed {
   seq: number;
   from: string;
-  way: Way;
   /** To submit as the turn's prompt, exactly as it is. */
   prompt: string;
-  /** To tell the agent once that prompt is here (startTurn gives them again). */
-  rules: string;
+  mode?: Turn['mode'];
+  /** What to tell the agent in a turn the person said yes to: of the words they saw. */
+  rules?: string;
 }
 
-/** Takes the next message for a turn of this session, or null when there is none, or another process has it. */
-export function claimNext(home: string, session: string, room: string, now = Date.now()): Claimed | null {
+/** Takes the next message for a turn of this session, or null when there is none, or another process has it. `yeses`: the person's, to one change each. */
+export function claimNext(home: string, session: string, room: string, now = Date.now(), yeses: Yes[] = []): Claimed | null {
   const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
-  const next = share && nextMessage(home, share, session, now);
-  if (!share || !next) return null;
-  const { message: m, way } = next;
+  const m = share && nextMessage(home, share, session, now, yeses);
+  if (!share || !m) return null;
   const store = openRoom(share.folder);
-  const tries = store.claimOf(m.seq);
-  if (tries?.at) store.release(m.seq);
-  if (!store.claim(m.seq, way, now)) return null;
   const said = { from: m.from, text: m.body, topic: share.topic, host: share.name };
-  const turn = { seq: m.seq, from: m.from, way, prompt: way === 'drive' ? driveLine(said) : talkLine(said), rules: way === 'drive' ? driveRules(said) : talkRules(said) };
-  noteTurn(home, session, { room, ...turn }, now);
-  return turn;
+  const starts = (turn: Pick<Turn, 'mode' | 'rules'>, prompt = talkLine(said)): Claimed => {
+    countTurn(home, room, now);
+    noteTurn(home, session, { room, seq: m.seq, from: m.from, prompt, ...turn }, now);
+    return { seq: m.seq, from: m.from, prompt, ...(turn.mode && { mode: turn.mode }), ...(turn.mode === 'approved' && { rules: turn.rules }) };
+  };
+  const yes = share.access ? approved(share, now, yeses) : null;
+  if (yes && isOf(yes, m)) return claimRun(share, m, yes, now) ? starts({ mode: 'approved', rules: approvedRules(said, yes.plan) }, driveLine(said)) : null;
+  if (store.claimOf(m.seq)?.at) store.release(m.seq);
+  if (!store.claim(m.seq, now)) return null;
+  if (share.access) {
+    const does = mayDo(share, m, now);
+    if (does === 'suggest') return starts({ mode: 'suggest', rules: suggestRules(said, m.owner) });
+    if (does === 'full' && claimRun(share, m, null, now)) return starts({ mode: 'full', rules: fullRules(said, m.owner) }, driveLine(said));
+    if (does !== 'words') return void store.release(m.seq), null;
+  }
+  return starts({ rules: m.owner ? ownerRules(said) : talkRules(said) });
 }
 
-/** The turn couldn't be started: the message waits for another. */
-export function giveBack(home: string, session: string, room: string, seq: number): void {
+/** How often Claude Code may refuse to start a message's turn before it is the person's. */
+const REFUSALS = 3;
+
+/** The turn wasn't started: the message waits for another, unless Claude Code keeps refusing (`refused`). */
+export function giveBack(home: string, session: string, room: string, seq: number, refused = false, now = Date.now()): void {
   const share = shareOf(home, room);
   if (!share) return;
   forgetTurn(home, session, room, seq);
-  openRoom(share.folder).release(seq);
-}
-
-/** The question no turn could answer, which is the person's now. */
-export function stuckQuestion(share: Share, now = Date.now()): { seq: number; from: string } | null {
-  const room = openRoom(share.folder);
-  const m = waiting(share).find(({ message }) => {
-    const tried = room.claimOf(message.seq);
-    return tried?.at && tried.n > AGAIN_MS.length && now - tried.at >= MIN_MS;
-  })?.message;
-  return m ? { seq: m.seq, from: m.from } : null;
+  const wasYes = share.access && suggestionOf(share, seq)?.state === 'run';
+  if (share.access) unclaimRun(share, seq, refused);
+  // The message itself had its turn before the yes.
+  if (wasYes) return updateShare(home, room, (s) => ({ ...s, answered: (s.answered ?? []).slice(0, -1) }));
+  const at = openRoom(share.folder).claimOf(seq)?.at;
+  updateShare(home, room, (s) => ({ ...s, answered: (s.answered ?? []).filter((t, i, all) => t !== at || all.indexOf(t) !== i) }));
+  const store = openRoom(share.folder);
+  store.release(seq, refused);
+  if ((store.claimOf(seq)?.refused ?? 0) >= REFUSALS) store.leave(seq, now);
 }
 
 // ---- What visitors are told by itself ----
@@ -140,14 +149,14 @@ export interface Line {
 export function linesDue(home: string, room: string, now = Date.now()): Line[] {
   const share = shareOf(home, room);
   if (!share) return [];
-  const open = waiting(share);
-  const names = (list: { message: Message }[]) => [...new Set(list.map(({ message }) => message.from))];
+  const open = waitingMessages(share).filter((m) => isHeard(share, m, now));
+  const names = (list: Message[]) => [...new Set(list.map((m) => m.from))];
   if (!sessionOpen(home, room, now)) {
-    const fresh = open.filter(({ message }) => !share.told?.includes(message.seq));
-    if (fresh.length) updateShare(home, room, (s) => ({ ...s, told: open.map(({ message }) => message.seq) }));
+    const fresh = open.filter((m) => !share.told?.includes(m.seq));
+    if (fresh.length) updateShare(home, room, (s) => ({ ...s, told: open.map((m) => m.seq) }));
     return names(fresh).map((name) => ({ to: [name], body: CLOSED_LINE(share.name) }));
   }
-  const asked = open.filter(({ way }) => way === 'talk');
+  const asked = forIt(share).filter((m) => isHeard(share, m, now));
   if (!asked.length || !overLimit(share, now) || now - (share.limitToldAt ?? 0) < HOUR_MS) return [];
   updateShare(home, room, (s) => ({ ...s, limitToldAt: now }));
   return [{ to: names(asked), body: LIMIT_LINE }];
@@ -160,16 +169,6 @@ export function lineUnsent(home: string, room: string, { to, body }: Line): void
     const theirs = new Set(openRoom(s.folder).messages().filter((m) => to.includes(m.from)).map((m) => m.seq));
     return { ...s, told: (s.told ?? []).filter((seq) => !theirs.has(seq)) };
   });
-}
-
-/** A visitor's turn waits for the person to allow `step` ("Bash: npm publish"): what the share is told. Only the tool's name, when the rest looks like it holds a key. */
-export function noteWait(home: string, room: string, step: string, now = Date.now()): boolean {
-  const share = shareOf(home, room);
-  if (!share || !step.trim()) return false;
-  const b = blank(step.trim());
-  const said = b.secrets || b.invites ? step.trim().split(':')[0]! : step.trim().slice(0, 200);
-  updateShare(home, room, (s) => ({ ...s, wait: { text: `Waiting for ${share.name} to allow: ${said}`, at: now } }));
-  return true;
 }
 
 export function timeLeft(ms: number): string {

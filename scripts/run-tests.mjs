@@ -58,6 +58,21 @@ if (rawConcurrency !== undefined && rawConcurrency !== "") {
   concurrencyArgs.push(`--test-concurrency=${rawConcurrency}`);
 }
 
+// CI splits the Windows run over several machines: GRAFT_TEST_SHARD=2/3 is
+// the second of three. Node deals the sorted list out in turn, so neighbours (often
+// equally slow) land on different machines. Unset runs every file. A bad
+// value stops the run, so a typo can't quietly skip tests.
+const shardArgs = [];
+const rawShard = process.env.GRAFT_TEST_SHARD;
+if (rawShard !== undefined && rawShard !== "") {
+  const [, index, total] = /^([1-9]\d*)\/([1-9]\d*)$/.exec(rawShard) ?? [];
+  if (!index || Number(index) > Number(total)) {
+    console.error(`✗ GRAFT_TEST_SHARD must look like 1/3, got '${rawShard}'`);
+    process.exit(1);
+  }
+  shardArgs.push(`--test-shard=${rawShard}`);
+}
+
 // Tests make thousands of scratch repos and homes under the temp folder and
 // don't all remove them: a day of runs left over 50,000 folders (6 GB). Give the
 // run its own temp folder and remove it at the end, whatever the outcome.
@@ -67,10 +82,12 @@ const tmpEnv = { TMPDIR: runTmp, TEMP: runTmp, TMP: runTmp };
 // A graft repo moves to trail when a session opens on a machine with the trail
 // command, so a contributor who has trail installed would see test repos move.
 // Off for the run; the tests of the move turn it back on.
-const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...concurrencyArgs, ...files], {
+// CI, as in CI: `trail init` adds Trail's plugin with whatever `claude` is on
+// PATH, and doesn't there. The tests of that give it a stand-in and unset CI.
+const result = spawnSync(process.execPath, ["--import", "tsx", "--test", ...concurrencyArgs, ...shardArgs, ...files], {
   cwd: repoRoot,
   stdio: "inherit",
-  env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1" },
+  env: { ...process.env, ...gitEnv, ...tmpEnv, GRAFT_NO_TRAIL_SWITCH: "1", CI: process.env.CI || "1" },
 });
 try {
   rmSync(runTmp, { recursive: true, force: true });

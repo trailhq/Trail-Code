@@ -3,112 +3,274 @@
  * (server.ts): its hooks know which session they are in, whose turn it is and
  * what the person pressed, and the server doesn't.
  *
- * Every call but closeShare is quick, reads and writes only
+ * Every call but closeShare, those that ask Trail (shareReady, sharePeople,
+ * changePeople) and mayRun, which may wait for someone, is quick, reads and writes only
  * `~/.trail/live-shares/`, and works whether or not the server runs. Messages
  * reach the relay through the server, which looks every second.
  *
  * The rules a plugin has to keep are here where it calls:
- *  - noteShareCall and allowVisitor only from something the person did.
- *  - A turn is a visitor's when turnOf says so. In one with way "talk" no tool
- *    runs; in one with way "drive" each call goes through the session's own
- *    permission settings, and none in a mode that doesn't ask.
- *  - isShareTool names the tools that never run in a visitor's turn.
+ *  - noteShareCall and reply only from something the person did, and a reply
+ *    only in the exact words they said yes to.
+ *  - A visitor's message is submitted as claimNext gives it, only while the
+ *    session is idle. The turn it starts is theirs (turnOf), and no tool runs
+ *    in it but as its mode says: `propose` in one that can suggest, and in one
+ *    with tools each call only after mayRun said yes to it.
+ *  - decide and answerFullAccess only from what the person pressed.
  */
+import { appSession, openSessions, type AppSession } from './open-sessions.js';
 import { catchFiles, takeNotices } from './artifact-keep.js';
 import { publishCall } from './artifact-publish.js';
-import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Share, type Way } from './records.js';
-import { openRoom } from './room.js';
+import { namer } from './visitor-name.js';
+import { fullAccess, setFullAccess, whoHasFull, type FullAccess } from './access.js';
+import { changeSharePeople, sharePeople, shareReady, type Ready } from './audience.js';
+import { NothingClosed } from './closing.js';
+import { askAgain, decide, propose, runMay, saidYes, stopRun, waitingSuggestions, type Suggestion, type Yes } from './changes.js';
+import { requestsOf, type AccessRequest } from './requests.js';
+import { signIn, waitDetached } from './sign-in.js';
+import type { Audience, Person } from '../cloud/shares.js';
+import { noteCall, shareHome, shareOf, shares, type CallSession, type CallText, type Chosen, type Share } from './records.js';
+import { openMessages, queueReply } from './replies.js';
+import { isNotice, openRoom } from './room.js';
+import { changeTodos, todoNews, todosOf, type ShareTodos, type TodoAsk } from './todos.js';
 import { endShare } from './share-session.js';
-import { endTurn, replacedBy, roomsOf, sessionOpen, startTurn, takeEnded, touchSession, turnOf, type Turn } from './turns.js';
-import { allowVisitor, askingVisitors, claimNext, giveBack, nextMessage, noteWait, stuckQuestion, visitorWay, wroteIn, type Claimed } from './visitors.js';
+import { claimNext, giveBack, leftToPerson, nextMessage, type Claimed } from './visitors.js';
+import { endTurn, noteWork, personHere, replacedBy, roomsOf, sessionOpen, startTurn, startWorkTurn, takeEnded, touchSession, turnOf, worksOf, type Turn } from './turns.js';
+import { workRules } from './visitor-turn.js';
 
-export { isShareTool } from './snapshot.js';
 export { driveOf } from './visitor-turn.js';
 export { timeLeft } from './visitors.js';
-export type { Claimed, Turn, Way };
+export type { Turn };
 
 export interface LinkedShare {
   room: string;
   topic: string;
+  audience?: Audience;
   host: string;
   link: string;
   expiresAt: number;
-  /** The message a turn is due for now, or null. */
-  next: { seq: number; from: string; way: Way } | null;
-  /** Visitors who wrote and whom the person hasn't decided on, who could be let in. */
-  asking: string[];
-  /** A question every turn failed to answer: the person's now. */
-  stuck: { seq: number; from: string } | null;
+  /** Whether a visitor's message is due a turn here (claimNext). */
+  next: boolean;
+  /** Messages no turn will answer, one that only says they have the context too: what each says, unless it is for someone else there. */
+  waiting: { seq: number; from: string; text?: string; owner?: true }[];
+  /** In a share with permissions: what waits on the person, and full access. */
+  access?: true;
+  waits?: Waits;
+  /** The folder of the repo it was shared from. */
+  repo?: string | null;
+  /** An older Trail still sends for this share: visitors get no answers until the session is restarted. */
+  outdated?: true;
+  /** What visitors did to the shared todos: a line of Trail's, and the todo's own words. */
+  todoNews: { seq: number; num: number; from: string; line: string; title: string }[];
+}
+export interface Waits {
+  /** Changes asked for by someone let in now, first to come first. */
+  suggestions: { id: string; seq: number; from: string; text: string; plan: string; at: number; owner?: true }[];
+  /** Changes written down as said yes to, for the plugin to compare with what it remembers. */
+  approved: Yes[];
+  /** Whether full access is on for this share, and who is let in now with it, and with less. */
+  full: FullAccess;
+  has: { full: string[]; less: string[] };
+  /** Who asks to be let in. Answered on the page. */
+  requests: AccessRequest[];
+}
+/** Which message's turn, or what it left running. */
+export interface Grant {
+  room: string;
+  seq: number;
+  /** The plugin took it up for a yes of the person's to one change. */
+  approved?: boolean;
 }
 export interface Look {
   shares: LinkedShare[];
-  /** Shares of the session this one replaced (/clear). It doesn't answer for them; that one, resumed, does. */
+  /** Shares of the session this one replaced (/clear). They stay with that one. */
   replaced: { room: string; topic: string }[];
-  /** Shares of this session that are over, and lines about artifacts held back from them. Each is given once. */
-  ended: { topic: string; why: 'expired' | 'closed' }[];
+  /** Shares of this session that are over, and lines about who has their context and what was held back from them. Each is given once. */
+  ended: { topic: string; why: 'expired' | 'closed'; until?: number; page?: string }[];
   notices: string[];
+  /** For each turn or work asked about, whether it may go on. */
+  may: (Grant & { may: 'yes' | 'wait' | 'no' })[];
+}
+export interface WaitingMessage {
+  room: string;
+  topic: string;
+  seq: number;
+  from: string;
+  text: string;
+  at: number;
+  /** Written by the person themself, on the share's web page. */
+  owner?: true;
+  /** They only said they have the context: it waits for nothing. */
+  notice?: true;
 }
 export interface ListedShare {
   room: string;
   topic: string;
+  audience?: Audience;
+  /** Who can open it is set on its page, under this Trail account. */
+  access?: true;
+  account?: string;
+  /** The person turned full access off here. */
+  refused?: true;
   name: string;
   link: string;
   createdAt: number;
   expiresAt: number;
-  /** Whether the session it was shared from is open, and so answers. */
+  /** Whether the session it was shared from is open. */
   sessionOpen: boolean;
-  /** Questions with no answer yet. */
-  waiting: number;
-  /** Everyone who wrote there. way: what the person decided, or null; canDrive: whether they can be let in. */
-  visitors: { name: string; way: Way | null; canDrive: boolean }[];
+  /** The Claude Code session it was shared from. */
+  session: string;
+  /** What waits on the person there, a visitor each, and who wrote, for the inbox. */
 }
 
+/** `left`: closed, and what is still to do. `why`: nothing changed. */
+export type Closing = 'closed' | 'gone' | 'unsupported' | { left: string } | { why: string };
 export type SharePlugin = ReturnType<typeof sharePlugin>;
 
-export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } = {}) {
+/** How long a tool of a visitor's turn waits for whoever asked to come in again, and how often it looks. */
+const IN_AGAIN_MS = 30_000;
+const LOOK_MS = 250;
+
+export interface PluginOptions {
+  env?: NodeJS.ProcessEnv;
+  waitMs?: number;
+  /** Starts what waits for a sign-in in the browser. */
+  startWait?: () => void;
+}
+const wordsOf = ({ id, seq, from, text, plan, owner }: Suggestion): Yes => ({ id, seq, from, text, plan, ...(owner && { owner }) });
+const kindOf = (s: Share) => ({ ...(s.audience && { audience: s.audience }), ...(s.access && { access: true as const, ...(s.cloud?.account && { account: s.cloud.account }) }) });
+
+export function sharePlugin({ env = process.env, waitMs = IN_AGAIN_MS, startWait = waitDetached }: PluginOptions = {}) {
   const home = shareHome(env);
   const of = (rooms: string[]) => rooms.flatMap((room) => shareOf(home, room) ?? []);
+  /** Whether a turn, or work it left, may go on: for a share of this session's alone. */
+  const may = (session: string, { room, seq, approved }: Grant): 'yes' | 'wait' | 'no' => {
+    const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
+    return share?.access ? runMay(share, seq, Date.now(), approved === true) : 'no';
+  };
+  const waits = (s: Share): Waits => ({
+    suggestions: waitingSuggestions(s).map((x) => ({ ...wordsOf(x), at: x.at })),
+    approved: saidYes(s).map(wordsOf),
+    full: fullAccess(s),
+    has: whoHasFull(s),
+    requests: requestsOf(s),
+  });
   return {
     /** Before each share_session call, in a turn the person typed: which session it is from. */
-    noteShareCall: (call: CallText & CallSession): void => noteCall(home, call),
+    noteShareCall: (call: CallText & CallSession & Chosen): void => noteCall(home, call),
+    /** Before that: whether a private share can be made from here, and if not why. */
+    shareReady: ({ cwd }: { cwd: string }): Promise<Ready> => shareReady(cwd, env),
+    /** The link that signs this computer in to Trail, whose sign-in is waited for in the background. */
+    signIn: ({ cwd }: { cwd: string }): { url: string } => signIn(cwd, env, startWait),
+    /** Who can open a share now, and changing it. Only from the person's own typed turn, confirmed by name and email. */
+    sharePeople: ({ room, cwd }: { room: string; cwd: string }): Promise<{ people: Person[]; members: Person[] } | { error: string }> => sharePeople(home, room, cwd, env),
+    changePeople: ({ room, add, remove }: { room: string; add: string[]; remove: string[] }) => changeSharePeople(home, room, { add, remove }, env),
 
     /**
      * Every few seconds while a session runs: it is here, and what there is for it.
      * pid is the Claude Code process, the one that started the share server: by it
      * close_share knows a visitor's turn, and other sessions whether this one is open.
+     * grants: the visitors' turns and work with tools that go on in it.
+     * yeses, here and in claimNext: those to one change that no turn took up yet, as the plugin remembers them.
      */
-    look({ session, pid }: { session: string; pid: number | null }): Look {
+    look({ session, pid, grants = [], yeses = [] }: { session: string; pid: number | null; grants?: Grant[]; yeses?: (Yes & { room: string })[] }): Look {
       touchSession(home, session, pid);
       return {
-        shares: of(roomsOf(home, session)).map((s) => {
-          const next = nextMessage(home, s, session);
-          return { room: s.room, topic: s.topic, host: s.name, link: s.link, expiresAt: s.expiresAt, next: next && { seq: next.message.seq, from: next.message.from, way: next.way }, asking: askingVisitors(s).filter((v) => v.canDrive).map((v) => v.name), stuck: stuckQuestion(s) };
-        }),
+        shares: of(roomsOf(home, session)).map((s) => ({ room: s.room, topic: s.topic, ...kindOf(s), ...(s.access && { waits: waits(s), repo: s.stream?.repoDir ?? null }), host: s.name, link: s.link, expiresAt: s.expiresAt, next: nextMessage(home, s, session, Date.now(), yeses.filter((y) => y.room === s.room)) !== null, waiting: leftToPerson(s).map((m) => ({ seq: m.seq, from: m.from, ...(!m.aside && { text: m.body, ...(m.owner && { owner: true as const }) }) })), todoNews: todoNews(s), ...(openRoom(s.folder).outdated(s.access) && { outdated: true as const }) })),
         replaced: of(replacedBy(home, session, pid)).map(({ room, topic }) => ({ room, topic })),
         ended: takeEnded(home, session),
         notices: takeNotices(home, session),
+        may: grants.map((g) => ({ ...g, may: may(session, g) })),
       };
     },
 
-    /** Takes the next message for a turn that is about to start; null when there is none any more. Submit its `prompt` exactly as it is. */
-    claimNext: ({ session, room }: { session: string; room: string }): Claimed | null => claimNext(home, session, room),
+    /** Takes the next message for a turn of this session, whose prompt it is. Null when there is none, or another process took it. */
+    claimNext: ({ session, room, yeses = [] }: { session: string; room: string; yeses?: Yes[] }): Claimed | null => claimNext(home, session, room, Date.now(), yeses),
     /** That turn couldn't be started. */
-    giveBack: ({ session, room, seq }: { session: string; room: string; seq: number }): void => giveBack(home, session, room, seq),
+    giveBack: ({ session, room, seq, refused }: { session: string; room: string; seq: number; refused?: boolean }): void => giveBack(home, session, room, seq, refused === true),
 
-    /** At every prompt: the visitor's turn it starts, whose `rules` are to be told to the agent, or null when it is the person's own. */
-    promptSubmitted: ({ session, prompt, mode }: { session: string; prompt: string; mode: string | null }): Turn | null => startTurn(home, session, prompt, mode),
-    /** At any time: the visitor's turn this session is in, and what they may do in it now. */
-    turnOf: (session: string): Turn | null => turnOf(home, session),
+    /**
+     * What visitors wrote to this session's shares that has no reply yet. Of
+     * someone who only said they have the context, that too, marked, when the
+     * person's own words (`typed`) name them: they can be written to.
+     */
+    messages: ({ session, typed = '' }: { session: string; typed?: string }): WaitingMessage[] =>
+      of(roomsOf(home, session)).flatMap((s) =>
+        openMessages(s)
+          .filter((m) => !isNotice(m) || namer(m.from)(typed))
+          .map((m) => ({ room: s.room, topic: s.topic, seq: m.seq, from: m.from, text: m.body, at: m.ts, ...(m.owner && { owner: true as const }), ...(isNotice(m) && { notice: true as const }) })),
+      ),
+    /** The person's reply to one, in the words they said yes to. Why it can't go, or null once it is on its way. */
+    reply({ session, room, seq, text }: { session: string; room: string; seq: number; text: string }): string | null {
+      const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
+      return share ? queueReply(share, seq, text) : 'the share is over';
+    },
+
+    /** The todos this session's shares keep with their visitors. */
+    todos: ({ session }: { session: string }): ShareTodos[] => of(roomsOf(home, session)).map(todosOf),
+    /** One change to a share's todos, asked by the person or pressed in their pane, from any session of theirs. Why it can't be made, or null. */
+    changeTodos({ room, ask }: { room: string; ask: TodoAsk }): string | null {
+      const share = shareOf(home, room);
+      return share && Date.now() < share.expiresAt ? changeTodos(share, ask) : 'the share is over';
+    },
+
+    /** At every prompt: the visitor's turn it starts, whose `rules` are to be told to the agent, or null when it is the person's own. `claimed`: the message the plugin submitted it for. */
+    promptSubmitted: ({ session, prompt, claimed = null }: { session: string; prompt: string; claimed?: { room: string; seq: number } | null }): Turn | null => startTurn(home, session, prompt, Date.now(), claimed),
     /** At every turn's end. */
     turnEnded: (session: string): void => endTurn(home, session),
 
-    /** The person's decision on a visitor. False when it can't be: nobody of that name wrote there, or they couldn't see what their turn does. */
-    allowVisitor: ({ room, name, way }: { room: string; name: string; way: Way }): boolean => allowVisitor(home, room, name, way),
-    /** A visitor's turn waits for the person to allow `step`, like "Bash: npm publish": its share is told. */
-    noteWait(session: string, step: string): boolean {
-      const room = turnOf(home, session)?.room;
-      return Boolean(room) && noteWait(home, room!, step);
+    // ---- In a share with permissions ----
+
+    /** In a turn that can suggest: what Claude would do. Why it isn't kept, or null once the person will be asked. */
+    propose({ session, plan }: { session: string; plan: string }): string | null {
+      const turn = turnOf(home, session);
+      const share = turn?.mode === 'suggest' && turn.room ? shareOf(home, turn.room) : null;
+      const m = share?.access && openRoom(share.folder).messages().find((x) => x.seq === turn!.seq);
+      return m ? propose(share!, m, String(plan ?? '')) : 'this turn has no change to suggest';
     },
+    /** The person's yes or no to one, by the id of the words they saw. False when it can't be answered any more, or not now. */
+    decide({ session, room, id, yes }: { session: string; room: string; id: string; yes: boolean }): boolean {
+      const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
+      return share !== null && decide(share, id, yes === true);
+    },
+    /** One written down as said yes to that the plugin remembers no such yes to: the person is asked again. */
+    askAgain({ session, room, id }: { session: string; room: string; id: string }): boolean {
+      const share = roomsOf(home, session).includes(room) ? shareOf(home, room) : null;
+      return share !== null && askAgain(share, id);
+    },
+    /** The person turned full access off, or on again, for this session's shares, or the one said. How many there are. */
+    setFullAccess({ session, room, on }: { session: string; room?: string; on: boolean }): number {
+      const mine = of(roomsOf(home, session)).filter((s) => s.access && (room === undefined || s.room === room));
+      for (const s of mine) setFullAccess(home, s.room, on === true);
+      return mine.length;
+    },
+    /**
+     * Before every tool of a visitor's turn that has them, and of what it left
+     * running. After a change to the share's settings whoever asked has to come
+     * in again, which is waited for.
+     */
+    async mayRun({ session, room, seq, approved }: Grant & { session: string }): Promise<boolean> {
+      for (const until = Date.now() + waitMs; ; ) {
+        const now = may(session, { room, seq, approved });
+        if (now !== 'wait') return now === 'yes';
+        if (Date.now() >= until) return false;
+        await new Promise((r) => setTimeout(r, LOOK_MS));
+      }
+    },
+    /** Nothing more of it runs. What it left running, by id, to be stopped too. */
+    stopTurn({ session, room, seq }: Grant & { session: string }): string[] {
+      const share = shareOf(home, room);
+      if (share) {
+        stopRun(share, seq);
+        openRoom(share.folder).leave(seq);
+      }
+      return worksOf(home, session, room, seq);
+    },
+    /** A turn with tools, or work of one (`of`), left something running: that of `grant`. */
+    noteWork: ({ session, id, of, grant }: { session: string; id: string; of?: string; grant?: Grant }): boolean => noteWork(home, session, id, of, Date.now(), grant),
+    /** A turn begins because such work ended. */
+    workStarted: ({ session, ids }: { session: string; ids: string[] }): Turn | null => startWorkTurn(home, session, ids, workRules),
+    /** The person typed. */
+    personHere: ({ session }: { session: string }): void => personHere(home, session),
 
     /** After a tool that may have published something succeeded: its files are copied, since sessions delete them. */
     notePublished({ session, tool, input, cwd }: { session: string; tool: string; input: unknown; cwd: string }): boolean {
@@ -116,18 +278,33 @@ export function sharePlugin({ env = process.env }: { env?: NodeJS.ProcessEnv } =
       return Boolean(call) && catchFiles(home, session, call!.files);
     },
 
+    /** A session of the Claude app, by its id there: open, closed or archived. Null for one that isn't on this computer. */
+    appSession: (id: string): AppSession | null => appSession(id, env),
+    /** The shares open now of sessions in the Claude app, by the session's id there. */
+    appShares: (): { app: string; room: string; topic: string; link: string; expiresAt: number; audience?: Audience; access?: true; account?: string }[] => {
+      const app = new Map([...openSessions(env)].map(([id, x]) => [x.session, id]));
+      return shares(home).flatMap((s) => {
+        const id = s.app ?? app.get(s.session);
+        return id ? [{ app: id, room: s.room, topic: s.topic, link: s.link, expiresAt: s.expiresAt, ...kindOf(s) }] : [];
+      });
+    },
     /** Every share open on this computer. */
     listShares: (): ListedShare[] =>
       shares(home).map((s: Share) => ({
-        room: s.room, topic: s.topic, name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
+        room: s.room, session: s.session, topic: s.topic, ...kindOf(s), ...(s.access && fullAccess(s) === 'refused' && { refused: true as const }), name: s.name, link: s.link, createdAt: s.createdAt, expiresAt: s.expiresAt,
         sessionOpen: sessionOpen(home, s.room),
-        waiting: openRoom(s.folder).open(s.name).filter((m) => openRoom(s.folder).claimed(m.seq) !== 'drive').length,
-        visitors: wroteIn(s).map((v) => ({ ...v, way: visitorWay(s, v.name) })),
       })),
-    /** Closes one, as close_share does. Asks the relay; rejects when it can't be reached, and nothing changed then. */
-    async closeShare(room: string): Promise<'closed' | 'gone' | 'unsupported'> {
+    /** Closes one, as close_share does. `left`: what is still to do. `why`: nothing changed. */
+    async closeShare(room: string): Promise<Closing> {
       const s = shareOf(home, room);
-      return s ? endShare(home, s) : 'gone';
+      if (!s) return 'gone';
+      try {
+        const got = await endShare(home, s, env);
+        return got === 'unsupported' ? got : got.left ? { left: got.left } : 'closed';
+      } catch (err) {
+        if (err instanceof NothingClosed) return { why: err.message };
+        throw err;
+      }
     },
   };
 }

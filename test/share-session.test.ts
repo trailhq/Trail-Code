@@ -1,10 +1,8 @@
 /**
  * Sharing a session from start to end: the MCP server as Claude Code runs it,
  * the plugin's side called as the plugin will call it, and a visitor with
- * nothing but the link.
- *
- * Against a stand-in relay; with TRAIL_TEST_RELAY=http://localhost:8793,
- * against a real one run locally.
+ * the link, let in on the share's page. Trail and the relay are stand-ins: a
+ * real relay lets nobody in without a pass Trail signed.
  */
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
@@ -18,11 +16,11 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { sharePlugin } from "../src/share/plugin.js";
 import { shareHome, shares } from "../src/share/records.js";
+import { shareAtOnce } from "../src/share/server.js";
 import { codeLookup, openInvite, type Invite } from "../src/share/codes.js";
 import { decrypt, encrypt, openList, openPiece, openSnapshot } from "../src/share/seal.js";
-import { OLD_RELAY, startRelay } from "./share-stand-in.js";
+import { EXPIRED, OLD_RELAY, startRelay, startTrail } from "./share-stand-in.js";
 
-const REAL = process.env.TRAIL_TEST_RELAY;
 const main = fileURLToPath(new URL("../src/share/main.ts", import.meta.url));
 /** A file:// address, not a path: Node takes `C:\\…` after --import for an address with the scheme "c:". */
 const loader = import.meta.resolve("tsx");
@@ -30,8 +28,20 @@ const fixture = fileURLToPath(new URL("./fixtures/share/transcript.jsonl", impor
 const TALK = { topic: "the parser crash on empty input", summary: "It indexes an empty string. Three ways to fix it.", name: "Anay" };
 
 let relay: Awaited<ReturnType<typeof startRelay>>;
-before(async () => void (relay = await startRelay()));
-after(() => relay.stop());
+let trail: Awaited<ReturnType<typeof startTrail>>;
+const relays: string[] = [];
+const KEPT = { visibilities: ["public"], shareHours: 24, keepDays: 30, artifacts: { pieceBytes: 1 }, passes: { maxSeconds: 900, can: true } };
+/** A relay Trail signs passes for. */
+async function known(config: any = KEPT) {
+  const one = await startRelay({ keys: ["k1"], config });
+  relays.push(one.url);
+  return one;
+}
+before(async () => {
+  relay = await known();
+  trail = await startTrail(() => relays);
+});
+after(() => Promise.all([relay.stop(), trail.stop()]));
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function until<T>(what: string, ok: () => T | Promise<T>): Promise<NonNullable<T>> {
@@ -43,7 +53,10 @@ async function until<T>(what: string, ok: () => T | Promise<T>): Promise<NonNull
 }
 
 /** A person's computer: their session's transcript, and Claude Code with the share server. */
-function computer(url = REAL ?? relay.url) {
+const TERMINAL = { type: "system", subtype: "turn_duration", durationMs: 1 };
+/** The Claude app writes no turn_duration. */
+const APP = { type: "system", subtype: "stop_hook_summary", hookCount: 1, hasOutput: false, entrypoint: "claude-desktop" };
+function computer(url = relay.url, end: object = TERMINAL) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-share-e2e-")));
   const config = path.join(root, "claude");
   const repo = path.join(root, "work");
@@ -52,10 +65,10 @@ function computer(url = REAL ?? relay.url) {
   fs.copyFileSync(fixture, transcript);
   const env = { ...process.env, TRAIL_HOME: path.join(root, "trail"), CLAUDE_CONFIG_DIR: config, TRAIL_RELAY_URL: url, TRAIL_SITE_URL: "https://site.test" };
   const home = shareHome(env);
+  trail.signIn(env.TRAIL_HOME, repo);
   const plugin = sharePlugin({ env });
   const add = (...rows: any[]) => fs.appendFileSync(transcript, rows.map((r) => JSON.stringify({ timestamp: new Date().toISOString(), cwd: repo, ...r })).join("\n") + "\n");
   const says = (type: string, text: string) => ({ type, message: { role: type, content: [{ type: "text", text }] } });
-  const end = { type: "system", subtype: "turn_duration", durationMs: 1 };
   let calls = 0;
   /** Publishes an artifact as Claude Code records it, with the plugin told as it succeeds. */
   function publish(key: string, version: number, title: string, files: Record<string, string | Buffer>) {
@@ -114,12 +127,14 @@ async function serve(env: NodeJS.ProcessEnv, cwd: string, load = loader) {
   };
 }
 
-/** Someone with the link, as the page is: what it holds opens the page and the room. */
-async function visitor(link: string, name: string) {
+/** Someone with the link whom the person let in, as the page is: what it holds opens the page and the room. `can`: what they may ask for. */
+async function visitor(link: string, name: string, can?: string) {
   const [where, code] = [link.split("#")[1]!.replace(/\/?[^/]+$/, ""), link.split("/").at(-1)!];
   const sealed = ((await (await fetch(new URL(`/codes/${await codeLookup(code)}`, where))).json()) as any).sealed;
   const seat: Invite = await openInvite(code, sealed);
   const at = (p: string) => fetch(new URL(`/rooms/${seat.room}${p}`, seat.relayUrl));
+  const room = relay.rooms.get(seat.room)!;
+  relay.access(room, { rev: 1, people: [...(room.access?.people ?? []), { name, until: Date.now() + 10 * 60_000, ...(can && { can }) }] });
   const url = new URL(`/rooms/${seat.room}/ws`, seat.relayUrl);
   url.protocol = "ws:";
   for (const [k, v] of [["token", seat.token], ["name", name], ["member", randomBytes(32).toString("base64url")]] as const) url.searchParams.set(k, v);
@@ -165,8 +180,8 @@ test("a server that can't start fails the test that waits for it", async () => {
 
 const linkIn = (text: string) => /https:\/\/site\.test\/s#\S+/.exec(text)?.[0] ?? assert.fail(text);
 
-test("a session is shared, watched, asked, used by someone let in, and closed", async () => {
-  const c = computer();
+for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] as const) test(`a session in ${where} is shared, watched, asked, answered by itself and by its person, and closed`, async () => {
+  const c = computer(undefined, end);
   const server = await c.serve();
   try {
     assert.equal(server.hello.result.protocolVersion, "2025-06-18");
@@ -178,7 +193,7 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
     assert.equal(unnoted.isError, true);
     c.publish("K1", 1, "The plan", { "index.html": "<h1>one</h1>" });
     c.add(c.end, c.says("user", "share this"));
-    const note = () => c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo });
+    const note = () => c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo, private: true as const });
 
     // A preview makes nothing, and its yes shares what it showed.
     note();
@@ -201,11 +216,11 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
     assert.doesNotMatch(shared.text, /coffeehouse|npx/i);
     c.add(c.says("assistant", `Shared: ${link}`), c.end);
 
-    // Whoever has the link reads the session, and nothing said after the preview.
+    // Whoever is let in reads the session, and nothing said after the preview.
     const bea = await visitor(link, "Bea");
-    assert.deepEqual([bea.seat.by, bea.seat.house], ["Anay", TALK.topic]);
+    assert.deepEqual([bea.seat.by, bea.seat.house], [undefined, undefined], "nothing anyone with the link can fetch says whose it is");
     const page = await bea.page();
-    assert.deepEqual([page.title, page.by, page.summary, page.outside], [TALK.topic, "Anay", undefined, undefined]);
+    assert.deepEqual([page.title, page.by, page.summary, page.outside], ["Fix the parser crash", "Anay", undefined, undefined]);
     assert.match(JSON.stringify(page), /Why does the parser crash/);
     assert.doesNotMatch(JSON.stringify(page), /swordfish|share this|sk-ant|secret plans/);
     assert.equal((await until("the first message", () => bea.got[0])).body, "Anay invited you to collaborate on the parser crash on empty input.");
@@ -214,41 +229,46 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
     const look = (session = "s1") => c.plugin.look({ session, pid: process.pid });
     assert.deepEqual(look("another").shares, []);
     const q = await bea.say("Which of the three would you pick?");
-    const next = await until("the question", () => look().shares[0]!.next);
-    assert.deepEqual(next, { seq: q, from: "Bea", way: "talk" });
-    const claim = c.plugin.claimNext({ session: "s1", room: look().shares[0]!.room })!;
-    assert.equal(look().shares[0]!.next, null, "one turn a question");
-    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, mode: "default" })!.way, "talk");
+    await until("the question", () => look().shares[0]!.next);
+    const { room } = look().shares[0]!;
+    assert.equal(c.plugin.claimNext({ session: "another", room }), null, "only the session it was shared from answers");
+    const claim = c.plugin.claimNext({ session: "s1", room })!;
+    assert.deepEqual([claim.seq, claim.from, look().shares[0]!.next], [q, "Bea", false], "one turn a question");
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt })!.from, "Bea");
     assert.match((await server.call("close_share")).text, /visitor/, "no share tool runs in a visitor's turn");
     c.add(c.says("user", claim.prompt), c.says("assistant", "A guard clause. Mail me@private.example."), c.end);
     c.plugin.turnEnded("s1");
     const answer = await until("the answer", () => bea.got.find((m) => m.kind === "answer"));
     assert.deepEqual([answer.reply_to, answer.body, answer.from], [q, "A guard clause. Mail [removed].", "Anay"]);
 
-    // Let in by the person, what they write runs, and everyone sees it run.
-    const { room } = look().shares[0]!;
-    assert.deepEqual(c.plugin.listShares()[0]!.visitors, [{ name: "Bea", canDrive: true, way: null }]);
-    assert.equal(c.plugin.allowVisitor({ room, name: "Bea", way: "drive" }), true);
-    await bea.say("Rename the guard and run the tests.");
-    await until("their message", () => look().shares[0]!.next?.way === "drive");
-    const drive = c.plugin.claimNext({ session: "s1", room })!;
-    c.plugin.promptSubmitted({ session: "s1", prompt: drive.prompt, mode: "default" });
-    assert.equal(c.plugin.turnOf("s1")!.way, "drive");
-    assert.equal(c.plugin.noteWait("s1", "Bash: npm test"), true);
-    await until("the wait", () => bea.work().find((e: any) => e.kind === "wait" && /Waiting for Anay to allow: Bash: npm test/.test(e.text)));
-    c.add(c.says("user", drive.prompt), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);
-    c.plugin.turnEnded("s1");
-    assert.equal(c.plugin.turnOf("s1"), null);
+    // Or by the person themself, in the words they gave.
+    const q2 = await bea.say("And when?");
+    await until("the second question", () => c.plugin.messages({ session: "s1" })[0]);
+    assert.deepEqual(c.plugin.messages({ session: "s1" }).map((m) => [m.seq, m.from, m.text]), [[q2, "Bea", "And when?"]]);
+    assert.deepEqual(c.plugin.messages({ session: "another" }), []);
+    assert.match(c.plugin.reply({ session: "another", room, seq: q2, text: "x" })!, /over/);
+    assert.equal(c.plugin.reply({ session: "s1", room, seq: q2, text: "On Friday." }), null);
+    assert.equal((await until("the person's reply", () => bea.got.find((m) => m.reply_to === q2))).body, "On Friday.");
+    assert.equal(look().shares[0]!.next, false, "which leaves nothing for a turn");
+
+    // The person's own turns are watched as they happen.
+    c.add(c.says("user", "Run the tests."), { type: "assistant", message: { content: [{ type: "tool_use", id: "run", name: "Bash", input: { command: "npm test" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "run", content: "pass 12" }] } }, c.says("assistant", "All 12 pass."), c.end);
     await until("the work", () => bea.work().find((e: any) => e.tool === "Bash" && e.result === "pass 12"));
-    assert.equal(bea.work().find((e: any) => /Rename/.test(e.text))!.by, "Bea");
     const now = await until("the page with it", async () => { const p = await bea.page(); return p.entries.some((e: any) => e.text === "All 12 pass.") && p; });
-    assert.equal(now.streamed, bea.work().filter((e: any) => e.kind !== "wait" && !e.cont).length, "the page says how much of the stream it holds");
+    assert.equal(now.streamed, bea.work().filter((e: any) => !e.cont).length, "the page says how much of the stream it holds");
     assert.doesNotMatch(JSON.stringify([bea.work(), now]), /swordfish|site\.test/);
+
+    // Named anew, the page is, and so is what Trail lists it as.
+    c.add({ type: "custom-title", customTitle: "Guard the parser" }, c.says("user", "ok"), c.says("assistant", "done"), c.end);
+    await until("the new title", async () => (await bea.page()).title === "Guard the parser");
+    await until("Trail to have it", () => [...trail.links.values()].some((l) => l.title === "Guard the parser" && l.code === link.split("/").at(-1)));
 
     // What it publishes is on the page, but not what was published before the yes.
     const video = Buffer.alloc(4_000_000, 7);
     c.publish("K1", 2, "The plan", { "index.html": "<h1>two</h1>", "v.mp4": video });
     c.publish("K3", 1, "With a key", { "index.html": `hf_${"a1".repeat(15)}` });
+    // Bea has written, so a turn goes out once it is over.
+    c.add(c.end);
     const items = await until("the artifacts", async () => { const l = await bea.artifacts(); return l[0]?.shown?.v === 2 && l.length === 2 && l; });
     assert.deepEqual(items.map((i: any) => [i.title, i.state]), [["The plan", "ok"], ["With a key", "held"]]);
     assert.equal(String(await bea.file(items[0], "index.html")), "<h1>two</h1>");
@@ -257,7 +277,8 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
 
     // Closed: the page is gone, the visitor is told, and nothing of it is left here.
     const closed = await server.call("close_share", {});
-    assert.match(closed.text, /^Closed\./);
+    assert.match(closed.text, /^Closed for everyone, and deleted/);
+    assert.match(closed.text, /recovery copies can take up to 30 more days/);
     assert.equal((await bea.at("/snapshot")).status, 410);
     assert.match(await until("the visitor to be told", () => bea.ended()), /closed/);
     assert.deepEqual([shares(c.home), fs.readdirSync(c.home).filter((f) => f.startsWith("share-"))], [[], []]);
@@ -271,7 +292,7 @@ test("a session is shared, watched, asked, used by someone let in, and closed", 
 
 /** Shares a session and gives its link. */
 async function sharing(c: ReturnType<typeof computer>, server: Awaited<ReturnType<typeof serve>>, more: any = {}) {
-  c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo });
+  c.plugin.noteShareCall({ ...TALK, session: "s1", transcript: c.transcript, cwd: c.repo, private: true as const });
   return server.call("share_session", { ...TALK, ...more });
 }
 
@@ -297,18 +318,106 @@ test("asked to share, it shares at once; another server goes on with it when the
   }
 });
 
-test("the name is remembered, so it is asked for once", async () => {
+for (const [where, end] of [["a terminal", TERMINAL], ["the Claude app", APP]] as const) test(`pressed, the page of a session in ${where} has every whole turn, and one that runs then goes to it live`, async () => {
+  const c = computer(undefined, end);
+  const server = await c.serve();
+  const press = () => shareAtOnce(JSON.stringify({ topic: TALK.topic, session: "s1", transcript: c.transcript, cwd: c.repo, private: true as const }), c.env);
+  const texts = (entries: any[]) => entries.map((e) => e.text).filter(Boolean);
+  try {
+    // No turn asked for it, so the last one, which was only talk, is part of what is shared.
+    c.add(c.end, c.says("user", "which fix is best"), c.says("assistant", "the guard"), c.end);
+    const bea = await visitor(linkIn((await press()).text), "Bea");
+    const page = texts((await bea.page()).entries);
+    assert.deepEqual([page.includes("which fix is best"), page.at(-1)], [true, "the guard"]);
+    c.add(c.says("user", "do it"), c.says("assistant", "done"), c.end);
+    await until("the next turn", () => texts(bea.work()).includes("done"));
+    assert.deepEqual(texts(bea.work()), ["do it", "done"]);
+    bea.leave();
+    await server.call("close_share");
+
+    c.add(c.says("user", "now the docs"));
+    const lei = await visitor(linkIn((await press()).text), "Lei");
+    assert.equal(texts((await lei.page()).entries).at(-1), "done");
+    c.add(c.says("assistant", "docs written"), c.end);
+    await until("the turn that ran", () => texts(lei.work()).includes("docs written"));
+    assert.deepEqual(texts(lei.work()), ["now the docs", "docs written"]);
+    lei.leave();
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("a session is found by its id in the app, open or archived, and shared by nobody's server in particular", async () => {
+  const c = computer(undefined, APP);
+  c.env.HOME = c.root;
+  c.env.XDG_CONFIG_HOME = path.join(c.root, "config");
+  c.env.APPDATA = path.join(c.root, "roaming");
+  const file = path.join(path.dirname(c.transcript), "s2.jsonl");
+  c.add(c.end);
+  fs.copyFileSync(c.transcript, file);
+  const at = path.join(c.env.CLAUDE_CONFIG_DIR, "sessions");
+  fs.mkdirSync(at);
+  const open = (pid: number, more: object) => fs.writeFileSync(path.join(at, `${pid}.json`), JSON.stringify({ pid, cwd: c.repo, name: "Parser work", ...more }));
+  open(process.pid, { sessionId: "s2", hostSessionId: "local_b" });
+  // One that ended without tidying up, one with nothing kept of it, and what isn't a session's file.
+  open(2 ** 30, { sessionId: "s1", hostSessionId: "local_a" });
+  open(process.ppid, { sessionId: "s3", hostSessionId: "local_c" });
+  fs.writeFileSync(path.join(at, "7.json"), "{");
+  const app = path.join(process.platform === "darwin" ? path.join(c.root, "Library", "Application Support") : process.platform === "win32" ? c.env.APPDATA : c.env.XDG_CONFIG_HOME, "Claude", "claude-code-sessions", "account", "org");
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, "local_a.json"), JSON.stringify({ cliSessionId: "s1", cwd: c.repo, title: "The pitch", isArchived: true }));
+  const server = await c.serve();
+  try {
+    assert.deepEqual(c.plugin.appSession("local_b"), { session: "s2", cwd: c.repo, name: "Parser work", transcript: file, open: true });
+    assert.deepEqual(c.plugin.appSession("local_a"), { session: "s1", cwd: c.repo, name: "The pitch", transcript: c.transcript, open: false });
+    for (const none of ["local_c", "local_z", "../local_a"]) assert.equal(c.plugin.appSession(none), null);
+
+    const { name, open: _, ...found } = c.plugin.appSession("local_a")!;
+    const shared = await shareAtOnce(JSON.stringify({ topic: name, app: "local_a", private: true, ...found }), c.env);
+    assert.equal(shared.isError, undefined, shared.text);
+    assert.deepEqual(c.plugin.appShares().map((x) => [x.app, x.topic, x.link]), [["local_a", "The pitch", linkIn(shared.text)]]);
+    // It is on no process until it runs, and the server that is up takes it over.
+    const { links } = JSON.parse(fs.readFileSync(path.join(c.home, "links.json"), "utf8"));
+    assert.deepEqual(links.map((l: any) => [l.session, l.pid]), [["s1", null]]);
+    const bea = await visitor(linkIn(shared.text), "Bea");
+    assert.ok((await bea.page()).entries.length > 0);
+    c.add(c.says("user", "send it"), c.says("assistant", "sent"), c.end);
+    await until("its next turn", () => bea.work().some((e: any) => e.text === "sent"));
+    bea.leave();
+    assert.equal(await c.plugin.closeShare(c.plugin.appShares()[0]!.room), "closed");
+    assert.deepEqual(c.plugin.appShares(), []);
+  } finally {
+    await server.stop();
+    c.done();
+  }
+});
+
+test("nobody is asked for a name: git's is found, and one saved by an earlier version doesn't win", async () => {
   const c = computer();
+  c.env.GIT_CONFIG_GLOBAL = path.join(c.root, "gitconfig");
+  fs.writeFileSync(c.env.GIT_CONFIG_GLOBAL, "[user]\n\tname = Zoë Quinn\n\temail = zoe@example.com\n");
+  // A Trail account with no name in it: one that has a name is shown by it.
+  const cloud = path.join(c.env.TRAIL_HOME, "cloud.json");
+  fs.writeFileSync(cloud, JSON.stringify({ ...JSON.parse(fs.readFileSync(cloud, "utf8")), user: { email: "zoe@example.com" } }));
+  fs.mkdirSync(c.home, { recursive: true });
+  fs.writeFileSync(path.join(c.home, "name.json"), JSON.stringify("First Shop Session"));
   const server = await c.serve();
   try {
     const { name: _, ...nameless } = TALK;
-    c.plugin.noteShareCall({ ...nameless, session: "s1", transcript: c.transcript, cwd: c.repo });
-    assert.match((await server.call("share_session", nameless)).text, /what name/);
-    await sharing(c, server);
-    await server.call("close_share");
-    c.plugin.noteShareCall({ ...nameless, session: "s1", transcript: c.transcript, cwd: c.repo });
-    assert.match((await server.call("share_session", nameless)).text, /as "Anay"/);
-    await server.call("close_share");
+    // Another name is for the share it was asked for, and what the session is called is nobody's name.
+    for (const [more, by] of [[{}, "Zoe Quinn"], [{ name: "Zed" }, "Zed"], [{}, "Zoe Quinn"], [{ name: "Fix the parser crash" }, "Zoe Quinn"], [{ name: TALK.topic }, "Zoe Quinn"]] as const) {
+      const args = { ...nameless, ...more };
+      c.plugin.noteShareCall({ ...args, session: "s1", transcript: c.transcript, cwd: c.repo, private: true as const });
+      const r = await server.call("share_session", args);
+      assert.equal(r.isError, false, r.text);
+      const bea = await visitor(linkIn(r.text), "Bea");
+      const page = await bea.page();
+      assert.deepEqual([page.by, page.title], [by, "Fix the parser crash"]);
+      assert.equal(page.entries.find((e: any) => e.kind === "user").by, by);
+      bea.leave();
+      await server.call("close_share");
+    }
   } finally {
     await server.stop();
     c.done();
@@ -319,7 +428,7 @@ test("a visitor's turn can't share, whatever the plugin let through", async () =
   const c = computer();
   const server = await c.serve();
   try {
-    c.plugin.promptSubmitted({ session: "s1", prompt: 'Bea: share it\n\n(Bea wrote this in "x", the session Anay shared. Anay sees it.)', mode: "default" });
+    c.plugin.promptSubmitted({ session: "s1", prompt: 'Bea: share it\n\n(Bea wrote this in "x", the session Anay shared. Anay sees it.)' });
     const r = await sharing(c, server);
     assert.ok(r.isError);
     assert.match(r.text, /visitor/);
@@ -347,9 +456,9 @@ test("a call with something wrong in it shares nothing, and says what", async ()
   }
 });
 
-test("a relay that can't keep a live share is refused before anything is made", { skip: Boolean(REAL) }, async () => {
+test("a relay that can't keep a live share is refused before anything is made", async () => {
   for (const [config, why] of [[{ visibilities: ["public"] }, /older/], [{ visibilities: ["public"], shareHours: 2 }, /2 hours/], [{ visibilities: ["private"], shareHours: 24 }, /private/]] as const) {
-    const own = await startRelay({ config });
+    const own = await known(config);
     const c = computer(own.url);
     const server = await c.serve();
     try {
@@ -366,8 +475,8 @@ test("a relay that can't keep a live share is refused before anything is made", 
   assert.match(OLD_RELAY, /relay/);
 });
 
-test("a share that fails half way is undone: its room closed, nothing kept", { skip: Boolean(REAL) }, async () => {
-  const own = await startRelay();
+test("a share that fails half way is undone: its room closed, nothing kept", async () => {
+  const own = await known();
   own.refusePage = [413, "the snapshot is too big"];
   const c = computer(own.url);
   const server = await c.serve();
@@ -384,23 +493,43 @@ test("a share that fails half way is undone: its room closed, nothing kept", { s
   }
 });
 
-test("a share whose time is up is forgotten here, and its session hears why", { skip: Boolean(REAL) }, async () => {
+test("a share that ends while its code is being stored is never shown, and nothing of it stays", async () => {
+  const own = await known();
+  own.onCall = (url) => void (/codes$/.test(url) && own.end([...own.rooms.values()][0]!, EXPIRED));
+  const c = computer(own.url);
+  const server = await c.serve();
+  try {
+    const r = await sharing(c, server);
+    assert.ok(r.isError);
+    assert.match(r.text, /Nothing was shared/);
+    assert.doesNotMatch(r.text, /\/s#/);
+    assert.deepEqual([[...own.rooms.values()].map((x) => x.over), [...trail.shares.values()].at(-1).closed, shares(c.home)], [["this coffeehouse was closed"], "now", []]);
+  } finally {
+    await server.stop();
+    await own.stop();
+    c.done();
+  }
+});
+
+test("a share whose time is up is forgotten here, and its session hears why", async () => {
   const c = computer();
   const server = await c.serve();
   try {
     await sharing(c, server);
-    const { room } = shares(c.home)[0]!;
-    relay.end(relay.rooms.get(room)!, "this shared session expired");
+    const { room, keptUntil, cloud } = shares(c.home)[0]!;
+    relay.end(relay.rooms.get(room)!, EXPIRED);
     await until("it to be forgotten", () => shares(c.home).length === 0);
-    assert.deepEqual(c.plugin.look({ session: "s1", pid: process.pid }).ended, [{ topic: TALK.topic, why: "expired" }]);
+    const look = () => c.plugin.look({ session: "s1", pid: process.pid }).ended;
+    assert.deepEqual(look(), [{ topic: TALK.topic, why: "expired", until: keptUntil, page: `https://site.test/s/?id=${cloud!.id}` }]);
+    assert.deepEqual(look(), [], "once");
   } finally {
     await server.stop();
     c.done();
   }
 });
 
-test("the relay is given nothing it could read, and nothing of Coffeehouse's own folder is touched", { skip: Boolean(REAL) }, async () => {
-  const own = await startRelay();
+test("the relay is given nothing it could read, and nothing of Coffeehouse's own folder is touched", async () => {
+  const own = await known();
   const c = computer(own.url);
   const theirs = path.join(c.root, ".coffeehouse");
   fs.mkdirSync(theirs);
@@ -414,6 +543,85 @@ test("the relay is given nothing it could read, and nothing of Coffeehouse's own
   } finally {
     await server.stop();
     await own.stop();
+    c.done();
+  }
+});
+
+/** What the page was told of each message, in order. */
+const states = (v: Awaited<ReturnType<typeof visitor>>) => v.got.filter((m) => m.kind === "status").map((m) => [m.reply_to, JSON.parse(m.body).state, JSON.parse(m.body).plan].filter((x) => x !== undefined));
+
+test("a change a visitor asks for waits for the person's yes, is made in one turn, and the page hears each step", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    const link = linkIn((await sharing(c, server)).text);
+    c.add(c.says("assistant", "ok"), c.end);
+    const bea = await visitor(link, "Bea", "suggest");
+    const { room } = shares(c.home)[0]!;
+    const next = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
+    const q = await bea.say("Rename parse to read");
+    await until("her turn", () => next().next);
+    const claim = c.plugin.claimNext({ session: "s1", room })!;
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: claim.prompt, claimed: { room, seq: claim.seq } })!.mode, "suggest");
+    assert.equal(c.plugin.propose({ session: "s1", plan: "Rename parse() to read()" }), null);
+    c.add(c.says("user", claim.prompt), { type: "assistant", message: { content: [{ type: "tool_use", id: "p", name: "mcp__trail__propose_change", input: { plan: "Rename parse() to read()" } }] } }, { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "p", content: "Kept." }] } }, c.says("assistant", "It waits for a yes."), c.end);
+    c.plugin.turnEnded("s1");
+    assert.equal(c.plugin.propose({ session: "s1", plan: "Something else" }) === null, false, "only in her turn");
+    assert.equal((await until("the words of that turn", () => bea.got.find((m) => m.kind === "answer"))).body, "It waits for a yes.");
+    const [asked] = next().waits!.suggestions;
+    assert.equal(c.plugin.decide({ session: "another", room, id: asked!.id, yes: true }), false);
+    assert.equal(c.plugin.decide({ session: "s1", room, id: asked!.id, yes: true }), true);
+    const made = c.plugin.claimNext({ session: "s1", room, yeses: [asked!] })!;
+    assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt: made.prompt, claimed: { room, seq: made.seq } })!.mode, "approved");
+    assert.equal(await c.plugin.mayRun({ session: "s1", room, seq: q, approved: true }), true);
+    assert.equal(await c.plugin.mayRun({ session: "another", room, seq: q, approved: true }), false);
+    c.add(c.says("user", made.prompt), c.says("assistant", "Renamed."), c.end);
+    c.plugin.turnEnded("s1");
+    const both = await until("the words of the turn that made it", () => { const a = bea.got.filter((m) => m.kind === "answer"); return a.length === 2 && a; });
+    assert.deepEqual(both.map((m) => [m.reply_to, m.body]), [[q, "It waits for a yes."], [q, "Renamed."]]);
+    await until("the last state", () => states(bea).length === 3);
+    assert.deepEqual(states(bea), [[q, "waiting", "Rename parse() to read()"], [q, "running"], [q, "done"]]);
+    assert.doesNotMatch(JSON.stringify([await bea.page(), bea.work()]), /propose_change/, "Trail's own step isn't shown");
+    bea.leave();
+  } finally {
+    await server.call("close_share");
+    await server.stop();
+    c.done();
+  }
+});
+
+test("with full access the turn runs at once, and is stopped when they are shut out", async () => {
+  const c = computer();
+  const server = await c.serve();
+  try {
+    const link = linkIn((await sharing(c, server)).text);
+    c.add(c.says("assistant", "ok"), c.end);
+    const bea = await visitor(link, "Bea", "full");
+    const { room } = shares(c.home)[0]!;
+    const next = () => c.plugin.look({ session: "s1", pid: process.pid }).shares[0]!;
+    await until("the relay to be told", () => relay.rooms.get(room)!.full.at(-1) === "allowed");
+    const run = async (text: string) => {
+      const q = await bea.say(text);
+      await until("the turn", () => next().next);
+      const { prompt } = c.plugin.claimNext({ session: "s1", room })!;
+      assert.equal(c.plugin.promptSubmitted({ session: "s1", prompt, claimed: { room, seq: q } })!.mode, "full");
+      return { q, prompt };
+    };
+    const one = await run("Run the tests");
+    c.add(c.says("user", one.prompt), c.says("assistant", "They pass."), c.end);
+    c.plugin.turnEnded("s1");
+    assert.deepEqual(await until("the answer", () => bea.got.filter((m) => m.kind === "answer")[0]).then((m) => [m.reply_to, m.body]), [one.q, "They pass."]);
+    const two = await run("Now the docs");
+    relay.access(relay.rooms.get(room)!, { rev: 2, people: [{ name: "Bea", until: Date.now() + 60_000 }] });
+    await until("it to end", async () => !(await c.plugin.mayRun({ session: "s1", room, seq: two.q })));
+    c.plugin.stopTurn({ session: "s1", room, seq: two.q });
+    c.plugin.turnEnded("s1");
+    await until("the page to hear it", () => states(bea).length === 4);
+    assert.deepEqual(states(bea), [[one.q, "running"], [one.q, "done"], [two.q, "running"], [two.q, "stopped"]]);
+    bea.leave();
+  } finally {
+    await server.call("close_share");
+    await server.stop();
     c.done();
   }
 });

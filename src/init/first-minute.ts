@@ -497,9 +497,28 @@ export function listLines(e: Pick<Ending, 'task' | 'shown'>): Array<{ line: stri
   return out;
 }
 
-/** The last lines: a prompt to paste that brings a learning up, else the live lookup. Empty with neither. */
-export function tryLines(e: Pick<Ending, 'tryPrompt' | 'lookup'>): string[] {
-  const t = e.tryPrompt;
+/**
+ * Where a person sees Trail once its plugin is in Claude Code (src/claude/share-plugin.ts), under a line on starting a
+ * new session. In a terminal nothing opens by itself; /inbox opens it everywhere.
+ */
+export const PANE_LINE = 'Type /inbox in it to open Trail: your todos, your decisions and your rooms.';
+
+/**
+ * The last lines: a prompt to paste that brings a learning up, else the live
+ * lookup. Empty with neither. `pane`: Trail's plugin is in Claude Code, so they
+ * end with the one thing to do next, a new session, and the prompt goes with it.
+ */
+export function tryLines(e: Pick<Ending, 'tryPrompt' | 'lookup'> | null, pane = false): string[] {
+  const t = e?.tryPrompt;
+  if (pane) {
+    return [
+      ...(t || !e?.lookup ? [] : ['', ...lookupLines(e.lookup)]),
+      '',
+      'Next: start a new Claude Code session here.',
+      `  ${PANE_LINE}`,
+      ...(t ? [`  Then paste this, and Trail hands Claude learning ${t.n} before it reads any code:`, `  "${t.prompt}"`] : []),
+    ];
+  }
   if (t) {
     return [
       '',
@@ -508,17 +527,19 @@ export function tryLines(e: Pick<Ending, 'tryPrompt' | 'lookup'>): string[] {
       `  Trail hands Claude learning ${t.n} with it, before Claude reads any code.`,
     ];
   }
-  if (e.lookup) {
-    const l = e.lookup;
-    return [
-      '',
-      `Try it now. Trail just answered "${l.question}" from this repo's map:`,
-      `  ${l.top}`,
-      `  ~${l.saved.toLocaleString('en-US')} tokens saved (${l.pct}%) against reading the ${plural(l.files, 'file')} whole`,
-      '  Ask Claude the same in a new session here: it starts from that answer instead of reading files.',
-    ];
+  if (e?.lookup) {
+    const [answered, ...rest] = lookupLines(e.lookup);
+    return ['', `Try it now. ${answered}`, ...rest, '  Ask Claude the same in a new session here: it starts from that answer instead of reading files.'];
   }
   return [];
+}
+
+function lookupLines(l: Lookup): string[] {
+  return [
+    `Trail just answered "${l.question}" from this repo's map:`,
+    `  ${l.top}`,
+    `  ~${l.saved.toLocaleString('en-US')} tokens saved (${l.pct}%) against reading the ${plural(l.files, 'file')} whole`,
+  ];
 }
 
 /* -------------------------------------------------------------------------- */
@@ -606,7 +627,7 @@ export function readAnswer(stdin: NodeJS.ReadStream): Promise<Answer> {
 }
 
 /**
- * Says the ending. With `io` (a person at their own terminal, not `--yes`),
+ * Says the ending's list; the last lines are {@link tryLines}. With `io` (a person at their own terminal, not `--yes`),
  * each listed learning a teammate wrote ends with "right? (y/n)" and waits
  * for one key; y or n is saved on this machine, enter skips, esc or q stops
  * asking. One `cold_start` event (`source: check`) counts the answers,
@@ -615,8 +636,6 @@ export function readAnswer(stdin: NodeJS.ReadStream): Promise<Answer> {
 export async function sayEnding(e: Ending, repo: string, opts: {
   say: (line: string) => void;
   io?: { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream };
-  /** False under --verbose: the epilogue's steps carry the prompt instead. */
-  tryIt?: boolean;
   env?: NodeJS.ProcessEnv;
 }): Promise<{ answered: number; right: number }> {
   const tally = { answered: 0, right: 0 };
@@ -640,6 +659,5 @@ export async function sayEnding(e: Ending, repo: string, opts: {
   if (opts.io && (tally.answered || stopped)) {
     track('cold_start', { source: 'check', outcome: stopped ? 'cancelled' : 'kept', offered_bucket: countBucket(tally.answered), picked_bucket: countBucket(tally.right) }, { repo, ...(opts.env ? { env: opts.env } : {}) });
   }
-  if (opts.tryIt !== false) for (const l of tryLines(e)) opts.say(l);
   return tally;
 }

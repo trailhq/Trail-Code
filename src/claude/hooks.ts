@@ -15,6 +15,7 @@ import { claudeScriptPath } from './paths.js';
 import { codexPostBashPart, postBashPart, sessionStartPart } from './skills-wiring.js';
 import { handlePrompt } from './prompt-hook.js';
 import { runUpkeep } from '../upkeep-run.js';
+import { sessionTestNotice } from '../test-batch.js';
 import { runningVersion, wiredHostIds } from '../upkeep.js';
 import { hostsWiredForTrail } from '../hosts/registry.js';
 import { isJustMe, JUST_ME_DIRECTIVE } from '../notes/just-me.js';
@@ -45,6 +46,7 @@ import { recordSkillUse, skillOfToolUse } from './skill-use.js';
 import { keptContext, keptNotice } from './start-init.js';
 import { teamSignInLine } from '../cloud/team-file.js';
 import { overlapsShown } from './overlap-telemetry.js';
+import { visitorEvent } from '../share/visitor-here.js';
 
 export { lastFileScopeHint, promptAskTimeout } from './prompt-hook.js';
 
@@ -556,6 +558,9 @@ export async function main(event: string): Promise<void> {
   // Every event this hook sends, and every trail command it starts, is put down to the agent that sent the payload.
   process.env[HOST_ENV] = telemetryHost(input);
   const dir = projectDir(input);
+  // A visitor's turn of a shared session: nothing in it is the person's answer, and nothing is offered,
+  // asked or added in it. Its tokens and edits are counted at the end of the person's next turn.
+  if (visitorEvent(input) && (event === 'prompt' || event === 'stop')) return;
   // A failed Bash call (PostToolUseFailure, D34): the skills mark, and 1b's wall fix as its one answer, before any of
   // the work the other events share.
   if (event === 'post-bash-fail') { emitHook('PostToolUseFailure', await postBashPart(input, dir, true)); return; }
@@ -600,7 +605,7 @@ export async function main(event: string): Promise<void> {
     // A repo whose team uses a Trail workspace, on a laptop not signed in to it: offered once a session.
     const team = teamSignInLine(dir);
     const out = [upkeep.join('\n'), text, team, skills.context, kept.context].filter(Boolean).join('\n\n');
-    const notice = [skills.notice, kept.notice].filter(Boolean).join('\n') || undefined;
+    const notice = [sessionTestNotice(input.source), skills.notice, kept.notice].filter(Boolean).join('\n') || undefined;
     emitHook('SessionStart', { context: out, notice });
     return;
   }

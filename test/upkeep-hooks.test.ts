@@ -8,9 +8,14 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { main } from '../src/claude/hooks.js';
+import { channelOf } from '../src/cli-meta.js';
 import { readStamp, runningVersion, updateCachePath } from '../src/upkeep.js';
 import { tmpRepo } from './helpers.js';
 import { timeBar } from './machine-speed.js';
+
+// Each test makes a home of its own: one set for the whole run would win over it.
+delete process.env.TRAIL_HOME;
+delete process.env.CLAUDE_CONFIG_DIR;
 
 /** A repo that looks like a previous `graft init` ran here, with no stamp — i.e.
  * wired by a graft old enough not to have written one. */
@@ -89,6 +94,7 @@ test('session-start says nothing on a second run — the stamp now matches', asy
 test('session-start surfaces a cached upgrade nudge', async () => {
   const repo = wiredRepo('hook-nudge');
   const ctx = contextOf(await runHook('session-start', repo, homeWithCache('hook-nudge-home', '99.0.0')));
+  if (channelOf(runningVersion()) === 'test') return assert.match(ctx, /trail .* → 99\.0\.0 available: run `trail use latest`/);
   assert.match(ctx, /graft .* → 99\.0\.0 available/);
   assert.match(ctx, /run `graft upgrade`/);
 });

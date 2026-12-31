@@ -57,6 +57,10 @@ export function isRunningViaNpx(moduleUrl: string): boolean {
   return toPosixPath(fileURLToPath(moduleUrl)).includes("/_npx/");
 }
 
+/** `test` for a version published from `staging` (`0.35.1-test.3`), which `trail use test` installs. */
+export type Channel = "latest" | "test";
+export const channelOf = (version: string): Channel => (/-test\.\d+$/.test(version) ? "test" : "latest");
+
 export interface NpmViewResult {
   ok: boolean;
   version?: string;
@@ -66,6 +70,18 @@ export interface NpmViewResult {
  * timeout) resolves to `{ ok: false }` rather than throwing. */
 export function getNpmViewVersion(pkgName: string = PKG_NAME, timeoutMs = 2000): NpmViewResult {
   return getRegistryVersion("npm", ["view", pkgName, "version"], timeoutMs);
+}
+
+/** npm's tags for a package ({ latest, test }), or null when npm can't be reached. */
+export function npmTags(pkgName: string, env: NodeJS.ProcessEnv = process.env, timeoutMs = 15_000): Record<string, string> | null {
+  try {
+    const res = spawnSync("npm", ["view", pkgName, "dist-tags", "--json"], { env, encoding: "utf8", timeout: timeoutMs, windowsHide: true, shell: process.platform === "win32" });
+    if (res.error || res.status !== 0) return null;
+    const tags: unknown = JSON.parse(res.stdout);
+    return tags && typeof tags === "object" ? (tags as Record<string, string>) : null;
+  } catch {
+    return null;
+  }
 }
 
 function getRegistryVersion(command: string, args: string[], timeoutMs = 2000): NpmViewResult {
@@ -91,6 +107,8 @@ export function formatVersionReport(current: string, latest: NpmViewResult): str
     lines.push("latest: unreachable (offline?)");
   } else if (latest.version === current) {
     lines.push(`latest on npm: ${current} ✓ up to date`);
+  } else if (channelOf(current) === "test") {
+    lines.push(`latest on npm: ${latest.version}. This is a test version; to go back: trail use latest`);
   } else {
     lines.push(`latest on npm: ${latest.version}, run ${brand()} upgrade`);
   }
@@ -98,9 +116,10 @@ export function formatVersionReport(current: string, latest: NpmViewResult): str
 }
 
 /** The global npm node_modules dir (handles Homebrew/Windows/volta layouts). */
-function globalRoot(): string | null {
+export function globalRoot(env: NodeJS.ProcessEnv = process.env): string | null {
   try {
     const root = execFileSync("npm", ["root", "-g"], {
+      env,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       shell: process.platform === "win32",
@@ -236,28 +255,71 @@ export function noSudoFix(path: string, pkgs: string[], shell: string = process.
 }
 
 /** Keep the installer's stderr for failure details while showing its stdout. */
-function runInstaller(command: string, args: string[]): { ok: boolean; stderr: string; error?: string } {
-  const res = spawnSync(command, args, { stdio: ["inherit", "inherit", "pipe"], encoding: "utf8", windowsHide: true });
+function runInstaller(command: string, args: string[], env: NodeJS.ProcessEnv = process.env): { ok: boolean; stderr: string; error?: string } {
+  // On Windows npm is npm.cmd, which only a shell starts.
+  const res = spawnSync(command, args, { env, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8", windowsHide: true, shell: process.platform === "win32" && command === "npm" });
   return { ok: !res.error && res.status === 0, stderr: res.stderr ?? "", error: res.error?.message };
+}
+
+/** `npm install -g`, past what an earlier install left behind. `fix`: what to do about a failure we recognise. */
+export function npmInstallGlobal(specs: string[], pkgs: string[], env: NodeJS.ProcessEnv = process.env): { ok: boolean; stderr: string; error?: string; fix?: string } {
+  const args = ["install", "-g", ...specs];
+  console.error(`· npm ${args.join(" ")}`);
+  let res = runInstaller("npm", args, env);
+  // Two leftovers at most (graft upgrade installs two packages), then npm's own error stands.
+  for (let retries = 0; !res.ok && retries < 2; retries++) {
+    const cleared = clearNpmLeftover(parseNpmError(res.stderr));
+    if (!cleared) break;
+    console.error(`· ${cleared}; trying again`);
+    res = runInstaller("npm", args, env);
+  }
+  const problem = res.ok ? null : parseNpmError(res.stderr);
+  return problem?.code === "EACCES" && process.platform !== "win32" ? { ...res, fix: noSudoFix(problem.path ?? "npm's global folder", pkgs) } : res;
+}
+
+/**
+ * Who installed `pkg` globally, so that a switch replaces that copy and puts no
+ * second one beside it. bun, when this runs from bun's copy, or when only bun
+ * has one: under npx this process is neither's.
+ */
+export function globalInstaller(pkg: string, moduleUrl: string, env: NodeJS.ProcessEnv = process.env): { command: "npm" | "bun"; root: string | null } {
+  const npm = globalRoot(env);
+  const bun = bunGlobalRoot(env);
+  const useBun = bun && readInstalledVersion(bun, pkg) !== null && (getBunInstallRoot(moduleUrl, pkg) !== null || !npm || readInstalledVersion(npm, pkg) === null);
+  return useBun ? { command: "bun", root: bun } : { command: "npm", root: npm };
+}
+
+export function bunInstallGlobal(spec: string, env: NodeJS.ProcessEnv = process.env): ReturnType<typeof npmInstallGlobal> {
+  console.error(`· bun add -g ${spec}`);
+  return runInstaller("bun", ["add", "-g", spec], env);
 }
 
 /** Bun can install globally to a custom directory. Require the manifest from
  * that directory to match the running package before choosing Bun. */
 function getBunInstallRoot(moduleUrl: string, pkgName: string): string | null {
   try {
+    const root = bunGlobalRoot();
+    if (!root) return null;
+    const bunManifest = realpathSync(join(root, pkgName, "package.json"));
+    return bunManifest === realpathSync(resolvePackageJsonPath(moduleUrl)) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The node_modules folder of bun's global installs, or null without bun. */
+function bunGlobalRoot(env: NodeJS.ProcessEnv = process.env): string | null {
+  try {
     const res = spawnSync("bun", ["pm", "ls", "-g"], {
       encoding: "utf8",
       timeout: 2000,
       windowsHide: true,
-      env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" },
+      env: { ...env, NO_COLOR: "1", FORCE_COLOR: "0" },
     });
     if (res.error || res.signal || res.status !== 0) return null;
     // Bun 1.3 uses "(N)" in the header where current versions use "(N installed)".
     const dir = res.stdout?.match(/^(.+) node_modules \(\d+(?: installed)?\)\r?$/m)?.[1];
-    if (!dir || !isAbsolute(dir)) return null;
-    const root = join(dir, "node_modules");
-    const bunManifest = realpathSync(join(root, pkgName, "package.json"));
-    return bunManifest === realpathSync(resolvePackageJsonPath(moduleUrl)) ? root : null;
+    return dir && isAbsolute(dir) ? join(dir, "node_modules") : null;
   } catch {
     return null;
   }
@@ -297,21 +359,9 @@ export function runUpgrade(moduleUrl: string): UpgradeResult {
   // that package is published. One npm call, so the two land at one version.
   const alongside = PKG_NAME === PACKAGE_FOR.graft && getNpmViewVersion(PACKAGE_FOR.trail).ok ? [PACKAGE_FOR.trail] : [];
   const pkgs = [PKG_NAME, ...alongside];
-  const args = ["install", "-g", ...pkgs.map((p) => `${p}@latest`)];
-  console.error(`· npm ${args.join(" ")}`);
-  let res = runInstaller("npm", args);
-  // Two leftovers at most (graft upgrade installs two packages), then npm's own error stands.
-  for (let retries = 0; !res.ok && retries < 2; retries++) {
-    const cleared = clearNpmLeftover(parseNpmError(res.stderr));
-    if (!cleared) break;
-    console.error(`· ${cleared}; trying again`);
-    res = runInstaller("npm", args);
-  }
+  const res = npmInstallGlobal(pkgs.map((p) => `${p}@latest`), pkgs);
   if (!res.ok) {
-    const problem = parseNpmError(res.stderr);
-    if (problem?.code === "EACCES" && process.platform !== "win32") {
-      return { ran: true, ok: false, oldVersion, fix: noSudoFix(problem.path ?? "npm's global folder", pkgs) };
-    }
+    if (res.fix) return { ran: true, ok: false, oldVersion, fix: res.fix };
     return { ran: true, ok: false, oldVersion, installError: res.stderr, errorMessage: res.error };
   }
   const newVersion = readGlobalInstalledVersion(PKG_NAME) ?? getNpmViewVersion(PKG_NAME).version ?? oldVersion;

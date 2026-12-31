@@ -57,13 +57,32 @@ test('formatUpdateNudge stays silent unless there is something to say', () => {
   assert.equal(line.split('\n').length, 1, 'one line — this rides in an agent context window');
 });
 
+test('on a test version the nudge follows test versions, until a release passes them', () => {
+  const on = '0.35.1-test.2';
+  assert.match(formatUpdateNudge(on, '0.35.0', '0.35.1-test.3') ?? '', /0\.35\.1-test\.2 → 0\.35\.1-test\.3 available: run `trail use test`/);
+  assert.equal(formatUpdateNudge(on, '0.35.0', on), null);
+  assert.match(formatUpdateNudge(on, '0.35.1', on) ?? '', /0\.35\.1-test\.2 → 0\.35\.1 available: run `trail use latest`/);
+  assert.match(formatUpdateNudge(on, '0.35.1', '0.35.2-test.1') ?? '', /run `trail use test`/, 'a test version newer than the release');
+  assert.equal(formatUpdateNudge(on, null, null), null);
+});
+
+test('what is cached on a test version reads right on a release, whichever version reads it', () => {
+  // 0.35.0 and older know only `latest`, and must not be told to upgrade to a test version.
+  const now = 1_700_000_000_000;
+  const forTest = { latest: '0.35.0', test: '0.35.1-test.3', checkedAt: now };
+  assert.equal(needsRefresh(forTest, now, '0.35.0'), false);
+  assert.equal(formatUpdateNudge('0.35.0', forTest.latest, forTest.test), null);
+  assert.equal(needsRefresh(forTest, now, '0.35.1-test.2'), false);
+  assert.equal(needsRefresh({ latest: '0.35.0', checkedAt: now }, now, '0.35.1-test.2'), true, 'read before the switch to test');
+});
+
 test('needsRefresh treats a missing or malformed cache as stale', () => {
   const now = 1_700_000_000_000;
-  assert.equal(needsRefresh(null, now), true);
-  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: undefined as unknown as number }, now), true);
-  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now }, now), false);
-  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now - UPDATE_TTL_MS + 1 }, now), false);
-  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now - UPDATE_TTL_MS }, now), true);
+  assert.equal(needsRefresh(null, now, '0.35.0'), true);
+  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: undefined as unknown as number }, now, '0.35.0'), true);
+  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now }, now, '0.35.0'), false);
+  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now - UPDATE_TTL_MS + 1 }, now, '0.35.0'), false);
+  assert.equal(needsRefresh({ latest: '1.0.0', checkedAt: now - UPDATE_TTL_MS }, now, '0.35.0'), true);
 });
 
 test('the update cache is machine-global, not per-repo', () => {

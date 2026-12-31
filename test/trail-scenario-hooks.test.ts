@@ -26,6 +26,10 @@ process.env.DO_NOT_TRACK = '1';
 process.env[BRAND_ENV] = 'trail';
 process.env.TRAIL_TEST_SERVER = 'http://trail.test';
 process.env.TRAIL_NO_FETCH = '1';
+// What was said once to a session is kept in the trail home, by session id. In
+// the person's own, these ids would be known from the run before.
+const HOME = { TRAIL_HOME: mkdtempSync(join(tmpdir(), 'scenario-trail-home-')) };
+Object.assign(process.env, HOME);
 
 let n = 0;
 const uid = () => `u${++n}`;
@@ -82,10 +86,10 @@ test("in a hook, with no TRAIL_INVOKED_AS, a repo wired for trail still gets the
   mkdirSync(join(wired, '.trail'), { recursive: true });
   writeFileSync(join(wired, '.trail', 'hook.cjs'), '');
   const input = { session_id: 'wired-1', tool_name: 'Bash', tool_input: { command: 'git commit -m x' } };
-  const found = shipCheck(input, wired, 'git commit -m x', () => [conflict], {});
+  const found = shipCheck(input, wired, 'git commit -m x', () => [conflict], HOME);
   assert.ok(found && 'warn' in found, 'the check ran with no brand in the environment');
   const plain = tmpRepo('ship-graft');
-  assert.equal(shipCheck({ ...input, session_id: 'wired-2' }, plain, 'git commit -m x', () => [conflict], {}), null);
+  assert.equal(shipCheck({ ...input, session_id: 'wired-2' }, plain, 'git commit -m x', () => [conflict], HOME), null);
 });
 
 test('with the stop on, a conflict stops the commit once, saying what and the way through; the same try again goes', () => {

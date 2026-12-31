@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { PassThrough, Writable } from 'node:stream';
 import {
   activeMinutes, bringsUp, checksPath, firstPrompt, learningLines, learningsForTask, listLines, MAX_SHOWN, openingWords, pickLastTask, planEnding,
-  promptsFor, repoLearnings, sayEnding, shownLearnings, sourceOf, splitTasks, taskFacts, taskLines, tryLines, withTeamPrompt, type Ending, type Shown,
+  PANE_LINE, promptsFor, repoLearnings, sayEnding, shownLearnings, sourceOf, splitTasks, taskFacts, taskLines, tryLines, withTeamPrompt, type Ending, type Shown,
 } from '../src/init/first-minute.js';
 import { formatInitEpilogue } from '../src/cli-epilogue.js';
 import type { PastSession } from '../src/init/sessions.js';
@@ -368,6 +368,22 @@ test('the try lines: the prompt, else the lookup\'s top file:line and tokens sav
   assert.deepEqual(tryLines({ tryPrompt: null, lookup: null }), []);
 });
 
+test('the last lines with the pane in Claude Code: one thing to do next, the lookup before it, the prompt with it', () => {
+  const next = ['', 'Next: start a new Claude Code session here.', `  ${PANE_LINE}`];
+  const lookup = { question: 'how does runInit work', top: 'src/cli.ts:L10-L90', saved: 52_699, pct: 95, files: 8 };
+  assert.deepEqual(tryLines(null, true), next);
+  assert.deepEqual(tryLines({ tryPrompt: null, lookup }, true), [
+    '',
+    'Trail just answered "how does runInit work" from this repo\'s map:',
+    '  src/cli.ts:L10-L90',
+    '  ~52,699 tokens saved (95%) against reading the 8 files whole',
+    ...next,
+  ]);
+  assert.deepEqual(tryLines({ tryPrompt: { prompt: 'p', n: 2, title: 'T' }, lookup: null }, true), [
+    ...next, '  Then paste this, and Trail hands Claude learning 2 before it reads any code:', '  "p"',
+  ]);
+});
+
 /** A terminal for sayEnding, said lines and asks on one screen as init's stderr has them: each "right? (y/n)" gets the next key. */
 function terminal(keys: string[]): { io: { stdin: NodeJS.ReadStream; stdout: NodeJS.WriteStream }; say: (l: string) => void; out: () => string } {
   const stdin = new PassThrough() as unknown as NodeJS.ReadStream;
@@ -395,7 +411,6 @@ test('right? (y/n): y and n saved on this machine by learning id, n says Claude 
   assert.ok(said.includes("     saved on this laptop · Claude still reads it until a new learning replaces it: tell Claude what's wrong and it saves one"));
   const saved = JSON.parse(readFileSync(checksPath(repo, env), 'utf8')) as { checks: Record<string, { right: boolean }> };
   assert.deepEqual(Object.fromEntries(Object.entries(saved.checks).map(([k, v]) => [k, v.right])), { 'l-aaaa1111': true, 'l-bbbb2222': false });
-  assert.ok(said.includes('  "p"'), 'the try lines come after');
 });
 
 test('who is asked: a teammate\'s learning, never one this run kept or the person\'s own', () => {

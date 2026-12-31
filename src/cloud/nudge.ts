@@ -355,12 +355,12 @@ function alive(pid: number): boolean {
 
 /* -------------------------------------------------------------------------- */
 
-/** Start the background wait, unless one is already running. */
-export function startWaiting(env: NodeJS.ProcessEnv = process.env, now = Date.now()): void {
+/** Start the background wait, unless one is already running. `run`: the script and argument that wait, where it isn't trail's own command. */
+export function startWaiting(env: NodeJS.ProcessEnv = process.env, now = Date.now(), run = [graftCliPath(), "_trail-claim"]): void {
   const st = readState(env);
   if (st.waitingSince !== undefined && now - st.waitingSince < WAIT_MS) return;
   writeState({ waitingSince: now }, env);
-  const child = spawn(process.execPath, [graftCliPath(), "_trail-claim"], { detached: true, stdio: "ignore", windowsHide: true });
+  const child = spawn(process.execPath, run, { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
 }
 
