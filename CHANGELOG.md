@@ -6,7 +6,8 @@
   stayed in the pane for three days, though the work was often long finished. It
   now goes once you archive that session in the desktop app. If the session is
   only closed, it goes after two days, unless the session is blocked or needs your
-  approval: that still stays for up to three days.
+  approval: that still stays for up to three days. One you delete takes its
+  questions with it at once, as there is no session left to answer them in.
 - **A third view of the pane: Cards, for where your own sessions are blocked.**
   Pick it in Settings, under View. Home becomes your Decision Inbox: a card for
   each of your sessions that needs a decision, with the session's name, what it

@@ -31,6 +31,7 @@ The line above the prompt keeps its stricter rule on purpose, so it can list few
 - Taking a chat that is missing from the app's list as archived: it may be deleted or only unknown. Only the app's own archived mark counts.
 
 ## Watch out
+- A deleted session is told apart by its conversation being gone from disk, which is Aman's change, merged with this one. Aman's learning says an archived session's question stays: the disk check still leaves it, and the pane now takes it out by the app's archived mark.
 - Archived sessions are looked up only while the pane is open, so in the Standard and Minimal views the line above the prompt can still name one that was blocked.
 - Hidden questions stay in their files for three days, so a session resumed or unarchived in that time shows its question again.
 
