@@ -48,6 +48,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   const root = shared ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
   const home = path.join(root, "live-shares");
   const cc = {
+    /** Where this session's conversation is, and which paths can't be read. */
+    transcript: path.join(root, "s.jsonl"), unread: (_: string): boolean => false,
     root, home, mode: mode as string | undefined, id, box: "", rules,
     ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], sleep: async (_ms: number): Promise<void> => {}, logs: [] as string[],
     /** Script calls that fail, and what else fails. */
@@ -72,7 +74,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
   const $ = {
     plugin: { root: pluginDir },
     env: { get: async (n: string) => ({ TRAIL_HOME: root, HOME: root, ...cc.env } as Record<string, string>)[n] },
-    fs: { exists: async (p: string) => fs.existsSync(p), read: async (p: string) => fs.readFileSync(p, "utf8"),
+    fs: { exists: async (p: string) => { if (cc.unread(p)) throw new Error("EACCES"); return fs.existsSync(p); }, read: async (p: string) => fs.readFileSync(p, "utf8"),
       write: async (p: string, text: string) => (fs.mkdirSync(path.dirname(p), { recursive: true }), fs.writeFileSync(p, text)),
       remove: async (p: string) => fs.rmSync(p),
       // A link that leads nowhere is there, as Claude Code says it.
@@ -81,7 +83,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     store: { get: async (k: string) => structuredClone(cc.stored.get(k)), set: async (k: string, v: unknown) => void cc.stored.set(k, structuredClone(v)), delete: async (k: string) => void cc.stored.delete(k) },
     mcp: { call: async (server: string, tool: string, args: any) => (cc.called.push({ tool, args }), { content: [{ type: "text", text: cc.mcp(tool, args) }], server }) },
     agent: { spawn: async ({ prompt }: any) => ({ agentId: `a${cc.spawned.push(prompt)}` }) },
-    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: path.join(root, "s.jsonl"), platform: "macos", state: cc.state }), surfaces: async () => surfaces },
+    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: cc.transcript, platform: "macos", state: cc.state }), surfaces: async () => surfaces },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: String(PID) }),
       run: async (argv: string[], init: any) => {

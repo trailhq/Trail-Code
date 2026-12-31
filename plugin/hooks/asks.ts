@@ -42,6 +42,8 @@ export type Kept = {
   title?: string
   /** What the person last typed there. */
   you?: string
+  /** Its conversation on disk, once it is there. Deleting the session takes that away; closing or archiving it doesn't. */
+  transcript?: string
   /** Written again while the session runs: one that stops saying so is closed. */
   seenAt: number
   /** It stopped in the middle of its work for this. */
@@ -143,6 +145,8 @@ export const BEAT_MS = 30_000
 export const OPEN_MS = 90_000
 /** A question nobody came back to in this long is let go. */
 export const KEPT_MS = 3 * 24 * 60 * 60_000
+/** One a closed session ended on shows this long, unless it is stopped for the answer or waits for a yes alone: most were settled elsewhere by then. */
+export const CLOSED_KEPT_MS = 2 * 24 * 60 * 60_000
 const MAX_ASKED = 5
 
 export const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)
@@ -260,7 +264,8 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
     // One answered from a pane is on its way there. Where that comes to
     // nothing, a closed session's shows again.
     const sent = k.answer && (open || ('at' in k.answer && now - k.answer.at < TYPED_MS)) ? k.answer.id : null
-    for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.go === true && !a.blocked && { go: true as const }), ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
+    const kept = (a: Ask) => now - a.at < (open || a.blocked === true || a.go === true ? KEPT_MS : CLOSED_KEPT_MS)
+    for (const a of k.asked) if (kept(a) && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.go === true && !a.blocked && { go: true as const }), ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }

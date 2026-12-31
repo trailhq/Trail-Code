@@ -1030,6 +1030,8 @@ function cardWith(c: Ctx, act: Actions, now: number, { at, go, open, gone, item,
     removed: c.d.cardsRemoved?.includes(key) ? { line: gone, undo: action(`${k}-undo`, `Undo: put “${title}” back`, 'Undo', undefined, () => act.cardUndo(key)) } : null,
   }
 }
+/** What waits, less what a session the person has archived in the app since had asked: they are done with it. One that runs again still asks. */
+export const unarchived = (items: readonly Item[], archived: readonly string[] = []): Item[] => items.filter(i => i.open || !i.chat || !archived.includes(i.chat))
 const askedAgo = (at: number | null, now: number) => (at === null ? '' : now - at < 60_000 ? 'asked just now' : `asked ${agoOfMs(now - at)}`)
 // A question this short names little by itself ("What should I do first?"). One
 // its session wrote a headline for stands on its own; without one, that

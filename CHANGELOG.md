@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Old sessions leave your decisions sooner.** A question a session ended on
+  stayed in the pane for three days, though the work was often long finished. It
+  now goes once you archive that session in the desktop app. If the session is
+  only closed, it goes after two days, unless the session is blocked or needs your
+  approval: that still stays for up to three days. One you delete takes its
+  questions with it at once, as there is no session left to answer them in.
 - **Minimal is now your Decision Inbox, as a list or as cards.** Under View in
   Settings there are two views, Standard and Minimal. A toggle at the top of
   Minimal, beside the Settings cog, has everything that waits on you as the list

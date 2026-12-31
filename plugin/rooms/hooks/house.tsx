@@ -36,7 +36,7 @@ import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { namesOf } from './house-heads'
-import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, CARDS_PAGE, cardItems, todoWork, workOf } from './house-decisions'
+import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, CARDS_PAGE, cardItems, unarchived, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { drawTestBar, testBar } from './test-bar'
 import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
@@ -333,7 +333,9 @@ let paneReads = oneAtATime()
 // Outside a room the pane has Todos and Decisions too, once there is anything
 // for them; with nothing it is the ways into a room alone.
 type Outside = Extract<RoomView, { kind: 'outside' }>
-const waitsOutside = (v: Outside): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || waiting().length)
+const waitsOutside = (v: Outside, items: Item[]): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || items.length)
+// What the person's sessions ask, as the pane lists it.
+const asksNow = async ($: EngineInterface): Promise<Item[]> => unarchived(waiting(), (await read($, sessionInfo)).archived)
 const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}), ...(v.reviewsAsked ? { reviewsAsked: v.reviewsAsked } : {}) })
 
 // ---------------------------------------------------------------- reading
@@ -1393,6 +1395,28 @@ async function stepsToTodo($: EngineInterface, here: string): Promise<void> {
 const APP_LIST = 'ccd_session_mgmt'
 const APP_ROWS = 100
 const APP_STATE: Record<string, Sessions[string]> = { needs_input: 'needs', failed: 'stopped', working: 'working', unread: 'finished', idle: 'idle' }
+async function listed($: EngineInterface, more: { include_archived?: true } = {}): Promise<unknown[] | null> {
+  const got = await $.mcp.call(APP_LIST, 'list_sessions', { limit: APP_ROWS, ...more }).catch(() => null)
+  if (!got || got.isError) return null
+  try {
+    const rows: unknown = JSON.parse(got.content.map(x => (x.type === 'text' ? x.text : '')).join(''))
+    return Array.isArray(rows) ? rows : null
+  } catch {
+    return null
+  }
+}
+// Which closed sessions that asked something are archived now. Asked only where
+// the app's own list leaves one out, and told by the app's word for it: a chat
+// that is only missing may still matter.
+async function archivedAsks($: EngineInterface, rows: unknown[]): Promise<string[]> {
+  const there = new Set((rows as { sessionId?: unknown }[]).map(r => r?.sessionId))
+  const missing = new Set(waiting().flatMap(i => (i.chat && !i.open && !there.has(i.chat) ? [i.chat] : [])))
+  if (!missing.size) return []
+  const all = await listed($, { include_archived: true })
+  // Not told this time: as it last was.
+  if (!all) return ((await read($, sessionInfo)).archived ?? []).filter(id => missing.has(id))
+  return (all as { sessionId?: unknown; isArchived?: unknown }[]).flatMap(r => (r?.isArchived === true && typeof r.sessionId === 'string' && missing.has(r.sessionId) ? [r.sessionId] : [])).sort()
+}
 async function readSessions($: EngineInterface): Promise<void> {
   const seen = (await read($, view)) as { feed?: Feed | null; moves?: Moves | null; traces?: Trace[] } | null
   // What sent a message is only named.
@@ -1400,15 +1424,8 @@ async function readSessions($: EngineInterface): Promise<void> {
   const wanted = new Set([...(seen?.feed?.todos ?? []).flatMap(t => [...(t.sessions ?? []).map(s => s.id), ...(t.subtasks ?? []).map(s => s.session)]), ...(await read($, workStarted)).map(w => w.chat), ...[...(seen?.moves?.yours ?? []), ...(seen?.moves?.elsewhere ?? [])].flatMap(x => [...(x.acted ?? []).map(a => a.chat), x.take?.chat]), ...(seen?.moves?.handled ?? []).map(x => x.chat)])
   wanted.delete(undefined)
   if (!(await $.tool.list().catch(() => [])).some(t => t.name === `mcp__${APP_LIST}__list_sessions`)) return
-  const got = await $.mcp.call(APP_LIST, 'list_sessions', { limit: APP_ROWS }).catch(() => null)
-  if (!got || got.isError) return
-  let rows: unknown
-  try {
-    rows = JSON.parse(got.content.map(x => (x.type === 'text' ? x.text : '')).join(''))
-  } catch {
-    return
-  }
-  if (!Array.isArray(rows)) return
+  const rows = await listed($)
+  if (!rows) return
   const now: Sessions = {}
   const names: Record<string, string> = {}
   for (const r of rows as { sessionId?: unknown; title?: unknown; state?: unknown; isRunning?: unknown }[]) {
@@ -1427,8 +1444,9 @@ async function readSessions($: EngineInterface): Promise<void> {
   const count: SessionCount = { running: works.length + (busy ? 1 : 0), active: open.length + 1 }
   if (JSON.stringify(await read($, sessionCount)) !== JSON.stringify(count)) await update($, sessionCount, () => count)
   // A full page may have left some out: then none is said to be gone.
-  const gone = rows.length < APP_ROWS ? [...new Set([...wanted, ...traced])].filter((id): id is string => typeof id === 'string' && !now[id] && !rows.some(r => r?.sessionId === id)).sort() : []
-  const info: SessionInfo = { names, gone }
+  const gone = rows.length < APP_ROWS ? [...new Set([...wanted, ...traced])].filter((id): id is string => typeof id === 'string' && !now[id] && !rows.some(r => (r as { sessionId?: unknown } | null)?.sessionId === id)).sort() : []
+  const archived = await archivedAsks($, rows)
+  const info: SessionInfo = { names, gone, ...(archived.length && { archived }) }
   if (JSON.stringify(await read($, sessionInfo)) !== JSON.stringify(info)) await update($, sessionInfo, () => info)
   if (JSON.stringify(await read($, sessions)) !== JSON.stringify(now)) await update($, sessions, () => now)
 }
@@ -1745,7 +1763,7 @@ async function followHidden($: EngineInterface): Promise<void> {
 // What the Minimal view has a card for, for the line above the message box; null
 // in the other views, where it goes by all that waits.
 async function onCards($: EngineInterface): Promise<Item[] | null> {
-  return (await read($, layout)) === 'minimal' ? cardItems(waiting(), await read($, decHidden)) : null
+  return (await read($, layout)) === 'minimal' ? cardItems(await asksNow($), await read($, decHidden)) : null
 }
 
 // The row with this key closes, in whichever list it is. Another that is open
@@ -2845,7 +2863,7 @@ export const houseHooks: Hooks = on => {
       )
       // The Minimal view is there with nothing waiting too: its cog has the way
       // here, and to the other views.
-      if (!waitsOutside(seen) && (await read($, layout)) !== 'minimal') return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
+      if (!waitsOutside(seen, await asksNow($)) && (await read($, layout)) !== 'minimal') return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -2900,7 +2918,7 @@ export const houseHooks: Hooks = on => {
         repo: await repoOffer($, v),
         undo: await read($, lastDone),
         decFocus: await read($, decFocusAt),
-        items: waiting(),
+        items: await asksNow($),
         running: runningNow(),
         working: await read($, working),
         ...(start ? { start } : {}),

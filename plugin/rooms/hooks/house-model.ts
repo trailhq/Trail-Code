@@ -232,7 +232,9 @@ export type Sessions = Record<string, 'working' | 'needs' | 'finished' | 'stoppe
 // The sessions' names in the app, and the ones it no longer lists.
 // Every session the app has open: how many work now, and how many there are.
 export type SessionCount = { running: number; active: number }
-export type SessionInfo = { names: Record<string, string>; gone: string[] }
+// `archived`: the chats of closed sessions that asked something, which the
+// person has archived in the app since.
+export type SessionInfo = { names: Record<string, string>; gone: string[]; archived?: string[] }
 export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
 export type TodoPart = 'move' | 'give' | 'sub' | 'done'

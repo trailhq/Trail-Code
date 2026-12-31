@@ -3630,3 +3630,21 @@ test('a row has one line of its title, whole under the pointer, and Send at the 
   expect((await drawn(brief))[0]!.props.wrap).toBe('wrap')
   await ui.unmount()
 })
+
+test('what a session asked goes from the pane once its chat is archived in the app', async ($, on) => {
+  const asked = (session: string, message: string, more = {}) => ({ session, kind: 'asked', message, chat: `local_${session}`, closed: true, ...more })
+  const agentsWaiting = [asked('done', 'Turn on Auto-fix for the tab removal?'), asked('kept', 'Look into the timed out relay check?'), asked('deleted', 'Rename the billing export?'), asked('runs', 'Merge the parser change now?', { closed: false })]
+  const rows = [{ sessionId: 'local_kept', title: 'x', state: 'idle' }]
+  const archived = ['local_done', 'local_runs'].map(sessionId => ({ sessionId, title: 'x', isArchived: true }))
+  const { calls } = await house($, on, 'desktop', true, { ...FED, agentsWaiting } as unknown as Status, { ...FIRST_TIME }, HISTORY, {}, { appList: true, server: c => ({ text: JSON.stringify(JSON.stringify(c).includes('include_archived') ? [...rows, ...archived] : rows) }) })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pressKeyed(ui, 'tab-decisions')
+  expect(calls.some(c => JSON.stringify(c).includes('include_archived'))).toBe(true)
+  const t = (await texts(ui)).join(' ')
+  expect(t).not.toContain('Turn on Auto-fix for the tab removal?')
+  expect(t).toContain('Look into the timed out relay check?')
+  // One the app says nothing of may still matter, and one that runs again does.
+  expect(t).toContain('Rename the billing export?')
+  expect(t).toContain('Merge the parser change now?')
+  await ui.unmount()
+})
