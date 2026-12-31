@@ -2,10 +2,12 @@
 
 ## Unreleased
 
-- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
-  and each todo is a title with its number, where it stands and how far along
-  it is on a line under it, and when it's due at the right. Those details no
-  longer squeeze or cover the title in a narrow pane.
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
@@ -16,10 +18,20 @@
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
   again, and what can't be deleted at once is cleaned up later.
+- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
+  and each todo is a title with its number, where it stands and how far along
+  it is on a line under it, and when it's due at the right. Those details no
+  longer squeeze or cover the title in a narrow pane.
 - **A slow git no longer reads as uncommitted changes.** When a skill's steps
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
   them. Trail now says nothing about it when git can't answer in time.
+- **One button says who a board task is for.** An open task had both Claim and
+  Assign. Now it has Assign, and You is the first name under it. If someone
+  took it before you, you're still told who.
+- **Won't do is gone from a board task.** Mark it done, or remove one you added.
+  When one won't be done, ask Claude to close it and say why. It still shows
+  under Closed, and can be reopened.
 
 ## 0.35.1
 
