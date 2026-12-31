@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`/inbox` is the one command that opens Trail, and the coffee cup is gone.**
+  `/house`, the name from Coffeehouse, is no longer offered; on a phone,
+  `/inbox` now answers with your room as text, as `/house` did. Trail's own
+  mark is where the cup was: on what came from a room, on Start a room, and in
+  the app at the start of the line above the prompt.
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,

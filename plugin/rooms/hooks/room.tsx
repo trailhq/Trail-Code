@@ -10,10 +10,10 @@ import { READ_MS } from './latest'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 
-// What the room keeps beside /house's pane (house.tsx): the /house command,
+// What the room keeps beside /inbox's pane (house.tsx): the /inbox command,
 // with the room as text for a phone over Remote Control; the café; and the
 // helpers the pane and the line above the prompt share. The earlier pane
-// that lived here, opened by /house-classic, is gone: /house's pane has
+// that lived here, opened by /house-classic, is gone: /inbox's pane has
 // everything it had.
 
 // A name start and join take.
@@ -26,7 +26,7 @@ export const NAME_FIRST = 'Type the name teammates should see first.'
 // its room for. That is the hooks' own CLAUDE_PROJECT_DIR: the server follows
 // the folder they bind (see bindSession), and a session moved into a worktree
 // after it started keeps it at the folder it started in while session.root()
-// names the worktree, so the phone's /house would read a folder with no
+// names the worktree, so the phone's /inbox would read a folder with no
 // room. A value still "${...}" is a placeholder, not a folder. Without
 // hookEnv, the session's root (moved by /cd or the app, not by a shell
 // `cd`); before Claude Code 2.1.335, the folder the session runs in.
@@ -365,23 +365,21 @@ export function inviteToPaste(made: { install: string; join: string }): string {
   return `Join my Trail room in Claude Code: it lets our Claude Code sessions share what they're doing and ask each other questions.\n\nNo Trail yet? Run this in a terminal first, then type /reload-plugins in Claude Code (in the desktop app, open a new session):\n${made.install}\n\nThen join with:\n${made.join}`
 }
 
-// The command that opens the pane, as this client registered it (`inbox`,
-// typed as /inbox, else `house`), or null where it wasn't taken: the line above the prompt
-// offers it by that name, and only where it works.
+// The command that opens the pane, typed as /inbox, or null where this client
+// didn't take it: the line above the prompt offers it only where it works.
 let command: string | null = null
-// The same pane, by the name Trail-Code's own inbox had.
 const INBOX = 'inbox'
 export function roomCommand(): string | null {
   return command
 }
 
-// What other files ask of the room: open /house's pane (the line above the
-// prompt in statusline.ts, and /house here), follow the session to a new
+// What other files ask of the room: open /inbox's pane (the line above the
+// prompt in statusline.ts, and /inbox here), follow the session to a new
 // folder after a turn or /cd, tell the pane a coffeehouse was started,
 // joined or left, and the café (house.tsx). The plugin directory refuses $
 // passed to another file's function, so each start sets these with its own
 // $: house.tsx's sets open, follow and houseChanged, and this file's the
-// café. Until then, open fails (the line then puts /house in the prompt box)
+// café. Until then, open fails (the line then puts /inbox in the prompt box)
 // and the rest do nothing.
 const notStarted = async (): Promise<void> => {
   throw new Error("the room hasn't started")
@@ -391,7 +389,7 @@ const noCafe = async (): Promise<boolean> => false
 const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boolean): Promise<void> => {}
 // A session someone shared was just joined here: `visit` is which, set by
 // statusline.ts as it hears of it, until the pane shows it or the person goes
-// on with something else. The line above the prompt says so and /house opens
+// on with something else. The line above the prompt says so and /inbox opens
 // on it; `visitJoined` opens it unasked where a pane docks (an app), as
 // house.tsx's start does for one heard of before it.
 // `answer`: the teammate's answer the line above the prompt says came, set by
@@ -399,18 +397,15 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 type Visit = { house: string; host: string }
 export const roomActions = { open: notStarted, follow: nothingToFollow, cafe: nothingToFollow, cafeHere: noCafe, houseChanged: nothingChanged, visitJoined: nothingToFollow, visit: null as Visit | null, answer: null as number | null }
 
-// The room's part of the session's start: /house, which opens house.tsx's
+// The room's part of the session's start: /inbox, which opens house.tsx's
 // pane, and the café. Nothing is read here and no timer starts: the line
 // above the prompt (statusline.ts) and the pane read the room for
 // themselves.
 async function startRoom($: EngineInterface): Promise<void> {
   roomActions.cafe = () => openCafe($)
   roomActions.cafeHere = () => cafeHere($)
-  const registered = await $.command.register({ name: 'house', description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
-  command = registered.command
-  // The line above the prompt and `trail init` both say /inbox; /house is what
-  // someone coming from Coffeehouse types.
-  await $.command.register({ name: INBOX, description: 'Open Trail beside the chat: your todos, your decisions and your rooms' }).then(() => { command = INBOX }).catch(() => undefined)
+  await $.command.register({ name: INBOX, description: 'Open Trail beside the chat: your todos, your decisions and your rooms (as text over Remote Control)' })
+  command = INBOX
   // The line above the prompt drew before this: let it add its button.
   $.ui.invalidate('ui.render')
 }
@@ -446,11 +441,11 @@ export const roomHooks: Hooks = on => {
     return started
   })
 
-  on('command.run', { command: 'house' }, async ($, e, next) => {
+  on('command.run', { command: INBOX }, async ($, e, next) => {
     if (beside.on) return next(e)
     // Typed on a phone or the web over Remote Control, where no pane shows:
     // the pane still opens on the computer, and the phone gets the room as
-    // text (`/house history`: the newest messages). It is teammates' words, so
+    // text (`/inbox history`: the newest messages). It is teammates' words, so
     // it is for the person alone and goes in no request to the model
     // (principle 4).
     const fromPhone = e.origin?.kind === 'bridge'
@@ -499,12 +494,6 @@ export const roomHooks: Hooks = on => {
     const refused = (done as { isError?: unknown })?.isError === true || /^No (coffeehouse|room) was started/.test(said.trim())
     await roomActions.houseChanged(said, !refused && ENTERING.test(e.tool) && e.agentId === undefined, !refused && JOINING.test(e.tool)).catch(() => undefined)
     return done
-  })
-
-  on('command.run', { command: INBOX }, async ($, e, next) => {
-    if (beside.on) return next(e)
-    await roomActions.open()
-    return { text: 'Trail opened.' }
   })
 
   // /cd moves the session: the pane follows as the command finishes. Only

@@ -19,6 +19,7 @@ import { NoNode, noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
+import { TRAIL_SVG } from './house-pictures'
 import { LINE_MS, PANE_MS, forgetLatest, latest, linksNow, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
 import type { ReadFrom } from './latest'
 import type { LinkTurn, Links, VisitCheck } from './links'
@@ -523,9 +524,6 @@ export const JUST_YOU = 'Just you so far'
 export const INVITE = 'Invite a teammate'
 export const JUST_HERE = 'Just you in this room so far'
 export const SAY_HI = 'Say hi'
-// The coffee cup drawn as an emoji (U+FE0F asks for the colour picture,
-// not the small text symbol some terminals draw for a bare ☕).
-export const CUP = '\u2615\uFE0F'
 
 // "Maya", "Maya and Sam", "Maya, Sam and 3 more": names in a sentence.
 function namesInWords(names: string[]): string {
@@ -587,7 +585,7 @@ function outsideLine(s: Status): Headline {
   const asked = newAsks(s)
   if (asked.length) return { icon: '↩', ...askedLead(asked), tone: 'news', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside }
   const lead = actNote.act || goingNote.reviewing ? 'Trail' : offered ? named : NO_ROOM
-  return { icon: CUP, lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside }
+  return { icon: '', lead, action: offered ? JOIN : START_OR_JOIN, tone: 'quiet', notes: { ...actNote, ...goingNote }, unread: 0, ...(elsewhere ? { elsewhere } : {}), outside }
 }
 
 // Who asked me, and what: the newest one's words where one person did.
@@ -727,10 +725,9 @@ export function headline(s: Status): Headline | undefined {
   }
   // Just arrived: where I am, who's around, and a hello to send.
   if (s.creator === false && s.saidSomething === false) {
-    // ☕ alone: the line names Coffeehouse in words here, so no second icon.
     // The name is bold, so it reads as a name and not as more news.
     const name = houseName(s)
-    return { ...rest, icon: CUP, lead: arrival(s), tone: 'news', notes: {}, action: SAY_HI, hello: true, ...(name ? { strong: name } : {}) }
+    return { ...rest, icon: '', lead: arrival(s), tone: 'news', notes: {}, action: SAY_HI, hello: true, ...(name ? { strong: name } : {}) }
   }
   // A question put to the whole room: not to me by name, but nobody has
   // answered it, so it's there for me to pick up.
@@ -832,8 +829,8 @@ function build(h: Headline, quote: string | undefined, dropped: Dropped[]): Line
     dropped.includes('here') ? undefined : h.notes.here,
   ].filter(Boolean)
   return {
-    // Every line says it's Coffeehouse: ☕ first, then what it's about.
-    main: `${h.icon === CUP ? '' : `${CUP} `}${h.icon} ${h.room ? `#${h.room} · ` : ''}${h.lead}${quote ? `: "${quote}"` : ''}`,
+    // Trail's mark goes before it where pictures are drawn (the band's render).
+    main: `${h.icon ? `${h.icon} ` : ''}${h.room ? `#${h.room} · ` : ''}${h.lead}${quote ? `: "${quote}"` : ''}`,
     rest: rest.join(' · '),
     after: h.update && !dropped.includes('update') ? `⬆ update to ${h.update}` : '',
   }
@@ -1589,8 +1586,8 @@ async function draftInBackground($: EngineInterface, seq: number, session: Omit<
   for (const r of repliesIn(said.text, asks)) if (!r.pass) await inbox($, ['suggest', String(r.seq), r.text])
 }
 
-// A shared session joined just now (roomActions.visit): /house opens on it.
-const connectedLine = (host: string): Headline => ({ icon: CUP, lead: `Connected to ${host}'s session`, action: 'Open it', tone: 'news', notes: {}, unread: 0 })
+// A shared session joined just now (roomActions.visit): /inbox opens on it.
+const connectedLine = (host: string): Headline => ({ icon: '', lead: `Connected to ${host}'s session`, action: 'Open it', tone: 'news', notes: {}, unread: 0 })
 
 // Since when the person has been at this session.
 const sinceOf = (session?: Omit<Session, 'typing'>) => Math.max(session?.startedAt ?? 0, session?.usedAt ?? 0)
@@ -1775,7 +1772,7 @@ async function inDesktopApp($: EngineInterface): Promise<boolean> {
 const RECENT_MS = 30 * 60 * 1000
 const HEAD_START_POLLS = 3
 
-// Whether a room pane is on screen now: /house's (house.tsx opens it as
+// Whether a room pane is on screen now: /inbox's (house.tsx opens it as
 // `house-next`).
 const ROOM_PANES = ['house-next']
 async function roomOnScreen($: EngineInterface): Promise<boolean> {
@@ -1834,7 +1831,7 @@ async function timedPoll($: EngineInterface, seen: Seen, session: Omit<Session, 
 type HeadlineState = { seen: Seen; session: Omit<Session, 'typing'>; shown: Shown; unattended: Unattended; hidden: Set<string> }
 
 // Kept across sessions: folders where the person pressed Hide on the line
-// that says Coffeehouse is here, so it isn't drawn there again. /house still
+// that says Coffeehouse is here, so it isn't drawn there again. /inbox still
 // opens the pane, and a room started or joined there shows its own line.
 const HIDDEN = 'hiddenOutside'
 
@@ -1949,7 +1946,9 @@ export const headlineHooks: Hooks = on => {
     if (!headline) return next(e)
     // Hidden for this folder by the person: nothing is drawn outside a room.
     if (headline.outside !== undefined && hidden.has(headline.outside)) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Text, Svg } = $.ui.resolve(e) as ReturnType<typeof $.ui.resolve> & { Svg?: any }
+    // Trail's mark, in the apps: a terminal draws no pictures, and the button at the line's end names Trail there.
+    const mark = Svg && e.surface !== 'terminal' ? h(Box, { flexShrink: 0 }, h(Svg, { source: TRAIL_SVG, alt: 'Trail', width: 14, height: 14 })) : null
     // Offered only where this client took the command; elsewhere the line
     // stands alone.
     const name = roomCommand()
@@ -1965,7 +1964,7 @@ export const headlineHooks: Hooks = on => {
     // person's own agent.
     const draft = headline.welcome ? welcomePrompt(headline.welcome) : headline.hello ? helloPrompt() : undefined
     const second = draft && command ? command.length + 5 : 0
-    const beside = (label: string) => e.props.bodyColumns - (label ? label.length + 5 : 0) - (hide ? hide.length + 5 : 0) - second
+    const beside = (label: string) => e.props.bodyColumns - (label ? label.length + 5 : 0) - (hide ? hide.length + 5 : 0) - (mark ? 3 : 0) - second
     // Welcome drafts a message and opens nothing, so it names no command and
     // is offered wherever the line is.
     const welcome = draft !== undefined
@@ -1990,7 +1989,8 @@ export const headlineHooks: Hooks = on => {
     const cut = headline.strong ? line.main.indexOf(headline.strong) : -1
     const parts = cut < 0 ? [line.main] : [line.main.slice(0, cut), h(Text, { bold: true }, headline.strong!), line.main.slice(cut + headline.strong!.length)]
     const main = h(Text, { color: COLORS[headline.tone], bold: headline.tone === 'attention' }, ...parts)
-    const row = h(Text, { wrap: 'truncate-end' }, main, dim([line.rest, line.after].filter(Boolean).map(t => ` · ${t}`).join('')))
+    const words = h(Text, { wrap: 'truncate-end' }, main, dim([line.rest, line.after].filter(Boolean).map(t => ` · ${t}`).join('')))
+    const row = mark ? h(Box, { flexDirection: 'row', gap: 1, alignItems: 'center' }, mark, h(Box, { flexShrink: 1, minWidth: 0 }, words)) : words
     // Hide, pressed: this folder's line is gone for good, here and in later
     // sessions. Said once, with the way back.
     const hideLine = async () => {

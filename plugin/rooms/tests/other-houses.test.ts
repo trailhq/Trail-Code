@@ -10,24 +10,24 @@ const line = (s: object) => lineText(layout(headline(s as never)!))
 const ASK = { from: 'Rushabh', room: 'main', quote: 'Is the export job done?' }
 
 test('what is for you in another room is counted on the line', () => {
-  expect(line({ ...ME, room: 'main', elsewhere: [], otherHouses: [{ house: 'assign', forMe: 2, ask: null }] })).toBe('☕️ ● Active: Alex · all caught up · 2 for you in assign')
+  expect(line({ ...ME, room: 'main', elsewhere: [], otherHouses: [{ house: 'assign', forMe: 2, ask: null }] })).toBe('● Active: Alex · all caught up · 2 for you in assign')
   // After this coffeehouse's own rooms.
   expect(line({ ...ME, room: 'main', elsewhere: [{ name: 'pricing', unread: 3, forMe: 0 }], otherHouses: [{ house: 'assign', forMe: 1, ask: null }] })).toBe(
-    '☕️ ● #main · Active: Alex · all caught up · 3 new in pricing · 1 for you in assign',
+    '● #main · Active: Alex · all caught up · 3 new in pricing · 1 for you in assign',
   )
 })
 
 test('a question in another room leads, without a /room tail', () => {
   const said = line({ ...ME, room: 'main', elsewhere: [], otherHouses: [{ house: 'assign', forMe: 1, ask: ASK }] })
-  expect(said.startsWith('☕️ ↩ Rushabh asked you in assign: "Is the export job done?"')).toBe(true)
+  expect(said.startsWith('↩ Rushabh asked you in assign: "Is the export job done?"')).toBe(true)
   expect(said.includes('/room')).toBe(false)
   // Named with its room when it isn't main.
-  expect(line({ ...ME, room: 'main', elsewhere: [], otherHouses: [{ house: 'assign', forMe: 1, ask: { ...ASK, room: 'pricing' } }] }).startsWith('☕️ ↩ Rushabh asked you in assign #pricing')).toBe(true)
+  expect(line({ ...ME, room: 'main', elsewhere: [], otherHouses: [{ house: 'assign', forMe: 1, ask: { ...ASK, room: 'pricing' } }] }).startsWith('↩ Rushabh asked you in assign #pricing')).toBe(true)
 })
 
 test('a question in this room comes before one in another', () => {
   const s = { ...ME, room: 'main', elsewhere: [{ name: 'pricing', unread: 1, forMe: 1, ask: { from: 'Alex', quote: 'Is 20% right?' } }], otherHouses: [{ house: 'assign', forMe: 1, ask: ASK }] }
-  expect(line(s).startsWith('☕️ ↩ #main · Alex asked you in pricing')).toBe(true)
+  expect(line(s).startsWith('↩ #main · Alex asked you in pricing')).toBe(true)
 })
 
 test('a folder in no room still shows what is for you in yours', () => {
@@ -53,5 +53,5 @@ test('an older script without other rooms changes nothing', () => {
   const seen = freshSeen()
   seen.isFirstPoll = false
   expect(otherHouseToasts({ ...ME } as never, seen)).toEqual([])
-  expect(line({ ...ME, room: 'main', elsewhere: [] })).toBe('☕️ ● Active: Alex · all caught up')
+  expect(line({ ...ME, room: 'main', elsewhere: [] })).toBe('● Active: Alex · all caught up')
 })

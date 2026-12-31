@@ -285,7 +285,7 @@ async function open($: Kit[0], on: Kit[1], status: object, asks: object[] = [LOG
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as unknown as Mounted
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const buttons = async () => ui.findAll({ type: 'Button' })

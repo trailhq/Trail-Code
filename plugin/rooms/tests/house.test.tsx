@@ -137,7 +137,7 @@ test('Back goes down the screens it came through, never round a loop', () => {
   expect(deep.length).toBeLessThan(10)
 })
 
-// The line above the prompt says "Priya answered": /house and the line's own
+// The line above the prompt says "Priya answered": /inbox and the line's own
 // button open on that answer, which then isn't news any more.
 test('an answer the line says came is what the pane opens on, and is noted as shown', async ($, on) => {
   const news: { replies: object[] } = { replies: [{ seq: 211, who: 'Priya', quote: 'Two a minute' }, { seq: 212, who: 'Sam', quote: 'Yes' }] }
@@ -386,47 +386,47 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   await $.session.start({ cwd: '/work', surface: isInteractive ? surface : null, isInteractive })
   const auto = [...opened]
   const timersAtStart = timers.length
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, inbox, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
 }
 
 const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text?: unknown }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? ''))
 const LAUNCH = 'Launch post is up for review'
 
-test('/house opens this pane, the only command that does, and the app opens it by itself in a room', async ($, on) => {
+test('/inbox opens this pane, the only command that does, and the app opens it by itself in a room', async ($, on) => {
   // The desktop app starts its sessions with nobody at a terminal.
   const { registered, opened, auto } = await house($, on, 'desktop', false)
-  expect(registered).toContain('house')
-  // The earlier pane's /house-classic is gone: /house is the one way in.
-  expect(registered).not.toContain('house-classic')
+  expect(registered).toContain('inbox')
+  // Coffeehouse's own names for it are gone: /inbox is the one way in.
+  for (const old of ['house', 'house-classic']) expect(registered).not.toContain(old)
   expect(auto).toEqual(['house-next'])
   expect(opened).toEqual(['house-next', 'house-next'])
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await texts(ui)).toContain('#general')
 })
 
-test('the terminal, and anyone who closed the pane, open it with /house', async ($, on) => {
+test('the terminal, and anyone who closed the pane, open it with /inbox', async ($, on) => {
   const term = await house($, on, 'terminal')
   expect(term.auto).toEqual([])
   expect(term.opened).toEqual(['house-next'])
 })
 
 // One Coffeehouse pane at a time: the earlier pane is gone, and one left up
-// from before an update closes when /house opens, so there are never two
+// from before an update closes when /inbox opens, so there are never two
 // tabs called Coffeehouse.
-test('/house opens this pane, the only one', async ($, on) => {
+test('/inbox opens this pane, the only one', async ($, on) => {
   const { opens, up, opened } = await house($, on, 'desktop')
   opened.length = 0
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(opened).toEqual(['house-next'])
   expect(up).toEqual(['house-next'])
   expect(opens.at(-1)?.focus).toBe(undefined)
 })
 
-test('an earlier pane still up (from before an update) is closed when /house opens', async ($, on) => {
+test('an earlier pane still up (from before an update) is closed when /inbox opens', async ($, on) => {
   const { up, closed } = await house($, on, 'desktop')
   up.unshift('room')
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(closed).toContain('room')
   expect(up).toEqual(['house-next'])
 })
@@ -491,7 +491,7 @@ test('the open pane reads a quiet room twice a minute, and a new message at once
 test('a pane the person closed stays shut at the next start', async ($, on) => {
   const shut = await house($, on, 'desktop', true, STATUS, { roomClosed: true })
   expect(shut.auto).toEqual([])
-  // /house opens it again, and it is no longer kept shut.
+  // /inbox opens it again, and it is no longer kept shut.
   expect(shut.opened).toEqual(['house-next'])
   expect(shut.kept.roomClosed).toBe(undefined)
 })
@@ -657,7 +657,7 @@ test('a reply box left open closes when the pane opens again', async ($, on) => 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await pressKeyed(ui, 'tl-194-re')
   expect(await ui.find({ type: 'Input', key: 'reply-194' })).toBeTruthy()
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await ui.find({ type: 'Input', key: 'reply-194' })).toBeFalsy()
   await ui.unmount()
 })
@@ -1318,8 +1318,8 @@ test("an older server's Queued reads as not sent yet, with no promise that it go
 })
 
 // A phone attached by Remote Control draws no pane: a terminal with one
-// still waits for /house, and the apps that dock it beside the chat open it.
-test('a terminal with a phone attached opens the pane only with /house', async ($, on) => {
+// still waits for /inbox, and the apps that dock it beside the chat open it.
+test('a terminal with a phone attached opens the pane only with /inbox', async ($, on) => {
   const phone = await house($, on, 'terminal', true, STATUS, {}, HISTORY, {}, { surfaces: ['terminal', 'mobile'] })
   expect(phone.auto).toEqual([])
   expect(phone.opened).toEqual(['house-next'])
@@ -1335,7 +1335,7 @@ test('the app opens the pane by itself for someone in no room', async ($, on) =>
   expect(fresh.auto).toEqual(['house-next'])
 })
 
-test("/house in the app doesn't ask for the keyboard", async ($, on) => {
+test("/inbox in the app doesn't ask for the keyboard", async ($, on) => {
   const { opens } = await house($, on, 'desktop')
   expect(opens.length).toBeGreaterThan(0)
   expect(opens.every(o => o.focus === undefined)).toBe(true)
@@ -1430,10 +1430,10 @@ test('a hand-over line goes when the folder leaves that room', async ($, on) => 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await texts(ui)).toContain('Prats handed this room to Shrish.')
   status = { inRoom: false }
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await texts(ui)).toContain('So nobody waits on you, and you only make the calls.')
   status = ONE
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await texts(ui)).not.toContain('So nobody waits on you, and you only make the calls.')
   expect(await texts(ui)).not.toContain('Prats handed this room to Shrish.')
   await ui.unmount()
@@ -1546,15 +1546,15 @@ test('an invite pasted into the chat opens the pane on its seat where the pane d
   expect(entered.at(-1)?.context?.join('\n')).toContain('The Trail pane has opened beside the chat')
   expect(await ui.find({ type: 'Input', key: 'seat-name' })).toBeTruthy()
   await ui.unmount()
-  // /house, on any surface, opens on the seat the pasted invite saves,
+  // /inbox, on any surface, opens on the seat the pasted invite saves,
   // until Back puts it away.
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Input', key: 'seat-name' })).toBeTruthy()
   await ui.press({ key: 'seat-back' })
   expect(await ui.find({ type: 'Input', key: 'seat-name' })).toBeFalsy()
   await ui.unmount()
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Input', key: 'seat-name' })).toBeFalsy()
   await ui.unmount()
@@ -1623,7 +1623,7 @@ test("someone who just joined lands on You're in, with whoever invited them", as
   expect((await ui.find({ type: 'Input', key: 'say' }))?.props.value).toBe('What are you working on?')
   // A slash command typed in the box is the chat's: it is never sent.
   const sentSoFar = calls.filter(c => c.tool === 'send').length
-  await ui.input({ key: 'say', text: '/house' })
+  await ui.input({ key: 'say', text: '/inbox' })
   expect(calls.filter(c => c.tool === 'send')).toHaveLength(sentSoFar)
   await ui.input({ key: 'say', text: '', kind: 'change' })
   await ui.press({ key: 'joined-try-0' })
@@ -1666,14 +1666,14 @@ await ui.input({ key: 'seat-name', text: 'Priya', kind: 'change' })
 await ui.press({ key: 'seat-enter' })
 expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeTruthy()
 await ui.unmount()
-// /house is how the pane is opened: it doesn't end the hello.
-await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+// /inbox is how the pane is opened: it doesn't end the hello.
+await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
 ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeTruthy()
 await ui.unmount()
 // Anything typed to the agent does.
 await $.prompt.submit({ text: 'fix the failing test', wait: false, origin: { kind: 'composer' } })
-await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
 ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 expect(await ui.find({ type: 'Button', key: 'joined-invite' })).toBeFalsy()
 await ui.unmount()
@@ -1848,7 +1848,7 @@ test('a room of one in a repo that lists none is offered to it: Share with the r
   await ui.unmount()
   // Not now: kept for this folder, under the key the earlier pane kept.
   rooms = REPO()
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   const again = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await again.press({ key: 'keep-private' })
   expect(kept.keptPrivate).toEqual(['/work'])
@@ -1892,7 +1892,7 @@ test('✓ Done on a message for you leaves a line with Undo, which takes it back
   await ui.unmount()
 })
 
-test('outside a room /house is the setup: Start puts the folder in one, in the same pane', async ($, on) => {
+test('outside a room /inbox is the setup: Start puts the folder in one, in the same pane', async ($, on) => {
   let status: object = { inRoom: false }
   // The clipboard takes what Copy invite gives it.
   on('ui.copy', () => ({ value: { isCopied: true as const } }))
@@ -1993,7 +1993,7 @@ test('+ Invite never shows a one-time code somebody has used, and New invite mak
   expect(calls.filter(c => c.tool === 'invite')).toHaveLength(2)
   // Somebody joined: the code may be theirs, so it is gone.
   status = { ...status, joined: [{ name: 'Anay', at: Date.now() - 60 * 60 * 1000 }, { name: 'Prats', at: Date.now() + 1 }] }
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   await pressKeyed(ui, 'invite-top')
   expect(await code()).toBeUndefined()
   await pressKeyed(ui, 'make-invite')
@@ -2443,13 +2443,13 @@ test('a session just joined opens on its own in the app, also where this folder 
   expect(calls).toEqual([])
 })
 
-test('where the pane never opens by itself it waits for /house, which opens on it once', async ($, on) => {
-  // The harness types /house after the start.
+test('where the pane never opens by itself it waits for /inbox, which opens on it once', async ($, on) => {
+  // The harness types /inbox after the start.
   const { auto } = await house($, on, 'terminal', true, NEWCOMER, {}, [], {}, { steps: justJoined(sessionSteps(VISITED, false)) })
   expect(auto).toEqual([])
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await keysOf(ui)).toEqual(['leave-session', 'say-send'])
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await keysOf(ui)).toContain('visit-open-exports-def456')
   await ui.unmount()
 })
@@ -2553,7 +2553,7 @@ test('the pane opens on Decisions with the person’s list, each time', async ($
   expect(await onTodos()).toBe(true)
   await pressKeyed(ui, 'tab-rooms')
   expect(await onTodos()).toBe(false)
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await onTodos()).toBe(true)
   await ui.unmount()
 })
@@ -3036,7 +3036,7 @@ test("another session writing an old new todo back doesn't bring it back here", 
   await pressKeyed(ui, 'tab-decisions')
   expect(kept.houseErrands).toEqual([])
   kept.houseErrands = [ghost]
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   await pressKeyed(ui, 'tab-decisions')
   expect((await texts(ui)).join(' ')).not.toContain('Plan The Launch')
   await ui.unmount()
@@ -3269,7 +3269,7 @@ test("the list on this computer isn't replaced from a reply that isn't whole", a
   await new Promise(r => setTimeout(r, 50))
   expect(wrote).toEqual([])
   reply.text = '{"count":1,"nextCursor":""}\n{"id":"a","version":1,"data":{"num":1,"title":"A"}}'
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   await new Promise(r => setTimeout(r, 50))
   expect(wrote).toEqual(['x'])
 })
@@ -3292,7 +3292,7 @@ test("an answer goes when its five seconds are up though the pane is off the scr
   expect(sent()).toHaveLength(1)
   expect(toasts.at(-1)).toContain('Couldn\'t send to Prats')
   // Open again: the decision is there, with the words.
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await pressKeyed(ui, 'tab-decisions')
   await pressKeyed(ui, 'dc-seq_150_Prats-q')
@@ -3474,7 +3474,7 @@ for (const had of [{ houseActivityTab: true }, { houseAllTabs: true }] as Record
     }
     await home()
     // And again once the pane is closed and opened.
-    await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+    await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
     await home()
     expect(toasts).toEqual([])
     await ui.unmount()
@@ -3488,7 +3488,7 @@ test('someone who had turned Activity and Rooms off or on keeps that', async ($,
   const tabs = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, '')).filter(k => k.startsWith('tab-'))
   expect(await tabs()).toEqual(['tab-decisions'])
   kept.houseAllTabs = true
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await tabs()).toEqual(['tab-decisions', 'tab-rooms'])
   await ui.unmount()
 })
@@ -3617,7 +3617,7 @@ test('Home is decisions alone until Settings turns todos on', async ($, on) => {
   }
   await pressKeyed(ui, 'tabs-tasks')
   expect(kept.houseTasksHere).toBe(true)
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await texts(ui)).toContain('Todos')
   await ui.unmount()
 })

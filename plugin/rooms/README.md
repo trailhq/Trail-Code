@@ -91,7 +91,7 @@ It starts `cafe/serve.mjs` and your system's way of opening a web page only when
   - After `start`, `join` or `leave`, it reads the room again to redraw the pane. After `/cd`, it follows the session to its new folder.
 - **What it keeps:** two values in Claude Code's plugin store: `roomClosed` (you closed the pane, so it doesn't open unasked) and `keptPrivate` (folders where you pressed Not now on Share with the repo, so it isn't offered again).
 - **Lines it writes into the transcript:** what it sent or queued for you from the pane ("Sent to Sam: …"), and what went without asking you ("Trail answered #N without you: …" in a room agent's session, "Trail sent Anay the message you asked for: …").
-- **What it adds:** the `/house` command, which opens the team room pane (`/room` lists, switches and starts rooms inside the team room), plus the line above the prompt, the pane and short notices (toasts). In the pane, Esc closes a form that is open (New room, a join, the invite block) instead of the pane.
+- **What it adds:** the `/inbox` command, which opens the team room pane (`/room` lists, switches and starts rooms inside the team room), plus the line above the prompt, the pane and short notices (toasts). In the pane, Esc closes a form that is open (New room, a join, the invite block) instead of the pane.
 
 ## What it sends, and where
 

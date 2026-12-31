@@ -89,7 +89,7 @@ async function open($: Kit[0], on: Kit[1], disk: Disk, kept: Record<string, unkn
   }
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   return { beyond, toasts, calls, kept, opened }
 }
 
@@ -151,7 +151,7 @@ test("what was typed is there the next time the pane opens, and another session'
   // With something on it, it is what the pane opens on.
   expect(await words(ui)).toContain('Write the notes')
   disk.list = change(disk.list, { op: 'update', num: 2, version: 1, data: { done: true } }).next!
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
   expect(await words(ui)).toContain('Fix the login page')
   expect(await words(ui)).not.toContain('Write the notes')
   await ui.unmount()
