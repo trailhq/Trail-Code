@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.3
 
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
