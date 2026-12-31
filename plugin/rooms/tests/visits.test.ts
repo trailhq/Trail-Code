@@ -222,7 +222,9 @@ test('Claude puts on the Board what the person said to, asks about words they ha
   expect(await check({ add: [{ title: 'Fix the login page', note: 'Dana says it is the cookie' }] })).toBe('ask')
   expect(await check({ number: 1, state: 'closed', why: 'Nobody uses it' })).toBe('ask')
   expect(await check({ new_board: 'Launch' })).toBe('ask')
-  for (const ask of [{}, { on: 'Launch' }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, state: 'done' }, { number: 1, move_to: 'Launch' }, { number: 1, remove: true }, { on: 'Launch', remove_board: true }, { new_board: 'login page' }]) expect(await check(ask)).toBe('allow')
+  for (const ask of [{}, { on: 'Launch' }, { number: 1, claim: true }, { number: 1, for: 'Bea' }, { number: 1, state: 'done' }, { number: 1, move_to: 'Launch' }, { new_board: 'login page' }]) expect(await check(ask)).toBe('allow')
+  // Taken off for everyone: asked about, even where they always allow the tool.
+  for (const ask of [{ number: 1, remove: true }, { on: 'Launch', remove_board: true }]) expect(await check(ask)).toBe('ask')
   await $.turn.complete({ reason: 'answer', answer: '', isAborted: false, turnId: 't1' } as any)
   await $.prompt.submit({ text: 'a task ended', origin: { kind: 'task-notification' } } as any)
   await $.turn.start({ text: 'a task ended', turnId: 't2' })
