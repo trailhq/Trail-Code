@@ -265,7 +265,7 @@ test("a todo that couldn't be written keeps its words, says why, and can be trie
 // add_todos (bring-todos.mjs, whose own tests have it).
 const bring = (disk: Disk, todos: object[]) => void (disk.list = change(disk.list, { op: 'bring', todos: todos.map(t => ({ status: 'todo', done: false, createdAt: '1', subtasks: [], agents: [], brought: true, ...t })) }).next!)
 
-test("while Trail looks for a new person's first todos, Todos says so; they show as they come, and the line goes when it ends", async ($, on) => {
+test("while Trail looks for what is pending on a new person, Home says so, and the line goes when it ends", async ($, on) => {
   const clock = mock.clock(on)
   const disk: Disk = { ...empty(), looking: 'Slack and Gmail' }
   await open($, on, disk, {}, { clock: true })
@@ -276,18 +276,17 @@ test("while Trail looks for a new person's first todos, Todos says so; they show
   }
   await after(0)
   await press(ui, 'tab-decisions')
-  expect(await words(ui)).toContain('Looking in Slack and Gmail for your open todos…')
-  expect(await words(ui)).not.toContain('Nothing on your list.')
-  // They can type one meanwhile.
+  expect(await words(ui)).toContain('Checking Slack and Gmail for what’s pending on you…')
+  // They can type a todo meanwhile.
   expect(await keys(ui)).toContain('todo-new')
   bring(disk, [{ title: 'Reply to Dana', from: 'Slack' }])
   await after(6000)
   expect(await words(ui)).toContain('Reply to Dana')
-  expect(await words(ui)).toContain('Looking in Slack and Gmail for your open todos…')
+  expect(await words(ui)).toContain('Checking Slack and Gmail for what’s pending on you…')
   delete disk.looking
   await after(6000)
   expect(await words(ui)).toContain('Reply to Dana')
-  expect(await words(ui)).not.toContain('Looking in')
+  expect(await words(ui)).not.toContain('Checking Slack')
   await ui.unmount()
 })
 
@@ -387,7 +386,8 @@ test('a brought-in todo that is late comes first and says how late it is', () =>
 
 test('a look that found nothing, or was stopped, leaves the usual empty list', () => {
   const none = { last: 0, todos: [] }
-  expect(see(feedFrom(none, { looking: '' })).empty?.title).toBe('Looking for your open todos…')
+  // What setup finds goes to Home, so Home says it is looking and this list doesn't.
+  expect(see(feedFrom(none, { looking: '' })).empty?.title).toBe('Nothing on your list.')
   expect(see(feedFrom(none)).empty?.title).toBe('Nothing on your list.')
   // Someone with a list elsewhere has theirs, whatever Trail is doing.
   expect(see({ ...feedFrom(none, { looking: 'Slack' }), sources: [{ ...BOARD, todos: 0 }, ...feedFrom(none, { looking: 'Slack' }).sources] }).empty?.title).toBe('Nothing on your list.')

@@ -152,7 +152,7 @@ export type FeedTodo = { key: string; source: string; num?: string; title: strin
 // One of the person's marked done, and when. The rest is for its row once it
 // is put back.
 export type FeedDone = Pick<FeedTodo, 'key' | 'source' | 'num' | 'title' | 'link' | 'due' | 'brought' | 'from'> & { at?: number }
-export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
+export type FeedDecision = { key: string; source: string; title: string; text?: string; from?: string; brought?: true; where?: string; link?: string; at?: number; ago?: string; minutes?: number; todo?: string; due?: string }
 // `file`: where its file is on this computer. `updatedAt` and `ago` are its
 // todos'; `decisionsAgo`, where they were read again since, its decisions'.
 // `own`: the list Trail itself keeps on this computer (own-todos.mjs), which

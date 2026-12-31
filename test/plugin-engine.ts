@@ -28,9 +28,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare, askShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting } from './inbox'; export { answerShare, askShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare, askShare } = await import(pathToFileURL(built).href);
+const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting, answerShare, askShare } = await import(pathToFileURL(built).href);
 
 /** Who raised an event: Claude Code itself, or this plugin's own call. */
 const CORE = { plugin: "engine", tier: "core" };
@@ -209,6 +209,10 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       await lookAgain($);
       return waiting();
     },
+    /** Gives the plugin the sessions that were open before Trail, as the pane's status has them. */
+    found: (open: unknown): void => showFound($, open),
+    /** The sessions at work, as the pane is given them. */
+    working: () => runningNow(),
     /** Presses choice `n` of what a share asks. */
     answerShare: (i: Item, n: number): Promise<void> => answerShare($, i, n),
     /** Presses one in the pane's Minimal view, which asks it again here. */

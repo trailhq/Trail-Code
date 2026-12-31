@@ -177,6 +177,8 @@ function decisionOf(file, source, x) {
     title,
     ...(line(x.text, 400) && { text: line(x.text, 400) }),
     ...(line(x.from, 60) && { from: line(x.from, 60) }),
+    // Claude found it in what others wrote (first-todos.mjs).
+    ...(x.brought === true && { brought: true }),
     ...(line(x.where, 80) && { where: line(x.where, 80) }),
     ...(https(x.link) && { link: https(x.link) }),
     ...(at !== null && { at }),

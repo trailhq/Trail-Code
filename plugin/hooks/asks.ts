@@ -1,7 +1,10 @@
 // What a session is asking the person, in its own words, and how the inbox
 // orders it. Pure: nothing here touches Claude Code.
 
+import type { OpenSession } from '../rooms/server/src/open-sessions.mjs'
 import type { Change } from './visitor'
+
+export { askedAtEnd } from '../rooms/server/src/asked-at-end.mjs'
 
 export type Kind = 'permission' | 'question' | 'plan' | 'asked'
 export type Ask = {
@@ -157,31 +160,6 @@ const line = (text: string): string => plain(text).replace(/\s+/g, ' ').trim()
 // ---- What is asked ----
 
 const LIST = /^\s*(?:[-*•]|\d+[.)])\s/
-/**
- * The question a turn ended on, or null. Only its last words count: a question
- * further up was the agent's own, or has been answered since. A list of choices
- * under the question belongs to it.
- */
-export function askedAtEnd(answer: string): { ask: string; detail?: string; options?: string[] } | null {
-  const parts = answer.replace(/^```[\s\S]*?^```/gm, '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
-  let last = parts.pop()
-  let options: string[] | undefined
-  if (last && last.split('\n').every((l) => LIST.test(l)) && parts.length) {
-    options = last.split('\n').map((l) => cut(line(l.replace(LIST, '')), 200))
-    last = parts.pop()
-  }
-  if (!last) return null
-  const said = line(last)
-  const sentences = said.match(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g)?.map((x) => x.trim()).filter(Boolean) ?? []
-  const at = sentences.findLastIndex((x) => /\?["')\]]*$/.test(x))
-  // A sentence or so may follow ("I'd go with the first."); more than that and it was only passed on the way.
-  if (at < 0 || sentences.slice(at + 1).join(' ').length > 160) return null
-  const ask = sentences[at]!
-  if (/^(?:is there )?anything else\b/i.test(ask)) return null
-  const before = [sentences.slice(0, at).join(' ') || (parts.length ? line(parts.at(-1)!) : ''), sentences.slice(at + 1).join(' ')].filter(Boolean).join(' … ')
-  return { ask: cut(ask, 300), ...(before && { detail: cut(before, 400) }), ...(options && { options: options.slice(0, 6) }) }
-}
-
 const WANTS = /\b(?:let me know|tell me|send me|share (?:the|your)|give me|please (?:confirm|provide|share|pick|choose|paste)|i(?:'|’)?ll need|i need (?:you|the|your)|waiting (?:for|on) you)\b/i
 /**
  * What a turn may have asked further up than its last words, as when it opens
@@ -277,6 +255,35 @@ export function runningOf({ kept, session, now }: { kept: Kept[]; session: strin
     if (!d || !Array.isArray(d.did) || typeof d.since !== 'number' || now - k.seenAt >= OPEN_MS || k.blocked) return []
     return [{ ...(str(d.headline) && { headline: cut(line(d.headline!), 90) }), ...(str(d.brief) && { brief: cut(line(d.brief!), 320) }), ...(str(d.now) && { now: cut(line(d.now!), 160) }), did: d.did.map((x) => cut(line(str(x)), 120)).filter(Boolean), of: Number(d.of) || 0, since: d.since, session: k.session, ...(k.chat && { chat: k.chat }), ...(k.title && { title: k.title }), ...(k.you && { you: k.you }), folder: base(k.folder), here: k.session === session, ...(k.bg && { bg: true as const }) }]
   }).sort((a, b) => b.since - a.since)
+}
+
+const STATES = new Set(['running', 'asked', 'waiting', 'stopped'])
+const isOpen = (x: unknown): x is OpenSession => {
+  const o = x as Partial<OpenSession> | null
+  return typeof o === 'object' && o !== null && /^[\w-]{1,128}$/.test(str(o.session)) && typeof o.folder === 'string' && typeof o.at === 'number' && STATES.has(str(o.state))
+}
+/**
+ * The sessions that were open before Trail was set up, as Claude Code's own
+ * files tell them (../rooms/server/src/open-sessions.mjs). They have no plugin
+ * to take an answer from the pane, and going on with one here would run it
+ * twice, so each is `open` and `before`: it has no choices, takes no words, and
+ * opens its own window. `known`: the sessions that speak for themselves.
+ */
+export function foundOf(open: unknown, known: ReadonlySet<string>, session: string): { items: Item[]; runs: Running[] } {
+  const items: Item[] = []
+  const runs: Running[] = []
+  for (const o of (Array.isArray(open) ? open : []).filter(isOpen)) {
+    if (o.session === session || known.has(o.session)) continue
+    const title = str(o.title)
+    const both = { session: o.session, ...(o.chat && { chat: o.chat }), ...(title && { title }), folder: o.folder }
+    if (o.state === 'running') {
+      runs.push({ ...both, did: [], of: 0, since: o.at, here: false })
+      continue
+    }
+    const ask = o.ask ? cut(line(o.ask), 300) : o.state === 'waiting' ? 'Waiting for you in its window' : 'Stopped part way'
+    items.push({ ...both, key: `${o.session}-found`, kind: 'asked', ask, ...(o.detail && { detail: cut(line(o.detail), 400) }), ...(Array.isArray(o.options) && { options: o.options.map(str).filter(Boolean) }), where: title ? `${title} · ${base(o.folder)}` : base(o.folder), at: o.at, blocked: o.state === 'waiting', here: false, open: true, before: true })
+  }
+  return { items, runs }
 }
 
 /** A call in words, for what a session with no task list is on. Never a command or a search itself, which may hold a secret. */

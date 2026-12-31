@@ -12,7 +12,7 @@
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { answerShare, askShare } from '../../hooks/asking'
-import { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, runningNow, waiting } from '../../hooks/inbox'
+import { answerClosed, answerHere, answerThere, dismiss, listOnly, lookAgain, saysHere, runningNow, showFound, waiting } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
@@ -333,7 +333,7 @@ let paneReads = oneAtATime()
 // Outside a room the pane has Todos and Decisions too, once there is anything
 // for them; with nothing it is the ways into a room alone.
 type Outside = Extract<RoomView, { kind: 'outside' }>
-const waitsOutside = (v: Outside, items: Item[]): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || items.length)
+const waitsOutside = (v: Outside, items: Item[]): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || items.length || listOnly() || runningNow().some(r => !r.here))
 // What the person's sessions ask, as the pane lists it.
 const asksNow = async ($: EngineInterface): Promise<Item[]> => unarchived(waiting(), (await read($, sessionInfo)).archived)
 const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}), ...(v.reviewsAsked ? { reviewsAsked: v.reviewsAsked } : {}) })
@@ -390,7 +390,10 @@ async function readView($: EngineInterface): Promise<RoomView> {
 }
 async function readSeen($: EngineInterface, within = 0): Promise<Seen> {
   let of: string | undefined
-  const seen = (s: Status): Seen => ({ view: roomView(s), of, ...(s.heard ? { heard: s.heard } : {}) })
+  const seen = (s: Status): Seen => {
+    showFound($, s.openSessions)
+    return { view: roomView(s), of, ...(s.heard ? { heard: s.heard } : {}) }
+  }
   try {
     const v = await read($, viewing)
     const dir = await projectDir($)

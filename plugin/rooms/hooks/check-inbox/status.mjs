@@ -1,5 +1,6 @@
 // The room's state as JSON, for the status line and the room pane.
 
+import os from "node:os";
 import path from "node:path";
 import { agentName } from "../../server/src/agent.mjs";
 import { firstWords, headlineItems, needsYou, roomPresence } from "../../server/src/inbox.mjs";
@@ -14,6 +15,7 @@ import { publishedHere } from "../../server/src/rooms.mjs";
 import { sessionQuestions } from "../../server/src/questions.mjs";
 import { tracesIn } from "../../server/src/session-traces.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
+import { openSessions, wasSetUp } from "../../server/src/open-sessions.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
 import { sharedLists } from "../../server/src/shared-lists.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
@@ -169,12 +171,24 @@ function reviewsFor(roomId) {
 // In a staging room, that is the person's own sessions alone: what else waits on
 // them is real, and everything there is made up. `test`: the test version this
 // is, for the pane to say.
+// The person's sessions that were open before Trail was set up, which say
+// nothing themselves. Absent for anyone who wasn't set up the short way.
+function openBefore(env = process.env) {
+  const trailHome = env.TRAIL_HOME || path.join(os.homedir(), ".trail");
+  if (!wasSetUp(trailHome)) return {};
+  try {
+    return { openSessions: openSessions({ claudeDir: env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), trailHome }) };
+  } catch {
+    return { openSessions: [] };
+  }
+}
+
 function waitsNow(moves = null, names = []) {
   const waiting = agentsWaiting();
   const staging = onStaging(store);
   const listed = feedFor(staging);
   const test = testBatch(path.dirname(PLUGIN_ROOT));
-  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...listed, ...(staging ? {} : reviewsAsked({ moves, feed: listed.feed, names })), ...(test && { test }) };
+  return { ...(waiting.length && { agentsWaiting: waiting }), ...questionsAsked(), ...openBefore(), ...listed, ...(staging ? {} : reviewsAsked({ moves, feed: listed.feed, names })), ...(test && { test }) };
 }
 
 function printStatus() {

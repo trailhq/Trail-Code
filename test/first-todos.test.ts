@@ -49,8 +49,8 @@ process.stdin.on("data", (b) => (input += b)).on("end", async () => {
   await new Promise((ok) => setTimeout(ok, ${ms}));
   if (${how === "hangs"}) return setInterval(() => {}, 1000);
   const { env } = JSON.parse(args[args.indexOf("--mcp-config") + 1]).mcpServers.trail;
-  const { bringTodos } = await import(${JSON.stringify(src("bring-todos.mjs"))});
-  bringTodos(env.TRAIL_ROOMS_HOME, ${JSON.stringify(todos)});
+  const { keepFound } = await import(${JSON.stringify(src("first-todos.mjs"))});
+  keepFound(env.TRAIL_ROOMS_HOME, ${JSON.stringify(todos)});
   console.log(JSON.stringify({ is_error: ${how === "fails"}, result: "done" }));
   process.exit(${how === "fails" ? 1 : 0});
 });
@@ -80,7 +80,7 @@ console.log(JSON.stringify(args.includes("--author=@me") ? pr("Fix the login pag
   return {
     home, env, rooms,
     look: () => json("first-todos.json") as { startedAt: number; where?: string; endedAt?: number; added?: number; why?: string } | null,
-    todos: () => ((json("todos.json")?.todos ?? []) as { title: string; from?: string }[]).map((t) => t.title),
+    todos: () => ((json("feed/found-at-setup.json")?.decisions ?? []) as { title: string; from?: string }[]).map((t) => t.title),
     mark: (startedAt = Date.now()) => (mkdirSync(rooms, { recursive: true }), writeFileSync(join(rooms, "first-todos.json"), JSON.stringify({ startedAt }))),
     asked: () => (existsSync(log) ? readFileSync(log, "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []) as { args: string[]; input: string; cwd: string; quiet?: string; wait?: string; gh?: string[] }[],
   };
@@ -103,10 +103,10 @@ test("it starts once per person, in the background, and says it only reads", { s
   const opts = { asked: true, person: true, cliPath: starts(c), env: c.env };
   const did = await beginFirstTodos(opts);
   assert.equal(did?.line, FIRST_TODOS_LINE);
-  assert.match(FIRST_TODOS_LINE, /for your open todos in the Slack and email.*only reading/);
+  assert.match(FIRST_TODOS_LINE, /for what's pending on you in the Slack and email.*only reads/);
   await until(() => existsSync(join(c.home, "started")));
   assert.equal(readFileSync(join(c.home, "started"), "utf8"), "_first-todos");
-  assert.deepEqual(did!.ending(), ["· still looking for your open todos: they'll be in Trail, in Inbox"]);
+  assert.deepEqual(did!.ending(), ["· still looking for what's pending on you: it'll be in Trail, in Inbox"]);
   // The next init, in any repo.
   assert.equal(await beginFirstTodos(opts), null);
 });
@@ -273,18 +273,18 @@ test("with neither Slack nor email it looks in the task tools, open pull request
   assert.equal(slack.asked().some((a) => a.gh), false);
 });
 
-test("a review asked of a new person with neither Slack nor email is one row: the live one, and no todo", { skip }, async () => {
+test("a review asked of a new person with neither Slack nor email is one row: the live one, and nothing twice", { skip }, async () => {
   const c = computer({ listed: [], gh: true, todos: [{ title: "Merge the login page", from: "GitHub", link: "https://github.com/acme/app/pull/12" }] });
   c.mark();
   await findFirstTodos(c.env);
-  // It isn't looked up, so the run that picks todos can't pick it.
+  // It isn't looked up, so the run that picks can't pick it.
   assert.deepEqual(c.asked().flatMap((a) => a.gh ?? []).filter((a) => a.startsWith("--author") || a.startsWith("--review")), ["--author=@me"]);
   assert.doesNotMatch(c.asked().find((a) => a.args?.[0] === "-p")!.input, /pricing table|pull\/41|review/i);
   // What the pane gets then.
   const hook = (...args: string[]) => spawnSync(process.execPath, [join(root, "plugin", "rooms", "hooks", "check-inbox.mjs"), ...args], { cwd: c.home, env: { ...c.env, COFFEEHOUSE_PROJECT_DIR: c.home }, input: "{}", encoding: "utf8" }).stdout;
   hook("prs");
-  const status = JSON.parse(hook("status", "--pane")) as { feed: { todos: { title: string }[] }; reviewsAsked: { title: string; who: string; onTodo?: boolean }[] };
-  assert.deepEqual(status.feed.todos.map((t) => t.title), ["Merge the login page"]);
+  const status = JSON.parse(hook("status", "--pane")) as { feed: { decisions: { title: string }[] }; reviewsAsked: { title: string; who: string; onTodo?: boolean }[] };
+  assert.deepEqual(status.feed.decisions.map((t) => t.title), ["Merge the login page"]);
   assert.deepEqual(status.reviewsAsked.map((x) => [x.title, x.who, x.onTodo]), [["Add the pricing table", "maya", undefined]]);
 });
 
@@ -322,12 +322,12 @@ test("init from the signup prompt says it is looking, doesn't wait for it, and t
   const c = computer({ ms: 9000 });
   const said = await init(c);
   assert.ok(said.includes(`${FIRST_TODOS_LINE}\n`), said);
-  assert.match(said, /\n· still looking.* for your open todos: they'll be in Trail, in Inbox\n\nNext: start a new Claude Code session here/);
+  assert.match(said, /\n· still looking.* for what's pending on you: it'll be in Trail, in Inbox\n\nNext: start a new Claude Code session here/);
   assert.deepEqual(c.todos(), []);
   await until(() => Boolean(c.look()?.endedAt), 30_000);
   assert.deepEqual(c.todos(), FOUND.map((t) => t.title));
-  assert.doesNotMatch(await init(c), /open todos/);
-  assert.doesNotMatch(await init(computer(), { CI: "true" }), /open todos/);
+  assert.doesNotMatch(await init(c), /pending on you/);
+  assert.doesNotMatch(await init(computer(), { CI: "true" }), /pending on you/);
 });
 
 test("init's end lists them for the person when they are there already, and tells an agent only how many", { skip }, async () => {
@@ -335,10 +335,27 @@ test("init's end lists them for the person when they are there already, and tell
     const c = computer();
     const did = (await beginFirstTodos({ asked: true, person, cliPath: starts(c), env: c.env }))!;
     await findFirstTodos(c.env);
-    assert.deepEqual(did.ending(), ["✓ found 2 open todos in Slack and Gmail: they're in Trail, in Inbox", ...(person ? ["    Send Dana the launch date · due 2026-12-30", "    Review Priya's draft"] : [])]);
+    assert.deepEqual(did.ending(), ["✓ found 2 things pending on you in Slack and Gmail: they're in Trail, in Inbox", ...(person ? ["    Send Dana the launch date · due 2026-12-30", "    Review Priya's draft"] : [])]);
   }
   const none = computer({ todos: [] });
   const did = (await beginFirstTodos({ asked: true, person: true, cliPath: starts(none), env: none.env }))!;
   await findFirstTodos(none.env);
-  assert.deepEqual(did.ending(), ["· found nothing open for you in Slack and Gmail, so Todos starts empty"]);
+  assert.deepEqual(did.ending(), ["· found nothing pending on you in Slack and Gmail"]);
+});
+
+test("after the short setup, sessions are in Home already, so none is read out to Claude", { skip }, async () => {
+  for (const short of [false, true]) {
+    const c = computer({ listed: [], gh: true });
+    const dir = join(c.home, ".claude", "projects", "-w-app");
+    mkdirSync(dir, { recursive: true });
+    const both = { sessionId: "s1", cwd: "/w/app", entrypoint: "cli", timestamp: new Date(Date.now() - 3600_000).toISOString() };
+    writeFileSync(join(dir, "s1.jsonl"), [{ ...both, type: "user", message: { role: "user", content: "Fix the refunds" } }, { ...both, type: "assistant", message: { role: "assistant", content: [{ type: "text", text: "Retry 3 times or 5?" }] } }].map((l) => JSON.stringify(l)).join("\n") + "\n");
+    utimesSync(join(dir, "s1.jsonl"), new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
+    c.mark();
+    if (short) writeFileSync(join(c.home, ".trail", "first-look.json"), '{"at":1}');
+    await findFirstTodos(c.env);
+    const run = c.asked().find((a) => a.args?.[0] === "-p")!;
+    assert.match(run.input, /My own open pull requests/);
+    assert.equal(/Fix the refunds/.test(run.input), !short);
+  }
 });

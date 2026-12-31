@@ -122,6 +122,9 @@ export type Status = {
   // The person's own sessions that wait on them (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Their sessions that were open before Trail was set up (server/src/open-sessions.mjs);
+  // absent for anyone who wasn't set up the short way.
+  openSessions?: unknown
   // Which session of theirs sent each of their messages in this room.
   traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
@@ -421,7 +424,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const minutes = num(x.minutes)
     const todo = text(x.todo, 20)
     const due = dayOf(x.due)
-    return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
+    return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(x.brought === true ? { brought: true as const } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
   })
   const done: FeedDone[] = list(f.done, 21).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null
