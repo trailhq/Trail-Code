@@ -9,6 +9,26 @@
   session that reviewed it, and Start another session starts a new one. With
   Todos on in Settings, one pushed to since is still there under Needs your
   review.
+- **The number on the Boards tab is how many boards there are.** It counted
+  tasks, so six boards could say 40. What is open on each board, and what is
+  yours, is still on its card in the list.
+- **Remove on a board task is a cross.** It is at the end of the task's line
+  once you open it, not one more button under it. It still goes for everyone,
+  so it asks first.
+- **Closing a shared session no longer ends in an error now and then.** The
+  session was closed, but its folder on your computer was still being written
+  to as it was deleted, so you were told something went wrong. Now it is tried
+  again, and what can't be deleted at once is cleaned up later.
+- **A slow git no longer reads as uncommitted changes.** When a skill's steps
+  came in, "Uncommitted changes here" could show in a repo where the only new
+  files were the ones `trail init` wrote, because git took too long to list
+  them. Trail now says nothing about it when git can't answer in time.
+- **One button says who a board task is for.** An open task had both Claim and
+  Assign. Now it has Assign, and You is the first name under it. If someone
+  took it before you, you're still told who.
+- **Won't do is gone from a board task.** Mark it done, or remove one you added.
+  When one won't be done, ask Claude to close it and say why. It still shows
+  under Closed, and can be reopened.
 
 ## 0.35.1
 
