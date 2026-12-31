@@ -495,24 +495,38 @@ function resolveName(
   perFileName: Map<string, Map<string, NodeV1[]>>,
   globalName: Map<string, NodeV1[]>,
 ): { id: string; confidence: EdgeV1["confidence"] } | null {
-  const local = (perFileName.get(file)?.get(name) ?? []).filter((n) => kinds.includes(n.kind));
+  const local = withoutPrototypes((perFileName.get(file)?.get(name) ?? []).filter((n) => kinds.includes(n.kind)));
   // Same-file requires a UNIQUE match, exactly as the cross-file branch below does.
   // Returning `local[0]` meant a file holding two same-named types (`Alpha.Builder` and
   // `Beta.Builder`, `Alpha.Inner` and `Beta.Inner`) silently resolved to whichever came
   // first in document order — and labelled it `extracted`, i.e. certain. That is the
   // guess this module's header says it does not make.
-  if (local.length === 1) return { id: local[0].id, confidence: "extracted" };
+  // A C/C++ prototype waits: its definition is usually in another file.
+  if (local.length === 1 && !local[0].prototype) return { id: local[0].id, confidence: "extracted" };
   // Cross-file: also require a language that could actually reach this one.
   // Without it a unique name match ANYWHERE in the repo wins, which is how a Go
   // builtin ended up resolving into a TypeScript test — see FAMILIES above.
-  const global = (globalName.get(name) ?? []).filter(
-    (n) =>
-      kinds.includes(n.kind) &&
-      reachable(file, n.path) &&
-      (!file.endsWith(".go") || sameGoPackage(file, n.path)),
+  const global = withoutPrototypes(
+    (globalName.get(name) ?? []).filter(
+      (n) =>
+        kinds.includes(n.kind) &&
+        reachable(file, n.path) &&
+        (!file.endsWith(".go") || sameGoPackage(file, n.path)),
+    ),
   );
-  if (global.length === 1) return { id: global[0].id, confidence: "inferred" };
+  if (global.length === 1 && global[0].path !== file) return { id: global[0].id, confidence: "inferred" };
+  if (local.length === 1) return { id: local[0].id, confidence: "extracted" };
   return null;
+}
+
+/**
+ * A C/C++ function declared in a header and defined in a source file is one function with
+ * two nodes. Counting both made every such name ambiguous, so its cross-file calls
+ * were dropped. Prototypes stand in only when the repo has no definition.
+ */
+function withoutPrototypes(candidates: NodeV1[]): NodeV1[] {
+  const definitions = candidates.filter((n) => !n.prototype);
+  return definitions.length ? definitions : candidates;
 }
 
 function sameGoPackage(file: string, candidatePath: string): boolean {

@@ -357,6 +357,7 @@ function extractFromTree(
       signature: sigLine || null, exported: true, origin: "generic",
       body_hash: contentHash(source.slice(whole.startIndex, whole.endIndex)),
       body_text: source.slice(whole.startIndex, whole.endIndex).replace(/\s+/g, " ").slice(0, 5000),
+      ...(isCPrototype(kind, whole, langName) ? { prototype: true } : {}),
       summary_state: "pending", summary: null, crux: null,
     });
     defs.push({ id, startIndex: whole.startIndex, endIndex: whole.endIndex });
@@ -950,6 +951,16 @@ export interface TsNode {
   namedChildCount?: number;
   namedChild?(i: number): TsNode | null;
   childForFieldName?(field: string): TsNode | null;
+}
+
+/** Whether a C/C++ function node is only a declaration (`int f(void);`). */
+function isCPrototype(kind: Kind, whole: TsNode, langName: string): boolean {
+  if (langName !== "c" && langName !== "cpp") return false;
+  if (kind !== "function" && kind !== "method") return false;
+  // `template <class T> T f(T);` wraps the declaration as its last child.
+  let n: TsNode | null = whole;
+  while (n?.type === "template_declaration") n = n.namedChild?.((n.namedChildCount ?? 0) - 1) ?? null;
+  return n?.type === "declaration" || n?.type === "field_declaration";
 }
 
 // Some grammars' tags.scm put @definition.<X> on a narrow node (C tags the
