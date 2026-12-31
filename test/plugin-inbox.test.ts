@@ -81,13 +81,13 @@ test("a question a turn ended on holds nothing up; a call still waiting does", a
   for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
 });
 
-test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
+test("a later turn that isn't the person's leaves the question as it was", async () => {
   const a = await asker("Should I draft the message?");
   await a.prompt("a teammate wrote", { kind: "plugin", name: "coffeehouse" });
   await a.end("I couldn't read that message.");
   await a.tick();
   const [q] = kept(a.root, "s-asks").asked;
-  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true], "the line above the prompt shows it again");
+  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true]);
 });
 
 test("the person's next prompt settles it", async () => {

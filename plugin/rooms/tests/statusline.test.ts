@@ -685,33 +685,6 @@ test('several are counted and named, each session once, blocked first', () => {
   expect(lineText(layout(withAgents(QUIET, both, [])!, 24))).toBe('3 waiting on you')
 })
 
-test('this chat’s own question that scrolled away is one of those waiting, and hides none of the others', () => {
-  const buried = { id: 'a1', kind: 'asked', ask: 'Which port?', at: 1, buried: true } as never
-  const alone = withAgents(QUIET, [], [], buried)!
-  expect(lineText(layout(alone))).toBe('This chat asked: Which port?')
-  expect(alone.dismiss).toBe('a1')
-  const beside = withAgents(QUIET, [agent('Payments', { blocked: true })], [], buried)!
-  expect(lineText(layout(beside))).toBe('2 waiting on you: This chat, Payments')
-  expect(beside.dismiss).toBe(undefined)
-})
-
-test('this chat’s own question has Dismiss beside it, and goes with it', async ($, on) => {
-  on('turn.start', (_: unknown, e: { turnId: string }) => ({ turnId: e.turnId }))
-  on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
-  engine(on, [ROOM], 0, { pane: true })
-  await start($)
-  for (const answer of ['Should I use port 8080?', 'Done.']) {
-    await $.turn.start({ text: 'go on', turnId: answer })
-    await $.turn.complete({ answer, durationMs: 1, isAborted: false, reason: 'answer', turnId: answer })
-  }
-  const ui = await $.ui.mount({ plugin: 'trail', surface: 'terminal', component: 'AbovePrompt', props: BAND })
-  expect(await lineOf(ui)).toBe('This chat asked: Should I use port 8080?')
-  await ui.press({ key: 'dismiss-here' })
-  expect(await ui.findAll({ type: 'Button', key: 'dismiss-here' })).toHaveLength(0)
-  expect(await lineOf(ui)).toBe('No agents waiting on you')
-  await ui.unmount()
-})
-
 test('a question that can wait, this session and a shared one are not on the line; the ones running are counted', () => {
   const none = [agent('a'), agent('b', { blocked: true, here: true }), agent('c', { kind: 'permission', share: { room: 'r', id: '1', what: 'change' } })]
   expect(agentsLine(none)).toBe('No agents waiting on you')

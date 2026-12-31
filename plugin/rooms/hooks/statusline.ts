@@ -4,8 +4,8 @@ import type { EngineInterface, RenderElement, RenderNode, SessionStartInput, Too
 
 import type { Hooks } from './register'
 import { roomActions, roomCommand } from './room'
-import { type Ask, holdsUp, type Item, type Running } from '../../hooks/asks'
-import { buriedHere, dismissHere, runningNow, waiting } from '../../hooks/inbox'
+import { holdsUp, type Item, type Running } from '../../hooks/asks'
+import { runningNow, waiting } from '../../hooks/inbox'
 import { namesFeed, SAYS, todoRows } from '../../hooks/visitor'
 import type { SendCheck } from './one-yes'
 import { notStartedOf, reviewToasts } from './github-asks'
@@ -255,8 +255,6 @@ export type Headline = {
   action?: string
   // Outside a room: the folder the line is drawn for, so it can be hidden there.
   outside?: string
-  // This chat's own question, when it is the one that waits, so it can be dismissed there.
-  dismiss?: string
 }
 // The headline as drawn: the main item, what it says, the dim rest, and the update note.
 export type Line = { main: string; message: string; rest: string; after: string }
@@ -500,24 +498,21 @@ export function headline(s: Status): Headline | undefined {
 export const NONE_WAIT = 'No agents waiting on you'
 const NAME_CHARS = 28
 
-// The line with what waits on the person: their other sessions that are
-// stopped until they answer or need their approval (a permission, a plan, the
-// next step), and this chat's own question once it has scrolled away. One is
-// named, with all it says; several are counted, then named, the stopped ones
-// first. A question that can wait is only in the pane.
-export function withAgents(line: Headline | undefined, items: Item[], runs: Running[], buried?: Ask): Headline | undefined {
+// The line with the person's other sessions that wait on them: stopped until
+// they answer, or in need of their approval (a permission, a plan, the next
+// step). One is named, with all it says; several are counted, then named, the
+// stopped ones first. What this chat asks is in this chat, never on the line,
+// and a question that can wait is only in the pane.
+export function withAgents(line: Headline | undefined, items: Item[], runs: Running[]): Headline | undefined {
   const theirs = items.filter(i => !i.here && !i.share)
   const blocked = new Map(theirs.filter(i => i.kind === 'question' || (i.kind === 'asked' && i.blocked)).map(i => [i.session, i]))
   const approve = new Map(theirs.filter(i => !blocked.has(i.session) && (holdsUp(i) || i.go)).map(i => [i.session, i]))
-  const waits = [
-    ...(buried ? [{ name: 'This chat', does: 'asked', says: buried.headline ?? buried.ask }] : []),
-    ...[...blocked.values(), ...approve.values()].map(i => ({ name: shorter(i.title ?? i.where, NAME_CHARS), does: blocked.has(i.session) ? 'is blocked' : 'needs approval', says: i.headline ?? i.ask })),
-  ]
+  const waits = [...blocked.values(), ...approve.values()].map(i => ({ name: shorter(i.title ?? i.where, NAME_CHARS), does: blocked.has(i.session) ? 'is blocked' : 'needs approval', says: i.headline ?? i.ask }))
   const count = runs.filter(r => !r.here).length
   const [one, ...more] = waits
   if (!one) return line?.idle && count ? { ...line, lead: `${count} ${count === 1 ? 'agent' : 'agents'} running` } : line
   const says = more.length ? { lead: `${waits.length} waiting on you`, message: waits.map(w => w.name).join(', ') } : { lead: `${one.name} ${one.does}`, message: one.says }
-  return { icon: '', ...says, tone: blocked.size ? 'attention' : 'news', notes: { ...(line?.behind ?? line?.notes), ...(count ? { running: `${count} running` } : {}) }, ...(line?.update ? { update: line.update } : {}), ...(buried && !more.length ? { dismiss: buried.id } : {}) }
+  return { icon: '', ...says, tone: blocked.size ? 'attention' : 'news', notes: { ...(line?.behind ?? line?.notes), ...(count ? { running: `${count} running` } : {}) }, ...(line?.update ? { update: line.update } : {}) }
 }
 
 // A quote cut shorter, at a word boundary.
@@ -1640,8 +1635,7 @@ export const headlineHooks: Hooks = on => {
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.
     const owner = (e as { plugin?: string }).plugin
     if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
-    const buried = buriedHere()
-    const headline = roomActions.visit && !buried ? connectedLine(roomActions.visit.host) : beside.on && !buried ? shown.current : withAgents(shown.current, waiting(), runningNow(), buried)
+    const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : beside.on ? shown.current : withAgents(shown.current, waiting(), runningNow())
     if (!headline) return next(e)
     // Hidden for this folder by the person: nothing is drawn outside a room.
     if (headline.outside !== undefined && hidden.has(headline.outside)) return next(e)
@@ -1656,10 +1650,8 @@ export const headlineHooks: Hooks = on => {
     // whole line fits beside that; on a narrower band it is the command alone,
     // so the words give way before anything the line says does.
     // A button is drawn as `[ label ]`, one cell after the line.
-    // A second, quiet button: outside a room it hides the line for this
-    // folder, and on this chat's own question it dismisses that.
-    const { dismiss } = headline
-    const hide = headline.outside !== undefined ? 'Hide' : dismiss !== undefined ? 'Dismiss' : ''
+    // Outside a room a second, quiet button hides the line for this folder.
+    const hide = headline.outside !== undefined ? 'Hide' : ''
     const left = (label: string) => e.props.bodyColumns - (label ? label.length + 5 : 0) - (hide ? hide.length + 5 : 0) - (mark ? 3 : 0)
     const says = headline.action ?? OPEN_ROOM
     const wide = command ? `${says} ${command}` : ''
@@ -1690,12 +1682,7 @@ export const headlineHooks: Hooks = on => {
       await $.store.set(HIDDEN, [...hidden])
       $.ui.toast(`Hidden in this folder.${command ? ` ${command} still opens Trail.` : ''}`, { timeoutMs: 6000 })
     }
-    const dismissIt = async () => {
-      if (dismiss === undefined) return
-      await dismissHere($, dismiss)
-      $.ui.invalidate('ui.render')
-    }
-    const hideButton = hide ? h(Button, { key: dismiss === undefined ? 'hide-line' : 'dismiss-here', label: hide, plain: true, dimColor: true, onPress: dismiss === undefined ? hideLine : dismissIt }) : null
+    const hideButton = hide ? h(Button, { key: 'hide-line', label: hide, plain: true, dimColor: true, onPress: hideLine }) : null
     // Pressed by the person, so it opens the pane as the command does. If
     // that fails, the command goes in the prompt box for them to run.
     const open = async () => {
