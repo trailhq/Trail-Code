@@ -1497,12 +1497,16 @@ async function setDec($: EngineInterface, text: string): Promise<void> {
   await sizeDec($, text)
   await update($, decDrawn, () => text)
 }
-// Edit draft on an opened row: its box holds these words;
-// pressed again, it is empty.
+// Edit draft on an opened page, or Reply on a closed row: its box holds these
+// words (or the ones that couldn't be sent), with the keyboard there, and its
+// page is open; pressed again, it is empty.
 async function typeAnswer($: EngineInterface, key: string, words: string): Promise<void> {
   const open = (await read($, typing)) !== key
+  const was = (await read($, decFocusAt)) === key
+  if (open) await update($, decFocusAt, () => key)
   await update($, typing, () => (open ? key : null))
   await setDec($, open ? (unsentWords.get(key) ?? words) : '')
+  if (open && !was && !key.startsWith('run|')) scrollSoon($, 'start')
 }
 // A row opened or closed: the box is empty, unless words that couldn't be
 // sent wait in it.

@@ -1951,6 +1951,21 @@ test('Decisions is the first tab: teammates waiting on you, the longest first, t
   await ui.unmount()
 })
 
+test('Reply on a closed decision opens its page with the box, and is gone from the list', async ($, on) => {
+  await house($, on, 'desktop', true, DECIDING)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pressKeyed(ui, 'tab-decisions')
+  const reply = (await ui.findAll({ type: 'Button' })).find(b => /^dc-.+-reply$/.test(String(b.key).replace(/~\d+$/, '')))
+  expect(Boolean(reply)).toBe(true)
+  const base = String(reply!.key).replace(/~\d+$/, '')
+  expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeFalsy()
+  await pressKeyed(ui, base)
+  expect(await ui.find({ type: 'Input', key: 'dec-own' })).toBeTruthy()
+  // Its page takes the place of the list, so Reply is gone with it.
+  expect((await ui.findAll({ type: 'Button' })).some(b => /^dc-.+-reply(~\d+)?$/.test(String(b.key)))).toBe(false)
+  await ui.unmount()
+})
+
 test('an answer goes back to whoever asked a few seconds after the press, and Undo before then sends nothing', async ($, on) => {
   const clock = mock.clock(on)
   const { calls, toasts } = await house($, on, 'desktop', true, DECIDING, {}, HISTORY, {}, { clock: true })
