@@ -129,6 +129,36 @@ test("literal (non-glob) workspace entry resolves as a workspace match", () => {
   rmSync(d, { recursive: true, force: true });
 });
 
+test("workspace globs written with a leading ./ match", () => {
+  const d = fx({
+    "package.json": JSON.stringify({ workspaces: ["./packages/*", "./docs"] }),
+    "packages/core/package.json": "{}", "packages/core/i.ts": "1",
+    "packages/cli/package.json": "{}", "packages/cli/i.ts": "1",
+    "docs/package.json": "{}", "docs/index.ts": "1",
+  });
+  const prefixes = discoverScopes(d).map((s) => s.prefix).sort();
+  assert.deepEqual(prefixes, ["docs", "packages/cli", "packages/core"]);
+  rmSync(d, { recursive: true, force: true });
+});
+
+test("comments in pnpm-workspace.yaml do not end the packages list", () => {
+  const d = fx({
+    "pnpm-workspace.yaml": [
+      "packages:",
+      "  # deployed apps",
+      "  - 'apps/*' # one folder each",
+      "# shared code",
+      "  - packages/libs/*",
+      "",
+    ].join("\n"),
+    "apps/web/package.json": "{}", "apps/web/i.ts": "1",
+    "packages/libs/ui/package.json": "{}", "packages/libs/ui/i.ts": "1",
+  });
+  const prefixes = discoverScopes(d).map((s) => s.prefix).sort();
+  assert.deepEqual(prefixes, ["apps/web", "packages/libs/ui"]);
+  rmSync(d, { recursive: true, force: true });
+});
+
 test("workspace-under-workspace collapses to the shallower scope (packages/**)", () => {
   const d = fx({
     "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n",
