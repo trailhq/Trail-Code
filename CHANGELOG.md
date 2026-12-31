@@ -14,6 +14,9 @@
   Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
   room as text, as `/house` did. The line above the prompt starts with Trail's
   own mark in the app, where the cup was.
+
+## 0.35.3
+
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,
