@@ -18,6 +18,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { checkoutRoot, repoOf } from "./just-me.mjs";
 
 const NAME = /^coffeehouse@/;
 const SYNCED = "coffeehouse@synced";
@@ -110,19 +111,52 @@ function givenToThisRun(env, args, app) {
   return Array.isArray(list) && list.some(isCoffeehouse);
 }
 
+// The git repo a folder is in, by its git dir, and its main checkout, where it
+// has one. Read from git's files, as every hook asks.
+function checkoutOf(dir) {
+  try {
+    const { common, main, bare } = repoOf(checkoutRoot(dir));
+    return { repo: fs.realpathSync(common), main: bare ? null : main };
+  } catch {
+    // In no repo.
+    return { repo: null, main: null };
+  }
+}
+
+const sameFolder = (a, b) => {
+  try {
+    return fs.realpathSync(a) === fs.realpathSync(b);
+  } catch {
+    return path.resolve(a) === path.resolve(b);
+  }
+};
+
 export function besideCoffeehouse({ env = process.env, projectDir = env.CLAUDE_PROJECT_DIR || process.cwd(), configDir = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), managedDir = MANAGED[process.platform] ?? "/etc/claude-code", args, app = appDir(env) } = {}) {
   const on = {};
+  // Those the person turned on, not only the repo they are in.
+  const theirs = new Set();
+  const here = checkoutOf(projectDir);
   const line = args === undefined ? claudeArgs(env) : args;
-  // The later ones win, as in Claude Code.
-  const settings = [path.join(configDir, "settings.json"), path.join(projectDir, ".claude", "settings.json"), path.join(projectDir, ".claude", "settings.local.json")].map(json);
-  for (const given of [...settings, line && givenSettings(line, projectDir), json(path.join(managedDir, "managed-settings.json"))]) {
-    for (const [key, value] of Object.entries(given?.enabledPlugins ?? {})) if (NAME.test(key)) on[key] = value !== false;
+  // The later ones win, as in Claude Code. The main checkout's local settings
+  // are above the folder's own: git never sees that file, so a linked worktree
+  // of a repo has none of what the person set there.
+  const shared = json(path.join(projectDir, ".claude", "settings.json"));
+  const local = [projectDir, here.main].filter(Boolean).map((dir) => json(path.join(dir, ".claude", "settings.local.json")));
+  for (const given of [json(path.join(configDir, "settings.json")), shared, ...local, line && givenSettings(line, projectDir), json(path.join(managedDir, "managed-settings.json"))]) {
+    for (const [key, value] of Object.entries(given?.enabledPlugins ?? {})) {
+      if (!NAME.test(key)) continue;
+      on[key] = value !== false;
+      if (on[key] && given !== shared) theirs.add(key);
+    }
   }
   if (on[SYNCED] !== false && givenByOrganization(configDir)) return true;
   if (on[INLINE] !== false && givenToThisRun(env, line, app)) return true;
   const wanted = Object.keys(on).filter((k) => on[k] && k !== SYNCED && k !== INLINE);
   if (!wanted.length) return false;
-  // Named in a repo's settings by someone who has it, and not installed here.
+  // Named in a repo's settings by someone who has it, and not installed here:
+  // one installed for another repo isn't on in this one, unless the person
+  // turned it on themselves.
   const installed = json(path.join(configDir, "plugins", "installed_plugins.json"))?.plugins;
-  return !installed || wanted.some((k) => LIBRARY.test(k) || Object.hasOwn(installed, k));
+  const forHere = ({ projectPath }) => !projectPath || sameFolder(projectPath, projectDir) || (here.repo !== null && checkoutOf(projectPath).repo === here.repo);
+  return !installed || wanted.some((k) => LIBRARY.test(k) || [installed[k] ?? []].flat().some((i) => theirs.has(k) || forHere(i)));
 }

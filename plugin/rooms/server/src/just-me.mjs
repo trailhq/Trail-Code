@@ -11,15 +11,17 @@ import path from "node:path";
 const MARK = "just-me";
 const read = (file) => fs.readFileSync(file, "utf8");
 
-function checkoutRoot(start) {
+export function checkoutRoot(start) {
   for (let dir = path.resolve(start); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, ".git"))) return dir;
     if (dir === path.dirname(dir)) return null;
   }
 }
 
-// The git dir with the repo's config, and the main checkout's folder.
-function repoOf(top) {
+// The git dir with the repo's config, and the main checkout's folder: `top`
+// itself for a submodule, and for a worktree of a bare repo, which has none
+// (`bare`).
+export function repoOf(top) {
   const dot = path.join(top, ".git");
   if (fs.statSync(dot).isDirectory()) return { common: dot, main: top };
   const target = read(dot).split("\n").find((l) => l.startsWith("gitdir:"))?.slice("gitdir:".length).trim();
@@ -32,7 +34,7 @@ function repoOf(top) {
     // A submodule, with a git dir of its own.
   }
   const worktree = common !== own && path.basename(path.dirname(own)) === "worktrees" && path.basename(common) === ".git";
-  return { common, main: worktree ? path.dirname(common) : top };
+  return { common, main: worktree ? path.dirname(common) : top, bare: common !== own && !worktree };
 }
 
 // origin's address, else the first remote's.

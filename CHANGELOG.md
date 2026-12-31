@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
+  rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns
+  Coffeehouse on and you had turned it off in your main checkout, Trail missed
+  that in the repo's worktrees and stayed off too, so there was no `/inbox` from
+  either. The same happened in a repo that turns Coffeehouse on when you had
+  installed it only for another repo. Trail now reads both as Claude Code does.
+
 ## 0.35.3
 
 - **Teammates' questions wait for you; Claude no longer answers them in your
