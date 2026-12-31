@@ -232,6 +232,11 @@
   Work on it.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next
   week. It is kept on this computer, and Bring back returns it at once.
+- **`trail build` links calls much faster on large repos.** A name that many
+  files define (`Get`, `ToString`) was checked against every one of them for
+  each call. It now stops as soon as the name is ambiguous. Rebuilding the
+  21,000 files in dotnet/runtime's `src/libraries` went from about 350 s to
+  60 s. The map is the same.
 
 ## 0.33.0
 
