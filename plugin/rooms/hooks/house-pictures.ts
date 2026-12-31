@@ -182,6 +182,12 @@ const LOGO_DOTS = [
   '................',
 ]
 export const LOGO = 22
+// Trail's mark, the brand kit's own shape and red (Trail-Logo-Icon.svg), cut
+// close to its edges so that it fills its place. It reads on a light pane and a
+// dark one. The cup under it is a room's.
+export const TRAIL_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 4.5 25 25" width="${LOGO}" height="${LOGO}">` +
+  '<path d="M29 11.3407V13.3948H22.4359V26.9435H20.3973V11.3407H29ZM17.8977 20.4411V26.9435H15.8591V20.4411H17.8977ZM13.6432 15.6256V26.9435H11.6046V17.6798H5V15.6256H13.6432ZM17.8977 11.3407V18.0471H15.8591V13.3948H5V11.3407H17.8977ZM29 15.6256V17.6798H24.814V15.6256H29ZM29 7.05566V9.10987H13.7927V7.05566H29ZM11.4146 7.05566V9.10987H5V7.05566H11.4146Z" fill="#F23030"/></svg>'
 // The steam moves: its dots swap sides every 0.8 s, as pixel steam rises,
 // fainter as it goes up. Drawn as an image, the SVG's own CSS runs it; it
 // stays still for anyone who asks for less motion.

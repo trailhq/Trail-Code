@@ -14,7 +14,7 @@ import type { BoardAsk } from '../server/src/board.mjs'
 import { boardRowKey, taskKey, type BoardPart } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
-import { answerShare } from '../../hooks/asking'
+import { answerShare, askShare } from '../../hooks/asking'
 import { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, runningNow, waiting } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
@@ -32,7 +32,7 @@ import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
-import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
+import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, Layout, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, openInvite } from './house-model'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
@@ -197,6 +197,10 @@ const tasksHere = atom({ plugin: 'trail', key: 'houseTasksHere' } as const, fals
 const peopleHere = atom({ plugin: 'trail', key: 'housePeopleHere' } as const, true)
 const TAB_KEYS = { people: 'housePeopleHere', tasks: 'houseTasksHere', rooms: 'houseRoomsTab' } as const
 const BOTH_TABS_KEY = 'houseAllTabs'
+// Which view of Home, as Settings has it: Standard until the person picks
+// Minimal, and kept for every folder.
+const LAYOUT_KEY = 'houseLayout'
+const layout = atom({ plugin: 'trail', key: 'houseLayout' } as const, 'standard' as Layout)
 // The todo opened in Todos, by its key: its actions show under it.
 const todoOpen = atom({ plugin: 'trail', key: 'houseTodoOpen' } as const, null as string | null)
 const sameMove = (a: Move, b: Move) => a.key === b.key && (a.room ?? '') === (b.room ?? '')
@@ -1303,16 +1307,20 @@ async function postReview($: EngineInterface, x: { seq: number; who: string; roo
 const APP_SESSIONS = 'ccd_session'
 const starting = new Set<string>()
 const ASK_FIRST = 'Read it where it lives first, then do what it needs. Ask me before you merge, send or publish anything, or do anything that can’t be undone.'
-async function startWork($: EngineInterface, w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; move?: Change }): Promise<void> {
+async function startWork($: EngineInterface, w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }): Promise<void> {
   if (starting.has(w.key)) return
   starting.add(w.key)
   try {
     const on = workOf(await read($, workStarted), w.key)
-    if (on && !w.again) return void (await openChat($, on.chat))
+    // Taken there, nobody is sent to one the app no longer lists.
+    const gone = w.open === true && on !== undefined && (await read($, sessionInfo)).gone.includes(on.chat)
+    if (on && !w.again && !gone) return void (await openChat($, on.chat))
     if ((await read($, notStarted))[w.key]) await update($, notStarted, ({ [w.key]: _, ...rest }) => rest)
     let refused = 'only the Claude desktop app opens one. Or open one yourself, and ask it for this review'
     const canStart = (await $.tool.list().catch(() => [])).some(t => t.name === `mcp__${APP_SESSIONS}__start_session`)
     if (canStart) {
+      // The app takes a moment, and then the person is somewhere else.
+      if (w.open) $.ui.toast(`Starting a session on “${cut(w.title, 50)}”…`, { timeoutMs: 4000 })
       const got = await $.mcp
         .call(APP_SESSIONS, 'start_session', {
           initiation: 'user_asked',
@@ -1329,7 +1337,8 @@ async function startWork($: EngineInterface, w: { key: string; title: string; te
         const next = [...(await read($, workStarted)).filter(x => x.key !== w.key && Date.now() - x.at < WORK_FOR_MS), { key: w.key, chat, at: Date.now() }]
         await update($, workStarted, () => next)
         await $.store.set(WORK_KEY, next).catch(() => undefined)
-        $.ui.toast(`Your Claude started on “${cut(w.title, 50)}” in a new session.`, { timeoutMs: 5000 })
+        if (w.open) await openChat($, chat)
+        else $.ui.toast(`Your Claude started on “${cut(w.title, 50)}” in a new session.`, { timeoutMs: 5000 })
         if (w.move) await saveTodo($, { ...w.move, chat }, true)
         void readSessions($)
         return
@@ -1836,6 +1845,12 @@ async function setTab($: EngineInterface, tab: 'rooms' | 'tasks' | 'people', tur
   await $.store.set(TAB_KEYS[tab], turnOn).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
+// Settings: which view of Home, kept for next time.
+async function setLayout($: EngineInterface, to: Layout): Promise<void> {
+  await update($, layout, () => to)
+  await $.store.set(LAYOUT_KEY, to).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+}
+
 // Rules: the person's standing yes as it is kept (settings.json's mode and
 // answerFor, server/src/mode.mjs and people.mjs), changed by check-inbox as
 // the first send's Always allow is (statusline.ts). The press is the
@@ -1885,6 +1900,8 @@ async function loadDecisions($: EngineInterface): Promise<void> {
   await update($, roomsTab, () => (typeof rooms === 'boolean' ? rooms : both !== false))
   await update($, tasksHere, () => tasks === true)
   await update($, peopleHere, () => faces !== false)
+  const picked = await $.store.get(LAYOUT_KEY).catch(() => undefined)
+  await update($, layout, () => (picked === 'minimal' ? 'minimal' : 'standard'))
   const boards = await $.store.get(BOARDS_KEY).catch(() => undefined)
   if (boards && typeof boards === 'object') await update($, boardsOk, () => Object.fromEntries(Object.entries(boards).filter((x): x is [string, boolean] => typeof x[1] === 'boolean')))
   const hidden = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
@@ -2880,6 +2897,10 @@ export const houseHooks: Hooks = on => {
     // An answer waiting to go that this module no longer holds (a reload
     // dropped it) has no Undo to offer: loadDecisions brings it back.
     const pending = await read($, decPending)
+    // Minimal has no tabs and shows the decisions alone, so what is set of those
+    // waits until Standard is back.
+    const shows = await read($, layout)
+    const minimal = shows === 'minimal'
     const data: HouseData = {
         can: steady,
         nav: await read($, nav),
@@ -2934,9 +2955,10 @@ export const houseHooks: Hooks = on => {
         rulesNew: await read($, rulesNew),
         mySession: await sessionIdOf($),
         // In no room, the ways into one are under Rooms, always.
-        roomsTab: start ? true : await read($, roomsTab),
-        tasksHere: await read($, tasksHere),
-        peopleHere: await read($, peopleHere),
+        layout: shows,
+        roomsTab: start || minimal ? true : await read($, roomsTab),
+        tasksHere: !minimal && (await read($, tasksHere)),
+        peopleHere: !minimal && (await read($, peopleHere)),
         todoOpen: await read($, todoOpen),
         workStarted: await read($, workStarted),
         errands: await read($, errands),
@@ -3106,6 +3128,7 @@ export const houseHooks: Hooks = on => {
         clearRow: id => void clearRow($, id),
         decHide: i => void decHide($, i),
         answerAsk: (i, answer) => void answerAsk($, i, answer),
+        askShare: i => void askShare($, i).catch(() => $.ui.toast('That didn’t go through. Try again.', { timeoutMs: 6000 })),
         copyCommand: text => void copyCommand($, text, e.surface),
         feedHide: (key, last) => void feedHide($, key, last),
         toTodo: key => void toTodo($, key),
@@ -3128,6 +3151,7 @@ export const houseHooks: Hooks = on => {
         stopSharing: (room, chat) => void endSharing($, room, chat),
         tell: words => $.ui.toast(words, { timeoutMs: 5000 }),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
+        setLayout: to => void setLayout($, to),
         setRule: (name, turnOn) => void setRule($, name, turnOn),
       }
     return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)

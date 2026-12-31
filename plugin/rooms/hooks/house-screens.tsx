@@ -36,15 +36,16 @@ import { COPY_SVG, cafeAlt, cafeSeatsAlt, cafeSvg, serifHeading } from './cafe-s
 import type { CafeSeat } from './cafe-scene'
 import type { HowToUse, Screen, Seat } from './house-scene'
 import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, facesOf, rootOf, seatLabel, seatOf, threadOf } from './house-scene'
-import type { Actions, El, HouseData, Msg, Target } from './house-model'
+import type { Actions, El, HouseData, Layout, Msg, Target } from './house-model'
 import { INVITE_HOURS, action, arrivalOf, contextOf, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { appDecisions, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
-import { answeredModel, decisionsModel, pendingOf, rulesLink, rulesModel, tasksModel } from './house-decisions'
+import { appMinimal } from './house-minimal'
+import { answeredModel, decisionsModel, minimalModel, pendingOf, rulesLink, rulesModel, tasksModel } from './house-decisions'
 import { boardTodos, boardsModel } from './house-board-tasks'
 import { appBoards, boardAdd } from './house-board-tasks-view'
 import { kitOf } from './house-kit'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
-import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, LOGO_SVG, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TRAIL_SVG, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
 
 // The open screen's café reaches this many cells past the pane's margin at
 // each side (as the start screen's does); a wide press's padding above and
@@ -66,13 +67,17 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const kit = kitOf(el, c, act)
   const { Pic, keep, pressedKey, small, face, round, edge, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, sectionHead } = kit
 
+  // The view of Home that Settings has: Minimal is the decisions alone, with no
+  // tabs over them (house-minimal.tsx).
+  const minimal = d.layout === 'minimal'
+
   // The board a screen has open. Null for the list of them, which one that was
   // taken off meanwhile goes back to.
   const openedBoard = (s: Screen): string | null => (s.kind === 'board' && s.id && view.board?.boards.some(b => b.id === s.id) ? s.id : null)
 
   // ------------------------------------------------------------ the frame
 
-  // The coffeehouse mark and its name, which switches coffeehouse when you're
+  // Trail's mark and the coffeehouse's name, which switches coffeehouse when you're
   // in others from other folders; on the right, Visit your coffeehouse (the
   // café, in the browser) and Invite, always in reach.
   // Pressed again, a sheet's own button closes it, as Esc does.
@@ -94,7 +99,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const houseRow = () => {
     const brand = (
       <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0}>
-        {Pic ? <Box key="logo" flexShrink={0}><Pic source={LOGO_SVG} alt="Trail" width={LOGO} height={LOGO} /></Box> : null}
+        {Pic ? <Box key="logo" flexShrink={0}><Pic source={TRAIL_SVG} alt="Trail" width={LOGO} height={LOGO} /></Box> : null}
         <Box flexShrink={1} minWidth={0}>
           <Text size="footnote" dimColor wrap="truncate-end">{view.title ?? ''}</Text>
         </Box>
@@ -171,11 +176,26 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       {view.sessions ? drawSessions(el, view.sessions, act) : small('sessions-none', 'No shared session is open.')}
     </Box>
   )
-  // What the header's menu holds: the café, the guide and Settings.
+  // The pages beside Home, each with how much there is: the whole house's
+  // boards, and its rooms, unless Settings turns those off. Standard has them as
+  // tabs, and Minimal in the header's menu.
+  type Place = { key: string; name: string; n: number; on: boolean; run: () => void }
+  const places = (): Place[] => {
+    // How many boards, not their tasks: each board says what is on it, in the list.
+    const boards = view.board?.boards.length ?? 0
+    const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
+    return [
+      view.board ? { key: 'tab-board', name: 'Boards', n: boards, on: screen.kind === 'board', run: () => act.tab('board') } : null,
+      d.roomsTab ? { key: 'tab-rooms', name: 'Rooms', n: roomNews, on: screen.kind === 'rooms' || (screen.kind === 'room' && d.roomOpen), run: () => act.tab('rooms') } : null,
+    ].filter((p): p is Place => p !== null)
+  }
+  // What the header's menu holds: the café, the guide and Settings, and first,
+  // where there are no tabs, the pages they lead to.
   // The row then has the coffeehouse's name and + Invite, and this.
-  type Tucked = { key: string; label: string; name: string; run: () => void; on: boolean }
+  type Tucked = { key: string; label: string; name: string; run: () => void; on: boolean; n?: number }
   const tuckedRows = (): Tucked[] =>
     [
+      ...(minimal && moves ? places().map((p): Tucked => ({ ...p, label: `${p.name}${p.n ? `, ${p.n}` : ''}` })) : []),
       d.cafe && !looking ? { key: 'visit-top', label: 'Visit your room in your browser', name: 'Visit your room ↗', run: act.openCafe, on: false } : null,
       moves && !looking ? { key: 'howto', label: 'How to use Trail', name: 'How to use Trail', run: () => (screen.kind === 'howto' ? act.back() : act.openGuide()), on: screen.kind === 'howto' } : null,
       moves ? { key: 'settings', label: 'Settings', name: 'Settings', run: () => (screen.kind === 'settings' ? act.back() : act.go({ kind: 'settings' })), on: screen.kind === 'settings' } : null,
@@ -183,9 +203,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // One alone stays in the row as it was: a menu of one is a press wasted.
   const tucked = tuckedRows().length > 1
   const morePress = () =>
-    press('more-top', d.moreOpen ? 'Close the menu' : 'More: visit your room, how to use it, settings', act.toggleMore, (
+    press('more-top', d.moreOpen ? 'Close the menu' : `More: ${minimal ? 'boards, rooms' : 'visit your room'}, how to use it, settings`, act.toggleMore, (
       <Box>
-        <Text weight="semibold" {...(d.moreOpen || screen.kind === 'howto' || screen.kind === 'settings' ? {} : { dimColor: true })}>⋯</Text>
+        <Text weight="semibold" {...(d.moreOpen || tuckedRows().some(r => r.on) ? {} : { dimColor: true })}>⋯</Text>
       </Box>
     ), d.moreOpen === true)
   // The menu itself, under the row's right end: full-width rows that sit
@@ -199,11 +219,22 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
               <Box flexGrow={1} flexShrink={1} minWidth={0}>
                 <Text size="footnote" wrap="truncate-end">{r.name}</Text>
               </Box>
-              {r.on ? <Text size="footnote" dimColor>✓</Text> : null}
+              {r.on ? <Text size="footnote" dimColor>✓</Text> : r.n ? count(`${r.key}-n`, r.n) : null}
             </Box>
           </Button>
         </Box>
       ))}
+    </Box>
+  )
+  // The head of one of those pages where no tab says which it is: Back, its name,
+  // and what can be added there.
+  const pageHead = (key: string, title: string, add: RenderNode | null = null) => (
+    <Box key={key} flexDirection="column" gap="sm" flexShrink={0} {...edge}>
+      {backRow()}
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap="sm">
+        <Text weight="semibold">{title}</Text>
+        {add}
+      </Box>
     </Box>
   )
   // Nobody else here: "Your coffeehouse is open", and the invite to send.
@@ -607,14 +638,10 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // house has to do) and Rooms (every room with a glimpse of it), unless Settings turns
   // that off.
   const topTabs = () => {
-    const onRooms = screen.kind === 'rooms' || (screen.kind === 'room' && d.roomOpen)
     const onDecisions = screen.kind === 'decisions' || (screen.kind === 'room' && !d.roomOpen)
     const onBoard = screen.kind === 'board'
     const toDecide = decisionsModel(c, act).count
     const list = onDecisions && d.tasksHere ? tasks() : null
-    // How many boards, not their tasks: each board says what is on it, in the list.
-    const boards = view.board?.boards.length ?? 0
-    const roomNews = view.list.reduce((n, r) => n + r.needsYou + r.unread, 0)
     const tab = (k: string, name: string, n: number, on: boolean, go: () => void) =>
       press(k, `${name}${n ? `, ${n}` : ''}`, go, (
         <Box flexDirection="row" alignItems="center" gap="xs">
@@ -627,8 +654,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {/* Room enough between tabs that one's highlight never meets the next. */}
         <Box key="tabs-list" flexDirection="row" alignItems="center" gap={2} flexGrow={1} flexShrink={1} minWidth={0} {...PRESS.in} {...PRESS.out}>
           {tab('tab-decisions', 'Home', toDecide, onDecisions, () => act.tab('decisions'))}
-          {view.board ? tab('tab-board', 'Boards', boards, onBoard, () => act.tab('board')) : null}
-          {d.roomsTab ? tab('tab-rooms', 'Rooms', roomNews, onRooms, () => act.tab('rooms')) : null}
+          {places().map(p => tab(p.key, p.name, p.n, p.on, p.run))}
         </Box>
         {list && !list.empty ? <Box key="tabs-new" flexShrink={0}>{newTodo(el, kit, list)}</Box> : null}
         {onBoard && view.board ? <Box key="tabs-new" flexShrink={0}>{boardAdd(el, kit, boardsModel(c, act, view.board, openedBoard(screen)))}</Box> : null}
@@ -861,6 +887,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // after them only where Settings has them on.
   const tasks = () => tasksModel(c, act, boardTodos(c, act, Date.now()))
   const decisionsScreen = () => {
+    if (minimal) return appMinimal(el, kit, minimalModel(c, act))
     const m = decisionsModel(c, act)
     const t = d.tasksHere ? tasks() : null
     const list = t && <Box key="inbox-tasks" flexDirection="column" flexShrink={0}>{appTodos(el, kit, t)}</Box>
@@ -869,7 +896,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   const boardScreen = (s: Screen) => {
     if (!view.board) return decisionsScreen()
     const m = boardsModel(c, act, view.board, openedBoard(s))
-    return appBoards(el, kit, m)
+    if (!minimal) return appBoards(el, kit, m)
+    return (
+      <Box key="boards-page" flexDirection="column" gap="md" flexGrow={1} minHeight={0}>
+        {pageHead('boards-head', 'Boards', boardAdd(el, kit, m))}
+        {appBoards(el, kit, m)}
+      </Box>
+    )
   }
   const roomScreen = () => {
     // With Whose move, home is who's here, then Decisions under them. Alone
@@ -1283,7 +1316,24 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         </Box>
       )
     }
-    // The Rooms tab, or a part of Home, and whether it shows.
+    // Which view of Home, as the faces are picked.
+    const viewPick = (to: Layout, name: string, what: string) => {
+      const on = (d.layout ?? 'standard') === to
+      return (
+        <Box key={`view-${to}-at`} flexDirection="column">
+          <Button key={pressedKey(`view-${to}`)} label={`View: ${name}${on ? ', picked' : ''}. ${what}`} plain onPress={pressing(`view-${to}`, () => act.setLayout(to))}>
+            <Box flexDirection="row" alignItems="flex-start" gap={1} paddingX="sm" paddingY="sm">
+              {Pic ? <Box flexShrink={0} paddingTop={0.1}><Pic source={radioSvg(on)} alt="" width={ICON} height={ICON} /></Box> : <Text color={on ? 'claude' : undefined} dimColor={!on}>{on ? '◉' : '○'}</Text>}
+              <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
+                <Text weight="semibold">{name}</Text>
+                <Text size="footnote" dimColor wrap="wrap">{what}</Text>
+              </Box>
+            </Box>
+          </Button>
+        </Box>
+      )
+    }
+    // The Rooms tab, or a part of Home, and whether it shows. Minimal has none of them.
     const tabPick = (id: 'rooms' | 'tasks' | 'people', name: string, what: string, on: boolean) => (
       <Box key={`tabs-${id}-at`} flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
         <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -1299,6 +1349,15 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           {backRow()}
           <Text weight="semibold">Settings</Text>
         </Box>
+        {moves ? (
+          <Box key="view-at" flexDirection="column" gap="sm">
+            <Box key="view-h-at" {...edge}>{small('view-h', 'View')}</Box>
+            <Box key="view-pick" flexDirection="column">
+              {viewPick('standard', 'Standard', 'Tabs for Home, Boards and Rooms. A decision opens in place, where you can answer it.')}
+              {viewPick('minimal', 'Minimal', 'Just your decisions, one line each. A click opens the session.')}
+            </Box>
+          </Box>
+        ) : null}
         <Box key="faces-at" flexDirection="column" gap="sm">
           <Box key="faces-h-at" {...edge}>{small('faces-h', 'Faces')}</Box>
           <Box key="faces-pick" flexDirection="column">
@@ -1307,9 +1366,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           </Box>
         </Box>
         {d.faces === 'characters' && Pic && people.me ? characterPicker(people.me) : null}
-        {moves ? tabPick('rooms', 'Rooms tab', 'Your rooms: their messages, and a box to write one.', Boolean(d.roomsTab)) : null}
-        {moves ? tabPick('people', 'People in Home', 'Who’s here, above your decisions. Off, someone who joins still shows.', d.peopleHere !== false) : null}
-        {tabPick('tasks', 'Todos in Home', 'Your todos and what is assigned to you, under your decisions. Off, they are kept and not shown.', Boolean(d.tasksHere))}
+        {moves && !minimal ? tabPick('rooms', 'Rooms tab', 'Your rooms: their messages, and a box to write one.', Boolean(d.roomsTab)) : null}
+        {moves && !minimal ? tabPick('people', 'People in Home', 'Who’s here, above your decisions. Off, someone who joins still shows.', d.peopleHere !== false) : null}
+        {minimal ? null : tabPick('tasks', 'Todos in Home', 'Your todos and what is assigned to you, under your decisions. Off, they are kept and not shown.', Boolean(d.tasksHere))}
         <Box key="settings-rules" flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
             <Text weight="semibold" wrap="truncate-end">Rules</Text>
@@ -1485,7 +1544,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         return personScreen(s.name)
       case 'rooms': {
         const m = roomsModel(c, act)
-        return appRooms(el, kit, m)
+        if (!minimal) return appRooms(el, kit, m)
+        return (
+          <Box key="rooms-page" flexDirection="column" gap="md" flexGrow={1} minHeight={0}>
+            {pageHead('rooms-head', 'Rooms')}
+            {appRooms(el, kit, m)}
+          </Box>
+        )
       }
       case 'decisions':
         // What waits on your answer.
@@ -1551,10 +1616,13 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
             ? null
             : justYou || (onHome && !target.to && !target.reply) ? null : joinedHome ? welcomeFoot() : composer(greeting ? { to: greeting } : target)
 
+  // In a folder in no room, Minimal's way to start or join one, as a tab is
+  // Standard's.
+  const startRow = () => <Box key="start-go" flexDirection="row" flexShrink={0} {...edge}>{press('tab-rooms', 'Start or join a room', () => act.tab('rooms'), <Text size="footnote" dimColor>Start or join a room ›</Text>)}</Box>
   if (d.start)
     return (
       <Box flexDirection="column" gap="md" minHeight="100%">
-        {keep([d.testBar ?? null, onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act))])}
+        {keep([d.testBar ?? null, minimal ? (screen.kind === 'rooms' ? <Box key="start-back" {...edge}>{backRow()}</Box> : null) : onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), minimal && screen.kind === 'room' ? startRow() : null, kit.pendingBar(pendingOf(c, act))])}
       </Box>
     )
 
@@ -1569,7 +1637,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // The app scrolls the whole pane: it is at least as tall as its window, so
     // the box sits at the foot, and grows past it with the room.
     <Box flexDirection="column" gap="md" minHeight="100%">
-      {keep([d.testBar ?? null, houseRow(), moves ? (onTab ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), foot, <Box key="foot-room" height={1} flexShrink={0} />, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
+      {keep([d.testBar ?? null, houseRow(), moves ? (onTab && !minimal ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), foot, <Box key="foot-room" height={1} flexShrink={0} />, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
     </Box>
   )
 }

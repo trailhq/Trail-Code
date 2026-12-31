@@ -622,6 +622,8 @@ declare module 'claude-code' {
       // Rooms and Activity beside Todos and Decisions, kept across sessions
       // in the plugin's store. The todo opened in Todos, by its key.
       houseRoomsTab: boolean
+      // Which view of Home the person picked in Settings, kept the same way.
+      houseLayout: 'standard' | 'minimal'
       houseActivityTab: boolean
       houseTodoOpen: string | null
       // Decisions, past the three in front of you: whether what can wait is

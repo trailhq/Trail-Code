@@ -116,6 +116,22 @@ test("the pane shows what waits, and a press there answers it", async () => {
   assert.deepEqual(await cc.inbox(), []);
 });
 
+test("in the Minimal view a press asks it again here, in the words a yes is for and with the no first", async () => {
+  for (const [said, state] of [["Do it", "approved"], ["Don't", "declined"], [null, "waiting"]] as const) {
+    const { cc, share } = await suggested();
+    cc.answer = () => null;
+    await cc.end();
+    await cc.tick();
+    await cc.tick();
+    const [item] = await cc.inbox();
+    cc.answer = () => said;
+    await cc.askShare(item!);
+    assert.equal(cc.asked.length, 2, "once by itself, and once for the press");
+    assert.deepEqual(cc.asked[1], cc.asked[0]);
+    assert.equal(suggestionOf(share.record(), 1)!.state, state);
+  }
+});
+
 test("nobody is asked about someone who isn't let in now, and a yes that comes too late starts nothing", async () => {
   const { cc, share } = await suggested();
   let say: (s: string) => void = () => {};
@@ -346,6 +362,23 @@ test("a message or a plan that can't be shown whole can only be said no to, in t
     await cc.answerShare(item!, 0);
     assert.equal(suggestionOf(share.record(), 1)!.state, "declined");
   }
+});
+
+test("in the Minimal view what can't be shown whole has no yes either, and who asks to be let in opens the page", async () => {
+  const { cc, share } = await suggested();
+  rewrite(share, { text: "x".repeat(2001) });
+  await cc.end();
+  await cc.tick();
+  const [item] = await cc.inbox();
+  cc.answer = () => "Do it";
+  await cc.askShare(item!);
+  assert.deepEqual(cc.asked.at(-1)!.options, ["Leave it as it is", "Don't"]);
+  assert.equal(suggestionOf(share.record(), 1)!.state, "waiting", "words that are no choice of its own change nothing");
+  const other = await shared();
+  fs.writeFileSync(`${other.share.folder}/requests.json`, JSON.stringify({ asked: Date.now(), requests: [{ email: "sam@acme.test", at: 5 }] }));
+  await other.cc.tick();
+  await other.cc.askShare((await other.cc.inbox())[0]!);
+  assert.deepEqual([other.cc.opened, other.cc.asked], [[["open", other.share.record().link]], []]);
 });
 
 test("a message of many words is shown whole in both", async () => {
