@@ -200,7 +200,7 @@
         const shared = w.empires.filter((e) => e.t.with.some((q) => q.toLowerCase() === a.name.toLowerCase()))
         return {
           title: a.name,
-          lines: [[{ active: 'Working now', idle: 'Around, idle' }[a.state] ?? 'Offline'], ...(a.ago ? [[`last message ${a.ago}`]] : []), ...(shared.length ? [[`with you on ${shared.map((e) => short(e.t)).join(', ')}`]] : [])],
+          lines: [[{ active: 'Working now', idle: 'Around, idle', online: 'Around' }[a.state] ?? 'Offline'], ...(a.ago ? [[`last message ${a.ago}`]] : []), ...(shared.length ? [[`with you on ${shared.map((e) => short(e.t)).join(', ')}`]] : [])],
           body: a.working ? `Working on: ${upper(a.working)}` : null,
           pic: () => A.riders(o.colour, 0, false),
           acts: [],
