@@ -28,7 +28,7 @@ import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
-import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
+import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, standsAt, stopAgentPrompt, threadOf } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, InboxAs, Layout, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, openInvite } from './house-model'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-artifact-list'
@@ -1515,12 +1515,11 @@ async function boxFor($: EngineInterface, key: string | null): Promise<void> {
 // Words typed as an answer that couldn't be sent, by the decision they are
 // for: in its box again when it is opened.
 const unsentWords = new Map<string, string>()
-// One opens on a page of its own, from its top; back on the list, the row it was
-// opened from is in sight. A Running row opens and closes where it is.
 async function decFocus($: EngineInterface, key: string | null, row?: string): Promise<void> {
   await update($, decFocusAt, () => key)
   await boxFor($, key)
-  if (key === null ? row : !key.startsWith('run|')) scrollSoon($, key === null ? { key: row! } : 'start')
+  const to = standsAt(key, row)
+  if (to) scrollSoon($, to)
 }
 
 // From a decision to its todo, opened.
