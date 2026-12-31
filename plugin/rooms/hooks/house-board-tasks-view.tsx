@@ -1,5 +1,6 @@
 // The boards (house-board-tasks.ts), drawn for the app and for a terminal: the list
-// of them, and one opened. Neither adds or drops a press (AGENTS.md, principle 7).
+// of them, and the one opened, in its place there. Neither adds or drops a press
+// (AGENTS.md, principle 7).
 
 import type { RenderNode } from 'claude-code'
 import type { Action, El } from './house-model'
@@ -14,39 +15,46 @@ const boxOf = ({ Input }: El, b: Box) => (Input ? <Input key={b.key} placeholder
 const FACES = 4
 
 // Every board, a card each, as Rooms draws a room: its name over what is on it,
-// and the faces of who has something there.
+// and the faces of who has something there. The one opened has its tasks under
+// that, in the same card.
 export function appBoards(el: El, kit: Kit, m: BoardsModel): RenderNode {
   const { Box, Text, Button } = el
-  const { face, small, round, pressedKey, pressing } = kit
+  const { Pic, face, small, round, pressedKey, pressing } = kit
   return (
     <Box key="boards" flexDirection="column" gap="sm" flexGrow={1} minHeight={0}>
       {m.box ? boxOf(el, m.box) : null}
       {m.boards.map(b => (
-        <Box key={`${b.k}-at`} flexDirection="column">
-          <Button key={pressedKey(b.open.id)} label={b.open.label} plain onPress={pressing(b.open.id, b.open.run)}>
-            <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0} paddingX="sm" paddingY="sm" {...round} backgroundColor="rgba(128,128,128,0.06)" hover={{ backgroundColor: CARD }}>
-              <Box flexDirection="column" gap="xs" flexGrow={1} flexShrink={1} minWidth={0}>
-                <Text weight="semibold" wrap="truncate-end">{b.name}</Text>
-                <Text size="footnote" dimColor wrap="truncate-end">
-                  {b.sub}
-                  {b.yours ? <Text color="claude" weight="semibold">{`\u2002${b.yours}`}</Text> : null}
-                </Text>
-              </Box>
-              {b.faces.length ? (
-                <Box key={`${b.k}-faces`} flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
-                  {b.faces.slice(0, FACES).map((f, i) => face(`${b.k}-face-${i}`, f, 20))}
-                  {b.faces.length > FACES ? small(`${b.k}-more`, `+${b.faces.length - FACES}`) : null}
+        <Box key={`${b.k}-row`} flexDirection="column" minWidth={0} flexShrink={0} {...round} backgroundColor="rgba(128,128,128,0.06)">
+          <Box key={`${b.k}-at`} flexDirection="column">
+            <Button key={pressedKey(b.open.id)} label={b.open.label} plain onPress={pressing(b.open.id, b.open.run)}>
+              <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0} paddingX="sm" paddingY="sm" {...round} hover={{ backgroundColor: CARD }}>
+                <Box flexDirection="column" gap="xs" flexGrow={1} flexShrink={1} minWidth={0}>
+                  <Text weight="semibold" wrap="truncate-end">{b.name}</Text>
+                  <Text size="footnote" dimColor wrap="truncate-end">
+                    {b.sub}
+                    {b.yours ? <Text color="claude" weight="semibold">{`\u2002${b.yours}`}</Text> : null}
+                  </Text>
                 </Box>
-              ) : null}
-            </Box>
-          </Button>
+                {b.faces.length ? (
+                  <Box key={`${b.k}-faces`} flexDirection="row" alignItems="center" gap="xs" flexShrink={0}>
+                    {b.faces.slice(0, FACES).map((f, i) => face(`${b.k}-face-${i}`, f, 20))}
+                    {b.faces.length > FACES ? small(`${b.k}-more`, `+${b.faces.length - FACES}`) : null}
+                  </Box>
+                ) : null}
+                {Pic ? <Pic source={chevronSvg(Boolean(b.on), Boolean(b.on))} alt="" width={ICON} height={ICON} /> : <Text dimColor>{b.on ? '▴' : '▾'}</Text>}
+              </Box>
+            </Button>
+          </Box>
+          {b.on ? appBoard(el, kit, b.on) : null}
         </Box>
       ))}
     </Box>
   )
 }
 
-export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
+// What is on the one opened: what is done to the board itself, then adding to it,
+// then its tasks.
+function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
   const { Box, Text, Button } = el
   const { Pic, edge, round, face, small, press, toolWords, pressedKey, pressing, clearX } = kit
   const X = 0.8
@@ -115,13 +123,10 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
     )
   }
   return (
-    <Box key="board" flexDirection="column" gap="md" {...edge}>
-      <Box key="board-head" flexDirection="row" alignItems="center" gap="md" minWidth={0}>
-        {press(m.back.id, m.back.label, m.back.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{m.back.name}</Text>)}
-        <Box flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap="truncate-end">{m.name}</Text></Box>
-        {toolWords('board-edit', m.edit)}
-      </Box>
+    <Box key="board" flexDirection="column" gap="md" minWidth={0} paddingX="sm" paddingTop="xs" paddingBottom="sm">
+      {toolWords('board-edit', m.edit)}
       {m.next ? asking('board-next', m.next) : null}
+      <Box key="board-add" flexDirection="row" flexShrink={0}>{boardAdd(el, kit, m)}</Box>
       {m.box ? boxOf(el, m.box) : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" gap="xs" flexShrink={0} paddingY="md" alignItems="center">
@@ -145,10 +150,11 @@ export function appBoard(el: El, kit: Kit, m: BoardModel): RenderNode {
     </Box>
   )
 }
-// Adding a board, or a task to the one opened, at the end of the tabs.
+// Adding a board, at the end of the tabs, or a task, in the one opened.
 export const boardAdd = ({ Text }: El, { press }: Kit, m: BoardModel | BoardsModel): RenderNode => press(m.create.id, m.create.label, m.create.run, <Text size="footnote" dimColor hover={{ color: 'text' }}>{`+ ${m.create.name}`}</Text>)
 
-// The same list in a terminal: a board to a row, its name, then what is on it.
+// The same list in a terminal: a board to a row, its name, then what is on it,
+// and the one opened with its tasks under that.
 export function terminalBoards(el: El, kit: Kit, can: Abilities, m: BoardsModel): RenderNode {
   const { Box, Text } = el
   const { rowPress, toolWords } = kit
@@ -157,19 +163,25 @@ export function terminalBoards(el: El, kit: Kit, can: Abilities, m: BoardsModel)
       <Box key="board-add" flexDirection="row" flexShrink={0}>{toolWords('board-add-at', [{ ...m.create, name: `[+] ${m.create.name}` }])}</Box>
       {m.box ? boxOf(el, m.box) : null}
       <Box key="boards-rows" flexDirection="column" flexShrink={0}>
-        {m.boards.map(b => rowPress(b.open.id, b.open.label, b.open.run, (
-          <Text wrap={can.short ? 'truncate-end' : 'wrap'}>
-            <Text weight="semibold">{b.name}</Text>
-            <Text dimColor>{`  ${b.sub}`}</Text>
-            {b.yours ? <Text color="claude">{` · ${b.yours}`}</Text> : null}
-          </Text>
-        )))}
+        {m.boards.map(b => (
+          <Box key={`${b.k}-row`} flexDirection="column" flexShrink={0} minWidth={0}>
+            {rowPress(b.open.id, b.open.label, b.open.run, (
+              <Text wrap={can.short ? 'truncate-end' : 'wrap'}>
+                <Text dimColor>{b.on ? '▾ ' : '▸ '}</Text>
+                <Text weight="semibold">{b.name}</Text>
+                <Text dimColor>{`  ${b.sub}`}</Text>
+                {b.yours ? <Text color="claude">{` · ${b.yours}`}</Text> : null}
+              </Text>
+            ))}
+            {b.on ? terminalBoard(el, kit, can, b.on) : null}
+          </Box>
+        ))}
       </Box>
     </Box>
   )
 }
 
-export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderNode {
+function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): RenderNode {
   const { Box, Text } = el
   const { rowPress, toolWords, sectionHead, clearX } = kit
   // What a press asks next, on a task or on the board itself.
@@ -196,14 +208,12 @@ export function terminalBoard(el: El, kit: Kit, can: Abilities, m: BoardModel): 
     </Box>
   )
   return (
-    <Box key="board" flexDirection="column" gap={can.short ? 'sm' : 'md'} overflowY="scroll" flexGrow={1} minHeight={0}>
-      <Box key="board-head" flexDirection="column" flexShrink={0} minWidth={0}>
-        <Text key="board-title" weight="semibold" wrap="truncate-end">{m.name}</Text>
-        <Box key="board-tools" flexDirection="row" flexWrap="wrap" columnGap={2}>
-          {[m.back, { ...m.create, name: `[+] ${m.create.name}` }, ...m.edit].map(a => toolWords(`${a.id}-at`, [a]))}
-        </Box>
+    <Box key="board" flexDirection="column" gap={can.short ? 'sm' : 'md'} flexShrink={0} minWidth={0} paddingLeft={2} paddingBottom={1}>
+      <Box key="board-tools" flexDirection="column" flexShrink={0} minWidth={0}>
+        {toolWords('board-edit', m.edit)}
+        {m.next ? asking('board-next', m.next) : null}
+        {toolWords('board-new-at', [{ ...m.create, name: `[+] ${m.create.name}` }])}
       </Box>
-      {m.next ? <Box key="board-next-at" flexDirection="column" flexShrink={0} minWidth={0}>{asking('board-next', m.next)}</Box> : null}
       {m.box ? boxOf(el, m.box) : null}
       {m.empty ? (
         <Box key="board-empty" flexDirection="column" flexShrink={0}>

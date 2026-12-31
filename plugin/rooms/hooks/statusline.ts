@@ -18,6 +18,7 @@ import { heardPromptForPr, startPrClock } from './pr-time'
 import { NoNode, noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import { noteWindow } from './pane-rows'
+import { BOARD_TOOL, added, boardWords, dropAdd, letAdd, onlyAdds } from './board-asks'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
 import { LINE_MS, PANE_MS, forgetLatest, latest, linksNow, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
@@ -1461,6 +1462,26 @@ async function todosFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCall
   return sentByPerson((e as { agentId?: unknown }).agentId) ? next(e) : { deny: NOBODY_TYPED }
 }
 
+// Tasks Claude adds to the house's boards in a turn the person typed. In auto
+// they go with no question of Trail's, as a message they asked for does; else
+// the permission check asks (register.ts), and a yes there covers the turn's
+// other adds. Another house is asked about whatever the mode.
+async function addsFor($: EngineInterface, e: ToolCallInput, next: (e: ToolCallInput) => Promise<ToolCallResult>): Promise<ToolCallResult> {
+  const { house } = e as { house?: unknown }
+  const send = { kind: 'tell', body: boardWords(e).join('\n'), ...(house !== undefined && { house }) }
+  const check = (await inbox($, ['sendcheck', JSON.stringify(send), await sessionId($)]).catch(() => null)) as SendCheck | null
+  if (check?.mode === 'auto' && (house === undefined || check.own)) letAdd(e)
+  let went = false
+  try {
+    const done = await next(e)
+    went = done.deny === undefined && done.isError !== true
+    return done
+  } finally {
+    added(e, went)
+    dropAdd()
+  }
+}
+
 // What the transcript says of a message that went once it was ready.
 export function sentAsAsked(e: { to?: unknown; body?: unknown }): string {
   const to = Array.isArray(e.to) && e.to.length ? e.to.map(String).join(', ') : 'the room'
@@ -2231,6 +2252,7 @@ export const headlineHooks: Hooks = on => {
     if (!unattended.now && (SEND_TOOL.test(e.tool) || LATER_TOOL.test(e.tool))) return sendFor($, e, next)
     if (!unattended.now && MESSAGE_TOOL.test(e.tool)) return messageFor($, e, next)
     if (!unattended.now && TODOS_TOOL.test(e.tool)) return todosFor($, e, next)
+    if (!unattended.now && BOARD_TOOL.test(e.tool) && onlyAdds(e) && sentByPerson(e.agentId)) return addsFor($, e, next)
     if (!unattended.now && READING_TOOL.test(e.tool) && sentByPerson(e.agentId)) return readOut($, e, next)
     if (!unattended.now) return next(e)
     if (unattended.link) return linkCall($, e, next, unattended.link, unattended, seen)

@@ -2,9 +2,28 @@
 
 ## Unreleased
 
+- **A yes you give in the pane sends the message.** When Claude ended by asking
+  whether to send something and you answered it in Trail's pane, the message was
+  refused as one you hadn't asked for. Your answer there now counts as yours, for
+  the one turn it starts. "Don't send it" there still holds the message, and
+  nothing else that starts a turn counts as you.
+
+## 0.35.2
+
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
 - **Remove on a board task is a cross.** It is at the end of the task's line
   once you open it, not one more button under it. It still goes for everyone,
   so it asks first.
@@ -12,11 +31,6 @@
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
   again, and what can't be deleted at once is cleaned up later.
-- **A yes you give in the pane sends the message.** When Claude ended by asking
-  whether to send something and you answered it in Trail's pane, the message was
-  refused as one you hadn't asked for. Your answer there now counts as yours, for
-  the one turn it starts. "Don't send it" there still holds the message, and
-  nothing else that starts a turn counts as you.
 - **A slow git no longer reads as uncommitted changes.** When a skill's steps
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
@@ -27,6 +41,9 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
 
 ## 0.35.1
 

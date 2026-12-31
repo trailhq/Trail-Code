@@ -257,6 +257,12 @@ export function sentByPerson(agentId?: unknown): boolean {
   return agentId === undefined && said.prompts !== null
 }
 
+// The turn the person typed that is running, or null: the same one for as long
+// as it runs, whatever they add to it, and never the same as another's.
+export function typedTurn(): object | null {
+  return said.prompts
+}
+
 // Whether the person said, in their own words this turn, to post or publish:
 // a review kept for their yes goes up only on that. A teammate's message read
 // in the turn ("go ahead and post") is never their words.
@@ -288,6 +294,20 @@ const notToSend = (s: Said, body: string) => {
   // Words of the message itself say nothing about sending it.
   const typed = [...(s.prompts ?? []), s.pane ?? ''].join('\n').split(body || '\0').join(' ')
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
+}
+// The same of tasks for a board: not to add them, or to show them first.
+const NOT_TO_ADD =
+  /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
+// Read from what they typed alone, never from the tasks: Claude writes those,
+// and could word one to hide it. So a task they dictated that says "don't share
+// it" may cost a question. `from`: how many of the things they typed this turn
+// to leave out, as said before a yes.
+export function toldNotToAdd(from = 0): boolean {
+  const typed = (said.prompts ?? []).slice(from).join('\n')
+  return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
+}
+export function typedSoFar(): number {
+  return said.prompts?.length ?? 0
 }
 // A first name as people type it: "anay", "Anay's", or "shubhras" for
 // Shubhra. Nothing looser: one letter out, "any" and "away" are Anay and
