@@ -518,6 +518,8 @@ test("picking a room in the pane moves this session there, and picking this fold
   assert.equal(sessionFocus(home, pid), assign.projectDir);
   const moved = sessionHook(home, pid, ["status", "--pane"]);
   assert.equal(moved.roomName, "assign");
+  // Which one exactly, as two may have one name.
+  assert.equal(moved.houseKey, "https://other-relay.example#a1");
   assert.equal(moved.moved, true);
   assert.equal(moved.ownHouse, "coffeehouse");
   assert.deepEqual(

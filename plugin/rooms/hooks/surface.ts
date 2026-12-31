@@ -118,6 +118,10 @@ export const docksPanes = (surfaces: readonly RenderSurface[]): boolean => surfa
 // Only the desktop app; statusline.ts asks it before offering a pane.
 export const hasDesktop = (surfaces: readonly RenderSurface[]): boolean => surfaces.includes('desktop')
 
+// The same of one surface: an app that has just put the session on screen, or
+// taken it off (session.attach, session.detach).
+export const docksOn = (e: { surface: RenderSurface }): boolean => docksPanes([e.surface])
+
 // Where a press came from, for $.ui.copy: the copy lands on that surface.
 export const pressedOn = (press: UiPressArgument): RenderSurface => press.surface
 

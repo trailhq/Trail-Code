@@ -18,7 +18,7 @@ import { readFeed } from "../../server/src/feed.mjs";
 import { boardView } from "../../server/src/board.mjs";
 import { boardOf } from "../../server/src/board-files.mjs";
 import { sharedLists } from "../../server/src/shared-lists.mjs";
-import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
+import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, houseKey, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
 import { onStaging, testBatch } from "../../server/src/test-version.mjs";
 import { wakeSince } from "./checks.mjs";
@@ -306,6 +306,8 @@ function printStatus() {
     // separate room's purpose), else this folder's name. Cleaned and cut
     // short, as any label from an invite or a repo file.
     roomName: houseName(),
+    // Which team room this is, for the pane: two may have the same name.
+    houseKey: houseKey(house.room()),
     // Everyone in the room this session is in, me first: who is active, idle
     // or offline. In main that is the whole coffeehouse; `apart` counts the
     // members of the coffeehouse who aren't in this room.
