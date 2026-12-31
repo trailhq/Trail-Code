@@ -48,6 +48,10 @@
   waiting. With more than 15 waiting, the first 12 are shown, with Show more and
   Show less.
   The ⋯ menu with Rooms is no longer in Minimal; it is in Standard.
+- **A session you haven't opened yet shows what it asks.** The Claude app can run
+  a session in the background, such as one another session started. What it
+  stopped on, or ended on, wasn't in your inbox until you opened it, and then not
+  at all. It is now, from the start.
 - **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
   rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns
   Coffeehouse on and you had turned it off in your main checkout, Trail missed

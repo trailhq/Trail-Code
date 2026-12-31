@@ -470,6 +470,71 @@ test("cleared or closed by the person, a session takes its question along; put a
   }
 });
 
+// How the desktop app starts a session. One that no window shows yet draws nowhere.
+const APP = { ...CHAT, CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
+const UNSEEN = { interactive: false, surfaces: [], env: APP };
+const PLAN = { tool: "ExitPlanMode", tool_use_id: "u2", plan: "# Tidy the list\n1. Sort it" };
+/** What a session has in the inbox once what it asked has settled. */
+async function settled(cc: any) {
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    cc.state = { status: "waiting" };
+    await cc.tick();
+    return kept(cc.root, "s-asks");
+  } finally {
+    Date.now = real;
+  }
+}
+
+test("a session the app runs says what it asks before any window shows it", async () => {
+  const ended = await asker("Should the old ones go?", UNSEEN);
+  assert.deepEqual([kept(ended.root, "s-asks")?.asked.map((a: any) => a.ask), kept(ended.root, "s-asks")?.chat], [["Should the old ones go?"], "local_abc-1"]);
+  for (const [kind, up] of [
+    ["question", (cc: any) => cardUp(cc)],
+    ["plan", (cc: any) => cardUp(cc, PLAN)],
+    ["permission", (cc: any) => cc.raise("tool.check", { tool: "Bash", input: { command: "touch a", description: "Make a file" }, tool_use_id: "u3" }, () => ({ decision: "ask" }))],
+  ] as const) {
+    const cc = claudeCode({ id: "s-asks", ...UNSEEN });
+    await cc.start();
+    await cc.prompt("tidy the board");
+    await up(cc);
+    assert.equal((await settled(cc))?.blocked?.kind, kind);
+  }
+});
+
+test("a session shown only later has what it asked before that", async () => {
+  // Nothing says that the app runs this one, so its inbox starts as it is shown.
+  const shown = (cc: any) => cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  const ended = await asker("Should the old ones go?", { interactive: false, surfaces: [] });
+  assert.equal(kept(ended.root, "s-asks"), null);
+  await shown(ended);
+  assert.deepEqual((await settled(ended))?.asked.map((a: any) => a.ask), ["Should the old ones go?"]);
+  const card = claudeCode({ id: "s-asks", interactive: false, surfaces: [], env: CHAT });
+  await card.start();
+  await card.prompt("tidy the board");
+  await cardUp(card);
+  await shown(card);
+  assert.equal((await settled(card))?.blocked?.kind, "question");
+});
+
+test("a resumed session that has moved on before it is shown doesn't bring its old question back", async () => {
+  const before = await asker("Should the old ones go?");
+  const cc = claudeCode({ id: "s-asks", root: before.root, interactive: false, surfaces: [], env: CHAT, rows: [{ type: "assistant", text: "Should the old ones go?" }] });
+  await cc.start();
+  await cc.prompt("yes, and tidy the rest");
+  await cc.end("Done.");
+  await cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  assert.deepEqual((await settled(cc))?.asked ?? [], []);
+});
+
+test("a session started from inside one of the app's has its marks, and still keeps no inbox", async () => {
+  for (const inner of [{ CLAUDECODE: "1" }, { CLAUDE_CODE_CHILD_SESSION: "1" }, { CLAUDE_CODE_SESSION_KIND: "bg" }]) {
+    const a = await asker("Should the old ones go?", { ...UNSEEN, env: { ...APP, ...inner } });
+    assert.equal(kept(a.root, "s-asks"), null, JSON.stringify(inner));
+  }
+});
+
 test("a session a program runs keeps no inbox and adds no command", async () => {
   const a = await asker("Should the old ones go?", { interactive: false, surfaces: [] });
   assert.equal(kept(a.root, "s-asks"), null);
