@@ -181,6 +181,23 @@ test("a question with your Claude's draft: the words whole, Send draft sends the
   expect(did.at(-1)).toEqual(['openMove', QUESTION])
 })
 
+test('a closed question says it takes your own answer: Reply opens its page with the keyboard in the box', () => {
+  const { did, act } = recorder()
+  const m = decisionsModel(contextOf(data()), act)
+  const row = m.rows[0]!
+  expect(row.title).toBe('Which relay do we deploy first?')
+  expect(row.reply?.name).toBe('Reply')
+  expect(row.reply?.label).toBe('Reply to Prats in your own words')
+  row.reply!.run()
+  expect(did.at(-1)).toEqual(['typeAnswer', PRATS, ''])
+  // Opened, its page has the box for the person's own words.
+  expect(opened(data(STATUS, { decFocus: PRATS }), act).own).not.toBe(null)
+  // A decision that takes no words has nothing to type: your own session's wait.
+  const sessions = m.rows.filter(r => r.from === 'claude')
+  expect(sessions.length).toBe(2)
+  expect(sessions.every(r => r.reply === null)).toBe(true)
+})
+
 test("Start session starts a review with only the pull request's link and names, never the teammate's words", () => {
   const { did, act } = recorder()
   const x = opened(data(STATUS, { decFocus: 'dc-github_com_acme_app_37_Rushabh#194' }), act)

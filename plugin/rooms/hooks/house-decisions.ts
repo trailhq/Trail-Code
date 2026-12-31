@@ -22,7 +22,8 @@
 // What they share is the person's todos: a decision that belongs to one
 // says which, and opens it. It is one plain list, all of it there, the most
 // pressing first. A press on one opens a page of its own (house-page.ts), and an
-// answer there takes it off the list and opens nothing else.
+// answer there takes it off the list and opens nothing else. A closed one that
+// takes words says so: Reply opens its page with the keyboard in the box.
 //
 // Todos, the tab beside Decisions, is the same feed's todos: the person's
 // own list, read here, opened or handed to their Claude, each with
@@ -158,7 +159,9 @@ export function fromOf(f: FeedDecision, lists: ReadonlySet<string>): From {
 export type Tie = { num: string; todo: FeedTodo | null }
 // A row of the list: what, where from, and the press that opens it: a decision on
 // a page of its own (house-page.ts), and one of Running in its place, or closed again.
-export type DecRow = { k: string; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; clear: Action | null; more: Action | null }
+// `reply`: a row that takes the person's own words says so, and opens its page
+// with the keyboard in the box; null where words can't go.
+export type DecRow = { k: string; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; reply: Action | null; clear: Action | null; more: Action | null }
 // A brief is one line until its row is open. Show more is the row's own press,
 // said at the end of that line: one press shows the rest and the box to answer.
 // A brief this short has nothing more to show.
@@ -943,7 +946,7 @@ function runningRows(c: Ctx, act: Actions, now: number): DecisionsModel['running
     const open = d.decFocus === key
     if (open) focused = { context: runMore(r, title), chat: go ? action('dec-chat', `View the session: ${title}`, VIEW, undefined, () => act.openChat(go)) : null }
     const press = () => act.decFocus(open ? null : key)
-    return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
+    return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, reply: null, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
   })
   return { rows, focused }
 }
@@ -994,6 +997,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       origin: { ...x.origin, open: null },
       open: false,
       select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : null, x.origin.wait].filter(Boolean).join(', ') },
+      reply: !x.own ? null : action(`${x.k}-reply`, `Reply to ${x.who} in your own words`, 'Reply', undefined, () => act.typeAnswer(x.key, '')),
       clear: clearOf(act, 'decisions', x),
       more: null,
     })),

@@ -402,6 +402,13 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     if (who && from === 'coffeehouse') return face(key, who, px)
     return Pic ? <Pic source={fromSvg(from)} alt={FROM_WORDS[from]} width={px} height={px} /> : null
   }
+  // A row that takes the person's own words offers Reply: it opens its page
+  // with the keyboard in the box, so nothing has to be guessed from the row.
+  const replyPress = (r: DecRow) => {
+    const a = r.reply
+    if (!a) return null
+    return press(a.id, a.label, a.run, <Text size="footnote" color="suggestion">{a.name}</Text>)
+  }
   // `opened`: what is drawn under the row that is open.
   const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
@@ -427,6 +434,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
         {titleTip(r)}
         {/* Beside the row's own press, not in it: the session's name is a press too. */}
         {originLine(r.k, r.origin, r.open)}
+        {r.open ? null : replyPress(r)}
         {r.open ? opened : null}
       </Box>
       {r.clear ? clearX(r.clear) : null}

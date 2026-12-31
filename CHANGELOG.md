@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **A closed decision that takes your own answer says so.** It has Reply, which
+  opens its page with the keyboard already in the box.
 - **A decision opens on a page of its own.** Press one in the pane, in Standard or
   in Minimal, and it takes the place of the list: who asks, what to decide, a
   short summary, and each answer with what it does and which one Claude suggests.
