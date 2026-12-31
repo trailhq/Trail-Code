@@ -15,7 +15,7 @@ import { nameOffers, offerList, refusedNameAnswer } from "../names.mjs";
 import { Store, sameRelay, isPlainName, keepName, leftMembership, membershipElsewhere, noteAutoJoin, rememberLeft } from "../store.mjs";
 import { usualName } from "../rooms.mjs";
 import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
-import { connect, roomVisibility } from "../connection.mjs";
+import { connect } from "../connection.mjs";
 import { unregisterAsked } from "../listing.mjs";
 import { quietSignIn, nameSources, startSignIn } from "../signin.mjs";
 import { invitation } from "../invitation.mjs";
@@ -275,31 +275,6 @@ export function registerStartJoin(tool) {
       keepName(home, name);
       const youreIn = `**You're in.** You started a ${visibility === "private" ? "private " : ""}team room for this folder, with one room, **#main**. Your teammates' coding agents join it to share notes and ask each other questions while you all work.${found}`;
       return text(asUsual(given, name, "Started") + where + (await invitation({ youreIn })));
-    },
-  );
-
-  tool(
-    "invites",
-    {
-      description: "List a private room's invites: who made each, when it expires, and who used it. Use when the user asks.",
-      inputSchema: {},
-    },
-    async () => {
-      if (!store.room()) return fail(`Not in a room. ${START_OR_JOIN}`);
-      if (roomVisibility() !== "private") return text("This room is public: it has standing invites, not one-time ones, so there's no list.");
-      let invites;
-      try {
-        invites = await connection.admin({ type: "invites" });
-      } catch (err) {
-        return fail(`Couldn't list the invites: ${err.message}`);
-      }
-      if (!invites.length) return text("No invites made yet.");
-      const when = (t) => (t ? new Date(t).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "");
-      return text(
-        invites
-          .map((i) => (i.usedBy ? `- ${i.createdBy}'s invite, used by ${i.usedBy} at ${when(i.usedAt)}` : `- ${i.createdBy}'s invite, unused${i.expiresAt && i.expiresAt < Date.now() ? ", expired" : `, expires ${when(i.expiresAt)}`}`))
-          .join("\n"),
-      );
     },
   );
 

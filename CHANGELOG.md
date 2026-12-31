@@ -11,6 +11,14 @@
   you ask to send goes without a second question, and "always allow" someone now
   covers only that. Nothing changes for a room agent you set up, a session you
   share live, or reviews you're asked for. Answered today is now in Settings.
+- **One tool for who can get into a room, instead of five.** Making a room
+  private, requiring GitHub sign-in, changing the invite, removing someone and
+  listing invites are now one tool, so Claude has less to read and choose from.
+  The commands, such as `/trail:rotate`, are the same. Claude Code now asks you
+  about each of these changes, even if you chose "always allow", and Claude can
+  make them only in a turn you typed. Listing invites is left to your settings.
+  If your own permission rules name one of the five old tools, name `owner`
+  instead.
 - **Boards are gone from team rooms.** The Boards tab, the tasks on them that
   showed on Home and Claude's `board` tool are all taken out, to keep Trail to
   what it's for. Your own todos stay as they are, and so does a list of yours

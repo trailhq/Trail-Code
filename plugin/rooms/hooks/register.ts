@@ -9,6 +9,7 @@ import { NOBODY_TYPED, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PRO
 import { MESSAGE_DENIED, MESSAGE_TOOL, messageInput, TODOS_TOOL, todoWordsOf } from './links'
 import { prTimeHooks } from './pr-time'
 import { SECOND_ROOM_REASON, START_DENIED, START_TOOL, SUBAGENT_SECOND_ROOM, wantsSecondRoom } from './second-room'
+import { OWNER_REASON, OWNER_TOOL, onlyLists } from './owner-asks'
 import { ACCEPT_REASON, CANCEL_REASON, DECLINE_REASON, HAND_OVER_ANSWER_TOOL, HAND_OVER_DENIED, HAND_OVER_TOOL, OFFER_REASON, SUBAGENT_HAND_OVER, isAccept, isCancel, takeHandOverPress } from './hand-over'
 
 export type Hooks = (on: On) => void
@@ -157,6 +158,12 @@ async function check($: EngineInterface, e: ToolCheckInput, next: (e: ToolCheckI
   // never the agent's choice. A subagent's is refused; a fresh press of
   // Accept or Decline in the pane goes on; anything else always gets
   // Claude Code's prompt, unless the person's own settings deny it.
+  if (OWNER_TOOL.test(e.tool) && !onlyLists(e.input)) {
+    if (inWokenTurn() || !sentByPerson(e.agentId)) return { decision: 'deny', reason: PERSON_ONLY }
+    const own = await $.tool.check({ tool: e.tool, input: e.input }).catch(() => null)
+    if (own?.decision !== 'allow' && own?.decision !== 'ask') return { decision: 'deny', reason: OWN_DENY }
+    return { decision: 'ask', reason: OWNER_REASON }
+  }
   if (HAND_OVER_TOOL.test(e.tool) || HAND_OVER_ANSWER_TOOL.test(e.tool)) {
     if (e.agentId !== undefined) return { decision: 'deny', reason: SUBAGENT_HAND_OVER }
     const answer = HAND_OVER_ANSWER_TOOL.test(e.tool)
