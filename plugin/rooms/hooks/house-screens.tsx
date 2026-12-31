@@ -40,6 +40,8 @@ import type { Actions, El, HouseData, Layout, Msg, Target } from './house-model'
 import { INVITE_HOURS, action, arrivalOf, contextOf, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { appDecisions, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import { appCards } from './house-cards'
+import { appDecisionPage } from './house-decision-page'
+import { pageModel } from './house-page'
 import { answeredLink, answeredModel, decisionsModel, cardsModel, pendingOf, tasksModel } from './house-decisions'
 import { kitOf } from './house-kit'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
@@ -144,8 +146,9 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   }
   // The Minimal view's own top: its name, cards or a list, and the cog for Settings. What is a
   // team's (its rooms, its name, + Invite) isn't in this view.
-  // How many wait, beside its name.
-  const waiting = () => (cardsPage ? 0 : cardsModel(c, act).count)
+  // How many wait, beside its name. A decision's own page says which of them it is,
+  // and has no list to draw one way or the other.
+  const waiting = () => (cardsPage || page ? 0 : cardsModel(c, act).count)
   const cardsRow = () => (
     // As tall as the cog is with its press, which would be cut at the pane's top edge.
     <Box key="cards-top" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} minHeight={1.6} {...edge}>
@@ -155,7 +158,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {waiting() ? <Text weight="semibold" color="claude">{String(waiting())}</Text> : null}
       </Box>
       <Box flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
-        {cardsPage ? null : inboxAs()}
+        {cardsPage || page ? null : inboxAs()}
         {settingsPress()}
       </Box>
     </Box>
@@ -891,7 +894,11 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // Home, as models house-app.tsx draws: Decisions alone, and Tasks
   // after them only where Settings has them on.
   const tasks = () => tasksModel(c, act)
+  // One that was pressed has a page of its own, in place of the list.
+  const page = pageModel(c, act)
+  const paged = page !== null && screen.kind === 'room' && !d.roomOpen
   const decisionsScreen = () => {
+    if (page) return appDecisionPage(el, kit, page)
     if (minimal) return appCards(el, kit, cardsModel(c, act), can.rows)
     const m = decisionsModel(c, act)
     const t = d.tasksHere ? tasks() : null
@@ -907,7 +914,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     if (moves && !d.roomOpen)
       return (
         <Box key="dec-home" flexDirection="column" gap="md" flexGrow={1} minHeight={0}>
-          {(alone && decisionsModel(c, act).count > 0) || rowOff ? null : happening()}
+          {page || (alone && decisionsModel(c, act).count > 0) || rowOff ? null : happening()}
           {decisionsScreen()}
         </Box>
       )
@@ -1303,8 +1310,8 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           <Box key="view-at" flexDirection="column" gap="sm">
             <Box key="view-h-at" {...edge}>{small('view-h', 'View')}</Box>
             <Box key="view-pick" flexDirection="column">
-              {viewPick('standard', 'Standard', 'Tabs for Home and Rooms. A decision opens in place, where you can answer it.')}
-              {viewPick('minimal', 'Minimal', 'What needs a decision from you, as a list or as cards. A click opens the session for it.')}
+              {viewPick('standard', 'Standard', 'Tabs for Home and Rooms, and more of each decision in the list.')}
+              {viewPick('minimal', 'Minimal', 'What needs a decision from you and nothing else, as a list or as cards.')}
             </Box>
           </Box>
         ) : null}
@@ -1459,7 +1466,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   // The tabs show on Home and Rooms only: inside a
   // room, a message or a page, Back is the one way out, so a stray press
   // can't lose your place.
-  const onTab = (fs.kind === 'room' && !d.roomOpen) || fs.kind === 'rooms' || fs.kind === 'decisions'
+  const onTab = (fs.kind === 'room' && !d.roomOpen && !page) || fs.kind === 'rooms' || fs.kind === 'decisions'
   // A reply from inside a thread goes to the thread, to its first message's
   // sender; in one you started, to whoever wrote in it last.
   // When the history kept here starts after that message, the For you item
@@ -1567,7 +1574,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
   if (d.start)
     return (
       <Box flexDirection="column" gap="md" minHeight="100%">
-        {keep([d.testBar ?? null, minimal ? (screen.kind === 'room' || cardsPage ? cardsRow() : screen.kind === 'rooms' ? <Box key="start-back" {...edge}>{backRow()}</Box> : null) : onTab || screen.kind === 'room' ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act))])}
+        {keep([d.testBar ?? null, minimal ? (screen.kind === 'room' || cardsPage ? cardsRow() : screen.kind === 'rooms' ? <Box key="start-back" {...edge}>{backRow()}</Box> : null) : onTab || (screen.kind === 'room' && !page) ? topTabs() : null, screen.kind === 'rooms' ? d.start : screen.kind === 'room' ? decisionsScreen() : main(screen), kit.pendingBar(pendingOf(c, act))])}
       </Box>
     )
 
@@ -1582,7 +1589,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     // The app scrolls the whole pane: it is at least as tall as its window, so
     // the box sits at the foot, and grows past it with the room.
     <Box flexDirection="column" gap="md" minHeight="100%">
-      {keep([d.testBar ?? null, minimal && moves && !looking && (onHomePage || cardsPage) ? cardsRow() : houseRow(), moves ? (onTab && !minimal ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), foot, <Box key="foot-room" height={1} flexShrink={0} />, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
+      {keep([d.testBar ?? null, minimal && moves && !looking && (onHomePage || cardsPage) ? cardsRow() : houseRow(), moves ? (onTab && !minimal ? topTabs() : null) : tabs(), handOverStrip(), undoStrip(), paged ? null : sessionsRow(), main(base), kit.pendingBar(pendingOf(c, act)), foot, <Box key="foot-room" height={1} flexShrink={0} />, menuOpen ? housesMenu() : null, tucked && d.moreOpen ? moreMenu() : null])}
     </Box>
   )
 }

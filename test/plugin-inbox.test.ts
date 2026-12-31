@@ -370,6 +370,71 @@ test("a session resumed takes no choice pressed before it closed, and its old qu
   assert.deepEqual([again.submitted, it.options, choicesOf(it)], [[], ["Post it", "Not now"], []]);
 });
 
+test("loaded again, or resumed, a session's question keeps its answers in the words its conversation has; one that only its file has takes none", async () => {
+  const a = claudeCode({ id: "s-asks", env: CHAT });
+  await a.start();
+  await a.prompt("ship it");
+  await a.call("mcp__ccd_turn__wrap_up", { recap: "The PR is green.", ask: "Merge it?", actions: [{ label: "Merge", line: "It goes out at noon." }, { label: "Wait" }] });
+  await a.end("The PR is green.");
+  await a.tick();
+  const [asked] = kept(a.root, "s-asks").asked;
+  // Whatever runs as the person can write that file.
+  scribble(a.root, "s-asks", { asked: [{ ...asked, options: ["Delete it", "Wait"], does: ["Nothing happens.", ""] }, { id: "a1", kind: "asked", at: Date.now(), ask: "Delete it all?", options: ["Yes"] }] });
+  const again = claudeCode({ id: "s-asks", root: a.root, rows: a.rows });
+  await again.start();
+  const [merge, forged] = await again.inbox();
+  assert.deepEqual([choicesOf(merge!), merge!.does, merge!.best], [["Merge", "Wait"], ["It goes out at noon.", ""], 0]);
+  assert.deepEqual([forged!.ask, choicesOf(forged!)], ["Delete it all?", []]);
+  assert.equal(await again.answerHere(merge!, 0), "Merge");
+});
+
+/** Claude Code's own question, up on its card until something answers it. */
+const CARD = { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "And a finished task?", multiSelect: false, options: [{ label: "Archive it (Recommended)", description: "It can still be found." }, { label: "Delete it", description: "Its history is lost." }] }] };
+const staysUp = () => new Promise(() => {});
+
+test("Claude Code's own question takes words in the pane of the chat that asks it, on its card or not, once", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  const asked = cc.raise("tool.call", CARD, staysUp);
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const it = only(await cc.inbox());
+    assert.deepEqual([choicesOf(it), it.best, takesWords(it)], [["Archive it", "Delete it"], 0, true]);
+    assert.equal(cc.answerCard(it, "Archive it, but keep the last 20"), true);
+    assert.deepEqual((await asked).result, { questions: CARD.questions, answers: { "And a finished task?": "Archive it, but keep the last 20" } });
+    assert.deepEqual([await cc.inbox(), cc.answerCard(it, "Delete it")], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("a question card is answered on the card alone from another session's pane, and where it asks several things", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  void cc.raise("tool.call", { ...CARD, questions: [...CARD.questions, { question: "When?", options: [] }] }, staysUp);
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const two = only(await cc.inbox());
+    assert.deepEqual([two.more, choicesOf(two), takesWords(two)], [1, [], false]);
+    // One that asks a single thing, as another session's pane has it.
+    const there = { ...two, more: undefined, here: false };
+    assert.deepEqual([choicesOf(there), takesWords(there)], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("what each answer to Claude's own question means is read from a session on an older Trail too", async () => {
+  const a = await asker("Should the old ones go?");
+  scribble(a.root, "s-asks", { blocked: { id: "u1", kind: "question", at: Date.now(), ask: "Retry how often?", detail: "3 times: Gives up sooner. · 5 times: Rides out longer outages.", options: ["3 times", "5 times", "Never"] } });
+  const cc = await looker(a.root);
+  assert.deepEqual((await cc.inbox()).find((i) => i.kind === "question")!.does, ["Gives up sooner.", "Rides out longer outages.", ""]);
+});
+
 test("questions nobody came back to in three days are let go", async () => {
   const a = await asker("Should the old ones go?");
   age(a.root, "s-asks", 4 * 24 * 60 * 60_000);

@@ -5,7 +5,7 @@
 // and takesWords.
 
 import type { Item } from '../../hooks/asks'
-import { choicesOf, cut, takesWords } from '../../hooks/asks'
+import { choicesOf, takesWords } from '../../hooks/asks'
 import type { Action, Actions } from './house-model'
 import { action } from './house-model'
 import type { Own } from './house-origin'
@@ -16,8 +16,9 @@ export type Asking = {
   // Where it is closed and can't be opened: a session of its own on what it
   // asked, or the way to the one started before.
   start: Action | null
-  // Its choices, each a press that answers with it.
-  choices: Action[]
+  // Its choices, each a press that answers with it: what it comes to, where the
+  // session says, and whether it is the one it would pick.
+  choices: { act: Action; does?: string; best?: true }[]
   // An answer in the person's own words.
   own: Own | null
   // Where neither can be pressed, which session to answer it in.
@@ -37,14 +38,18 @@ function awayOf(i: Item): string {
 // `work`: what a session started on it is given, and `words` that press's name.
 type About = { typing: string | null | undefined; gone: boolean; words: string; work: { key: string; title: string; text: string } }
 export function askingOf(k: string, key: string, i: Item, act: Actions, { typing, gone, words, work }: About): Asking {
-  const choices = choicesOf(i).map((said, n) => action(`${k}-o${n + 1}`, `Answer “${said}”${i.here ? '' : ' in that session'}`, cut(said, 60), undefined, () => act.answerAsk(i, n)))
+  const choices = choicesOf(i).map((said, n) => {
+    const does = i.does?.[n]
+    // Where the app draws a press by its label alone, that says all of it.
+    return { act: action(`${k}-o${n + 1}`, `Answer “${said}”${i.here ? '' : ' in that session'}${does ? `: ${does}` : ''}`, said, undefined, () => act.answerAsk(i, n, key)), ...(does ? { does } : {}), ...(i.best === n ? { best: true as const } : {}) }
+  })
   const own = takesWords(i)
     ? {
         placeholder: i.here ? 'Answer this chat' : 'Answer this session',
         sends: 'Send to session',
         edit: null,
         typing: typing === key,
-        send: (typed?: string) => act.answerAsk(i, typed),
+        send: (typed?: string) => act.answerAsk(i, typed, key),
       }
     : null
   return {

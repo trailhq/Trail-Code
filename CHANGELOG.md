@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A decision opens on a page of its own.** Press one in the pane, in Standard or
+  in Minimal, and it takes the place of the list: who asks, what to decide, a
+  short summary, and each answer with what it does and which one Claude suggests.
+  Pick an answer or type your own. It goes to Claude at once, and the next
+  decision opens, until none are left. A permission, a plan and a question from
+  another session are still answered there, and the page has a button that takes
+  you to it. A message to a teammate works as before, with five seconds to undo it.
+- **Answer Claude's question card from the pane beside it.** What you pick or type
+  there goes to Claude in words, and the card in the chat closes. A card with
+  several questions is still answered on the card.
+- **A chat's question keeps its answers when Trail is updated or loaded again.**
+  They used to go from the pane, which left only a box to type in.
 - **A new person's `trail init` shows what's pending on them, and does nothing
   else.** It puts Trail in Claude Code and stops there: no code map, no question
   about a team, no file in the repo and nothing to commit. Press enter at the end and
@@ -31,10 +43,10 @@
   Minimal, beside the Settings cog, has everything that waits on you as the list
   it was, a line each, or as cards. Both have the same decisions, the newest
   first, and how many there are. A card also says who or which session asks, and
-  More shows all of a long question. A click opens the session for it, or starts
-  one on what a teammate asks. The cross now has Undo for eight seconds: nobody is
-  told, and a session that asks keeps waiting. With more than 15 waiting, the
-  first 12 are shown, with Show more and Show less.
+  More shows all of a long question. A click opens the decision. The cross now
+  has Undo for eight seconds: nobody is told, and a session that asks keeps
+  waiting. With more than 15 waiting, the first 12 are shown, with Show more and
+  Show less.
   The ⋯ menu with Rooms is no longer in Minimal; it is in Standard.
 - **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
   rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns

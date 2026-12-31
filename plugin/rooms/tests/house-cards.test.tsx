@@ -191,10 +191,16 @@ test('in a folder in no room with nothing waiting it is still the inbox, so Sett
   expect((await keys()).length > 0).toBe(true)
 })
 
-test('a press on a card opens its session', async ($: any, on: any) => {
-  const { ran, press } = await open($, on)
+test('a press on a card opens its page, which leads to its session', async ($: any, on: any) => {
+  const { ran, press, keys } = await open($, on)
   await press(/billing.*-q$/)
+  expect(ran.flat().some(a => a.startsWith('claude://'))).toBe(false)
+  // The page has no list to draw one way or the other.
+  expect((await keys()).filter(k => /^as-/.test(k))).toEqual([])
+  await press(/^dec-chat$/)
   expect(ran.flat().some(a => a === 'claude://code/continue?session=local_billing')).toBe(true)
+  await press(/^dec-back$/)
+  expect((await keys()).filter(k => /^as-/.test(k))).toEqual(['as-cards', 'as-list'])
 })
 
 test('with nothing waiting it says so', async ($: any, on: any) => {
@@ -327,7 +333,7 @@ test('whoever had the view that was called Cards has Minimal, with cards', async
 })
 
 test('a line of the list is what is asked and how long it has waited, as Minimal always had it, and a press opens it', async ($: any, on: any) => {
-  const { tree, ran, press, keys } = await open($, on, { waits: [DONE, BILLING, ROUTES], kept: LIST })
+  const { tree, press, keys } = await open($, on, { waits: [DONE, BILLING, ROUTES], kept: LIST })
   const rows = (await tree()).filter(n => named(n) === 'row')
   expect(rows.map(said).sort()).toEqual([expect.stringMatching(/^Add icons to the README screenshots too\?\d+m$/), expect.stringMatching(/^Allow this: Deploy the billing fix\?\d+m$/), expect.stringMatching(/^False 404s: Which one should I fix first\?\d+m$/)])
   for (const row of rows) {
@@ -342,7 +348,7 @@ test('a line of the list is what is asked and how long it has waited, as Minimal
   // The whole question is the card's, or its session's.
   expect((await keys()).filter(k => /-more$/.test(k))).toEqual([])
   await press(/billing.*-q$/)
-  expect(ran.flat().some(a => a === 'claude://code/continue?session=local_billing')).toBe(true)
+  expect(await keys()).toContain('dec-back')
 })
 
 for (const [how, kept] of [['the cards', {}], ['the list', LIST]] as const)
@@ -600,15 +606,15 @@ test('a card removed in one session is gone from the others’ inboxes, and back
   expect((await titles()).length).toBe(2)
 })
 
-test('this session’s own card says so, and has no chevron: a press says that the person is there already', async ($: any, on: any) => {
+test('this session’s own card says so, and opens like any other', async ($: any, on: any) => {
   const { tree, buttons } = await open($, on, { waits: [HERE, BILLING] })
   const cards = (await tree()).filter(n => named(n) === 'card')
   const mine = cards.find(c => said(c).includes('Which headline do we use?'))!
   const other = cards.find(c => said(c).includes('billing'))!
   expect(said(under(mine).find(n => named(n) === 'from')!)).toBe('This session')
-  expect(under(mine).some(n => named(n) === 'go')).toBe(false)
+  expect(under(mine).some(n => named(n) === 'go')).toBe(true)
   expect(under(other).some(n => named(n) === 'go')).toBe(true)
-  expect((await buttons()).filter(b => /s1.*-q$/.test(plain(b.key))).map(b => b.props?.label)).toEqual([expect.stringMatching(/^This session asks: Which headline do we use\?/)])
+  expect((await buttons()).filter(b => /s1.*-q$/.test(plain(b.key))).map(b => b.props?.label)).toEqual([expect.stringMatching(/^Open the decision: Which headline do we use\?/)])
   expect((await buttons()).filter(b => /s1.*-x$/.test(plain(b.key))).length).toBe(1)
 })
 

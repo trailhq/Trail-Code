@@ -1,7 +1,7 @@
 // The Minimal view of Home, which Settings has under View: a card for everything
 // that waits on the person, or a line for each, as they pick at its top. A card
 // says which session or who asks, what there is to decide and how long it has
-// waited, and a press goes to the session for it; nothing is answered here.
+// waited, and a press opens its page, where it is answered (house-decision-page.tsx).
 //
 // It draws house-decisions.ts's cardsModel.
 
@@ -10,6 +10,7 @@ import type { Action, El } from './house-model'
 import { scopeOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { Card, CardsModel } from './house-decisions'
+import { decRowKey } from './house-decisions'
 import { CARD, CLEAR, EMPTY_INBOX, EMPTY_INBOX_SVG, ICON, RULE, toolSvg } from './house-pictures'
 
 const GO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M6 4l4 4-4 4" fill="none" stroke="#8a877f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -52,8 +53,7 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
         <Box key={`${r.k}-from`} flexDirection="row" minWidth={0}><Text size="footnote" dimColor wrap="truncate-end">{r.session}</Text></Box>
         <Box key={`${r.k}-title`} flexDirection="row" alignItems="center" gap={1} minWidth={0}>
           <Box key={`${r.k}-words`} flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap="wrap">{r.title}</Text></Box>
-          {/* This session's own has nowhere to go: the person is there. */}
-          {r.leads ? <Box key={`${r.k}-go`} flexShrink={0}>{Pic ? <Pic source={GO_SVG} alt="" width={ICON} height={ICON} /> : <Text dimColor>›</Text>}</Box> : null}
+          <Box key={`${r.k}-go`} flexShrink={0}>{Pic ? <Pic source={GO_SVG} alt="" width={ICON} height={ICON} /> : <Text dimColor>›</Text>}</Box>
         </Box>
         {r.full.length ? (
           <Box key={`${r.k}-full`} flexDirection="column" minWidth={0} gap="xs" paddingY="xs">
@@ -82,7 +82,7 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
       </Box>
     )
     return (
-      <Box key={`${r.k}-row`} position="relative" flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} hover={{ ...lit, backgroundColor: CARD }}>
+      <Box key={decRowKey(r)} position="relative" flexDirection="row" alignItems="center" minWidth={0} flexShrink={0} hover={{ ...lit, backgroundColor: CARD }}>
         <Box key={`${r.k}-main`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           <Button key={pressedKey(r.go.id)} label={r.go.label} plain onPress={pressing(r.go.id, r.go.run)} hover={{ color: 'text' }}>{body}</Button>
         </Box>
@@ -130,7 +130,7 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
     if (m.list) return lined(r)
     const body = drawn(r)
     return (
-      <Box key={`${r.k}-press`} position="relative" flexDirection="column" flexShrink={0} minWidth={0} width="100%">
+      <Box key={decRowKey(r)} position="relative" flexDirection="column" flexShrink={0} minWidth={0} width="100%">
         {/* The card is inside its press, so all of it lights under the
             pointer, and says how wide it is, as a press is only as wide as its words. */}
         <Button key={pressedKey(r.go.id)} label={r.go.label} plain onPress={pressing(r.go.id, r.go.run)} hover={{ color: 'text' }}>{body}</Button>
