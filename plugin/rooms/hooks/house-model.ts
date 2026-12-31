@@ -274,6 +274,8 @@ export type HouseData = {
   // Show was pressed on the earlier invites still open.
   earlierOpen?: boolean
   moreOpen?: boolean
+  // The line that says this is a test version (test-bar.tsx).
+  testBar?: RenderElement
   // When the person joined this coffeehouse in this session, if they did.
   joinedAt?: number | null
   drawnDraft: string | null
