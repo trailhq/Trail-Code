@@ -155,7 +155,7 @@ export function promptNotes() {
       now.offer = offer.at;
       lines.push(
         `trail: ${q(offer.from)} offers your user this room: they'd control its invite and who's in it. Tell them in one line. ` +
-          "Only they decide: they can press Accept or Decline in the Trail pane (/house), or tell you, and the hand_over_answer tool then asks them before it answers.",
+          "Only they decide: they can press Accept or Decline in the Trail pane (/inbox), or tell you, and the hand_over_answer tool then asks them before it answers.",
       );
     }
     const declined = hs.handOverDeclined;

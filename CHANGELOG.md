@@ -9,17 +9,27 @@
   waiting at the top, and questions at the end of finished work come last. A
   click opens the session. More shows all of a long question. The cross takes a
   card off your inbox, with Undo for eight seconds; the session isn't told and
-  keeps waiting. The cog at the top opens Settings. While any
-  decision waits, the line above the message box is just how many. Rooms and
-  what teammates ask aren't in this view: with no decision waiting, the line
-  says when one of them asks you something, and a press on it opens the
-  question. Standard and Minimal are as they were.
+  keeps waiting, and the line above the prompt no longer names it. The cog at
+  the top opens Settings. Rooms and what teammates ask aren't in this view; a
+  notice still says when one of them asks you something.
 - **Trail is on in a git worktree when Coffeehouse is off for you.** Trail's
   rooms and pane stay off while Coffeehouse's own plugin is on. If a repo turns
   Coffeehouse on and you had turned it off in your main checkout, Trail missed
   that in the repo's worktrees and stayed off too, so there was no `/inbox` from
   either. The same happened in a repo that turns Coffeehouse on when you had
   installed it only for another repo. Trail now reads both as Claude Code does.
+- **The line above the prompt is about your agents.** When one of your other
+  sessions is blocked or needs your approval, such as for a permission, a plan
+  or a merge, it gives that session's name and all it asks. When several wait,
+  it says how many, and their names. When none does, it says how many are
+  running. What this chat asked you is no longer repeated above it. Who asked
+  you, who answered and who is online are in the pane, and a notice still says
+  when something for you arrives.
+- **A teammate's row in the pane has their face,** in place of the coffee cup.
+- **`/inbox` is the one command that opens Trail.** `/house`, the name from
+  Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
+  room as text, as `/house` did. The line above the prompt starts with Trail's
+  own mark in the app, where the cup was.
 
 ## 0.35.3
 

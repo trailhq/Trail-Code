@@ -69,7 +69,7 @@ test("the preview says an allowed visitor drives the session and everything stre
   assert.doesNotMatch(p, /never the command it ran/);
   assert.match(p, /everything this session does goes to the share's room and its page, live, the user's own turns included/);
   assert.match(p, /Trail's own steps are left out/);
-  assert.match(p, /visitor the user lets in, one by one in \/house, drives this session/);
+  assert.match(p, /visitor the user lets in, one by one in \/inbox, drives this session/);
   assert.match(p, /with this session's own permission settings/);
   assert.match(p, /asks the user first/);
   assert.match(p, /Closing the share stops it/);

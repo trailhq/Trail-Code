@@ -8,8 +8,10 @@
 #   → if the relay changed since the last release (scripts/relay-changed.mjs),
 #     the Relay workflow: staging, its end-to-end tests, then live. It goes
 #     before npm, since older plugins keep working with a newer relay
-#   → the version commit onto main, tagged, with a GitHub Release
+#   → the version commit onto main, tagged
 #   → @trailhq/trail-code and then @nanonets/graft published to npm
+#   → a wait until npm serves both, which takes it some minutes
+#   → the GitHub Release, last: once it says Latest, people can install it
 #
 # Main changes only once everything before it has passed, and only by a
 # fast-forward: if main moved during the run, nothing is published and the
@@ -26,6 +28,7 @@
 #     far as staging and its tests
 #   → @trailhq/trail-code published under npm's "test" tag, which only
 #     `trail use test` installs, and the commit tagged test/<version>
+#   → the same wait, so `trail use test` finds it once the run is green
 #
 # It never touches main, npm's latest, a v tag or the live relay.
 #
@@ -205,7 +208,7 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
   release:
-    name: Onto main, tag and GitHub Release
+    name: Onto main and tag
     needs: [prepare, test, pack, relay]
     # Spelled out, because a skipped job skips all that follow it: the relay is
     # skipped when it hasn't changed, and that alone may not stop a release.
@@ -217,7 +220,6 @@ jobs:
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
       SHA: ${{ needs.prepare.outputs.sha }}
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -233,12 +235,10 @@ jobs:
             exit 1
           }
           git push -q origin --delete "release/v${VERSION}" || true
-      - name: Tag and GitHub Release
-        run: |
-          # A rerun after it was made makes no other.
-          if gh release view "v${VERSION}" > /dev/null 2>&1; then exit 0; fi
-          node scripts/set-version.mjs --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
-          gh release create "v${VERSION}" --target "$SHA" --title "Trail ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Tag
+        # Now and not with the GitHub Release: the newest v tag says what the
+        # live relay runs (scripts/relay-changed.mjs), whatever npm does next.
+        run: git push origin "${SHA}:refs/tags/v${VERSION}"
 
   npm:
     name: Publish to npm
@@ -334,4 +334,56 @@ jobs:
         run: |
           git push origin "${SHA}:refs/tags/test/${VERSION}"
           git push -q origin --delete "release/v${VERSION}" || true
-          echo "Published ${VERSION}. To try it: \`trail use test\`" >> "$GITHUB_STEP_SUMMARY"
+
+  on_npm:
+    name: Wait until npm has it
+    # npm takes an upload and serves it only once it has processed it: 5 to 8
+    # minutes in December 2026. A job of its own, so that running it again
+    # after a slow day only waits again and publishes nothing.
+    needs: [prepare, npm, npm_test]
+    # One of the two is always skipped.
+    if: ${{ !cancelled() && (needs.npm.result == 'success' || needs.npm_test.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - name: Wait
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          PACKAGES: ${{ inputs.bump == 'test' && '@trailhq/trail-code' || '@trailhq/trail-code @nanonets/graft' }}
+          TRY_IT: ${{ inputs.bump == 'test' && 'trail use test' || 'trail upgrade' }}
+          WAIT_SECONDS: '1200'
+        run: |
+          for package in $PACKAGES; do
+            until [ "$(npm view "${package}@${VERSION}" version --prefer-online 2> /dev/null)" = "$VERSION" ]; do
+              if [ "$SECONDS" -ge "$WAIT_SECONDS" ]; then
+                echo "::error::${package}@${VERSION} was published, but npm doesn't serve it yet. See status.npmjs.org, then press Re-run failed jobs: that waits again and publishes nothing."
+                exit 1
+              fi
+              sleep 10
+            done
+            echo "${package}@${VERSION} is on npm, after ${SECONDS}s."
+          done
+          echo "${VERSION} is on npm. To get it: \`${TRY_IT}\`" >> "$GITHUB_STEP_SUMMARY"
+
+  github_release:
+    name: GitHub Release
+    needs: [prepare, on_npm]
+    # Spelled out, as above: npm_test is skipped in every release.
+    if: ${{ inputs.bump != 'test' && !cancelled() && needs.on_npm.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - name: GitHub Release
+        run: |
+          # A rerun after it was made makes no other.
+          if gh release view "v${VERSION}" > /dev/null 2>&1; then exit 0; fi
+          node scripts/set-version.mjs --notes "$VERSION" > "$RUNNER_TEMP/notes.md"
+          gh release create "v${VERSION}" --verify-tag --title "Trail ${VERSION}" --notes-file "$RUNNER_TEMP/notes.md"

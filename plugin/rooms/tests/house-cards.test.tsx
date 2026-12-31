@@ -1,7 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import { cardHead } from '../hooks/house-heads'
-import { pendingWords } from '../hooks/house-decisions'
 import type { Item } from '../../hooks/asks'
 import { trailInbox, trailOwn } from './trail-own'
 
@@ -31,13 +30,11 @@ const named = (n: Node) => plain(n.key ?? n.props?.key).split('-').at(-1)
 const under = (n: Node): Node[] => [n, ...kids(n).flatMap(under)]
 const said = (n: Node): string => (n.children ?? []).map(c => (typeof c === 'string' ? c : typeof c === 'object' && c !== null ? said(c as Node) : '')).join('')
 
-type Opts = { waits?: any[]; view?: string; status?: object; buried?: boolean; messages?: object[] }
-async function open($: any, on: any, { waits = [BILLING, ROUTES], view = 'cards', status = ROOM, buried = false, messages = [] }: Opts = {}) {
+type Opts = { waits?: any[]; view?: string; status?: object; messages?: object[] }
+async function open($: any, on: any, { waits = [BILLING, ROUTES], view = 'cards', status = ROOM, messages = [] }: Opts = {}) {
   const ran: string[][] = []
   const store = new Map<string, unknown>([['houseLayout', view]])
   const files = trailInbox(on, waits)
-  // This chat's own question, scrolled away as it went on without the person.
-  if (buried) files.get('s1.json').asked[0].buried = true
   on('process.run', (_: unknown, e: { argv: string[] }) => {
     ran.push([...e.argv])
     const own = trailOwn(e)
@@ -167,10 +164,10 @@ test('a press on a card opens its session', async ($: any, on: any) => {
   expect(ran.flat().some(a => a === 'claude://code/continue?session=local_billing')).toBe(true)
 })
 
-test('with nothing waiting it says so, and there is no line of it above the message box', async ($: any, on: any) => {
+test('with nothing waiting it says so', async ($: any, on: any) => {
   const { line, words } = await open($, on, { waits: [] })
   expect(await words()).toContain('Nothing is waiting on you.')
-  expect(await line()).not.toContain('pending')
+  expect(await line()).toContain('No agents waiting on you')
 })
 
 test('a question at the end of finished work comes last, says when it was asked, and has no dot', async ($: any, on: any) => {
@@ -181,79 +178,44 @@ test('a question at the end of finished work comes last, says when it was asked,
   for (const t of times.slice(0, -1)) expect(t).toMatch(/^●?Waiting \d+m$/)
 })
 
-test('the line above the message box says how many decisions wait, as many as the inbox has cards', async ($: any, on: any) => {
-  const { line, titles } = await open($, on, { waits: [BILLING, ROUTES, DONE] })
-  expect((await titles()).length).toBe(3)
-  const says = await line()
-  expect(says).toContain('3 pending decisions waiting on you')
-  // The room has nothing for the person, so it is the one line there.
-  expect(says).not.toMatch(/online|caught up|elsewhere/)
-  // A survey has the band to itself.
-  expect(await line({ hasSurvey: true })).toBe('')
-})
-
-// One line, whatever else there is to say: two would each have a count and a
-// button to the same place.
+// The line above the message box is the same in each view: the sessions that are
+// blocked or need approval. A question that can wait has a card alone.
 const READY = { ...ROOM, reviews: [{ pr: '#226', state: 'drafted', tmux: 'b' }] }
-for (const [what, status, waits, buried] of [
-  ['a teammate asked', ASKED, [BILLING, ROUTES], false],
-  ['a review is ready to post', READY, [BILLING, ROUTES], false],
-  ['a question of this chat’s scrolled away', ROOM, [HERE, BILLING], true],
-  ['the folder is in no room', OUTSIDE, [BILLING, ROUTES], false],
-] as const)
-  test(`while decisions wait the line is their count alone, also when ${what}`, async ($: any, on: any) => {
-    const { line } = await open($, on, { status, waits: [...waits], buried })
-    expect((await line()).trim()).toMatch(/^2 pending decisions waiting on you( Open \/inbox)?$/)
+for (const view of ['cards', 'standard', 'minimal'])
+  test(`in the ${view} view the line names the sessions that wait, and no teammate`, async ($: any, on: any) => {
+    const { line } = await open($, on, { view, waits: [BILLING, ROUTES, DONE], status: { ...ASKED, reviews: READY.reviews } })
+    const says = await line()
+    expect(says).toContain('2 waiting on you: False 404s, Billing fix')
+    expect(says).toContain('#226')
+    expect(says).not.toMatch(/Alex|Board icons/)
+    // A survey has the band to itself.
+    expect(await line({ hasSurvey: true })).toBe('')
   })
 
-test('with no decision waiting, a teammate’s question and a review that is ready have the line', async ($: any, on: any) => {
-  const { line } = await open($, on, { waits: [], status: { ...ASKED, reviews: READY.reviews } })
-  const says = await line()
-  expect(says).toContain('Alex')
-  expect(says).toContain('#226')
-  expect(says).not.toContain('pending')
-})
-
-test('a decision taken off the inbox isn’t on the line in other words', async ($: any, on: any) => {
-  const { line, press } = await open($, on, { waits: [BILLING], status: OUTSIDE })
-  expect(await line()).toContain('1 pending decision ')
-  await press(/billing.*-x$/)
-  const says = await line()
-  expect(says).not.toMatch(/pending|elsewhere|billing/i)
-})
+for (const [where, status, rest] of [['in a room', ROOM, 'No agents waiting on you'], ['in no room', OUTSIDE, 'Your todos and decisions']] as const)
+  test(`${where} a session whose card was taken off isn’t on the line either`, async ($: any, on: any) => {
+    const { line, press } = await open($, on, { waits: [BILLING], status })
+    expect(await line()).toContain('Billing fix needs approval')
+    await press(/billing.*-x$/)
+    expect(await line()).toContain(rest)
+    expect(await line()).not.toMatch(/approval|billing/i)
+  })
 
 // Alex's words as the room's history has them.
 const heardFrom = (seq: number, kind: string, body: string, more = {}) => ({ seq, from: 'Alex', kind, to: ['Maya'], body, ts: Date.now() - 60_000, at: new Date(Date.now() - 60_000).toISOString(), ago: '1m ago', ...more })
 
-test('a press on the line that says a teammate asked opens their question, as no menu leads to it', async ($: any, on: any) => {
-  const { pressLine, press, words, keys } = await open($, on, { waits: [], status: ASKED, messages: [heardFrom(150, 'ask', VENUE)] })
-  expect(await words()).not.toContain('#150')
-  await pressLine(/^room-line$/)
-  expect(await words()).toContain('#150')
-  expect(await words()).not.toContain('Decision Inbox')
-  // The cog is there too, and nothing of the menu.
-  expect((await keys()).filter(k => [...MENU, 'settings'].includes(k))).toEqual(['settings'])
-  await press(/^back$/)
-  expect(await words()).toContain('Decision Inbox')
-})
-
+// The cards have nothing of a teammate's, and nor has the line.
 const REPLY = 'We go with the second one.'
 const ANSWERED = { ...ROOM, replies: [{ who: 'Alex', quote: REPLY, seq: 151 }] }
 for (const [did, status] of [['asked', ASKED], ['answered', ANSWERED]] as const)
-  test(`the line that counts the decisions opens the cards, also when a teammate ${did}`, async ($: any, on: any) => {
-    const { pressLine, words } = await open($, on, { status, messages: [heardFrom(150, 'ask', VENUE), heardFrom(151, 'answer', REPLY)] })
-    // /inbox opened it.
-    expect(await words()).toContain('Decision Inbox')
-    await pressLine(/^open-pending$/)
-    expect(await words()).toContain('Decision Inbox')
-  })
-
-test('with no decision waiting, the line that says a teammate answered opens on the answer', async ($: any, on: any) => {
-  const { pressLine, words } = await open($, on, { waits: [], status: ANSWERED, messages: [heardFrom(151, 'answer', REPLY)] })
-  await pressLine(/^room-line$/)
-  expect(await words()).toContain('#151')
-  expect(await words()).not.toContain('Decision Inbox')
-})
+  for (const [when, waits] of [['with decisions waiting', [BILLING, ROUTES]], ['with none', []]] as const)
+    test(`${when}, a press on the line opens the cards, also when a teammate ${did}`, async ($: any, on: any) => {
+      const { pressLine, words } = await open($, on, { waits: [...waits], status, messages: [heardFrom(150, 'ask', VENUE), heardFrom(151, 'answer', REPLY)] })
+      // /inbox opened it.
+      expect(await words()).toContain('Decision Inbox')
+      await pressLine(/^room-line$/)
+      expect(await words()).toContain('Decision Inbox')
+    })
 
 test('where the repo offers a room, Join on the line opens on the way to join it', async ($: any, on: any) => {
   const { line, pressLine, press, words } = await open($, on, { waits: [], status: { ...OUTSIDE, offer: { kind: 'invite', name: 'acme' } } })
@@ -269,20 +231,6 @@ test('in a folder whose repo offers no room, the line opens the cards', async ($
   const { pressLine, words } = await open($, on, { waits: [], status: OUTSIDE })
   await pressLine(/^room-line$/)
   expect(await words()).toContain('Decision Inbox')
-})
-
-for (const view of ['standard', 'minimal'])
-  test(`the ${view} view keeps the line it had`, async ($: any, on: any) => {
-    const { line } = await open($, on, { view, status: ASKED })
-    const says = await line()
-    expect(says).not.toContain('pending decisions')
-    expect(says).toMatch(/Alex/)
-  })
-
-test('one decision is said as one', () => {
-  expect(pendingWords(0)).toBe(null)
-  expect(pendingWords(1)).toBe('1 pending decision waiting on you')
-  expect(pendingWords(12)).toBe('12 pending decisions waiting on you')
 })
 
 test('every title is the agent’s own words, cut to 70 characters, and what was cut is kept', () => {
@@ -322,14 +270,14 @@ test('the cross takes a card off the inbox alone, with Undo in its place for eig
   await press(/billing.*-x$/)
   expect(await titles()).toEqual(before.filter(t => !t.includes('billing')))
   expect(await words()).toContain('Removed. Claude is still waiting.')
-  expect(await line()).toContain('2 pending decisions')
+  expect(await line()).not.toContain('Billing fix')
   // As tall as a card, so that no other card moves under the pointer.
   expect((await tree()).find(n => named(n) === 'gone')!.props?.minHeight).toBe(3.4)
   // Undo: back in its place.
   await press(/billing.*-undo$/)
   expect(await titles()).toEqual(before)
   expect(await words()).not.toContain('Removed')
-  expect(await line()).toContain('3 pending decisions')
+  expect(await line()).toContain('Billing fix')
   // The seconds of the one undone don't end the next one's.
   await clock.advance(4_000)
   await press(/billing.*-x$/)
@@ -387,7 +335,7 @@ test('a card removed in one session is gone from the others’ inboxes, and back
   store.set('houseDecHidden', [key])
   await clock.advance(9_000)
   expect((await titles()).length).toBe(1)
-  expect(await line()).toContain('1 pending decision ')
+  expect(await line()).not.toContain('Billing fix')
   store.set('houseDecHidden', [])
   await clock.advance(9_000)
   expect((await titles()).length).toBe(2)

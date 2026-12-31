@@ -1,4 +1,4 @@
-// The room pane: what /house and the line above the prompt open in a room,
+// The room pane: what /inbox and the line above the prompt open in a room,
 // and what opens by itself there. It reads the room from check-inbox status
 // and history, and acts through Coffeehouse's tools; the room is laid out
 // in house-screens.tsx (after the "first look" canvas): the room as a
@@ -21,7 +21,7 @@ import type { CharacterLook, FaceStyle, Feed, FeedSource, FeedTodo, HandledAsk, 
 import type { Status } from './room-scene'
 import { roomView } from './room-scene'
 import type { Hooks } from './register'
-import type { ByLine, PastedInvite } from './room'
+import type { PastedInvite } from './room'
 import { NAME_FIRST, NAME_RULE, PASTE_A_CODE, inviteMessages, invitePrompt, inviteToPaste, joinCommand, notSentYet, openInBrowser, pastedInvite, plainName, replyStart, roomActions } from './room'
 import { notePress } from './one-yes'
 import { noteHandOverPress } from './hand-over'
@@ -36,7 +36,7 @@ import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { namesOf } from './house-heads'
-import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, pendingItems, pendingWords, todoWork, workOf } from './house-decisions'
+import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, cardItems, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { drawTestBar, testBar } from './test-bar'
 import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
@@ -220,7 +220,7 @@ const stopId = (house: string | null, x: Move) => [house ?? '', x.room ?? '', x.
 // still exactly that: Esc takes it out again, and another suggestion may
 // replace it. Null once the person sends or there is none.
 let suggested: string | null = null
-// What a line typed in a message box is when it is a slash command: /house,
+// What a line typed in a message box is when it is a slash command: /inbox,
 // /trail:join K7QM… A path (/tmp/x) or a lone slash isn't one.
 const CHAT_COMMAND = /^\s*\/[a-z][\w:-]*(\s|$)/i
 // Done on an ask your Claude dealt with for you: it leaves Todos and
@@ -700,7 +700,7 @@ async function elsewhereNow($: EngineInterface, what: string): Promise<boolean> 
   return Boolean(v)
 }
 
-// New room's Create: the press is the yes, as the /house pane's is.
+// New room's Create: the press is the yes, as the /inbox pane's is.
 async function createRoom($: EngineInterface, typed: string): Promise<void> {
   if (await elsewhereNow($, 'A new room')) return
   const name = typed.trim().replace(/^#/, '').toLowerCase()
@@ -1745,10 +1745,10 @@ async function followHidden($: EngineInterface): Promise<void> {
   if (!stored || hides !== before || JSON.stringify(stored) === JSON.stringify(await read($, decHidden))) return
   await update($, decHidden, () => stored)
 }
-// How many cards the Cards view has, as the line above the message box says it,
-// '' for none; null in the other views, which keep the line they have.
-async function pendingLine($: EngineInterface): Promise<string | null> {
-  return (await read($, layout)) === 'cards' ? (pendingWords(pendingItems(waiting(), await read($, decHidden)).length) ?? '') : null
+// What the Cards view has a card for, for the line above the message box; null
+// in the other views, where it goes by all that waits.
+async function onCards($: EngineInterface): Promise<Item[] | null> {
+  return (await read($, layout)) === 'cards' ? cardItems(waiting(), await read($, decHidden)) : null
 }
 
 // The row with this key closes, in whichever list it is. Another that is open
@@ -2325,7 +2325,7 @@ async function seatInvite($: EngineInterface, value: string): Promise<void> {
 const joinedAt = atom({ plugin: 'trail', key: 'houseJoinedAt' } as const, null as number | null)
 
 // The invite last pasted into the chat in this session, until it is used or
-// put away: the pane opens on its seat, by itself or with /house.
+// put away: the pane opens on its seat, by itself or with /inbox.
 let pasted: PastedInvite | null = null
 
 // Enter the coffeehouse, pressed on a saved seat: joined here and now, as
@@ -2435,13 +2435,9 @@ function toTop($: EngineInterface): void {
   void $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
 }
 
-// `asked`: by the person (/house, the line above the prompt).
-// The newest question of a teammate's that waits on the person in this room.
-const askedHere = (v: RoomView | null): number | null =>
-  v?.kind === 'room' ? (v.moves?.yours ?? []).reduce<number | null>((n, x) => (x.kind === 'answer' && x.seq && (!x.room || x.room === (v.room ?? 'main')) ? Math.max(n ?? 0, x.seq) : n), null) : null
-
-// `by`: a press on the line above the prompt, or none: the command, or the count.
-async function openHouse($: EngineInterface, asked = false, by?: ByLine): Promise<void> {
+// `asked`: by the person (/inbox, the line above the prompt). `join`: by the
+// line's Join, where the repo has a room.
+async function openHouse($: EngineInterface, asked = false, join = false): Promise<void> {
   if (asked) await $.store.delete(CLOSED)
   // The pane opens on this folder's own coffeehouse, or on the shared session
   // just joined.
@@ -2477,12 +2473,10 @@ async function openHouse($: EngineInterface, asked = false, by?: ByLine): Promis
   // Where the person went meanwhile stays.
   const at = await read($, view)
   if (!lists && onTodos(at) && same(await read($, nav), first)) await update($, roomOpen, () => false)
-  // The line above the prompt said an answer came: it opens on that answer.
-  // The Cards view shows nothing of a teammate's or of rooms: there only the line
-  // that says it leads to it, a question and Join as well, and the count and the
-  // command open the cards.
-  const onCards = (await read($, layout)) === 'cards'
-  const answer = !asked || joined || (onCards && !by) ? null : (roomActions.answer ?? (onCards ? askedHere(at) : null))
+  // An answer to the person came: it opens on that answer. Not in the Cards view,
+  // which has nothing of a teammate's or of rooms, but for the way Join leads to.
+  const cards = (await read($, layout)) === 'cards'
+  const answer = asked && !joined && !cards ? roomActions.answer : null
   if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
     await update($, nav, n => go(n, { kind: 'message', seq: answer }))
     await sayShown($)
@@ -2498,7 +2492,7 @@ async function openHouse($: EngineInterface, asked = false, by?: ByLine): Promis
   else await update($, joinedAt, () => null)
   const seated = outside && pasted !== null && (await read($, setup)) !== null
   if (seated) await update($, seat, () => pasted)
-  if (seated || (outside && onCards && by === 'join')) await update($, nav, () => [HOME, { kind: 'rooms' }])
+  if (seated || (outside && cards && join)) await update($, nav, () => [HOME, { kind: 'rooms' }])
   open = true
   if (!ticking) {
     ticking = true
@@ -2533,7 +2527,7 @@ async function changed($: EngineInterface, said: string, entered = false, joined
   await update($, copied, () => false)
   // Started or joined from the chat: in the app, where the pane docks beside
   // the chat, it opens by itself, as it does when a session starts in a
-  // room, so the person sees where they landed without pressing /house. It
+  // room, so the person sees where they landed without pressing /inbox. It
   // takes no keys (they may be typing). Entering a coffeehouse is a fresh ask, so a pane
   // closed before opens too.
   if (entered && !open && (await inApp($))) {
@@ -2575,12 +2569,12 @@ async function inApp($: EngineInterface): Promise<boolean> {
   return docksPanes(await $.session.surfaces())
 }
 
-// The session's start: /house and the line above the prompt open this pane
+// The session's start: /inbox and the line above the prompt open this pane
 // (room.tsx's roomActions.open), and it opens unasked only where a pane docks
 // beside the chat (an app), and not once the person has closed it.
 async function startHouse($: EngineInterface): Promise<void> {
-  roomActions.open = (by?: ByLine) => openHouse($, true, by)
-  roomActions.pending = () => pendingLine($)
+  roomActions.open = (join?: boolean) => openHouse($, true, join)
+  roomActions.onCards = () => onCards($)
   roomActions.keepUp = () => followHidden($)
   roomActions.visitJoined = async () => {
     if (await inApp($)) await openHouse($)

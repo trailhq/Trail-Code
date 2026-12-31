@@ -1345,7 +1345,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
             <Box key="view-pick" flexDirection="column">
               {viewPick('standard', 'Standard', 'Tabs for Home and Rooms. A decision opens in place, where you can answer it.')}
               {viewPick('minimal', 'Minimal', 'Just your decisions, one line each. A click opens the session.')}
-              {viewPick('cards', 'Cards', 'A card for each of your own sessions that needs a decision. A click opens it. What teammates ask isn’t here: the line above the message box says it.')}
+              {viewPick('cards', 'Cards', 'A card for each of your own sessions that needs a decision. A click opens it. What teammates ask isn’t here: a notice says when one of them does.')}
             </Box>
           </Box>
         ) : null}

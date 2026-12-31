@@ -448,13 +448,18 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     </Box>
   ) : row)
+  // Where a row came from, as an icon: whoever asked in a room by their face,
+  // the rest by the logo of what it came from.
+  const fromIcon = (key: string, from: DecRow['from'], who: Faceable | null, px: number): RenderNode => {
+    if (who && from === 'coffeehouse') return face(key, who, px)
+    return Pic ? <Pic source={fromSvg(from)} alt={FROM_WORDS[from]} width={px} height={px} /> : null
+  }
   // `opened`: what is drawn under the row that is open.
   const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
-      {/* Where it came from, as an icon. */}
       {Pic ? (
         <Box key={`${r.k}-from`} flexShrink={0} width={3} alignItems="flex-start" paddingTop={0.1}>
-          <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} />
+          {fromIcon(`${r.k}-face`, r.from, r.face, 18)}
         </Box>
       ) : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
       <Box key={`${r.k}-main`} position="relative" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
@@ -519,5 +524,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, fromIcon, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
 }

@@ -1,4 +1,4 @@
-// What the /house pane lists in a folder that has no room of its own, read
+// What the /inbox pane lists in a folder that has no room of its own, read
 // from this computer alone (no relay is asked):
 // - the rooms this person is in, one line per room, from each project's
 //   room.json, with the folder it lives in;

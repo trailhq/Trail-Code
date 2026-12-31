@@ -302,7 +302,7 @@ test('a shared session\'s turn nothing here started runs no tool', async ($, on)
 test('a question that could not be answered is told to the person, once', async ($, on) => {
   const shown = engine(on, { asks: [], link: { ...HOST, stuck: { seq: 4, from: 'Maint' } }, ticks: 2 })
   await start($)
-  expect(shown.toasts).toEqual(['Maint\'s question in your shared session "the crash" has no answer yet. Open it with /house to answer it yourself.'])
+  expect(shown.toasts).toEqual(['Maint\'s question in your shared session "the crash" has no answer yet. Open it with /inbox to answer it yourself.'])
 })
 
 test('the session says since when someone has been at it', async ($, on) => {
@@ -339,7 +339,7 @@ test("an allowed visitor's message is submitted as the turn's prompt itself", as
 test('a visitor who wants to use the session is said once, with where to choose', async ($, on) => {
   const shown = engine(on, { link: { ...HOST, asking: ['Maint'] }, asks: [], ticks: 2 })
   await start($)
-  expect(shown.toasts.filter(t => t.includes('wants to use'))).toEqual(['Maint wants to use your shared session "the crash". Open /house to let them, or keep them to questions.'])
+  expect(shown.toasts.filter(t => t.includes('wants to use'))).toEqual(['Maint wants to use your shared session "the crash". Open /inbox to let them, or keep them to questions.'])
 })
 
 // --- A visitor who may only talk, in a share that streams ---
