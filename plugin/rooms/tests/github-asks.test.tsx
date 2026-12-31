@@ -48,7 +48,7 @@ test('it sits in Todos under Needs your review: its title, who asked, the repo, 
 test('it is under Decisions while it waits on the person, and under Tasks once their Claude is on it: never both', () => {
   const both = (over: object, d: Partial<HouseData> = {}) => {
     const c = ctx({ reviewsAsked: [{ ...LOGIN, ...over }] }, d)
-    return [collect(c, recorder().act).length, tasksModel(c, recorder().act, []).groups.flatMap(g => g.rows).length]
+    return [collect(c, recorder().act).length, tasksModel(c, recorder().act).groups.flatMap(g => g.rows).length]
   }
   expect(both({})).toEqual([1, 0])
   const started = { workStarted: [{ key: 'mv|||gh|github.com/acme/app#12@1012', chat: 'local_ab-12', at: Date.now() - 10 * 60_000 }] }

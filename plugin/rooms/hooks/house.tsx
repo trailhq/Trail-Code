@@ -9,9 +9,6 @@
 // The plugin directory refuses $ passed to another file's function, so the
 // reading and acting below are this file's own.
 
-import type { Board } from '../types'
-import type { BoardAsk } from '../server/src/board.mjs'
-import { boardRowKey, taskKey, type BoardPart } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { answerShare, askShare } from '../../hooks/asking'
@@ -34,7 +31,7 @@ import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, Layout, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, openInvite } from './house-model'
-import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
+import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-artifact-list'
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
@@ -56,7 +53,7 @@ const PAGE = 8
 // How long New agent says "In your chat" after it is pressed.
 const MAKING_MS = 8000
 
-const nav = atom({ plugin: 'trail', key: 'houseNav' } as const, [HOME] as Screen[], { shape: 'house-nav-1' })
+const nav = atom({ plugin: 'trail', key: 'houseNav' } as const, [HOME] as Screen[], { shape: 'house-nav-2' })
 const view = atom({ plugin: 'trail', key: 'houseView' } as const, null, { shape: 'house-view-1' })
 const heard = atom({ plugin: 'trail', key: 'houseHeard' } as const, null, { shape: 'house-heard-1' })
 const shown = atom({ plugin: 'trail', key: 'houseShown' } as const, PAGE)
@@ -179,14 +176,11 @@ const errands = atom({ plugin: 'trail', key: 'houseErrands' } as const, [] as Er
 const ERRANDS_KEY = 'houseErrands'
 // What is open in an opened todo: `move|` or `sub|` and its key.
 const todoParts = atom({ plugin: 'trail', key: 'houseTodoParts' } as const, [] as string[])
-// The person's yes or no to each board (house-board.ts), kept across sessions:
+// The person's yes or no to each board (house-artifact-list.ts), kept across sessions:
 // none is read or written before a yes.
 const boardsOk = atom({ plugin: 'trail', key: 'houseBoardsOk' } as const, {} as Record<string, boolean>)
 const boardsHere = atom({ plugin: 'trail', key: 'houseBoardsHere' } as const, false)
 const BOARDS_KEY = 'houseBoardsOk'
-// The boards: the task opened, by its id, and what is open there (BoardPart).
-const boardOpen = atom({ plugin: 'trail', key: 'houseBoardOpen' } as const, null as string | null)
-const boardParts = atom({ plugin: 'trail', key: 'houseBoardParts' } as const, [] as BoardPart[])
 const newTodo = atom({ plugin: 'trail', key: 'houseNewTodo' } as const, false)
 const DEC_LOG_KEY = 'houseDecLog'
 // Beside Home: Rooms, unless the person turns it off in Settings, kept in the
@@ -1522,75 +1516,6 @@ async function toDecision($: EngineInterface, key: string): Promise<void> {
   await showTab($, 'decisions')
 }
 
-// ---------------------------------------------------------------- the boards
-
-const closeParts = (l: BoardPart[]): BoardPart[] => l.filter(p => p === 'done' || p === 'closed')
-
-// Changes on their way: the same one again meanwhile (Enter twice on a name) is
-// the first one still, and not a second board.
-const boardAsked = new Set<string>()
-
-// One change to the house's boards, by their own tool: the server says what may
-// be done and who was first, and the pane says what it said.
-async function changeBoard($: EngineInterface, ask: BoardAsk, said: string): Promise<void> {
-  const key = JSON.stringify(ask)
-  if (boardAsked.has(key)) return
-  boardAsked.add(key)
-  try {
-    const from = current(await read($, nav))
-    const house = (await read($, viewing))?.house
-    const got = await callServer($, 'board', { ...ask, ...(house ? { house } : {}) }, 'The user pressed this on a board in the Trail pane.').catch(err => ({ said: err instanceof Error ? err.message : String(err), isError: true }))
-    const why = oneLine(got.said).replace(/^Nothing changed: /, '')
-    $.ui.toast(got.isError ? `Nothing changed: ${why || 'the server refused it'}` : said, { timeoutMs: got.isError ? 8000 : 4000 })
-    // What was being typed stays to be tried again.
-    if (!got.isError) await update($, boardParts, closeParts)
-    await poll($)
-    if (!got.isError) await followBoard($, ask, from)
-  } finally {
-    boardAsked.delete(key)
-  }
-}
-// After one is made, it opens, to be filled; after one is taken off, none is open.
-// Only where the person still has open what they had as they pressed it (`from`).
-async function followBoard($: EngineInterface, ask: BoardAsk, from: Screen): Promise<void> {
-  const at = current(await read($, nav))
-  if (at.kind !== 'board') return
-  if (ask.remove_board && at.id === ask.on) {
-    // Its row in the list, which opened it, is gone too.
-    return await goBack($)
-  }
-  if (ask.new_board === undefined || from.kind !== 'board' || at.id !== from.id) return
-  const plain = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase()
-  const made = ((await read($, view)) as { board?: Board } | null)?.board?.boards.find(b => plain(b.name) === plain(ask.new_board!))
-  if (!made) return
-  await openBoard($, made.id)
-}
-// One opened in the list, with nothing open on it yet, or closed there. Another
-// that was open closes, so what is under it moves: its row is kept in view.
-async function openBoard($: EngineInterface, id: string): Promise<void> {
-  await update($, boardParts, () => [])
-  await update($, boardOpen, () => null)
-  const at = current(await read($, nav))
-  if (at.kind === 'board' && at.id === id) return await goBack($)
-  await goTo($, { kind: 'board', id })
-  scrollSoon($, { key: `${boardRowKey(id)}-at` })
-}
-async function openBoardTask($: EngineInterface, id: string): Promise<void> {
-  await update($, boardParts, closeParts)
-  await update($, boardOpen, o => (o === id ? null : id))
-}
-async function showOnBoard($: EngineInterface, id: string): Promise<void> {
-  await update($, boardParts, closeParts)
-  await update($, boardOpen, () => id)
-  await showTab($, 'board')
-  const r = ((await read($, view)) as { board?: Board } | null)?.board?.tasks.find(x => x.id === id)
-  // On its board, open in the list as if it had been pressed there.
-  if (r) {
-    await update($, nav, n => go(n, { kind: 'board', id: r.board }))
-    scrollSoon($, { key: `bd-${r.num}-row` })
-  }
-}
-
 async function logAnswer($: EngineInterface, text: string): Promise<void> {
   const today = new Date().toDateString()
   const entry: DecLog = { at: Date.now(), text: cut(text.replace(/\s+/g, ' ').trim(), 200), by: 'you' }
@@ -1952,14 +1877,13 @@ async function makeAgent($: EngineInterface): Promise<void> {
   })()
 }
 
-// Home (what waits on your answer, then your tasks), the house's boards,
-// Rooms (the list), or the room you're in,
+// Home (what waits on your answer, then your tasks), Rooms (the list), or the room you're in,
 // opened from Rooms: Back there goes to Rooms.
-async function showTab($: EngineInterface, to: 'decisions' | 'board' | 'rooms' | 'room'): Promise<void> {
+async function showTab($: EngineInterface, to: 'decisions' | 'rooms' | 'room'): Promise<void> {
   await closeReply($)
   await forgetDone($)
   await update($, roomOpen, () => to === 'room')
-  await update($, nav, () => (to === 'rooms' ? [HOME, { kind: 'rooms' }] : to === 'board' ? [HOME, { kind: 'board' }] : [HOME]))
+  await update($, nav, () => (to === 'rooms' ? [HOME, { kind: 'rooms' }] : [HOME]))
   // A room opens at its newest message, as a chat does; a tab at its top.
   scrollSoon($, to === 'room' ? 'end' : 'start')
 }
@@ -2723,12 +2647,6 @@ export const houseHooks: Hooks = on => {
   })
 
   on('ui.key', { component: 'Pane', requestId: PANE, key: 'escape' }, async ($, e, next) => {
-    // What is open on a board, or in the list of them, but not the folds.
-    const onBoards = (await read($, boardParts)).filter(p => p !== 'done' && p !== 'closed')
-    if (onBoards.length) {
-      await update($, boardParts, closeParts)
-      return {}
-    }
     if (await read($, newTodo)) {
       await update($, newTodo, () => false)
       return {}
@@ -2963,8 +2881,6 @@ export const houseHooks: Hooks = on => {
         workStarted: await read($, workStarted),
         errands: await read($, errands),
         newTodo: await read($, newTodo),
-        boardOpen: await read($, boardOpen),
-        boardParts: await read($, boardParts),
         boardsOk: await read($, boardsOk),
         boardsHere: await read($, boardsHere),
         todoParts: await read($, todoParts),
@@ -3138,13 +3054,6 @@ export const houseHooks: Hooks = on => {
           void update($, todoOpen, o => (o === key ? null : key))
           void boxFor($, null)
         },
-        changeBoard: (ask, said) => void changeBoard($, ask, said),
-        openBoard: id => void openBoard($, id),
-        openBoardTask: id => void openBoardTask($, id),
-        toggleBoardPart: part =>
-          void update($, boardParts, l => (l.includes(part) ? l.filter(p => p !== part) : part === 'done' || part === 'closed' ? [...l, part] : [...closeParts(l), part])),
-        showOnBoard: id => void showOnBoard($, id),
-        showInInbox: id => void toTodo($, taskKey(id)),
         openLink: url => void openLink($, url),
         shareSession: (chat, press) => void shareFrom($, chat, press),
         copyShare: (chat, link, press) => void copyShare($, chat, link, press),

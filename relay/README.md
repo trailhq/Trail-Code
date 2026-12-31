@@ -1,6 +1,6 @@
 # The relay
 
-The Cloudflare Worker that passes encrypted messages between the members of a room, and keeps shared sessions' sealed pages, until they end or, for one made that way, up to 30 days after. It can't read either. It keeps a team room's boards too (`src/board.js`): it sees how each task stands, who has it and which board it is on, never its words or a board's name. Both Trail's rooms (`plugin/rooms/`) and session sharing (`src/share/`) use it, and so does [Coffeehouse](https://github.com/trailhq/coffeehouse), where it was built. Its history up to the move is there.
+The Cloudflare Worker that passes encrypted messages between the members of a room, and keeps shared sessions' sealed pages, until they end or, for one made that way, up to 30 days after. It can't read either. Both Trail's rooms (`plugin/rooms/`) and session sharing (`src/share/`) use it, and so does [Coffeehouse](https://github.com/trailhq/coffeehouse), where it was built. Its history up to the move is there.
 
 It has its own `package.json` and isn't part of the npm packages.
 

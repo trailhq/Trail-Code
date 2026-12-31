@@ -2,14 +2,20 @@
 
 ## Unreleased
 
+- **Boards are gone from team rooms.** The Boards tab, the tasks on them that
+  showed on Home and Claude's `board` tool are all taken out, to keep Trail to
+  what it's for. Your own todos stay as they are, and so does a list of yours
+  kept on claude.ai. Once a team room's relay is updated, the tab goes from
+  older versions of Trail too. Tasks already on a board are no longer shown
+  anywhere, and nothing deletes them from the relay.
 - **A Minimal view of the pane.** Under View in Settings, pick Minimal and Home
   is just your decisions, one line each: where it's from, what it is and how
   long it has waited, the newest first. Click one and you're in the session that
   asks. What has no session yet, such as a review a teammate asked for, gets one
   started on it, which asks before it posts anything. A cross to clear a row
-  shows when you point at it. There are no tabs: Boards and Rooms are in the ⋯
-  menu. Standard, the view you have now, stays as it is and is what you get
-  until you pick the other.
+  shows when you point at it. There are no tabs: Rooms is in the ⋯ menu.
+  Standard, the view you have now, stays as it is and is what you get until you
+  pick the other.
 - **Trail's own logo is at the top of the pane,** where the cup was.
 - **The command that reopens a session works in a folder with a space in its
   name.** When you copied it from the pane for a folder under your home folder,
