@@ -10,7 +10,7 @@ import type { Action, El } from './house-model'
 import { scopeOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { Card, CardsModel } from './house-decisions'
-import { CARD, CLEAR, EMPTY_INBOX, EMPTY_INBOX_SVG, ICON, RULE, fromSvg, toolSvg } from './house-pictures'
+import { CARD, CLEAR, EMPTY_INBOX, EMPTY_INBOX_SVG, ICON, RULE, toolSvg } from './house-pictures'
 
 const GO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="M6 4l4 4-4 4" fill="none" stroke="#8a877f" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 // Its own ground, so that it reads on a light pane, a dark one and the card's edge.
@@ -42,8 +42,7 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
   const { Pic, edge, round, small, hair, pressedKey, pressing } = kit
   // Where a time ends; without pictures (a terminal) each letter is a cell.
   const timeEnds = (r: Card) => WORDS_AT + (Pic ? wide(r.wait) : r.wait.length)
-  // Who asked in a room is their face; anything else, the mark of where it is from.
-  const icon = (r: Card, px: number) => (r.face ? kit.face(`${r.k}-face`, r.face, px) : Pic ? <Pic source={fromSvg(r.from)} alt="" width={px} height={px} /> : <Text color="claude">✻</Text>)
+  const icon = (r: Card, px: number) => kit.fromIcon(`${r.k}-face`, r.from, r.face, px) ?? <Text color="claude">✻</Text>
   const button = (a: Action, child: RenderNode) => <Button key={pressedKey(a.id)} label={a.label} plain onPress={pressing(a.id, a.run)}>{child}</Button>
 
   const drawn = (r: Card) => (
