@@ -62,6 +62,8 @@ jobs:
     name: Relay tests
     if: github.repository == 'trailhq/Trail-Code'
     runs-on: ubuntu-latest
+    # As in CI: a test that never ends must not hold this for six hours.
+    timeout-minutes: 5
     steps:
       - name: Only from main
         if: github.ref != 'refs/heads/main'
