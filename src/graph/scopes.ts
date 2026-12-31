@@ -25,7 +25,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync, type Dir
 import { join, resolve, sep } from "node:path";
 import { shouldSkipDir, walkDir } from "../ingest/fs.js";
 import { relPosix } from "../util/paths.js";
-import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs } from "../util/state.js";
+import { readFollowNestedRepos, readFollowSubmodules, readIncludeDirs, readWorkspaceDepth } from "../util/state.js";
 import type { GraphV1, ScopeV1 } from "./types.js";
 
 /** Project-marker files, checked in this order (also the order `markers` is built in). */
@@ -324,23 +324,33 @@ export function assertPrefixIndexed(graph: GraphV1, prefix: string): void {
   );
 }
 
-/** Immediate subdirs of `root` that are themselves git repos (have `.git`).
+/** Git repos (dirs with a `.git`) under `root`, as posix paths relative to it.
+ * Looks `readWorkspaceDepth` levels down: by default 1, the immediate subdirs;
+ * at 2, `projA/api` is found too. A repo is never searched for further repos.
  * Used by workspace federation (Task 5). */
 export function discoverWorkspaceChildren(root: string): string[] {
   const absRoot = resolve(root);
   const includes = readIncludeDirs(absRoot);
-  let entries: Dirent[];
-  try {
-    entries = readdirSync(absRoot, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  return entries
-    .filter(
-      (e) =>
-        isChildDirectory(absRoot, e) && !shouldSkipDir(e.name, includes) && existsSync(join(absRoot, e.name, ".git")),
-    )
-    .map((e) => e.name);
+  const found: string[] = [];
+  const search = (prefix: string, levels: number): void => {
+    const dir = join(absRoot, prefix);
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (shouldSkipDir(e.name, includes) || !isChildDirectory(dir, e)) continue;
+      const child = prefix + e.name;
+      if (existsSync(join(absRoot, child, ".git"))) found.push(child);
+      // A symlink may BE a repo, but is never searched for more: its target could
+      // be another folder of this workspace, listing the same repos twice.
+      else if (levels > 1 && e.isDirectory()) search(`${child}/`, levels - 1);
+    }
+  };
+  search("", readWorkspaceDepth(absRoot));
+  return found;
 }
 
 /** A workspace child is a real directory, or a symlink to one: ticket workspaces

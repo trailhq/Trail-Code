@@ -122,6 +122,9 @@ export interface BuildConfig {
    * checkout someone parked in the tree. Absent/false keeps the historical
    * boundary. */
   followNestedRepos?: boolean;
+  /** How many folder levels below a workspace parent to look for git repos.
+   * Absent means 1: only the parent's immediate subfolders. */
+  workspaceDepth?: number;
 }
 
 /** Local, Git-ignored repository configuration. Kept outside generated
@@ -179,6 +182,25 @@ export function readFollowSubmodules(d: string): boolean {
 /** Missing and explicit false both retain the backwards-compatible default. */
 export function readFollowNestedRepos(d: string): boolean {
   return readBuildConfig(d)?.followNestedRepos === true;
+}
+
+/** A workspace depth as typed (flag or env): a whole number of at least 1, else null. */
+export function parseWorkspaceDepth(raw: string): number | null {
+  const n = Number(raw);
+  return /^\d+$/.test(raw.trim()) && Number.isSafeInteger(n) && n >= 1 ? n : null;
+}
+
+/** The depth saved for `d`, or 1 (immediate subfolders only) when none is. */
+export function savedWorkspaceDepth(d: string): number {
+  const saved = readBuildConfig(d)?.workspaceDepth;
+  return typeof saved === 'number' && Number.isSafeInteger(saved) && saved >= 1 ? saved : 1;
+}
+
+/** How deep to look for a workspace's repos: GRAFT_WORKSPACE_DEPTH, else the
+ * saved depth, else 1. An unusable env value is passed over here (hooks and
+ * syncs must not fail on it); `build` is what reports it. */
+export function readWorkspaceDepth(d: string): number {
+  return parseWorkspaceDepth(process.env.GRAFT_WORKSPACE_DEPTH ?? '') ?? savedWorkspaceDepth(d);
 }
 // Best-effort read-modify-write; not atomic across concurrent processes, but acceptable
 // for episodic hook writes (worst case is a lost update, not corruption).

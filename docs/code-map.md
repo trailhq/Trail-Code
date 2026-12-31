@@ -620,6 +620,7 @@ trail build --follow-submodules      # include initialized submodules; persist t
 trail build --no-follow-submodules   # exclude submodules again and persist that choice (the default)
 trail build --follow-nested-repos    # include nested git clones the index doesn't track; persist the choice
 trail build --no-follow-nested-repos # exclude nested clones again and persist that choice (the default)
+trail build --workspace-depth 2      # in a folder of separate repos, look two levels down for them; persist the choice
 
 trail status [dir]                   # the graft map, learnings and tokens saved, on one screen
 trail upgrade                        # npm install -g the latest published version
@@ -715,6 +716,13 @@ The graft map supports these layouts:
   gets a `graft/workspace.json` index. Queries from the parent federate across
   every child, always labeled `<child>/`. Run `trail build` inside a child to
   work on just that repo.
+  Only immediate subfolders are checked by default. When the repos sit deeper,
+  as in `<project>/<repo>`, run `trail build --workspace-depth 2` at the top:
+  repos up to two levels down are found and labeled `<project>/<repo>/`. The
+  search stops at each repo and never looks inside one. The choice is saved in
+  `.graft/config.json`, so later builds and automatic refreshes find the same
+  repos. `GRAFT_WORKSPACE_DEPTH=2` does the same from the environment; the flag
+  wins over it, and it wins over the saved choice.
 
 In every layout, narrow to one sub-project with `trail ask "<task>" --in <scope>/`
 once you know where you're working.

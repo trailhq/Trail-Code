@@ -58,7 +58,7 @@ import { homedir } from "node:os";
 import { channelOf, useChannel, type Channel } from "./channel.js";
 import { formatUpgradeReport, formatVersionReport, getNpmViewVersion, readCurrentVersion, readPackageName, runUpgrade } from "./cli-meta.js";
 import { nativeFallbackNotice } from "./graph/native.js";
-import { lockHeldByOther, patchBuildConfig, type BuildConfig } from "./util/state.js";
+import { lockHeldByOther, parseWorkspaceDepth, patchBuildConfig, readWorkspaceDepth, savedWorkspaceDepth, type BuildConfig } from "./util/state.js";
 import { NEVER_INCLUDE_DIRS } from "./ingest/fs.js";
 import { normalizePathPrefix } from "./util/paths.js";
 import { latestSession, formatSessionStats, sessionInputRate } from "./claude/session-metrics.js";
@@ -592,6 +592,11 @@ grouped(program.command("build"), GROUP.setup)
     "exclude untracked nested Git clones; persisted for later builds and automatic refreshes (default)",
   )
   .option(
+    "--workspace-depth <n>",
+    "in a folder of separate Git repos, how many folder levels down to look for them (default 1; 2 finds " +
+      "<project>/<repo>); persisted for later builds and automatic refreshes (same as GRAFT_WORKSPACE_DEPTH)",
+  )
+  .option(
     "--include-dir <name>",
     "override SKIP_DIRS (and named hidden directories) for this repo's walks, repeatable " +
       "(e.g. --include-dir build --include-dir .kb); persisted, so a later build (and the " +
@@ -627,6 +632,7 @@ grouped(program.command("build"), GROUP.setup)
       onlyDir?: string[];
       followSubmodules?: boolean;
       followNestedRepos?: boolean;
+      workspaceDepth?: string;
       gitignore?: boolean;
       ignore?: boolean;
     },
@@ -664,6 +670,13 @@ grouped(program.command("build"), GROUP.setup)
         process.exit(1);
       }
       synthBatchChars = Math.floor(raw);
+    }
+    // An empty variable is an unset one; an empty flag is a mistake.
+    const rawDepth = opts.workspaceDepth ?? (process.env.GRAFT_WORKSPACE_DEPTH || undefined);
+    if (rawDepth !== undefined && parseWorkspaceDepth(rawDepth) === null) {
+      const from = opts.workspaceDepth !== undefined ? "--workspace-depth" : "GRAFT_WORKSPACE_DEPTH";
+      console.error(`✗ ${from} must be a whole number of at least 1, got "${rawDepth}"`);
+      process.exit(1);
     }
     warnUnsupportedExtensions(opts.extensions);
     // Persisted BEFORE the build itself runs, so this invocation's walks (and
@@ -712,6 +725,11 @@ grouped(program.command("build"), GROUP.setup)
     if (followNestedReposWasExplicit && typeof opts.followNestedRepos === "boolean") {
       buildConfigPatch.followNestedRepos = opts.followNestedRepos;
     }
+    if (opts.workspaceDepth !== undefined) {
+      buildConfigPatch.workspaceDepth = parseWorkspaceDepth(opts.workspaceDepth) ?? undefined;
+      // The flag wins over the environment for the rest of this run.
+      process.env.GRAFT_WORKSPACE_DEPTH = opts.workspaceDepth;
+    }
     if (Object.keys(buildConfigPatch).length > 0) {
       patchBuildConfig(resolve(dir), buildConfigPatch);
     }
@@ -745,6 +763,11 @@ grouped(program.command("build"), GROUP.setup)
     // Another build or sync of this map already running as this one starts.
     const overlap = lockHeldByOther(join(contextDirFor(buildRoot, buildGlobalDir), CACHE_DIR));
     if (isWorkspaceBuildRoot(buildRoot, buildGlobalDir)) {
+      // A depth from the environment is saved too: a hook or background sync
+      // started without the variable must find the same repos. Only here, so an
+      // ordinary repo built with it set gets no config file.
+      const workspaceDepth = readWorkspaceDepth(buildRoot);
+      if (workspaceDepth !== savedWorkspaceDepth(buildRoot)) patchBuildConfig(buildRoot, { workspaceDepth });
       await runWorkspaceBuild(buildRoot, {
         deep: !!deep,
         extensions: opts.extensions,

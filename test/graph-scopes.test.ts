@@ -13,7 +13,7 @@ import {
 import { buildGraph } from "../src/graph/build.js";
 import { readGraph, wiringPath, writeGraph } from "../src/graph/write.js";
 import { loadGraphCached } from "../src/graph/load.js";
-import { writeBuildConfig } from "../src/util/state.js";
+import { patchBuildConfig, writeBuildConfig } from "../src/util/state.js";
 import type { GraphV1 } from "../src/graph/types.js";
 
 function fx(layout: Record<string, string>): string {
@@ -183,6 +183,48 @@ test("discoverWorkspaceChildren follows a symlinked child repo, not dangling or 
   assert.deepEqual(discoverWorkspaceChildren(d).sort(), ["repoA", "repoC-link"]);
   rmSync(d, { recursive: true, force: true });
   rmSync(outside, { recursive: true, force: true });
+});
+
+/** Run `fn` with GRAFT_WORKSPACE_DEPTH set to `value` (undefined: unset), then restore it. */
+function withDepthEnv(value: string | undefined, fn: () => void): void {
+  const before = process.env.GRAFT_WORKSPACE_DEPTH;
+  if (value === undefined) delete process.env.GRAFT_WORKSPACE_DEPTH;
+  else process.env.GRAFT_WORKSPACE_DEPTH = value;
+  try {
+    fn();
+  } finally {
+    if (before === undefined) delete process.env.GRAFT_WORKSPACE_DEPTH;
+    else process.env.GRAFT_WORKSPACE_DEPTH = before;
+  }
+}
+
+test("discoverWorkspaceChildren looks as deep as the workspace depth, and never inside a repo", () => {
+  const d = fx({ "tool/x.ts": "1", "projA/api/x.ts": "1", "projB/svc/x.ts": "1", "projB/group/deep/x.ts": "1" });
+  for (const repo of ["tool", "tool/vendored", "projA/api", "projB/svc", "projB/group/deep", "node_modules/dep"])
+    mkdirSync(join(d, repo, ".git"), { recursive: true });
+  const at = (env?: string) => {
+    let found: string[] = [];
+    withDepthEnv(env, () => { found = discoverWorkspaceChildren(d).sort(); });
+    return found;
+  };
+  assert.deepEqual(at(), ["tool"], "default: immediate subfolders only");
+  assert.deepEqual(at("2"), ["projA/api", "projB/svc", "tool"]);
+  assert.deepEqual(at("3"), ["projA/api", "projB/group/deep", "projB/svc", "tool"]);
+  patchBuildConfig(d, { workspaceDepth: 2 });
+  assert.deepEqual(at(), ["projA/api", "projB/svc", "tool"], "the saved depth applies without the env");
+  assert.deepEqual(at("1"), ["tool"], "the env wins over the saved depth");
+  for (const bad of ["", "0", "-1", "1.5", "two"])
+    assert.deepEqual(at(bad), ["projA/api", "projB/svc", "tool"], `"${bad}" is passed over`);
+  rmSync(d, { recursive: true, force: true });
+});
+
+test("discoverWorkspaceChildren lists a repo once when a project folder is also symlinked", () => {
+  const d = fx({ "projA/api/x.ts": "1", "projB/svc/x.ts": "1" });
+  for (const repo of ["projA/api", "projB/svc"]) mkdirSync(join(d, repo, ".git"), { recursive: true });
+  symlinkSync(join(d, "projB"), join(d, "projA", "other"), "junction");
+  symlinkSync(d, join(d, "projA", "up"), "junction");
+  withDepthEnv("3", () => assert.deepEqual(discoverWorkspaceChildren(d).sort(), ["projA/api", "projB/svc"]));
+  rmSync(d, { recursive: true, force: true });
 });
 
 test("A5: discoverScopes finds a marker under a SKIP_DIRS name once persisted via --include-dir state, absent otherwise", () => {

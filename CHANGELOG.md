@@ -232,6 +232,13 @@
   Work on it.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next
   week. It is kept on this computer, and Bring back returns it at once.
+- **Repos inside project folders can be one workspace.** In a folder laid out
+  as `<project>/<repo>`, `trail build --workspace-depth 2` finds the repos two
+  levels down and gives each its own graph, and a question asked at the top
+  searches them all. Before, it looked only at the immediate subfolders and
+  built one graph of everything. The depth is saved for later builds and
+  refreshes, and `GRAFT_WORKSPACE_DEPTH` sets it from the environment. The
+  default is still 1.
 
 ## 0.33.0
 

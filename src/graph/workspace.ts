@@ -1,6 +1,7 @@
 /**
  * Workspace federation — a "workspace" is a parent directory that holds two or
- * more immediate git-repo children and has no source graph of its own. Instead
+ * more git-repo children (immediate ones, or deeper with `--workspace-depth`)
+ * and has no source graph of its own. Instead
  * of one mega-graph pooling every repo, each child keeps its OWN committable
  * `graft/` (byte-identical to building that child standalone), and the parent
  * holds a single `graft/workspace.json` index:
@@ -58,7 +59,8 @@ import { cmd } from "../brand.js";
  * never live at the parent — they live in each child's own `graft/`. */
 export interface WorkspaceV1 {
   version: 1;
-  /** Immediate child dir names that are git repos, sorted. */
+  /** Child git repos as posix paths from the parent, sorted: `api`, or
+   * `projA/api` when built with a workspace depth above 1. */
   children: string[];
 }
 
@@ -93,7 +95,7 @@ export function writeWorkspace(root: string, ws: WorkspaceV1, override?: string)
 }
 
 /** A parent is a workspace BUILD target when it has no own `.git` and ≥2 git
- * children — or it was already split (a `workspace.json` is present). The
+ * children within its workspace depth — or it was already split (a `workspace.json` is present). The
  * no-own-`.git` guard keeps a normal repo with git submodules from being
  * mistaken for a workspace. */
 export function isWorkspaceBuildRoot(root: string, override?: string): boolean {
