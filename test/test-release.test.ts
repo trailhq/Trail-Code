@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,14 +14,14 @@ import matter from "gray-matter";
 import { nextTestVersion, setTestVersion } from "../scripts/test-version.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-interface Step { name?: string; if?: string; run?: string; with?: Record<string, unknown> }
+interface Step { name?: string; if?: string; run?: string; env?: Record<string, string>; with?: Record<string, unknown> }
 interface Job { needs?: string | string[]; if?: string; environment?: string; with?: Record<string, unknown>; permissions?: Record<string, string>; steps: Step[] }
 const jobsOf = (name: string) => matter(`---\n${readFileSync(join(root, ".github", "workflows", name), "utf8").replace(/\r\n/g, "\n")}\n---\n`).data as { on: any; jobs: Record<string, Job> };
 /** GitHub's own reading of a job's `if`. */
 const goes = (job: Job, inputs: Record<string, unknown>, results: Record<string, string> = {}, relay = "true") =>
   Boolean(new Function("cancelled", "inputs", "needs", `return ${(job.if ?? "true").replace(/^\$\{\{|\}\}$/g, "")}`)(
     () => false, inputs,
-    Object.fromEntries(["prepare", "test", "pack", "relay", "release", "npm_test", "staging"].map((k) => [k, { result: results[k] ?? "success", outputs: { relay } }])),
+    Object.fromEntries(["prepare", "test", "pack", "relay", "release", "npm", "npm_test", "on_npm", "staging"].map((k) => [k, { result: results[k] ?? "success", outputs: { relay } }])),
   ));
 const text = (job: Job) => job.steps.map((s) => s.run ?? "").join("\n");
 
@@ -50,6 +50,7 @@ test("a test release reaches neither main, a release's tag, npm's latest nor the
   assert.equal(goes(jobs.npm!, inputs), false);
   assert.equal(goes(jobs["npm_test"]!, inputs), true);
   assert.equal(goes(jobs["test_tag"]!, inputs), true);
+  assert.equal(goes(jobs["github_release"]!, inputs), false);
   assert.match(text(jobs["npm_test"]!), /npm publish \.\/release-packs\/trail-code\.tgz --tag test /);
   assert.doesNotMatch(text(jobs["npm_test"]!), /graft|latest/);
   assert.doesNotMatch(text(jobs["test_tag"]!), /refs\/heads\/main|refs\/tags\/v|gh release/);
@@ -62,7 +63,7 @@ test("a test release is guarded as a release is: started on main, and nothing pu
   const first = jobs.prepare!.steps[0]!;
   assert.equal(first.if, "github.ref != 'refs/heads/main'", "for every choice, test included");
   assert.match(first.run ?? "", /exit 1/);
-  for (const name of ["release", "npm", "npm_test", "test_tag"]) assert.equal(jobs[name]!.environment, "release", name);
+  for (const name of ["release", "npm", "npm_test", "test_tag", "github_release"]) assert.equal(jobs[name]!.environment, "release", name);
   for (const name of ["staging", "production", "restore"]) assert.equal(jobsOf("relay.yml").jobs[name]!.environment, "relay", name);
 });
 
@@ -83,6 +84,47 @@ test("a test version isn't published when its tests or its relay failed", () => 
   for (const failed of ["test", "pack", "relay"]) assert.equal(goes(job, inputs, { [failed]: "failure" }), false, failed);
   assert.equal(goes(job, inputs, { relay: "skipped" }, "false"), true, "the relay hadn't changed");
   assert.equal(goes(job, inputs, { relay: "skipped" }, "true"), false, "changed, yet not deployed");
+});
+
+test("a release and a test release both end once npm serves them, and only then is there a GitHub Release", () => {
+  const { jobs } = jobsOf("release.yml");
+  const wait = jobs["on_npm"]!;
+  const made = jobs["github_release"]!;
+  assert.deepEqual(wait.needs, ["prepare", "npm", "npm_test"]);
+  assert.equal(goes(wait, { bump: "patch" }, { npm_test: "skipped" }), true);
+  assert.equal(goes(wait, { bump: "test" }, { npm: "skipped" }), true);
+  assert.equal(goes(wait, { bump: "patch" }, { npm: "failure", npm_test: "skipped" }), false);
+  assert.doesNotMatch(text(wait), /npm publish/, "running it again publishes nothing");
+  assert.deepEqual(made.needs, ["prepare", "on_npm"]);
+  assert.equal(goes(made, { bump: "patch" }), true);
+  for (const result of ["failure", "skipped"]) assert.equal(goes(made, { bump: "patch" }, { on_npm: result }), false, result);
+  for (const [name, job] of Object.entries(jobs)) if (job.steps) assert.equal(/gh release create/.test(text(job)), name === "github_release", name);
+  assert.match(text(jobs.release!), /refs\/tags\/v\$\{VERSION\}/, "tagged before npm, which the relay's check reads");
+});
+
+test("the wait goes on until npm serves every package, and gives up with what to do", { skip: process.platform === "win32" && "the step runs in bash, on Linux" }, () => {
+  const step = jobsOf("release.yml").jobs["on_npm"]!.steps[0]!;
+  // An npm that doesn't know a package the first two times it is asked, as while one is processed.
+  const at = mkdtempSync(join(tmpdir(), "trail-on-npm-"));
+  const bin = join(at, "bin");
+  mkdirSync(bin);
+  const command = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+  command("sleep", ":");
+  command("npm", 'echo "$2" >> "$ASKED"\n[ "$(grep -cxF "$2" "$ASKED")" -gt "$MISSES" ] || exit 1\necho "${2##*@}"');
+  const go = (name: string, env: Record<string, string>) => {
+    const asked = join(at, `${name}.asked`);
+    const summary = join(at, `${name}.md`);
+    const r = spawnSync("bash", ["-e", "-c", step.run!], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, ASKED: asked, GITHUB_STEP_SUMMARY: summary, VERSION: "1.2.3", PACKAGES: "@trailhq/trail-code @nanonets/graft", TRY_IT: "trail upgrade", ...env } });
+    return { ...r, asked: readFileSync(asked, "utf8").trim().split("\n"), summary: existsSync(summary) ? readFileSync(summary, "utf8") : "" };
+  };
+  const served = go("served", { MISSES: "2", WAIT_SECONDS: "60" });
+  assert.equal(served.status, 0, served.stderr);
+  assert.deepEqual(served.asked, [...Array(3).fill("@trailhq/trail-code@1.2.3"), ...Array(3).fill("@nanonets/graft@1.2.3")]);
+  assert.match(served.summary, /1\.2\.3 is on npm\. To get it: `trail upgrade`/);
+  const late = go("late", { MISSES: "999999", WAIT_SECONDS: "0" });
+  assert.equal(late.status, 1);
+  assert.match(late.stdout, /::error::@trailhq\/trail-code@1\.2\.3 was published, but npm doesn't serve it yet.*Re-run failed jobs/);
+  assert.equal(late.summary, "");
 });
 
 test("the Relay button puts the test relay back on staging, and a test release doesn't", () => {
