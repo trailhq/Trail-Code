@@ -55,7 +55,7 @@ const LOCK_WAIT_MS = 150;
 const LIVE_MS = 2 * 60 * 60 * 1000;
 const MAX_ASK_WORDS = 25;
 
-/** What tests swap: g5's two calls, telemetry, the gate (a temp folder reads as scratch), the probes' git, the deadline's clock. */
+/** What tests swap: g5's two calls, telemetry, the gate (a temp folder reads as scratch), the probes' git, the clock the deadline and the probes' time are counted on. */
 export interface PromptDeps {
   consent: Consent;
   track: (event: string, props: Record<string, string>) => void;
@@ -293,7 +293,7 @@ function bring(ctx: GateCtx, st: SkillSessionState, cue: CueResult, d: PromptDep
   // Read before the probes, so their budget is what is left. Past the deadline the block goes without them, and the prompt's learnings lines still say them.
   const marks = d.clock() < deadline ? recallMarks(c.skill.steps, stepLearnings({ repoKeys: scopeKeys(ctx, st), checkout: ctx.checkout, env }), d.shown()) : [];
   const budgetMs = Math.max(0, Math.min(PROBE_BUDGET_MS, deadline - d.clock()));
-  const probes = runProbes(c.skill, ctx.checkout, now, env, { ...d.probes, budgetMs });
+  const probes = runProbes(c.skill, ctx.checkout, now, env, { clock: d.clock, ...d.probes, budgetMs });
   const lastFail = c.state?.lastFails?.length ? c.state.lastFails[c.state.lastFails.length - 1]! : null;
   // Phase 2 (3.2 step 5): the anchors' CLI scan gets only what the 400 ms leave after the probes (the hook's clock may be a test's).
   const anchorDeadline = Date.now() + Math.max(0, deadline - d.clock());
