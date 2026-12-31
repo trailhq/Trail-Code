@@ -213,6 +213,12 @@ jobs:
       - name: Install Claude Code
         run: npm install -g @anthropic-ai/claude-code@2.1.357
 
+      # Reads the plugin as Claude Code will, and names what it would refuse,
+      # such as a value the pane keeps that rooms/types doesn't declare.
+      - name: Validate
+        run: claude plugin validate "$GITHUB_WORKSPACE/plugin" < /dev/null
+        working-directory: ${{ runner.temp }}
+
       # From another folder: Claude Code tests no mod from inside one it
       # hasn't been told to trust.
       - name: Test
