@@ -115,10 +115,29 @@ async function transcriptHere($: EngineInterface): Promise<string | undefined> {
   return at && (await $.fs.exists(at).catch(() => false)) ? at : undefined
 }
 
+// Where a closed session's conversation was found, once it had moved.
+const movedTo = new Map<string, string>()
 // Whether the person deleted a closed session: its conversation was on disk
-// and isn't any more. Where that can't be read, it counts as there.
+// and isn't any more. One that moved to another folder took its conversation
+// along, under the same name in a folder beside the saved one. Where any of
+// that can't be read, it counts as there.
 async function deleted($: EngineInterface, k: Kept): Promise<boolean> {
-  return typeof k.transcript === 'string' && !(await $.fs.exists(k.transcript).catch(() => true))
+  const at = k.transcript
+  if (typeof at !== 'string') return false
+  try {
+    if (await $.fs.exists(movedTo.get(at) ?? at)) return false
+    const [, projects, name] = /^(.+)[\\/][^\\/]+[\\/]([^\\/]+)$/.exec(at) ?? []
+    const beside = projects ? await $.fs.list(projects) : []
+    for (const d of beside) {
+      const there = `${projects}/${d.name}/${name}`
+      if (d.kind === 'file' || !(await $.fs.exists(there))) continue
+      movedTo.set(at, there)
+      return false
+    }
+    return beside.length > 0
+  } catch {
+    return false
+  }
 }
 
 async function keep($: EngineInterface, now: number): Promise<void> {

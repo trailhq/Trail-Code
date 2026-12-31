@@ -24,6 +24,7 @@ Both from reading the code, not by trying them.
 ## Watch out
 - The place is saved only once the conversation exists: a session that keeps none must not read as deleted.
 - Only a closed session is checked. A running one's conversation can move, as when it enters a worktree.
+- A session that moves to another folder takes its conversation along, so the saved place alone can't say it was deleted (Pulkit, from a moved session on their computer). The folders beside the saved one are looked in too, and where they can't be read the question stays.
 - Questions saved before this change have no place saved, so they go by the three days or the cross.
 
 In the code: `transcriptHere`, `deleted` and `look` in plugin/hooks/inbox.ts; `transcript` in plugin/hooks/asks.ts.
