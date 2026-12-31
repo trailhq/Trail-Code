@@ -41,6 +41,8 @@ transcripts/
 
 # The share server, bundled into the plugin by scripts/build-plugin.mjs.
 /plugin/server/
+# What a test version holds, written by scripts/test-batch.mjs.
+/plugin/test-batch.json
 # Types Claude Code writes beside a plugin it loads from a folder.
 /plugin/.claude-plugin/types/
 /plugin/tsconfig.json
