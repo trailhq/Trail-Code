@@ -677,13 +677,7 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
       // Swift reads it off the declaration's own `:` clause, so `super.ping()`
       // resolves against the PARENT type, not the overriding current one.
       rSuperClass:
-        desc.kind === "class"
-          ? ctx.lang === "r"
-            ? rR6ParentClass(node)
-            : ctx.lang === "swift"
-              ? swiftSuperClassName(node)
-              : null
-          : ctx.rSuperClass,
+        desc.kind === "class" || javaTypeDecl || kotlinTypeDecl ? superClassName(node, ctx) : ctx.rSuperClass,
     };
     walkNamedChildren(node.namedChildren, childCtx, out, edges, minted);
     return;
@@ -758,7 +752,7 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
     const consumedCallee = ctx.lang === "r" && node.type === "call" ? rCalleeName(node) : null;
     const isConsumedRClassCall =
       consumedCallee === "R6Class" || (consumedCallee === "list" && rIsMixinContainer(node));
-    const callee = isConsumedRClassCall ? null : calleeName(node, ctx.lang);
+    const callee = isConsumedRClassCall ? null : calleeName(node, ctx.lang, ctx.enclosingClass);
     if (callee) {
       // A bare TypeScript call through a named import carries where the callee
       // comes from. `ctx.importedSymbols` already excludes bindings shadowed by
@@ -821,7 +815,10 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
             : undefined;
         // A Java receiver that is a single-type import names where its class lives, so a
         // class imported from outside the repo is not matched to an in-repo one of the same name.
-        const javaImport = ctx.lang === "java" && recvType === callee.receiver ? ctx.javaImports.get(recvType!) : undefined;
+        const javaImport =
+          ctx.lang === "java" && (recvType === callee.receiver || callee.receiver === "super")
+            ? ctx.javaImports.get(recvType!)
+            : undefined;
         edges.push(
           recvType
             ? { ...callEdge, recvType, ...(javaImport ? { specifier: javaImport } : {}) }
@@ -899,6 +896,8 @@ function walk(node: SyntaxNode, ctx: WalkCtx, out: NodeV1[], edges: RawEdge[], m
         enclosingKind: "class",
         parentId: id,
         enclosingClass: "{anonymous}",
+        // `super` in the body belongs to the anonymous class, not the type around it.
+        rSuperClass: null,
       };
       for (const child of node.namedChildren) {
         walk(child, child.type === "class_body" ? anonCtx : ctx, out, edges, minted);
@@ -2179,6 +2178,35 @@ function swiftSuperClassName(node: SyntaxNode): string | null {
   return ids?.length ? ids[ids.length - 1]!.text : null;
 }
 
+/** The class a `super` call in this declaration's methods reaches, by bare name, or null
+ * when it cannot be told. A TS/JS base counts only as a plain name that stands for a class
+ * here (`extends mix(A)` and `extends ns.Base` do not). A Python class takes its first base
+ * only when that is a plain name, since `super()` searches from the first base and a
+ * qualified or keyword entry there would make a later one look first. A Kotlin superclass is
+ * the specifier that calls a constructor; with none, a lone specifier is the supertype. */
+function superClassName(node: SyntaxNode, ctx: WalkCtx): string | null {
+  if (ctx.lang === "r") return rR6ParentClass(node);
+  if (ctx.lang === "swift") return swiftSuperClassName(node);
+  if (ctx.lang === "python") {
+    const first = node.childForFieldName("superclasses")?.namedChildren[0];
+    return first?.type === "identifier" ? first.text : null;
+  }
+  if (ctx.lang === "kotlin") {
+    const specifiers = node.namedChildren.filter((c) => c.type === "delegation_specifier");
+    const called = specifiers.find((c) => c.namedChildren.some((k) => k.type === "constructor_invocation"));
+    const entry = called ?? (specifiers.length === 1 ? specifiers[0] : undefined);
+    const holder = entry?.namedChildren.find((c) => c.type === "constructor_invocation") ?? entry;
+    // A qualified name (`pkg.Base`) has several identifiers and names no class a bare name could match.
+    const names = holder?.namedChildren.find((c) => c.type === "user_type")?.namedChildren.filter((c) => c.type === "type_identifier");
+    return names?.length === 1 ? names[0].text : null;
+  }
+  if (ctx.lang === "java") return heritageEdges(node, "", ctx).find((e) => e.relation === "extends")?.name ?? null;
+  const base = node.namedChildren
+    .find((c) => c.type === "class_heritage")
+    ?.namedChildren.find((c) => c.type === "extends_clause")?.namedChildren[0];
+  return base?.type === "identifier" ? (ctx.tsClassRefs.get(base.text) ?? null) : null;
+}
+
 /** The receiver's base type name for a Go method, unwrapping a pointer receiver
  * (`func (u *User) …` → `User`) and a generic one (`func (s *Stack[T]) …` → `Stack`).
  * Null if it can't be read. */
@@ -2501,6 +2529,7 @@ function javaTypeParameterNames(decl: SyntaxNode): ReadonlySet<string> {
 function calleeName(
   node: SyntaxNode,
   lang: Language,
+  enclosingClass: string | null = null,
 ): { name: string; viaMember: boolean; receiver?: string; kinds?: Kind[] } | null {
   // Java first: `method_invocation` has NO `function` field (it splits the callee
   // into `object` + `name`), so the shared lookup below would return null for every
@@ -2538,8 +2567,10 @@ if (lang === "kotlin") {
       if (!name) return null;
       if (receiver?.type === "simple_identifier")
         return { name: name.text, viaMember: true, receiver: receiver.text };
-      if (receiver?.type === "this_expression" || receiver?.type === "super_expression")
-        return { name: name.text, viaMember: true, receiver: receiver.type === "this_expression" ? "this" : "super" };
+      if (receiver?.type === "this_expression") return { name: name.text, viaMember: true, receiver: "this" };
+      // `super<I>.m()` names its supertype in angle brackets, which this does not read.
+      if (receiver?.type === "super_expression" && receiver.namedChildren.length === 0)
+        return { name: name.text, viaMember: true, receiver: "super" };
     }
     return null;
   }
@@ -2633,7 +2664,7 @@ if (lang === "kotlin") {
   if (fn.type === "identifier") return { name: fn.text, viaMember: false };
   if (lang === "python" && fn.type === "attribute") {
     const a = fn.childForFieldName("attribute") ?? fn.namedChildren.at(-1);
-    return a ? { name: a.text, viaMember: true, receiver: pyReceiver(fn) } : null;
+    return a ? { name: a.text, viaMember: true, receiver: pyReceiver(fn, enclosingClass) } : null;
   }
   if (lang === "go" && fn.type === "selector_expression") {
     // `pkg.Fn()` / `recv.Method()` — the called name is the trailing field.
@@ -2732,13 +2763,14 @@ function javaConstructedTypeName(node: SyntaxNode | null | undefined): string | 
   return node.type === "type_identifier" ? node.text : null;
 }
 
-/** A Java call's receiver text: a bare identifier (`repo.save()`), `this`, or
+/** A Java call's receiver text: a bare identifier (`repo.save()`), `this`, `super`, or
  * `this.x` for a field access (`this.repo.save()`). A chained call or a qualified
  * static reference yields none — there is no confident local clue to bind. */
 function javaReceiver(obj: SyntaxNode | null | undefined): string | undefined {
   if (!obj) return undefined;
   if (obj.type === "identifier") return obj.text;
   if (obj.type === "this") return "this";
+  if (obj.type === "super") return "super";
   if (obj.type === "field_access") {
     const inner = obj.childForFieldName("object");
     const field = obj.childForFieldName("field");
@@ -2747,10 +2779,17 @@ function javaReceiver(obj: SyntaxNode | null | undefined): string | undefined {
   return undefined;
 }
 
-/** py `attribute` node's receiver text: bare identifier, or `self.x` for a
- * chained `self.x.y()`. Anything else (e.g. a chained call `f().g()`) → none. */
-function pyReceiver(fn: SyntaxNode): string | undefined {
+/** py `attribute` node's receiver text: bare identifier, `super` for a `super()` call, or
+ * `self.x` for a chained `self.x.y()`. Anything else (e.g. a chained call `f().g()`) → none. */
+function pyReceiver(fn: SyntaxNode, enclosingClass: string | null): string | undefined {
   const obj = fn.childForFieldName("object");
+  if (obj?.type === "call" && obj.childForFieldName("function")?.text === "super") {
+    // `super()` and `super(Owner, self)` reach the parent of the class they sit in; naming another class does not.
+    const args = obj.childForFieldName("arguments")?.namedChildren ?? [];
+    const zeroArg = args.length === 0;
+    const explicit = args.length === 2 && args[0].text === enclosingClass && args[1].text === "self";
+    return zeroArg || explicit ? "super" : undefined;
+  }
   if (obj?.type === "identifier") return obj.text;
   if (obj?.type === "attribute") {
     const innerObj = obj.childForFieldName("object");
@@ -2816,10 +2855,11 @@ function goReceiver(operand: SyntaxNode | null): string | undefined {
   return head?.type === "identifier" && field ? `${head.text}.${field.text}` : undefined;
 }
 
-/** ts `member_expression` node's receiver text: `this`, `this.x`, or a bare identifier. */
+/** ts `member_expression` node's receiver text: `this`, `super`, `this.x`, or a bare identifier. */
 function tsReceiver(fn: SyntaxNode): string | undefined {
   const obj = fn.childForFieldName("object");
   if (obj?.type === "this") return "this";
+  if (obj?.type === "super") return "super";
   if (obj?.type === "identifier") return obj.text;
   if (obj?.type === "member_expression") {
     const innerObj = obj.childForFieldName("object");
