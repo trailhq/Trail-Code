@@ -57,9 +57,15 @@ export class WorkQueue<T> {
 
   private pump(): void {
     while (this.running.size < this.concurrency) {
-      const next = this.pending.entries().next();
-      if (next.done) break;
-      const [key, item] = next.value;
+      let picked: [string, T] | undefined;
+      for (const entry of this.pending) {
+        if (!this.running.has(entry[0])) {
+          picked = entry;
+          break;
+        }
+      }
+      if (!picked) break;
+      const [key, item] = picked;
       this.pending.delete(key);
       this.running.add(key);
       void this.run(item)
