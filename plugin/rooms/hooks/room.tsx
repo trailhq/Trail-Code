@@ -396,7 +396,7 @@ const nothingChanged = async (_said: string, _entered?: boolean, _joined?: boole
 // `answer`: the teammate's answer that came last, set by statusline.ts as it
 // reads the room: Trail opens on it.
 type Visit = { house: string; host: string }
-// `onCards`: what the Cards view (house-cards.tsx) has a card for, and null in
+// `onCards`: what the Minimal view (house-cards.tsx) has a card for, and null in
 // the other views; `keepUp`: what other sessions took off it is off it here too.
 const noCards = async (): Promise<Item[] | null> => null
 const nothingToKeepUp = async (): Promise<void> => undefined
