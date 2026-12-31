@@ -7,6 +7,13 @@
   the pictures. The separate terminal layout is gone, with its key shortcuts,
   key hints and sizes. The `trail` command, room agents and the line above the
   prompt work as before.
+- **The Activity tab is gone. Home is where you see what needs your decision.**
+  Activity listed the same questions, review requests and pull request feedback
+  a second time. Its Waiting on list, what you had asked others and not heard
+  back on, is gone too, with its Nudge and Done, and so are its lists of what
+  was sent for you and what closed on GitHub. If you had Activity on, the pane
+  now opens on Home, and its switch is gone from Settings. Home says when Trail
+  is reconnecting, so it never looks up to date when it isn't.
 
 ## 0.35.2
 

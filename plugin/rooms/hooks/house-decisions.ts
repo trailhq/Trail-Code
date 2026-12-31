@@ -171,6 +171,8 @@ export type DecisionsModel = {
   empty: { title: string; line: string } | null
   // Their sessions at work now, in rows like the others, and the open one's body.
   running: { rows: DecRow[]; focused: (Body & { origin: Origin }) | null }
+  // In a room whose connection is down: what is here may be behind.
+  reconnecting: boolean
   // The person's sessions on this computer; null where none are known of.
   sessions: { blocked: number; rest: string; label: string } | null
 }
@@ -209,8 +211,7 @@ function firstLine(text: string, max = 140): string {
 }
 
 // Whether you already did something about it: said you're on it, replied,
-// or handed it to your Claude. Those stay in Activity; Decisions is what
-// still waits.
+// or handed it to your Claude. Decisions is what still waits.
 function handled(c: Ctx, x: Move): boolean {
   const me = c.me
   const acted = x.acted ?? []
@@ -294,12 +295,12 @@ function askedDecision(c: Ctx, act: Actions, x: Move, also: Move[] = []): Decisi
   if (!review && (mainActOf(x) || question)) choices.push(work)
   if (!review && question && draft) choices.push({ id: 'send', label: 'Send draft', says: `These exact words go to ${from}`, run: send('draft', draft) })
   // A review of your own pull request opens your own message (`clear`), so
-  // there is nobody to tell: Done takes it off For you on this computer, as
-  // it does in Activity (house-model.ts's moveTools), and nothing is sent.
+  // there is nobody to tell: Done takes it off Home on this computer, and
+  // nothing is sent.
   // Adding to your message is a press away, in the thread.
   const yourOwn = Boolean(x.clear)
   const seen = { id: 'seen', label: 'On it', says: `Tells ${all} you're on it`, run: send('seen', `On it, for ${all}`) }
-  const done = { id: 'done', label: 'Done', says: yourOwn ? 'Takes it off For you. Nothing is sent' : `Tells ${all} it’s done`, run: yourOwn ? () => act.clearMove(x) : send('done', `Done, for ${all}`) }
+  const done = { id: 'done', label: 'Done', says: yourOwn ? 'Takes it off Home. Nothing is sent' : `Tells ${all} it’s done`, run: yourOwn ? () => act.clearMove(x) : send('done', `Done, for ${all}`) }
   // Said to be done in a message of yours that was no reply to it: Done comes
   // before On it, and is still your press.
   choices.push(...(yourOwn || review ? [done] : x.looksDone ? [done, seen] : [seen, done]))
@@ -925,6 +926,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     count: all.length,
     empty: all.length ? null : waits.length ? { title: 'Nothing else is waiting on you.', line: 'What you cleared here still waits where it was asked.' } : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' },
     running: runningRows(c, act, now),
+    reconnecting: !d.start && !d.view.connected,
     sessions: sessionsFoot(c, waits),
   }
 }

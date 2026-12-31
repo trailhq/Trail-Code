@@ -11,7 +11,7 @@ import { ON_BADGE, badgeColour } from './room-scene'
 import { pressedKey, pressing } from './pressed'
 import type { Route, Screen } from './house-scene'
 import { seatOf } from './house-scene'
-import type { Action, Actions, Ctx, El, Faceable, Held, HomeModel, MoveItem, Msg, Row, ToolIcon } from './house-model'
+import type { Action, Actions, Ctx, El, Faceable, Held, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark, scopeOf } from './house-model'
 import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
 import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, RulesModel, TakeLine } from './house-decisions'
@@ -165,8 +165,8 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Button>
     </Box>
   )
-  // A reply's box, the same under a message in the room and under a For you
-  // item: the field across the whole width, send at its foot, and the face
+  // A reply's box, the same under a message in the room and under a Waiting on
+  // row: the field across the whole width, send at its foot, and the face
   // of whoever it goes to at its left. Esc puts it away, as everywhere.
   const replyBox = (m: Msg, from: string) => {
     const r: HouseReply = { seq: m.seq, from: m.from, kind: m.kind }
@@ -189,7 +189,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
 
   // A reply Claude drafted, held for the person (house-model.ts's Held):
   // the words whole, then Send, Edit and Done. The same under a message in
-  // the room, on a For you item and on the opened message. `onIt`: 👀 On it
+  // the room and on the opened message. `onIt`: 👀 On it
   // beside them, once said.
   const draftBlock = (held: Held, o: { onIt?: RenderNode | null } = {}) => (
     <Box key={`${held.k}-drafted`} flexDirection="column" gap="sm">
@@ -228,78 +228,6 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     </Box>
   )
 
-  // ------------------------------------------------------------ whose move
-
-  // A move's first line: From → To in #room, or the name alone; then
-  // the words after it.
-  const moveHead = (it: MoveItem) => {
-    const quiet = it.waiting
-    const meta = [...it.meta.before, it.meta.ago, ...it.meta.after].filter(Boolean).join(' · ')
-    return (
-      <Text wrap="truncate-end">
-        {it.route ? [
-          <Text key="f" weight="semibold" dimColor={quiet}>{it.route.from}</Text>,
-          <Text key="a" dimColor>{it.repliedTo ? ' replied to a thread' : ' → '}</Text>,
-          it.repliedTo ? null : <Text key="t" weight="semibold" dimColor={quiet} {...(it.route.toMe && !quiet ? { color: 'claude' } : {})}>{it.route.to}</Text>,
-          <Text key="r" dimColor>{` in #${it.route.room}`}</Text>,
-        ] : (
-          <Text weight="semibold" dimColor={quiet}>{it.x.who}</Text>
-        )}
-        <Text size="caption" dimColor>{`\u2002${meta}`}</Text>
-      </Text>
-    )
-  }
-  // What went out for you, and what closed on GitHub, at the foot of Activity.
-  const sentFor = (m: HomeModel) =>
-    m.sent.length ? (
-      <Box key="mv-sent" flexDirection="column" gap="xs">
-        {/* Clear and Clear all are words in sight, not on a hover bar: a list that can't be cleared is how it read. */}
-        <Box key="mv-sent-top" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-          {sectionHead('mv-sent-h', 'Sent for you', m.sentCount, false)}
-          {toolWords('mv-sent-tools', [m.clearSent])}
-        </Box>
-        {m.sent.map(x => (
-          <Box key={`mv-s-${x.seq}-row`} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0}>
-            <Box key={`mv-s-${x.seq}-open`} flexGrow={1} flexShrink={1} minWidth={0}>
-              {rowPress(x.open.id, x.open.label, x.open.run, (
-                <Box flexDirection="column" minWidth={0} {...edge}>
-                  <Text size="footnote" wrap="truncate-end">{x.line}</Text>
-                  {small(`mv-s-${x.seq}-ago`, x.ago)}
-                </Box>
-              ))}
-            </Box>
-            {toolWords(`mv-s-${x.seq}-tools`, [x.clear])}
-          </Box>
-        ))}
-      </Box>
-    ) : null
-  const closedFoot = (m: HomeModel) => (
-    <Box key="mv-foot" flexDirection="column" gap="xs">
-      {m.closed.toggle ? press(m.closed.toggle.id, m.closed.toggle.label, m.closed.toggle.run, <Text size="footnote" dimColor>{m.closed.toggle.name}</Text>) : null}
-      {m.closed.open
-        ? m.closed.items.map(x => (
-            <Box key={`mv-c-${x.key}`} flexDirection="column" {...edge}>
-              <Text size="footnote" wrap="truncate-end">{x.line}</Text>
-              {small(`mv-c-${x.key}-why`, x.why)}
-            </Box>
-          ))
-        : null}
-    </Box>
-  )
-  // For you, with its count, and its items or the line that says there are none.
-  const forYouSection = (m: HomeModel, row: (it: MoveItem) => RenderNode) => (
-    <Box key="mv-yours" flexDirection="column" gap="sm">
-      {sectionHead('mv-yours-h', 'For you', m.yours.length, true)}
-      {m.yours.length ? m.yours.map(row) : <Box key="mv-none" {...edge}>{small('mv-none-t', 'Nothing for you right now.')}</Box>}
-    </Box>
-  )
-  const waitingSection = (m: HomeModel, row: (it: MoveItem) => RenderNode) =>
-    m.waiting.length ? (
-      <Box key="mv-waiting" flexDirection="column" gap="sm">
-        {sectionHead('mv-waiting-h', 'Waiting on', m.waiting.length, false)}
-        {m.waiting.map(row)}
-      </Box>
-    ) : null
   const reconnecting = (on: boolean) => (on ? <Box key="offline-at" {...edge}>{small('offline', 'Reconnecting…')}</Box> : null)
 
   // ------------------------------------------------------------ inside a message
@@ -613,5 +541,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, moveHead, sentFor, closedFoot, forYouSection, waitingSection, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
 }
