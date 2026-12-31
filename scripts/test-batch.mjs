@@ -1,5 +1,6 @@
 /**
- * Writes what a test version holds into the build, dist/test-batch.json: the
+ * Writes what a test version holds into the build, dist/test-batch.json, and
+ * into the plugin for its pane to say, plugin/test-batch.json: the
  * pull requests merged into `staging` and not yet on main, and which of them
  * change what the relay runs. Prints it as people on the version will read it.
  *
@@ -46,7 +47,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     pullsOf: (sha) => pages(`commits/${sha}/pulls?per_page=100`),
     filesOf: (number) => pages(`pulls/${number}/files?per_page=100`).map((f) => f.filename),
   });
-  writeFileSync(join(root, 'dist', 'test-batch.json'), `${JSON.stringify(batch, null, 2)}\n`);
+  for (const dir of ['dist', 'plugin']) writeFileSync(join(root, dir, 'test-batch.json'), `${JSON.stringify(batch, null, 2)}\n`);
   const { formatTestBatch, readTestBatch } = await import(pathToFileURL(join(root, 'dist', 'test-batch.js')).href);
   const read = readTestBatch(root);
   if (!read) throw new Error(`the list isn't one this version can read: package.json has to say ${version}`);
