@@ -3,18 +3,16 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { upsertSection, fencedBlock } from '../src/hosts/sections.js';
+import { upsertSection, fencedBlock, TRAIL_MARKERS } from '../src/hosts/sections.js';
 
 function fresh(): string { return mkdtempSync(join(tmpdir(), 'graft-sections-')); }
 
 test('creates the file with a fenced block when missing', () => {
   const f = join(fresh(), 'AGENTS.md');
-  const r = upsertSection(f, '## Graft\nuse graft ask');
+  const r = upsertSection(f, '## Graft\n\nuse graft ask');
   assert.equal(r.action, 'created');
   const text = readFileSync(f, 'utf8');
-  assert.ok(text.includes('<!-- graft:start -->'));
-  assert.ok(text.includes('use graft ask'));
-  assert.ok(text.endsWith('\n'));
+  assert.equal(text, '<!-- graft:start -->\n\n## Graft\n\nuse graft ask\n<!-- graft:end -->\n');
 });
 
 test('appends after existing content, separated by a blank line', () => {
@@ -23,8 +21,7 @@ test('appends after existing content, separated by a blank line', () => {
   const r = upsertSection(f, 'graft body');
   assert.equal(r.action, 'appended');
   const text = readFileSync(f, 'utf8');
-  assert.ok(text.startsWith('# My rules\n\nBe nice.\n'));
-  assert.match(text, /Be nice\.\n\n<!-- graft:start -->/);
+  assert.equal(text, '# My rules\n\nBe nice.\n\n<!-- graft:start -->\ngraft body\n<!-- graft:end -->\n');
 });
 
 test('replaces only the fenced region on re-run with new body', () => {
@@ -53,6 +50,20 @@ test('ignores inline marker mentions (marker must be alone on its line)', () => 
   const r = upsertSection(f, 'body');
   assert.equal(r.action, 'appended');
   assert.equal(readFileSync(f, 'utf8').match(/^<!-- graft:start -->$/gm)!.length, 1);
+});
+
+test('CRLF file: add the blank line Prettier expects before a heading only once', () => {
+  const f = join(fresh(), 'AGENTS.md');
+  const body = '## Trail\r\n\r\nText.';
+  const before = 'above\r\n\r\n<!-- trail:start -->\r\n';
+  const after = '\r\n<!-- trail:end -->\r\n\r\nbelow\r\n';
+  writeFileSync(f, before + body + after);
+  const formatted = before + '\r\n' + body + after;
+
+  assert.equal(upsertSection(f, body, TRAIL_MARKERS).action, 'replaced');
+  assert.equal(readFileSync(f, 'utf8'), formatted);
+  assert.equal(upsertSection(f, body, TRAIL_MARKERS).action, 'unchanged');
+  assert.equal(readFileSync(f, 'utf8'), formatted);
 });
 
 test('CRLF file: no-op run reports unchanged and preserves bytes exactly', () => {
