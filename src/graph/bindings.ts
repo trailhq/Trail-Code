@@ -94,6 +94,7 @@ export function defName(node: SyntaxNode, lang: Language): string | null {
           "function_declaration",
           "generator_function_declaration",
           "method_definition",
+          "abstract_method_signature",
           "interface_declaration",
           "type_alias_declaration",
           "enum_declaration",
