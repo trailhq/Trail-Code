@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, cardsModel, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, cardsModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-artifact-list'
 import { peopleOf } from '../hooks/house-scene'
@@ -1376,39 +1376,12 @@ type Its = NonNullable<HouseData['items']>[number]
 const its = (over: Partial<Its> = {}): Its => ({ key: 's1-a', session: 's1', kind: 'asked', ask: 'Which bucket do the backups go to, the old one or the new one?', title: 'Move the backups', where: 'Move the backups · web', folder: '~/code/web', at: ago(30), blocked: false, here: false, open: false, chat: 'local_ab-1', ...over })
 const NOBODY = { ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] } as unknown as Status
 const putTo = (...yours: object[]) => ({ ...NOBODY, moves: { yours, waiting: [], closed: [], github: 'on' } }) as unknown as Status
-// What a press on its first row does.
+// What a press on its first card does.
 const pressed = (status: Status, over: Partial<HouseData> = {}) => {
   const { did, act } = recorder()
-  minimalModel(contextOf(data(status, { items: [], ...over })), act, AT).rows[0]!.go.run()
+  cardsModel(contextOf(data(status, { items: [], ...over })), act, AT).rows[0]!.go!.run()
   return did as [string, any?][]
 }
-
-test('Minimal has the same decisions a line each, the newest first, and what nobody has a time for last', () => {
-  const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam', where: 'Gmail', at: ago(300) }, { key: 'notes:b', source: 'Notes', title: 'Choose a name' }], todos: [] }
-  const status = { ...putTo({ ...QUESTION, askedAt: ago(125) }), feed } as unknown as Status
-  const over = { items: [its(), its({ key: 's2-a', session: 's2', ask: 'Drop the old table now that nothing reads from it any more?', at: ago(2 * 1440) }), its({ key: 's3-a', session: 's3', ask: 'Ship the new importer to everyone, or to half of them first?', at: ago(0) })] }
-  const m = minimalModel(contextOf(data(status, over)), recorder().act, AT)
-  expect(m.rows.map(r => [r.from, r.title, r.wait])).toEqual([
-    ['claude', 'Ship the new importer to everyone, or to half of them first?', 'now'],
-    ['claude', 'Which bucket do the backups go to, the old one or the new one?', '30m'],
-    ['coffeehouse', 'Which relay do we deploy first?', '2h'],
-    ['mail', 'Pick a date', '5h'],
-    ['claude', 'Drop the old table now that nothing reads from it any more?', '2d'],
-    ['other', 'Choose a name', ''],
-  ])
-  // What is read out says how long too, and Standard has every one of them.
-  expect(m.rows.map(r => r.go.label).slice(0, 2)).toEqual(['Ship the new importer to everyone, or to half of them first?, just asked', 'Which bucket do the backups go to, the old one or the new one?, waiting 30m'])
-  expect(m.rows).toHaveLength(decisionsModel(contextOf(data(status, over)), recorder().act, AT).count)
-})
-
-test('a short question with no headline says its session’s name first, as its row says nothing else', () => {
-  const title = (over: Partial<Its>) => minimalModel(contextOf(data(NOBODY, { items: [its(over)] })), recorder().act, AT).rows[0]!.title
-  expect(title({ ask: 'What should I do first?' })).toBe('Move the backups: What should I do first?')
-  expect(title({ ask: 'What should I do first?', headline: 'Start with the backups or the logs?' })).toBe('Start with the backups or the logs?')
-  expect(title({ ask: 'What should I do first?', title: undefined })).toBe('What should I do first?')
-  expect(title({ kind: 'permission', ask: 'Run the tests' })).toBe('Allow this: Run the tests?')
-  expect(title({})).toBe('Which bucket do the backups go to, the old one or the new one?')
-})
 
 test('a press on one of your own sessions goes to it, wherever it is', () => {
   const to = (over: Partial<Its>, more: Partial<HouseData> = {}) => pressed(NOBODY, { items: [its(over)], ...more })
@@ -1429,47 +1402,84 @@ test('a press on one of your own sessions goes to it, wherever it is', () => {
   }
 })
 
-test('what someone in a shared session wants is asked again in the chat, with no time on full access, which nothing waits for', () => {
+test('what someone in a shared session wants is asked again in the chat', () => {
   const wants = its({ here: true, open: true, share: { room: 'r1', id: 'c1', what: 'change' } })
   expect(pressed(NOBODY, { items: [wants] })).toEqual([['askShare', wants]])
-  const full = its({ here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
-  expect(minimalModel(contextOf(data(NOBODY, { items: [full, its({ key: 's2-a', session: 's2', at: ago(90) })] })), recorder().act, AT).rows.map(r => r.wait)).toEqual(['1h', ''])
 })
 
-// ---- the Cards view: a card for each of the person's own sessions
-
-test('a card of the Cards view leads where Minimal does, whatever its session is doing', () => {
-  const states: Partial<Its>[] = [{ chat: 'local_a' }, { chat: 'local_a', bg: true }, { open: true }, {}, { share: { room: 'r1', id: 'c1', what: 'change' }, here: true, open: true }]
-  for (const over of states) {
-    const both = [cardsModel, minimalModel].map(model => {
-      const { did, act } = recorder()
-      model(contextOf(data(NOBODY, { items: [its(over)] })), act, AT).rows[0]!.go!.run()
-      return did
-    })
-    expect(both[0]!.length).toBe(1)
-    expect(JSON.stringify(both[0])).toBe(JSON.stringify(both[1]))
-  }
+test('a card says who asks, with their face, and whether a session waits or only asked', () => {
+  const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam', where: 'Gmail', at: ago(300) }], todos: [] }
+  const status = { ...putTo({ ...QUESTION, askedAt: ago(125) }), feed } as unknown as Status
+  const items = [its({ chat: 'local_a' }), its({ key: 's2-a', session: 's2', chat: 'local_b', kind: 'question', blocked: true, title: 'Billing', ask: 'Deploy it now?', at: ago(200) })]
+  const { rows } = cardsModel(contextOf(data(status, { items })), recorder().act, AT)
+  expect(rows.map(r => [r.from, r.blocked, r.title, r.wait, r.short])).toEqual([
+    ['claude', false, 'Which bucket do the backups go to, the old one or the new one?', 'Asked 30m ago', '30m'],
+    ['coffeehouse', false, 'Which relay do we deploy first?', 'Asked 2h ago', '2h'],
+    ['claude', true, 'Deploy it now?', 'Waiting 3h', '3h'],
+    ['mail', false, 'Pick a date', 'Asked 5h ago', '5h'],
+  ])
+  expect(rows[1]!.session).toContain('Prats')
+  expect(rows[1]!.face?.name).toBe('Prats')
+  expect(rows[3]!.session).toContain('Sam')
+  expect(rows[2]!.face).toBe(null)
 })
 
-test('the Cards view has the person’s own sessions alone, a review’s own among them, but none they cleared in another view', () => {
-  const status = putTo(QUESTION, REVIEW)
+for (const inboxAs of ['list', 'cards'] as const) test(`Minimal has the same decisions as Standard, as ${inboxAs}: the newest first, and what nobody has a time for last`, () => {
+  const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam', where: 'Gmail', at: ago(300) }, { key: 'notes:b', source: 'Notes', title: 'Choose a name' }], todos: [] }
+  const status = { ...putTo({ ...QUESTION, askedAt: ago(125) }), feed } as unknown as Status
+  const over = { inboxAs, items: [its(), its({ key: 's2-a', session: 's2', ask: 'Drop the old table now that nothing reads from it any more?', at: ago(2 * 1440) }), its({ key: 's3-a', session: 's3', kind: 'question', blocked: true, ask: 'Ship the new importer to everyone, or to half of them first?', at: ago(0) })] }
+  const m = cardsModel(contextOf(data(status, over)), recorder().act, AT)
+  expect(m.rows.map(r => [r.from, r.line, r.short])).toEqual([
+    ['claude', 'Ship the new importer to everyone, or to half of them first?', 'now'],
+    ['claude', 'Which bucket do the backups go to, the old one or the new one?', '30m'],
+    ['coffeehouse', 'Which relay do we deploy first?', '2h'],
+    ['mail', 'Pick a date', '5h'],
+    ['claude', 'Drop the old table now that nothing reads from it any more?', '2d'],
+    ['other', 'Choose a name', ''],
+  ])
+  expect(m.count).toBe(6)
+  expect(m.count).toBe(decisionsModel(contextOf(data(status, over)), recorder().act, AT).count)
+})
+
+test('in the list a short question with no headline says its session’s name first, as its row says nothing else', () => {
+  const line = (over: Partial<Its>) => cardsModel(contextOf(data(NOBODY, { inboxAs: 'list', items: [its(over)] })), recorder().act, AT).rows[0]!.line
+  expect(line({ ask: 'What should I do first?' })).toBe('Move the backups: What should I do first?')
+  expect(line({ ask: 'What should I do first?', headline: 'Start with the backups or the logs?' })).toBe('Start with the backups or the logs?')
+  expect(line({ ask: 'What should I do first?', title: undefined })).toBe('What should I do first?')
+  expect(line({ kind: 'permission', ask: 'Run the tests' })).toBe('Allow this: Run the tests?')
+  expect(line({})).toBe('Which bucket do the backups go to, the old one or the new one?')
+  // A long message is the question in it, which its one line would cut off.
+  expect(line({ ask: 'I looked at the three places that can lose a backup and all of them are in the old job. Which one do I fix first?' })).toBe('Move the backups: Which one do I fix first?')
+})
+
+for (const inboxAs of ['list', 'cards'] as const) test(`as ${inboxAs} this chat’s own is a press too, which says that the person is in it`, () => {
+  const { did, act } = recorder()
+  cardsModel(contextOf(data(NOBODY, { inboxAs, items: [its({ here: true, open: true })] })), act, AT).rows[0]!.go!.run()
+  expect(did).toEqual([['tell', 'You’re in the session that asks this. Answer it here.']])
+})
+
+test('what was cleared in another view is off the Minimal view too', () => {
   const [one, two] = [its({ chat: 'local_a' }), its({ key: 's2-a', session: 's2', at: ago(90) })]
-  const rows = (decHidden: string[]) => cardsModel(contextOf(data(status, { items: [one, two], decHidden })), recorder().act, AT).rows.map(r => r.key)
-  expect(rows([])).toEqual([one, two].map(hiddenItem))
-  expect(rows([hiddenItem(one)])).toEqual([hiddenItem(two)])
-  expect(rows([clearedId('decisions', hiddenItem(two))])).toEqual([hiddenItem(one)])
+  const rows = (decHidden: string[]) => cardsModel(contextOf(data(putTo(QUESTION), { items: [one, two], decHidden })), recorder().act, AT).rows.map(r => r.key)
+  const asks = clearedId('decisions', PRATS)
+  expect(rows([])).toEqual([hiddenItem(one), hiddenItem(two), asks])
+  expect(rows([hiddenItem(one), asks])).toEqual([hiddenItem(two)])
+  expect(rows([clearedId('decisions', hiddenItem(two)), asks])).toEqual([hiddenItem(one)])
 })
 
-test('what someone in a shared session wants has a card that says so and can be pressed, and no cross, as it has its own no', () => {
-  const wants = its({ here: true, open: true, share: { room: 'r1', id: 'c1', what: 'change' } })
-  const full = its({ key: 's1-b', here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
-  const { rows } = cardsModel(contextOf(data(NOBODY, { items: [wants, full] })), recorder().act, AT)
-  for (const r of rows) {
-    expect(r.session).toMatch(/^Your shared session/)
-    expect([Boolean(r.go), r.remove]).toEqual([true, null])
-  }
-  // Nothing waits for full access, so no time is said of it.
-  expect(rows.map(r => r.wait)).toEqual(['Asked 30m ago', ''])
+test('a review a teammate asked for is one card: its session’s while that stands still, and the teammate’s otherwise', () => {
+  const chat = 'local_rev-1'
+  const status = putTo({ ...REVIEW, acted: [{ kind: 'started', what: 'review', by: 'You', ago: '2m', chat }] })
+  const asks = its({ chat, title: 'Review PR 37', ask: 'Allow the tests to run?', headline: 'Allow the tests to run?' })
+  const rows = (over: Partial<Its>, decHidden: string[] = []) => cardsModel(contextOf(data(status, { sessions: { [chat]: 'needs' }, items: [{ ...asks, ...over }], decHidden })), recorder().act, AT).rows
+  const still = rows({ kind: 'question', blocked: true })
+  expect(still.map(r => [r.blocked, r.session, r.title])).toEqual([[true, 'Review PR 37', 'Allow the tests to run?']])
+  // Taken off, it doesn't come back as the teammate's.
+  expect(rows({ kind: 'question', blocked: true }, [hiddenItem({ ...asks, kind: 'question', blocked: true })])).toEqual([])
+  // At the end of its work what it asks says of which pull request.
+  const ended = rows({ ask: 'Post the review as it is?', headline: 'Post the review as it is?' })
+  expect(ended.map(r => [r.blocked, r.title])).toEqual([[false, 'PR 37: Post the review as it is?']])
+  expect(ended[0]!.session).toContain(REVIEW.who)
 })
 
 test('a teammate’s ask with no session gets one, and the person is taken there', () => {
@@ -1495,31 +1505,48 @@ test('a review that has a session opens it; one written with none is shown and n
   expect(taken({ state: 'stuck' })).toEqual([['copyCommand', 'tmux -L trail attach']])
 })
 
-test('what the session on a review asks says of which pull request', () => {
-  const chat = 'local_rev-1'
-  const status = putTo({ ...REVIEW, acted: [{ kind: 'started', what: 'review', by: 'You', ago: '2m', chat }] })
-  const title = (ask: string) => minimalModel(contextOf(data(status, { sessions: { [chat]: 'needs' }, items: [its({ chat, ask, headline: ask })] })), recorder().act, AT).rows.map(r => r.title)
-  expect(title('Post the review as it is?')).toEqual(['PR 37: Post the review as it is?'])
-  expect(title('Post the review of PR 37?')).toEqual(['Post the review of PR 37?'])
-})
-
 test('a todo in review says what is next on it, and opens its session or starts one', () => {
   const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship the importer', status: 'review', mine: true, next: 'Look over the page' }
   const status = (t: object) => ({ ...NOBODY, feed: { ...FEED, decisions: [], todos: [t] } }) as unknown as Status
-  const row = minimalModel(contextOf(data(status(T), { items: [] })), recorder().act, AT).rows[0]!
-  expect([row.from, row.title, row.wait]).toEqual(['todo', 'Ship the importer: Look over the page', ''])
+  const row = cardsModel(contextOf(data(status(T), { items: [] })), recorder().act, AT).rows[0]!
+  expect([row.from, row.title, row.wait]).toEqual(['todo', 'Ship the importer: Look over the page', 'In review'])
   expect(pressed(status({ ...T, sessions: [{ id: 'local_todo-1', title: 'Importer', status: 'finished' }] }))).toEqual([['openChat', 'local_todo-1']])
   const [[name, work]] = pressed(status(T)) as [[string, { open?: true; text: string }]]
   expect([name, work.open]).toEqual(['startWork', true])
   expect(work.text).toContain('Ship the importer')
 })
 
-test('the cross in Minimal clears what it does in Standard, so a row cleared in one is off the other', () => {
+test('the cross on a teammate’s card clears what it does in Standard, and says that nothing is sent', () => {
   const { did, act } = recorder()
   const status = putTo(QUESTION)
-  minimalModel(contextOf(data(status, { items: [] })), act, AT).rows[0]!.clear.run()
-  expect(did).toEqual([['clearRow', clearedId('decisions', PRATS)]])
-  const after = contextOf(data(status, { items: [], decHidden: [clearedId('decisions', PRATS)] }))
-  expect([minimalModel(after, act, AT).rows, decisionsModel(after, act, AT).rows]).toEqual([[], []])
-  expect(minimalModel(after, act, AT).empty?.title).toBe('Nothing else is waiting on you.')
+  const id = clearedId('decisions', PRATS)
+  cardsModel(contextOf(data(status, { items: [] })), act, AT).rows[0]!.remove!.run()
+  expect(did.map(x => (x as unknown[]).slice(0, 2))).toEqual([['cardRemove', id]])
+  const off = cardsModel(contextOf(data(status, { items: [], decHidden: [id], cardsRemoved: [id] })), act, AT).rows
+  expect(off.map(r => r.removed?.line)).toEqual(['Removed. Nothing is sent.'])
+  const after = contextOf(data(status, { items: [], decHidden: [id] }))
+  expect([cardsModel(after, act, AT).rows, decisionsModel(after, act, AT).rows]).toEqual([[], []])
+})
+
+test('a long title of someone else’s is cut on its card too, with the whole of it under More', () => {
+  const title = 'Choose which of the four vendors we go on with for the new office, now that all of them have sent their prices'
+  const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title, from: 'Sam', text: 'They want to know by Friday.' }], todos: [] }
+  const m = (cardsMore: string[]) => cardsModel(contextOf(data({ ...NOBODY, feed } as unknown as Status, { items: [], cardsMore })), recorder().act, AT).rows[0]!
+  const shut = m([])
+  expect(shut.title.length).toBeLessThanOrEqual(70)
+  expect(shut.title.endsWith('…')).toBe(true)
+  expect([shut.more?.name, shut.full]).toEqual(['More', []])
+  expect(m([shut.key]).full).toEqual([title, 'They want to know by Friday.'])
+})
+
+test('what someone in a shared session wants has a card that says so and can be pressed, and no cross, as it has its own no', () => {
+  const wants = its({ here: true, open: true, share: { room: 'r1', id: 'c1', what: 'change' } })
+  const full = its({ key: 's1-b', here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
+  const { rows } = cardsModel(contextOf(data(NOBODY, { items: [wants, full] })), recorder().act, AT)
+  for (const r of rows) {
+    expect(r.session).toMatch(/^Your shared session/)
+    expect([Boolean(r.go), r.remove]).toEqual([true, null])
+  }
+  // Nothing waits for full access, so no time is said of it.
+  expect(rows.map(r => r.wait)).toEqual(['Asked 30m ago', ''])
 })

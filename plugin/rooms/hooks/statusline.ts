@@ -1638,7 +1638,7 @@ export const headlineHooks: Hooks = on => {
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.
     const owner = (e as { plugin?: string }).plugin
     if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
-    // With the Cards view on, a session the person took off it isn't said to wait.
+    // With the Minimal view on, a session the person took off it isn't said to wait.
     const waits = (await roomActions.onCards().catch(() => null)) ?? waiting()
     const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : beside.on ? shown.current : withAgents(shown.current, waits, runningNow())
     if (!headline) return next(e)
