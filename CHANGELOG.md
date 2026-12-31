@@ -22,9 +22,10 @@
   sessions is blocked or needs your approval, such as for a permission, a plan
   or a merge, it gives that session's name and all it asks. When several wait,
   it says how many, and their names. When none does, it says how many are
-  running. What this chat asked you is no longer repeated above it. Who asked
-  you, who answered and who is online are in the pane, and a notice still says
-  when something for you arrives.
+  running, this one included, so every session shows the same number. What this
+  chat asked you is no longer repeated above it. Who asked you, who answered and
+  who is online are in the pane, and a notice still says when something for you
+  arrives.
 - **A teammate's row in the pane has their face,** in place of the coffee cup.
 - **`/inbox` is the one command that opens Trail.** `/house`, the name from
   Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
