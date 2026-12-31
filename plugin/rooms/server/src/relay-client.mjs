@@ -2,7 +2,6 @@
 // Reconnects with backoff, catches up with a sync on every (re)connect, and
 // resends anything still unconfirmed. The relay de-duplicates by message id.
 
-import { takeGuideEvents } from "./guide-events.mjs";
 import { currentTimezone, installAgent, installParams } from "./install.mjs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { WebSocket as WsWebSocket } from "ws";
@@ -1092,7 +1091,6 @@ export class RelayConnection {
       this.decideAllAsked();
       this.live();
       void this.sendLook().catch((err) => this.log(`trail: couldn't send your character: ${err.message}`));
-      void this.sendGuideEvents().catch((err) => this.log(`trail: couldn't send the guide's counts: ${err.message}`));
     }, this.heartbeatMs);
     this.heartbeat.unref?.();
   }
@@ -1244,7 +1242,6 @@ export class RelayConnection {
     this.store.saveRooms(list, archived);
     for (const done of (this.roomsWaiters ?? []).splice(0)) done();
     if (this.features.has("look")) await this.sendLook();
-    await this.sendGuideEvents();
     if (this.ws?.readyState !== 1 /* OPEN */) return;
     for (const r of list) {
       if (!r.joined) {
@@ -1443,29 +1440,6 @@ export class RelayConnection {
     return key;
   }
 
-  // Sends the character the person picked (settings.json's look), sealed,
-  // when it differs from what this connection last sent: on connecting and
-  // with each ping, so a change in the pane reaches the room within one.
-  // The guide's events the pane queued in this folder's state (see
-  // guide-events.mjs): sent to a relay that takes them (it lists "events"),
-  // on connecting and on each ping, then forgotten. Someone who opted out of
-  // the usage counts sends none, and their queue is dropped unsent. An older
-  // relay gets none: they wait in the queue. A session's connection to
-  // another folder's coffeehouse (a guest, never counted) leaves that
-  // folder's queue alone: its own session sends it.
-  async sendGuideEvents() {
-    if (this.guest) return;
-    if (!this.noCount && (!this.features.has("events") || this.ws?.readyState !== 1 /* OPEN */)) return;
-    let taken = [];
-    this.store.updateHookState((h) => {
-      const { events, change } = takeGuideEvents(h);
-      taken = events;
-      return change;
-    });
-    if (this.noCount) return;
-    for (const e of taken) this.ws.send(JSON.stringify({ type: "event", event: e.event, detail: e.detail, ...(e.pluginVersion ? { plugin_version: e.pluginVersion } : this.pluginField()) }));
-  }
-
   // The plugin's version as its session's hooks last recorded it, or null.
   currentPluginVersion() {
     try {
@@ -1483,6 +1457,9 @@ export class RelayConnection {
     return v ? { plugin_version: v } : {};
   }
 
+  // Sends the character the person picked (settings.json's look), sealed,
+  // when it differs from what this connection last sent: on connecting and
+  // with each ping, so a change in the pane reaches the room within one.
   async sendLook() {
     if (!this.features.has("look") || this.ws?.readyState !== 1 /* OPEN */) return;
     let look = null;

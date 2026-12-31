@@ -181,11 +181,6 @@ export const EMPTY_INBOX_SVG =
   '<path d="M22 56 36.6 28.4A8 8 0 0 1 43.7 24h44.6a8 8 0 0 1 7.1 4.4L110 56v24a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8Z" fill="rgba(128,128,128,0.10)" stroke="#8a877f" stroke-width="2.4" stroke-linejoin="round"/>' +
   '<path d="M22 56h24.5a4 4 0 0 1 3.6 2.2l2.8 5.6a4 4 0 0 0 3.6 2.2h19a4 4 0 0 0 3.6-2.2l2.8-5.6a4 4 0 0 1 3.6-2.2H110" fill="none" stroke="#8a877f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
   '<circle cx="98" cy="26" r="14" fill="#2EA043"/><path d="m91.8 26.4 4.4 4.4 8-8.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-// How to use: a question mark in a ring, in the cog's colours.
-export const helpSvg = (open: boolean) => {
-  const c = open ? '#d97757' : '#8a877f'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="${c}" stroke-width="1.4"/><path d="M6.1 6.3a1.95 1.95 0 1 1 2.7 1.8c-.5.2-.8.6-.8 1.1v.5" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".85" fill="${c}"/></svg>`
-}
 
 // Where the tree's line turns from the owner's line to an agent: the
 // stroke in the middle, as the line is, rounded on the last one.
