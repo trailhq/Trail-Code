@@ -16,7 +16,7 @@ import { boardRowKey, taskKey, type BoardPart } from './house-board-tasks'
 import { beside } from './beside'
 import type { Item } from '../../hooks/asks'
 import { answerShare } from '../../hooks/asking'
-import { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, runningNow, waiting } from '../../hooks/inbox'
+import { answerClosed, answerHere, answerThere, dismiss, givenHere, lookAgain, saysHere, runningNow, waiting } from '../../hooks/inbox'
 import { chatsShared, closeShared, linkCopied, shareSession, sharing } from '../../hooks/sharing'
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, RenderElement, RenderSurface, UiPressArgument } from 'claude-code'
@@ -27,7 +27,7 @@ import { roomView } from './room-scene'
 import type { Hooks } from './register'
 import type { PastedInvite } from './room'
 import { NAME_FIRST, NAME_RULE, PASTE_A_CODE, inviteMessages, invitePrompt, inviteToPaste, joinCommand, notSentYet, openInBrowser, pastedInvite, plainName, replyStart, roomActions } from './room'
-import { notePress } from './one-yes'
+import { fromPane, notePress } from './one-yes'
 import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
@@ -2012,7 +2012,7 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
   const near = ringAfter(decKeys, hiddenItem(i))
   const said = i.here ? saysHere(id, answer) : null
-  if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
+  if (said) void answerHere($, id, fromPane(said, givenHere(id, answer), () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`)))
   else if (!i.here && !i.open) {
     if (!(await goOnWith($, i, answer)) && typeof answer === 'string') return
   } else {

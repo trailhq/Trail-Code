@@ -10,6 +10,9 @@ import { coffeehouseTool } from './tool-names'
 //    typed is refused: a subagent's, or a turn that began with a background
 //    task finishing, a schedule, a script. A turn Coffeehouse started for a
 //    message is held by its own gate (statusline.ts).
+//    An answer they give in Trail's pane starts a turn of theirs too
+//    (fromPane): one typed there is what they typed, and of a choice pressed
+//    there only the press is theirs, not its words.
 // 2. Words the person has seen go on to their own settings: words they typed
 //    in this turn ("tell Riley the build is green"), or the draft Claude
 //    offered in its last answer (the quote above its "Send it?"), whole, to
@@ -109,8 +112,10 @@ export function namesIn(text: string, to: readonly string[]): boolean {
 }
 
 // What this session's person typed in the turn that is running (null when
-// nobody typed for it), and what Claude had said just before.
-export type Said = { prompts: readonly string[] | null; before: string | null }
+// nobody typed for it), and what Claude had said just before. `pane`: what they
+// answered in Trail's pane, when that started the turn (fromPane): the words of
+// a choice are Claude's, so they can hold a message back and never ask for one.
+export type Said = { prompts: readonly string[] | null; before: string | null; pane?: string | null }
 
 // The parts of a send call these rules read.
 // `here`: the room it names is the one they are in, so it goes nowhere else.
@@ -129,7 +134,7 @@ export function placeIn(text: string, send: Send): boolean {
 // The person has seen this message and who it goes to: they typed its words,
 // or Claude showed it as a draft before they typed.
 export function seen(said: Said, send: Send): boolean {
-  if (said.prompts === null) return false
+  if (said.prompts === null || (said.pane && notToSend(said, send.body))) return false
   const typed = typedBy(send.body, said.prompts)
   const shown = said.before !== null && shownIn(send.body, said.before)
   if (!typed && !shown) return false
@@ -138,7 +143,7 @@ export function seen(said: Said, send: Send): boolean {
 
 // `earlier`: the last few things they typed before this turn, for who "them"
 // is in "tell them yes".
-const said: { prompts: string[] | null; before: string | null; answer: string | null; earlier: string[] } = { prompts: null, before: null, answer: null, earlier: [] }
+const said: { prompts: string[] | null; before: string | null; pane: string | null; answer: string | null; earlier: string[] } = { prompts: null, before: null, pane: null, answer: null, earlier: [] }
 const EARLIER = 5
 
 // A prompt was submitted. Only what a person typed counts (at the terminal,
@@ -152,19 +157,77 @@ const EARLIER = 5
 export function heardPrompt(e: { origin: { kind: string }; text: string; turnId?: string; isMeta?: true }): void {
   const person = (e.origin.kind === 'composer' || e.origin.kind === 'bridge') && !e.isMeta
   if (!person) {
+    others = [...others, e.text].slice(-OTHERS)
     if (e.turnId === undefined) endTyped()
     return
   }
+  // Queued before this one, an answer from the pane has had its turn or was
+  // taken back.
+  if (e.turnId === undefined) answers = []
   if (e.turnId !== undefined && said.prompts !== null) {
     said.prompts.push(e.text)
     return
   }
   said.prompts = [e.text]
   said.before = said.answer
+  said.pane = null
 }
 function endTyped(): void {
   if (said.prompts) said.earlier = [...said.earlier, ...said.prompts].slice(-EARLIER)
   said.prompts = null
+  said.pane = null
+}
+
+// What the person answered in Trail's pane to a question this chat ended on.
+// The pane submits it as a prompt, and Claude Code runs none of a plugin's own
+// prompt.submit hooks for a prompt that plugin submits, so heardPrompt never
+// hears it. The press is noted here instead, just before it is submitted, and
+// the one turn that starts with exactly that text is theirs (heardTurn). Only
+// the press writes a note: a prompt's origin says which plugin it came from
+// and not that anyone pressed anything, and no origin is read for this.
+// `words`: theirs when they typed them. A choice's are Claude's own, and may
+// quote a teammate. `last`: the question is the one Claude's last answer ended
+// on, so that answer is what they were reading.
+export type Given = { words: string; typed: boolean; last: boolean }
+type Answer = Given & { text: string; before: string | null; at: number }
+let answers: Answer[] = []
+// It waits for the turn under way to end, so it may be a while.
+const ANSWER_MS = 60 * 60_000
+// Prompts nobody typed whose turn may not have started yet. One that says the
+// same as an answer in the pane can't be told from it, so neither counts.
+let others: string[] = []
+const OTHERS = 20
+
+// Submits an answer from the pane with `run`, which says whether it entered.
+export function fromPane(text: string, given: Given | null, run: () => Promise<boolean>, now = Date.now()): () => Promise<boolean> {
+  return async () => {
+    const answer = given && { ...given, text, before: given.last ? said.answer : null, at: now }
+    if (answer) answers.push(answer)
+    let entered = false
+    try {
+      entered = await run()
+    } finally {
+      if (!entered) answers = answers.filter(a => a !== answer)
+    }
+    return entered
+  }
+}
+
+// The main loop's turn starts with `text`.
+export function heardTurn(text: string, now = Date.now()): void {
+  const other = others.indexOf(text)
+  if (other >= 0) {
+    others.splice(other, 1)
+    answers = answers.filter(a => a.text !== text)
+    return
+  }
+  const answer = answers.find(a => a.text === text)
+  if (!answer) return
+  answers = answers.filter(a => a !== answer)
+  if (now - answer.at > ANSWER_MS) return
+  said.prompts = answer.typed ? [answer.words] : []
+  said.before = answer.before
+  said.pane = answer.words
 }
 
 // The main loop's turn ended: what it answered is what the person reads
@@ -178,8 +241,11 @@ export function heardAnswer(text: string): void {
 export function forgetSaid(): void {
   said.prompts = null
   said.before = null
+  said.pane = null
   said.answer = null
   said.earlier = []
+  answers = []
+  others = []
   grant = null
   mustAsk = null
   hereKey = null
@@ -224,24 +290,28 @@ const HOLDS =
 // "tell Anay don't share it" is for Anay to not do, so that isn't one.
 const NOT_TO_SEND =
   /(?<!\b(?:tell|ask|remind|message|ping|let)\s+(?:\S+\s+(?:and|to|that)\s+)?\S+\s+(?:to\s+|that\s+)?)\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:send|sending|message|messaging|post|posting|ping|pinging|share|sharing|tell(?!\s+(?:me|us)\b)|telling(?!\s+(?:me|us)\b))\b|\bbefore (?:you )?send(?:ing)?\b/i
+// What can hold something back this turn: an answer in the pane that started
+// it, a choice's words too, then what they typed.
+const heldBy = (s: Said): string[] => [...(s.pane ? [s.pane] : []), ...(s.prompts ?? [])]
 const notToSend = (s: Said, body: string) => {
   // Words of the message itself say nothing about sending it.
-  const typed = (s.prompts?.join('\n') ?? '').split(body || '\0').join(' ')
+  const typed = heldBy(s).join('\n').split(body || '\0').join(' ')
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
 }
 // The same of tasks for a board: not to add them, or to show them first.
 const NOT_TO_ADD =
   /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
-// Read from what they typed alone, never from the tasks: Claude writes those,
-// and could word one to hide it. So a task they dictated that says "don't share
-// it" may cost a question. `from`: how many of the things they typed this turn
-// to leave out, as said before a yes.
+// Read from what they typed or pressed alone, never from the tasks: Claude
+// writes those, and could word one to hide it. So a task they dictated that says
+// "don't share it" may cost a question. `from`: how many of those to leave out,
+// as said before a yes (typedSoFar).
 export function toldNotToAdd(from = 0): boolean {
-  const typed = (said.prompts ?? []).slice(from).join('\n')
+  const typed = heldBy(said).slice(from).join('\n')
   return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
 }
+// An answer in the pane counts here too, so a yes given after it covers the rest.
 export function typedSoFar(): number {
-  return said.prompts?.length ?? 0
+  return heldBy(said).length
 }
 // A first name as people type it: "anay", "Anay's", or "shubhras" for
 // Shubhra. Nothing looser: one letter out, "any" and "away" are Anay and
@@ -533,7 +603,7 @@ export function answeredPassed(said: Said, replyTo: number, asker: string | null
 // Claude showed and they plainly agreed. For any other message whatever they
 // type after a draft is the yes; for a decision it isn't.
 function agreedTo(s: Said, send: Send): boolean {
-  return seen(s, send) && (typedBy(send.body, s.prompts ?? []) || startsYes(s.prompts![0]!))
+  return seen(s, send) && (typedBy(send.body, s.prompts ?? []) || startsYes(s.prompts?.[0] ?? ''))
 }
 // Whether a message says yes or no: a no when it refuses anywhere in it.
 const sense = (body: string) => (/\b(?:no|nope|not|can['’]?t|cannot|won['’]?t|don['’]?t|den(?:y|ied)|declin\w*|refus\w*|reject\w*|never)\b/i.test(body) ? 'no' : 'yes')

@@ -70,8 +70,10 @@ type State = {
   maybe?: Ask
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
+  /** The question the last turn ended on, by its id; '' when it ended on none. */
+  last: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '' })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', last: '' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -185,6 +187,13 @@ export function saysHere(id: string, answer: number | string): string | null {
   if (typeof answer === 'number') return answerTo(s.asked, { id, n: answer })?.text ?? null
   const ask = s.asked.find(a => a.id === id)
   return ask && answer.trim() ? answering(ask, answer.trim()) : null
+}
+
+/** That answer alone, for whose words it is and what they were reading (../rooms/hooks/one-yes.ts fromPane). */
+export function givenHere(id: string, answer: number | string): { words: string; typed: boolean; last: boolean } | null {
+  const ask = s.asked.find(a => a.id === id)
+  const words = typeof answer === 'number' ? ask?.options?.[answer] : answer.trim()
+  return ask && words ? { words, typed: typeof answer === 'string', last: ask.id === s.last } : null
 }
 
 // Any session's pane may put a question away; the session that asked reads it.
@@ -307,7 +316,7 @@ export async function answerClosed($: EngineInterface, { session, id }: { sessio
 // A session resumed goes on with the questions it closed on.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
+  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', last: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
@@ -384,11 +393,13 @@ export function turnOver(shell: Shell, e: TurnCompleteInput): void {
   // What a visitor's turn asks, it asks the visitor.
   const theirs = shell.visitor() !== null || e.isAborted || e.reason !== 'answer'
   const what = theirs ? null : s.box !== undefined ? s.box : askedAtEnd(e.answer)
-  if (what) s.asked = addAsked(s.asked, { id: `a${Date.now()}`, kind: 'asked', at: Date.now(), ...what })
+  const id = `a${Date.now()}`
+  if (what) s.asked = addAsked(s.asked, { id, kind: 'asked', at: Date.now(), ...what })
   else s.asked = s.asked.map(a => ({ ...a, buried: true }))
   // The app's box, where it was filled, has said there is nothing.
   const may = what || theirs || s.box !== undefined ? null : mayAsk(e.answer)
-  s.maybe = may ? { id: `a${Date.now()}`, kind: 'asked', at: Date.now(), ask: may } : undefined
+  s.maybe = may ? { id, kind: 'asked', at: Date.now(), ask: may } : undefined
+  s.last = what || may ? id : ''
 }
 
 /** A permission check's verdict, only heard. */

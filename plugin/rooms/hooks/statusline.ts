@@ -11,7 +11,7 @@ import type { SendCheck } from './one-yes'
 import { newAsks, notStartedOf, reviewToasts } from './github-asks'
 import { raiseQuestion } from '../../hooks/asking'
 import { isOurStop } from '../../hooks/stops'
-import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
+import { ALWAYS, noteHere, THEN_CLAUDE_CODE, alwaysFor, choicesFor, peopleOffered, DIDNT_SEND, DISMISSED, DONT, LATER_TOOL, LATER_NUMBER, LOOKS_SECRET, OKAY_USED, NOBODY_TYPED, laterTopic, ONCE, PASSED_ON, askAbout, dropGrant, firstLater, firstSend, grantSend, heardAnswer, heardPrompt, heardTurn, judgeSend, saidInstead, sentByPerson, askedOrSeen, askedToPost } from './one-yes'
 import { repliesIn } from './background'
 import type { Asks } from './background'
 import { heardPromptForPr, startPrClock } from './pr-time'
@@ -2110,6 +2110,7 @@ export const headlineHooks: Hooks = on => {
   // Only the main loop counts: a subagent's turn runs inside a main turn.
   on('turn.start', { turnId: /^/ }, async (_, e, next) => {
     if (e.agentId === undefined) {
+      heardTurn(e.text)
       session.busy = true
       draftedThisTurn = false
       sharePreviewedThisTurn = false
