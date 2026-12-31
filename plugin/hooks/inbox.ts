@@ -90,7 +90,14 @@ export async function trailHome($: EngineInterface): Promise<string> {
 async function folder($: EngineInterface): Promise<string> {
   return `${await trailHome($)}/inbox`
 }
-const markOf = async ($: EngineInterface, session: string) => `${await folder($)}/.on/${session.replace(/[^\w-]/g, '_')}`
+async function markOf($: EngineInterface, session: string): Promise<string> {
+  return `${await folder($)}/.on/${session.replace(/[^\w-]/g, '_')}`
+}
+// What is kept of a session from before Trail while it is open, so its question
+// outlives it. Not needed once it speaks for itself, or the person is done with it.
+async function forgetBefore($: EngineInterface, session: string): Promise<void> {
+  await $.fs.remove(`${await folder($)}/.before/${session.replace(/[^\w-]/g, '_')}`).catch(() => undefined)
+}
 const fileOf = (dir: string, session: string) => `${dir}/${session.replace(/[^\w-]/g, '_')}.json`
 
 // The session's name, as Claude Code keeps it for `claude agents`. The inbox
@@ -152,8 +159,13 @@ async function deleted($: EngineInterface, k: Kept): Promise<boolean> {
 // question it knows nothing of.
 async function speaks($: EngineInterface): Promise<void> {
   if (s.spoke !== 'yes') return
-  s.spoke = 'said'
-  if (await $.fs.exists(`${await trailHome($)}/first-look.json`)) await $.fs.write(await markOf($, s.session), '').catch(() => undefined)
+  // Setup may still come, in a session that has had Trail for a while.
+  if (!(await $.fs.exists(`${await trailHome($)}/first-look.json`))) return
+  const { session } = s
+  const wrote = await $.fs.write(await markOf($, session), '').then(() => true, () => false)
+  if (!wrote) return
+  await forgetBefore($, session)
+  if (s.session === session) s.spoke = 'said'
 }
 
 async function keep($: EngineInterface, now: number): Promise<void> {
@@ -467,6 +479,7 @@ export function inbox(on: On): void {
     // Closed by the person, or cleared: they are done with what it asked. Any
     // other end (the app putting an idle session away) leaves its questions.
     await $.fs.remove(await markOf($, e.sessionId)).catch(() => undefined)
+    if (e.reason === 'clear' || e.reason === 'prompt_input_exit') await forgetBefore($, e.sessionId)
     const file = fileOf(await folder($), e.sessionId)
     const kept = s.wrote && (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
     if (kept) {

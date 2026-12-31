@@ -11,6 +11,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { globalHelpersDir } from "../src/hosts/claude-global.js";
 import { wantsInboxOnly } from "../src/init/inbox-only.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -70,7 +71,7 @@ test("a new person's init adds Trail to Claude Code and looks for what is pendin
   assert.equal(code, 0, said);
   const at = ["✓ Trail is now in Claude Code, in all your projects", "· Looking for what's pending on you in the Slack and email your Claude is connected to. It only reads.", "Open a new Claude Code session and type /inbox"].map((l) => said.indexOf(l));
   assert.ok(at[0]! >= 0 && at[1]! > at[0]! && at[2]! > at[1]!, said);
-  assert.doesNotMatch(said, /graph|learning|commit|team|memory|\?/i);
+  assert.doesNotMatch(said, /graph|learning|commit|team|memory|uninstall|\?/i);
   assert.equal(c.changed(), "");
   assert.ok(c.has("first-look.json"));
   assert.deepEqual(readdirSync(join(c.home, ".trail", "inbox")), ["s1.json"]);
@@ -82,11 +83,14 @@ test("a second one says Trail is there, looks nowhere again and leaves the inbox
   c.init();
   const file = join(c.home, ".trail", "inbox", "s1.json");
   writeFileSync(file, "the person's");
+  // One they were done with.
+  c.left("s2");
   const { code, said } = c.init();
   assert.equal(code, 0, said);
   assert.match(said, /✓ Trail is in Claude Code already/);
   assert.doesNotMatch(said, /Looking for/);
   assert.equal(readFileSync(file, "utf8"), "the person's");
+  assert.equal(c.has("inbox", "s2.json"), false);
   assert.equal(c.asked().filter((a) => a.startsWith("plugin install")).length, 1);
   assert.equal(c.changed(), "");
 });
@@ -116,6 +120,16 @@ test("--dry-run lists the plugin alone and writes nothing", { skip }, () => {
   assert.match(said, /claude plugin install/);
   assert.doesNotMatch(said, /settings\.json|AGENTS\.md/);
   assert.deepEqual([c.changed(), c.has("first-look.json"), c.asked()], ["", false, []]);
+});
+
+test("--inbox for someone who has Trail already changes nothing of theirs", { skip }, () => {
+  const c = computer();
+  c.left("s1");
+  mkdirSync(join(c.home, ".trail"));
+  writeFileSync(join(c.home, ".trail", "claude-plugin.json"), '{"answer":"yes"}');
+  writeFileSync(join(c.home, ".claude", "settings.json"), '{"enabledPlugins":{"trail@trail-code":true}}');
+  assert.equal(c.init(["--inbox"], { terminal: false }).code, 0);
+  assert.deepEqual([c.has("first-look.json"), c.has("inbox", "s1.json")], [false, false]);
 });
 
 test("--inbox with --full is refused", { skip }, () => {
@@ -159,6 +173,18 @@ test("it is the whole setup for anyone who names a part of it, or had one alread
   assert.equal(wants({}), false);
   writeFileSync(join(c.home, ".trail", "first-look.json"), '{"at":1}');
   assert.equal(wants({}), true);
+
+  // Set up before init added the plugin: for the whole computer, or with --no-global.
+  const older = computer();
+  const wantsOlder = () => wantsInboxOnly(older.repo, {}, { env: { ...older.env, TRAIL_HOME: join(older.home, ".trail") }, home: older.home });
+  assert.equal(wantsOlder(), true);
+  mkdirSync(join(older.home, ".trail", "state", "installed"), { recursive: true });
+  writeFileSync(join(older.home, ".trail", "state", "installed", "0123456789abcdef.json"), "{}");
+  assert.equal(wantsOlder(), false);
+  const laptop = computer();
+  mkdirSync(globalHelpersDir(laptop.home), { recursive: true });
+  writeFileSync(join(globalHelpersDir(laptop.home), "graft-hooks.cjs"), "");
+  assert.equal(wantsInboxOnly(laptop.repo, {}, { env: { ...laptop.env, TRAIL_HOME: join(laptop.home, ".trail") }, home: laptop.home }), false);
 
   // The team has it in this repo.
   mkdirSync(join(c.repo, ".trail"));

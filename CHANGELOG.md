@@ -7,8 +7,9 @@
   about a team, no file in the repo and nothing to commit. Type `/inbox` in a new
   session and Home lists the Claude Code sessions you already had open: the ones
   that asked you something, wait for a permission or stopped part way, and the
-  ones still running. Pressing one opens it, as a session from before Trail can
-  only be answered in its own window. Sessions you closed on a question in the
+  ones still running. A session from before Trail can only be answered in
+  its own window, which a press opens in the desktop app. If one closes on a
+  question, the question stays. Sessions you closed on a question in the
   last three days are there too, and those you can answer from the pane. None of
   that needs a connector or a model. If your Claude is connected to Slack or
   email, up to five things still open for you join the list as they're found;
@@ -16,6 +17,8 @@
   learnings. If you have Trail already, or name a part of the setup (`--agents`,
   `--team`, `--pair`), init does what it did. `trail init --inbox` is the short
   setup for an agent or a script.
+- **Setup no longer prints how to take Trail out of Claude Code.** An agent asked
+  to follow what `trail init` printed could run that command too.
 - **Old sessions leave your decisions sooner.** A question a session ended on
   stayed in the pane for three days, though the work was often long finished. It
   now goes once you archive that session in the desktop app. If the session is

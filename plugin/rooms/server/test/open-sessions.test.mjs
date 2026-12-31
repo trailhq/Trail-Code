@@ -108,8 +108,80 @@ test("only sessions from before setup, and only for someone set up this way", ()
 
 test("setup is noted once: a second one leaves the first's time", () => {
   const c = computer({ setup: 5 });
-  noteSetup(c.trailHome, 9);
+  assert.equal(noteSetup(c.trailHome, 9), false);
   assert.equal(JSON.parse(fs.readFileSync(path.join(c.trailHome, "first-look.json"), "utf8")).at, 5);
+});
+
+// Its process ends: Claude Code takes its file away.
+const closes = (c, id) => {
+  const dir = path.join(c.claudeDir, "sessions");
+  for (const f of fs.readdirSync(dir)) if (JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).sessionId === id) fs.rmSync(path.join(dir, f));
+};
+const keptOf = (c, id) => {
+  const file = path.join(c.trailHome, "inbox", `${id}.json`);
+  return fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+};
+
+test("a question an open session waited on is kept when that session closes, once", () => {
+  const c = computer();
+  c.session("asks", "idle", [typed("Fix the refunds"), says("Both work.\n\nRetry 3 times or 5?")], { hostSessionId: "local_a1" });
+  c.session("done", "idle", [typed("go"), says("All done.")]);
+  c.session("old", "idle", [typed("go", 6000), says("Ship it?", 5900)]);
+  c.open();
+  assert.equal(keptOf(c, "asks"), null);
+  for (const id of ["asks", "done", "old"]) closes(c, id);
+  assert.deepEqual(c.open(), []);
+  const kept = keptOf(c, "asks");
+  assert.deepEqual([kept.v, kept.session, kept.folder, kept.title, kept.chat, kept.you, kept.seenAt], [1, "asks", "/w/app", "About asks", "local_a1", "Fix the refunds", 0]);
+  assert.deepEqual([kept.asked.length, kept.asked[0].id, kept.asked[0].ask, kept.asked[0].at], [1, "before-trail", "Retry 3 times or 5?", Date.parse(at(10))]);
+  assert.deepEqual([keptOf(c, "done"), keptOf(c, "old")], [null, null]);
+  // Put away by the person, it stays away.
+  fs.rmSync(path.join(c.trailHome, "inbox", "asks.json"));
+  c.open();
+  assert.equal(keptOf(c, "asks"), null);
+});
+
+test("one kept as closed that is open again, and answered there, isn't left behind", () => {
+  const c = computer();
+  c.session("asks", "idle", [says("Retry 3 times or 5?")]);
+  c.open();
+  closes(c, "asks");
+  c.open();
+  assert.ok(keptOf(c, "asks"));
+  c.session("asks", "idle", [says("Retry 3 times or 5?"), typed("3", 5), says("Done.", 4)]);
+  assert.deepEqual(c.open(), []);
+  assert.equal(keptOf(c, "asks"), null);
+  closes(c, "asks");
+  c.open();
+  assert.equal(keptOf(c, "asks"), null);
+});
+
+test("a session that came to speak for itself keeps its own questions", () => {
+  const c = computer();
+  c.session("s", "idle", [says("Retry 3 times or 5?")]);
+  c.open();
+  const on = path.join(c.trailHome, "inbox", ".on");
+  fs.mkdirSync(on, { recursive: true });
+  fs.writeFileSync(path.join(on, "s"), "");
+  c.open();
+  closes(c, "s");
+  c.open();
+  assert.equal(keptOf(c, "s"), null);
+});
+
+test("a key in what it asked isn't written down", () => {
+  const c = computer();
+  c.session("s", "idle", [says(`Shall I use ghp_${"a1B2".repeat(9)}?`)]);
+  c.open();
+  closes(c, "s");
+  c.open();
+  assert.equal(keptOf(c, "s"), null);
+});
+
+test("a start that isn't written as ps writes it says nothing about whose process it is", () => {
+  const c = computer();
+  c.session("linux", "busy", [typed("go")], { procStart: "123456" });
+  assert.deepEqual([...liveSessions(c.claudeDir).keys()], ["linux"]);
 });
 
 test("a session that has Trail by now speaks for itself, and the mark of one that is gone is cleared", () => {

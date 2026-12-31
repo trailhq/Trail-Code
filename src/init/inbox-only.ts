@@ -12,11 +12,13 @@
  * of it, in a repo that has Trail, or by someone who had it before this.
  */
 import { spawnSync } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { brand } from "../brand.js";
 import { addPlugin, hasPlugin, packagedPlugin, pluginTargets, whyNoPlugin } from "../claude/share-plugin.js";
+import { globalHelpersDir } from "../hosts/claude-global.js";
 import { isJustMe } from "../notes/just-me.js";
 import { readStamp } from "../upkeep.js";
 import { readJsonSafe, trailPath } from "../util/private-fs.js";
@@ -25,6 +27,7 @@ import { beginFirstTodos } from "./first-todos.js";
 import { claudeFound } from "./no-questions.js";
 
 type Env = NodeJS.ProcessEnv;
+interface Sessions { noteSetup(trailHome: string): boolean; openSessions(o: { claudeDir: string; trailHome: string }): unknown }
 
 /** The flags of init that only the whole setup has. Commander gives the `--no-` ones as `false`, and as `true` when they aren't there. */
 export interface InboxOptions {
@@ -43,13 +46,28 @@ export function trailCommitted(repo: string): boolean {
   return r.status === 0 && r.stdout.trim().length > 0;
 }
 
+const noted = (env: Env): boolean => readJsonSafe(trailPath(env, "first-look.json")) !== null;
+
+/**
+ * This person had Trail before the short setup: its plugin, its hooks for the
+ * whole computer (from before init added the plugin), or a repo init wrote in
+ * (all there is after `--no-global`).
+ */
+function hadTrail(env: Env, home: string): boolean {
+  if (noted(env)) return false;
+  if (hasPlugin(env) || existsSync(join(globalHelpersDir(home), "graft-hooks.cjs"))) return true;
+  try {
+    return readdirSync(trailPath(env, "state", "installed")).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** Whether init is the short setup here. `--inbox` asks for it; without, it is for someone who never had Trail. */
 export function wantsInboxOnly(repo: string, opts: InboxOptions, { env = process.env, home = homedir() }: { env?: Env; home?: string } = {}): boolean {
   if (brand(env) !== "trail") return false;
   if (opts.inbox) return true;
-  if (names(opts) || !claudeFound(home, env)) return false;
-  const before = readJsonSafe(trailPath(env, "first-look.json")) !== null;
-  if (hasPlugin(env) && !before) return false;
+  if (names(opts) || !claudeFound(home, env) || hadTrail(env, home)) return false;
   return !trailCommitted(repo) && !isJustMe(repo, env) && !readStamp(repo);
 }
 
@@ -63,18 +81,22 @@ export async function runInboxOnly(opts: { plain?: boolean; dryRun?: boolean; pe
     say(plan.length ? "· nothing written, and nothing in this folder would be" : "· nothing to add: Trail is set up in Claude Code already, or was taken out of it");
     return;
   }
+  const home = env.HOME || env.USERPROFILE || homedir();
+  // Someone who has Trail keeps the init and the Home they had.
+  const had = hadTrail(env, home);
   const plugin = addPlugin({ env });
   for (const l of plugin.lines) say(l);
   if (!plugin.lines.length) for (const l of plugin.on ? ["✓ Trail is in Claude Code already"] : whyNoPlugin(env)) say(l);
-  const home = env.HOME || env.USERPROFILE || homedir();
   // Init never stops for what it can't find.
   try {
-    const from = packagedPlugin();
+    const from = had ? null : packagedPlugin();
     if (from) {
       const trailHome = trailPath(env);
-      const { noteSetup } = (await import(pathToFileURL(join(from.dir, "rooms", "server", "src", "open-sessions.mjs")).href)) as { noteSetup(trailHome: string): void };
-      noteSetup(trailHome);
-      await keepClosedSessions({ home, trailHome });
+      const { noteSetup, openSessions } = (await import(pathToFileURL(join(from.dir, "rooms", "server", "src", "open-sessions.mjs")).href)) as Sessions;
+      // Once: a question that is gone by a second init is one they were done with.
+      if (noteSetup(trailHome)) await keepClosedSessions({ home, trailHome });
+      // Notes which are open, so that what they ask is kept if they close before the pane is first opened.
+      openSessions({ claudeDir: env.CLAUDE_CONFIG_DIR || join(home, ".claude"), trailHome });
     }
   } catch {
     /* Home starts with what sessions say from here on */

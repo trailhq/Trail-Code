@@ -386,7 +386,8 @@ test('a brought-in todo that is late comes first and says how late it is', () =>
 
 test('a look that found nothing, or was stopped, leaves the usual empty list', () => {
   const none = { last: 0, todos: [] }
-  expect(see(feedFrom(none, { looking: '' })).empty?.title).toBe('Looking for your open todos…')
+  // What setup finds goes to Home, so Home says it is looking and this list doesn't.
+  expect(see(feedFrom(none, { looking: '' })).empty?.title).toBe('Nothing on your list.')
   expect(see(feedFrom(none)).empty?.title).toBe('Nothing on your list.')
   // Someone with a list elsewhere has theirs, whatever Trail is doing.
   expect(see({ ...feedFrom(none, { looking: 'Slack' }), sources: [{ ...BOARD, todos: 0 }, ...feedFrom(none, { looking: 'Slack' }).sources] }).empty?.title).toBe('Nothing on your list.')

@@ -14,12 +14,17 @@
 // and a session that began after that has the plugin. One that got the plugin
 // later has a mark in <trail home>/inbox/.on, and speaks for itself.
 //
+// When such a session closes on a question, the question is kept in
+// <trail home>/inbox, as a session with the plugin keeps its own. Until then
+// <trail home>/inbox/.before/<session> says it was open, and where.
+//
 // No model reads any of it, and nothing leaves the computer.
 
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { askedAtEnd } from "./asked-at-end.mjs";
+import { looksSecret } from "./mode.mjs";
 
 const FIRST_LOOK = "first-look.json";
 const SESSION = /^[A-Za-z0-9_-]{1,128}$/;
@@ -27,6 +32,13 @@ const CHAT = /^local_[\w-]{1,64}$/;
 // How much of a conversation's end says how it stands.
 const TAIL_BYTES = 256 * 1024;
 const MOST = 20;
+// As long as the inbox keeps a question (KEPT_MS in plugin/hooks/asks.ts).
+const KEPT_MS = 3 * 24 * 3600_000;
+// The one question kept for a session that never had Trail (src/init/closed-sessions.ts too).
+const BEFORE_TRAIL = "before-trail";
+// When a process started, as ps says it. Claude Code writes it another way on
+// some systems, and that can't be held against ps.
+const PS_START = /^[A-Z][a-z]{2} +[A-Z][a-z]{2} +\d+ [\d:]+ \d{4}$/;
 
 const json = (file) => {
   try {
@@ -48,13 +60,16 @@ const oneLine = (text, max) => {
   return plain.length > max ? `${plain.slice(0, max - 1)}…` : plain;
 };
 
-// Notes that this person was set up, and when. The first time stands.
+// Notes that this person was set up, and when. The first time stands, and only
+// then is it true.
 export function noteSetup(trailHome, now = Date.now()) {
   fs.mkdirSync(trailHome, { recursive: true, mode: 0o700 });
   try {
     fs.writeFileSync(path.join(trailHome, FIRST_LOOK), JSON.stringify({ at: now }), { flag: "wx", mode: 0o600 });
+    return true;
   } catch (err) {
     if (err.code !== "EEXIST") throw err;
+    return false;
   }
 }
 
@@ -100,7 +115,7 @@ export function liveSessions(claudeDir) {
   const starts = startsOf([...new Set(found.map((s) => s.pid))]);
   const live = new Map();
   for (const s of found) {
-    const [said, is] = [Date.parse(`${s.procStart} UTC`), starts?.get(s.pid)];
+    const [said, is] = [PS_START.test(s.procStart ?? "") ? Date.parse(`${s.procStart} UTC`) : NaN, starts?.get(s.pid)];
     if (Number.isFinite(said) && Number.isFinite(is) && Math.abs(said - is) > 2000) continue;
     live.set(s.sessionId, {
       pid: s.pid,
@@ -182,6 +197,66 @@ function clearMarks(dir, live) {
   for (const name of list(dir)) if (!live.has(name)) fs.rmSync(path.join(dir, name), { force: true });
 }
 
+// The person's last words in it, for the row to say what it was about.
+function lastWords(file) {
+  for (const l of (lastLines(file) ?? []).reverse()) {
+    try {
+      const e = JSON.parse(l);
+      if (e.type !== "user" || e.isSidechain || e.isMeta) continue;
+      const c = e.message?.content;
+      const words = oneLine(typeof c === "string" ? c : Array.isArray(c) ? c.map((p) => (p?.type === "text" ? p.text : "")).join(" ") : "", 300);
+      if (words && !words.startsWith("<")) return words;
+    } catch {
+      // A line cut short.
+    }
+  }
+  return "";
+}
+
+// Keeps what a session from before Trail asked, now that it has closed.
+function keepAsked(file, { trailHome, session, was, now }) {
+  const end = endOf(file);
+  if (end?.how !== "asked" || !end.ask || now - end.at >= KEPT_MS || looksSecret([end.ask, ...(end.options ?? [])].join("\n"))) return;
+  const [you, title] = [lastWords(file), oneLine(was.title, 80)].map((t) => (looksSecret(t) ? "" : t));
+  const asked = { id: BEFORE_TRAIL, kind: "asked", ask: end.ask, ...(end.detail && !looksSecret(end.detail) && { detail: end.detail }), ...(end.options && { options: end.options }), at: end.at };
+  try {
+    fs.writeFileSync(path.join(trailHome, "inbox", `${session}.json`), JSON.stringify({ v: 1, session, folder: was.folder, ...(title && { title }), ...(was.chat && { chat: was.chat }), you, seenAt: 0, asked: [asked] }), { flag: "wx", mode: 0o600 });
+  } catch (err) {
+    // It keeps its own, or another pane was first.
+    if (err.code !== "EEXIST") throw err;
+  }
+}
+
+// Notes which sessions from before Trail are open, and keeps the question of
+// each one that no longer is.
+function follow({ trailHome, projects, live, before, now }) {
+  const dir = path.join(trailHome, "inbox", ".before");
+  for (const [session, s] of before) {
+    const file = path.join(dir, session);
+    const is = JSON.stringify({ folder: s.cwd, ...(s.name && { title: s.name }), ...(s.hostSessionId && { chat: s.hostSessionId }) });
+    if (JSON.stringify(json(file)) !== is) {
+      fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+      fs.writeFileSync(file, is, { mode: 0o600 });
+    }
+    // Kept when it closed, and open again: it is read as it goes.
+    const kept = path.join(trailHome, "inbox", `${session}.json`);
+    const asked = json(kept)?.asked;
+    if (Array.isArray(asked) && asked.length && asked.every((a) => a?.id === BEFORE_TRAIL)) fs.rmSync(kept, { force: true });
+  }
+  const open = new Set(before.map(([id]) => id));
+  let folders;
+  for (const session of list(dir)) {
+    if (open.has(session)) continue;
+    const was = json(path.join(dir, session));
+    // One that is open still has Trail by now, and keeps its own.
+    if (was && !live.has(session) && SESSION.test(session) && typeof was.folder === "string") {
+      const file = conversationOf(projects, (folders ??= list(projects)), session);
+      if (file) keepAsked(file, { trailHome, session, was, now });
+    }
+    fs.rmSync(path.join(dir, session), { force: true });
+  }
+}
+
 export function openSessions({ claudeDir, trailHome, now = Date.now() }) {
   const setup = json(path.join(trailHome, FIRST_LOOK))?.at;
   if (!Number.isFinite(setup)) return [];
@@ -190,8 +265,13 @@ export function openSessions({ claudeDir, trailHome, now = Date.now() }) {
   clearMarks(on, live);
   const projects = path.join(claudeDir, "projects");
   const folders = live.size ? list(projects) : [];
-  return [...live]
-    .filter(([id, s]) => s.startedAt < setup && !fs.existsSync(path.join(on, id)))
+  const before = [...live].filter(([id, s]) => s.startedAt < setup && !fs.existsSync(path.join(on, id)));
+  try {
+    follow({ trailHome, projects, live, before, now });
+  } catch {
+    // What is open is still said.
+  }
+  return before
     .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
     .slice(0, MOST)
     .flatMap(([session, s]) => {

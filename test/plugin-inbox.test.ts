@@ -663,6 +663,19 @@ test("an open session that also left a question as closed is only the open one, 
   assert.equal(only(await at.inbox()).open, false);
 });
 
+test("a session at work before setup ran leaves its mark once it has", async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "marks-"));
+  const cc = await looker(root);
+  await cc.prompt("go on");
+  await cc.tick();
+  fs.mkdirSync(path.join(root, "inbox", ".before"), { recursive: true });
+  fs.writeFileSync(path.join(root, "inbox", ".before", "s-looks"), "{}");
+  fs.writeFileSync(path.join(root, "first-look.json"), '{"at":1}');
+  await cc.tick();
+  assert.equal(fs.existsSync(path.join(root, "inbox", ".on", "s-looks")), true);
+  assert.equal(fs.existsSync(path.join(root, "inbox", ".before", "s-looks")), false);
+});
+
 test("where setup was the short one, a session leaves a mark that it speaks for itself from its next turn, until it ends", async () => {
   const plain = await looker(fs.mkdtempSync(path.join(os.tmpdir(), "marks-")));
   assert.equal(fs.existsSync(path.join(plain.root, "inbox", ".on", "s-looks")), false);

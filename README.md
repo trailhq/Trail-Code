@@ -75,7 +75,7 @@ Set up Trail-code for me: run `npm install -g @trailhq/trail-code`, then
 `trail init --inbox`, and tell me what it said.
 ```
 
-Then open a new session, in any project, and type `/inbox`. A session that was open before Trail shows what it's waiting for, and pressing it takes you there to answer.
+Then open a new session, in any project, and type `/inbox`. A session that was open before Trail shows what it's waiting for, and you answer it in its own window. In the desktop app, pressing it takes you there.
 
 It lives inside Claude Code or Codex, so there's no new app, no account and no API key. For Codex, use `trail init --agents agents`, or `--agents claude agents` for both. You need Claude Code 2.1.337 or newer, and Node 20.16+ or 22.3+. If npm says `EACCES`, [fix it without sudo](docs/code-map.md#quick-start).
 
