@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { constants, setPriority } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
@@ -38,11 +39,13 @@ function realBuild(dir: string, timeout = BUILD_TIMEOUT_MS): void {
 }
 
 export function runSync(dir: string, build: (d: string) => void = realBuild): void {
+  if (!existsSync(dir)) return;
   // Whoever took the lock has likely exited by now; the lock names this process
   // instead, so it is not taken over while the build below still runs.
   claimLock(dir);
   try {
     build(dir);
+    if (!existsSync(dir)) return;
     const w = readWiring(dir);
     if (!w && readWorkspace(dir, resolveContextDir(dir))) {
       // A workspace parent has no wiring.json of its own; its graph is workspace.json.
@@ -60,7 +63,7 @@ export function runSync(dir: string, build: (d: string) => void = realBuild): vo
       ...computeStats(w),
     });
   } catch {
-    patchStats(dir, { syncing: false }); // leave dirty=true; retry next turn
+    if (existsSync(dir)) patchStats(dir, { syncing: false }); // leave dirty=true; retry next turn
   } finally {
     releaseLock(dir);
   }

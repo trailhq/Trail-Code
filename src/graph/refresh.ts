@@ -149,7 +149,7 @@ async function buildMissingMap(dir: string, outDir: string, opts: RefreshOptions
   const started = Date.now();
   // The lock free and still no map: nobody is building it, so this query starts it.
   // Taken here, released by the child.
-  if (!lockHeldIn(lockCache) && acquireLockIn(lockCache) && !startFirstBuild(dir)) releaseLockIn(lockCache);
+  if (!lockHeldIn(lockCache) && acquireLockIn(lockCache, dir) && !startFirstBuild(dir)) releaseLockIn(lockCache);
   const deadline = started + firstBuildWait(opts);
   while (lockHeldIn(lockCache) && Date.now() < deadline) await sleep(FIRST_BUILD_POLL_MS);
   if (existsSync(wiringPath(outDir))) {
@@ -231,10 +231,11 @@ async function rebuild(args: RefreshRunArgs): Promise<void> {
 }
 
 /** Wait out someone else's rebuild, then take the lock. False when we couldn't. */
-async function waitForLock(cache: string): Promise<boolean> {
+async function waitForLock(cache: string, root?: string): Promise<boolean> {
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    if (acquireLockIn(cache)) return true;
+    if (acquireLockIn(cache, root)) return true;
+    if (root !== undefined && !existsSync(root)) return false;
     if (Date.now() >= deadline) return false;
     await sleep(LOCK_POLL_MS);
   }
@@ -257,7 +258,7 @@ async function seedUnderLock(
   // `busy` matters: with no graph on disk there is nothing to fall back to, so a
   // caller that stayed silent here would emit the bare "no matching nodes" this whole
   // mechanism exists to remove. Say what happened instead.
-  if (!(await waitForLock(lockCache))) return { seeded: false, busy: true };
+  if (!(await waitForLock(lockCache, dir))) return { seeded: false, busy: true };
   const unhook = releaseOnSignal(lockCache);
   try {
     return seedGraph(dir, { contextDir });
@@ -278,6 +279,7 @@ export async function ensureFreshGraph(root: string, opts: RefreshOptions = {}):
   if (opts.disabled || envDisabled()) return CLEAN;
   try {
     const dir = resolve(root);
+    if (!existsSync(dir)) return CLEAN;
     const outDir = contextDirFor(dir, opts.contextDir);
     let seededFrom: string | undefined;
     let builtNote: string | undefined;
@@ -309,7 +311,7 @@ export async function ensureFreshGraph(root: string, opts: RefreshOptions = {}):
     // the Claude Code hooks lock — so this refresh and the background sync can
     // never rebuild at the same time.
     const lockCache = join(outDir, CACHE_DIR);
-    if (!(await waitForLock(lockCache))) {
+    if (!(await waitForLock(lockCache, dir))) {
       const busy = "a graph rebuild is already in flight — answering from the current graph";
       return {
         refreshed: false,

@@ -682,3 +682,15 @@ test("outside a repo on trail, under --dir, or in the home folder, no map is bui
   }
   assert.deepEqual(await runsIn(log), []);
 });
+
+test("ensureFreshGraph does not recreate a deleted project folder", async () => {
+  const parent = mkdtempSync(join(tmpdir(), "graft-refresh-gone-"));
+  const gone = join(parent, "deleted-worktree");
+  try {
+    const res = await ensureFreshGraph(gone, { firstBuildWaitMs: 0 });
+    assert.equal(res.refreshed, false);
+    assert.equal(existsSync(gone), false, "deleted project folder is not recreated");
+  } finally {
+    rmSync(parent, { recursive: true, force: true });
+  }
+});
