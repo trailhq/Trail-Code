@@ -21,6 +21,7 @@ import { isJustMe } from "./just-me.mjs";
 import { bringRooms } from "./old-home.mjs";
 import { installIdFor, readInstall } from "./install.mjs";
 import { Store, packageVersion, boundProjectDir, boundPluginVersion, agentSessionDir, agentSessionPluginVersion, claimAgentSession, isAgentSessionId, homeDir, processStartedAt, projectDirFrom, sessionFocus } from "./store.mjs";
+import { trailVersion } from "./swap.mjs";
 
 // What gh said about earlier reviews on GitHub, kept for this process.
 export const askedReviews = askedReviewCache();
@@ -38,6 +39,9 @@ const TRAIL_ROOT = path.resolve(PLUGIN_ROOT, "..");
 // The version of what rooms speak, which the relay and teammates' sessions go
 // by: Coffeehouse's own numbers, so never Trail's version.
 export const VERSION = packageVersion(SERVER_ROOT);
+// Trail's own version as this server started, which says whether a newer one
+// is installed since (swap.mjs).
+export const TRAIL_VERSION = trailVersion(PLUGIN_ROOT);
 // What the agent running this server can do, as its adapter declares it.
 export const FEATURES = clientFeatures();
 // The agent's process, under which its hooks record each session: this

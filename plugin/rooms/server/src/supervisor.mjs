@@ -12,10 +12,14 @@
 // for the person, it starts the newer server, gives it the session's
 // handshake as the agent sent it, holds any call that arrives meanwhile, and
 // then stops the old one. The agent sees one server that never went away:
-// - The tools stay the ones the session started with. A tool a newer version
-//   adds comes with the next session, and the agent is never told the list
-//   changed: the hooks and the pane that check each send (register.ts) may
-//   be older than the server, and know only those tools.
+// - The agent's tools stay the ones the session started with. A tool a newer
+//   version adds comes to it with the next session: the hooks and the pane
+//   that check each send (register.ts) may be older than the server, and know
+//   only those tools. The pane needs the new ones, though: a reload has given
+//   it buttons that call them. So Claude Code is told the list changed, and
+//   gets the new tools marked as only for an app (_meta.ui.visibility), which
+//   its pane can call and its model never sees. Another agent may not know
+//   the mark, so it is told nothing.
 // - It runs only a server inside the plugin's own install: the same folder,
 //   rewritten in place, or another version's folder beside it.
 // - A newer server that doesn't start, or that answers the handshake in
@@ -70,7 +74,7 @@ const WENT_BACK = (bad, good) => `Trail's server ${bad} kept stopping, so this s
 const GAVE_UP = (version, times) =>
   `Trail's server${version ? ` ${version}` : ""} stopped ${times} times in a minute, so this session has stopped using it. Reconnect plugin:trail:rooms in /mcp, or start a new session, to start it again.`;
 
-// engine: the server file to run first, <plugin>/server/dist/server.mjs.
+// engine: the server file to run first, <plugin>/rooms/server/dist/server.mjs.
 // standbyMs: how long the server a session moved from is kept running at
 // least, to go back to if the new one stops on its own; it is kept past that
 // until the new one has answered a tool call, and standbyMaxMs at most.
@@ -95,6 +99,8 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
   let initialized = false;
   let protocolVersion = null;
   let toolNames = null;
+  // Whether the agent keeps a tool marked as only for an app from its model.
+  const knowsAppTools = () => initParams?.clientInfo?.name === "claude-code";
   const refused = new Set();
   const crashes = [];
   let ended = false;
@@ -228,12 +234,20 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     }
     if (call?.method === "tools/list" && Array.isArray(msg.result?.tools)) {
       if (!toolNames) toolNames = new Set(msg.result.tools.map((t) => t.name));
-      else {
-        const kept = msg.result.tools.filter((t) => toolNames.has(t.name));
-        if (kept.length !== msg.result.tools.length) return write(JSON.stringify({ ...msg, result: { ...msg.result, tools: kept } }));
+      else if (msg.result.tools.some((t) => !toolNames.has(t.name))) {
+        const tools = msg.result.tools.flatMap((t) => (toolNames.has(t.name) ? [t] : knowsAppTools() ? [forApp(t)] : []));
+        return write(JSON.stringify({ ...msg, result: { ...msg.result, tools } }));
       }
     }
     write(line);
+  }
+
+  const forApp = (tool) => ({ ...tool, _meta: { ...tool._meta, ui: { ...tool._meta?.ui, visibility: ["app"] } } });
+
+  // The session is on another version's server, with other tools: Claude Code
+  // asks for the list again, and gets the new ones for its pane.
+  function sayToolsChanged() {
+    if (toolNames && knowsAppTools()) write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
   }
 
   function fromAgent(line) {
@@ -305,6 +319,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       log(`trail: ${c.version ?? "the newer server"} stopped (${c.exited}) soon after the move; back to ${standby.version ?? "the server before it"}`);
       current = standby;
       standby = null;
+      sayToolsChanged();
       return flush();
     }
     restart(c);
@@ -349,6 +364,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       crashes.length = 0;
       fail(WENT_BACK(c.version ?? "the newer version", from.version ?? "the version before it"));
       log(`trail: ${c.version ?? "the newer server"} stopped ${times} times in a minute (last: ${c.exited}); back to ${from.version ?? "the version before it"}, from its own folder`);
+      sayToolsChanged();
       return run(from.file, from.root, from.came);
     }
     log(`trail: the server stopped ${times} times in a minute (last: ${c.exited}); giving up`);
@@ -372,7 +388,9 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
   }
 
   // Whether a server the current one names may run: inside the plugin's own
-  // install, and not one that failed before. Why not, or null. Paths are
+  // install, and not one that failed before. Why not, or null. A root is the
+  // rooms folder in one version of the plugin (<install>/<version>/rooms), so
+  // the install is two folders up from it. Paths are
   // compared as they really are: a server names its own folder by its real
   // path, which a link in the way (macOS's /var, a linked home) changes.
   function refusal(to) {
@@ -382,7 +400,8 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
     const file = real(to.engine);
     if (!file.startsWith(root + path.sep)) return "it isn't inside its plugin folder";
     const here = real(current.root);
-    if (root !== here && path.dirname(root) !== path.dirname(here)) return "it is outside this plugin's install";
+    const install = (r) => path.dirname(path.dirname(r));
+    if (root !== here && install(root) !== install(here)) return "it is outside this plugin's install";
     return null;
   }
 
@@ -453,6 +472,7 @@ export function supervise({ engine, input = process.stdin, output = process.stdo
       }, standbyMs).unref();
       setTimeout(() => letGo(old, true), standbyMaxMs).unref();
     }
+    sayToolsChanged();
     flush();
     log(`trail: this session's server is now ${fresh.version ?? to.version}`);
   }

@@ -38,8 +38,10 @@ function put(w: World, by: string, p: BoardPut) {
   w.rows = had ? w.rows.map(r => (r === had ? next : r)) : [...w.rows, next]
 }
 
-// `todos`: Settings has todos in Home on.
-async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World, todos = false) {
+// `todos`: Settings has todos in Home on. `board`: whether this session started
+// with the board tool ('listed'), or its server moved to a version with one
+// since ('new'), or hasn't yet ('none').
+async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World, todos = false, board: 'listed' | 'new' | 'none' = 'listed') {
   const seen = { toasts: [] as string[], asks: [] as object[], started: [] as Record<string, unknown>[], said: [] as string[] }
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   on('process.run', (_, e) => {
@@ -50,8 +52,10 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   const any = on as any
   any('agent.spawn', () => ({ deny: 'none here' }))
   any('prompt.submit', (_: unknown, e: { text: string }) => (seen.said.push(e.text), { text: e.text }))
-  any('tool.list', () => ({ value: [{ name: 'mcp__plugin_trail_rooms__board' }, ...(surface === 'desktop' ? [{ name: 'mcp__ccd_session__start_session' }] : [])] }))
-  any('mcp.call', (_: unknown, e: { tool: string; args: BoardAsk }) => {
+  any('tool.list', () => ({ value: [{ name: `mcp__plugin_trail_rooms__${board === 'listed' ? 'board' : 'send'}` }, ...(surface === 'desktop' ? [{ name: 'mcp__ccd_session__start_session' }] : [])] }))
+  any('mcp.call', (_: unknown, e: { server: string; tool: string; args: BoardAsk; asApp?: boolean }) => {
+    // As Claude Code refuses a tool it has no mark for, or doesn't have.
+    if (e.tool === 'board' && (board === 'none' || (board === 'new' && !e.asApp))) return { deny: `$.mcp.call: no connected MCP tool "board" on a server named "${e.server}"` }
     const text = (t: string, isError = false) => ({ value: { content: [{ type: 'text', text: t }], isError } })
     if (e.tool === 'start_session') return seen.started.push(e.args as Record<string, unknown>), text('Started local_abc123.')
     if (e.tool !== 'board') return text('no', true)
@@ -313,6 +317,28 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(tasks(w).length).toBe(1)
     expect(seen.asks).toEqual([{ number: 2, remove: true }])
     expect(await keys()).toContain('board-new')
+  })
+
+  test(`a board is changed from a chat that began before Trail had boards, once its server has moved on (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'Fix the login' }])
+    const { press, openOn, seen } = await open($, on, surface, w, false, 'new')
+    await openOn()
+    await press('bd-1-q')
+    await press('bd-1-give')
+    await press('bd-1-for-me')
+    expect(seen.asks).toEqual([{ number: 1, claim: true }])
+    expect(w.rows[0]!.who).toBe('Maya')
+  })
+
+  test(`until its server has moved on, the pane says what to do, not which tool is missing (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'Fix the login' }])
+    const { press, openOn, seen } = await open($, on, surface, w, false, 'none')
+    await openOn()
+    await press('bd-1-q')
+    await press('bd-1-give')
+    await press('bd-1-for-me')
+    expect(seen.asks).toEqual([])
+    expect(seen.toasts.at(-1)).toBe("Nothing changed: Trail was just updated and this chat hasn't caught up. Try again in a minute, or start a new chat.")
   })
 
   test(`Remove is a cross at the end of an opened task's line, and still asks before it goes for everyone (${surface})`, async ($, on) => {

@@ -34,17 +34,27 @@ async function until(check, what, ms = 30000) {
   assert.fail(`timed out waiting for ${what}`);
 }
 
-// A plugin's install folder holding one folder per version, as Claude Code's
-// plugin cache does (<marketplace>/coffeehouse/<version>/), each with a
-// server (server/dist/server.mjs) that is the fake one.
+// The rooms' own number, which stays the same from one Trail release to the next.
+const ROOMS = "0.1.81";
+// Says Trail's version in the plugin that holds this rooms folder, as its build does.
+function sayVersion(root, version) {
+  fs.mkdirSync(path.join(root, "..", "server"), { recursive: true });
+  fs.writeFileSync(path.join(root, "..", "server", "package.json"), JSON.stringify({ name: "@trailhq/trail-code", version }));
+}
+
+// The plugin's install folder holding one folder per Trail version, as
+// ~/.trail/claude-plugin and Claude Code's plugin cache do, each with the
+// rooms in it (<version>/rooms) and a server there that is the fake one. A
+// root is that rooms folder.
 function family(versions, flags = {}) {
   const fam = tmp("coffeehouse-swap-family-");
   const fake = pathToFileURL(path.join(here, "fixtures", "fake-server.mjs")).href;
   const roots = {};
   for (const v of versions) {
-    const root = path.join(fam, v);
+    const root = path.join(fam, v, "rooms");
     fs.mkdirSync(path.join(root, "server", "dist"), { recursive: true });
-    fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: v }));
+    fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: ROOMS }));
+    sayVersion(root, v);
     fs.writeFileSync(path.join(root, "server", "dist", "server.mjs"), `import ${JSON.stringify(fake)};\n`);
     for (const flag of flags[v] ?? []) fs.writeFileSync(path.join(root, flag), "");
     roots[v] = root;
@@ -53,9 +63,9 @@ function family(versions, flags = {}) {
 }
 
 // The agent's side: an MCP client that starts the supervisor over stdio.
-async function session(fam, first, env = {}) {
+async function session(fam, first, env = {}, agent = "claude-code") {
   const ctl = tmp("coffeehouse-swap-ctl-");
-  const client = new Client({ name: "claude-code", version: "2.1.350" });
+  const client = new Client({ name: agent, version: "2.1.350" });
   let changed = 0;
   client.setNotificationHandler(ToolListChangedNotificationSchema, () => void changed++);
   // What the agent's side couldn't place, such as an answer to a call it
@@ -241,9 +251,41 @@ test("no move while the server holds something for the person's yes", async () =
   }
 });
 
-test("after a move the session keeps the tools it started with: the agent is never told the list changed", async () => {
+test("after a move a tool the new version adds is for Claude Code's pane alone, which can call it; the agent's own tools stay as they were", async () => {
   const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool"] });
   const s = await session(fam, "1.0.0");
+  try {
+    const before = (await s.client.listTools()).tools;
+    s.offer("1.1.0");
+    await until(async () => (await s.call("whoami")).version === "1.1.0", "the swap");
+    await until(() => s.changed() === 1, "Claude Code to be told to ask for the list again");
+    const after = (await s.client.listTools()).tools;
+    const added = after.filter((t) => !before.some((b) => b.name === t.name));
+    assert.deepEqual(added.map((t) => [t.name, t._meta?.ui?.visibility]), [["brand_new", ["app"]]]);
+    assert.deepEqual(after.filter((t) => t.name !== "brand_new"), before, "nothing else about the list changed");
+    assert.equal((await s.call("brand_new")).text, "new");
+  } finally {
+    await s.close();
+  }
+});
+
+test("when the session goes back to the server it moved from, the tools that came with the move go too", async () => {
+  const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool", "crash-soon"] });
+  const s = await session(fam, "1.0.0");
+  try {
+    const before = (await s.client.listTools()).tools;
+    s.offer("1.1.0");
+    await until(() => /back to 1\.0\.0/.test(s.logs()), "the way back");
+    await until(() => s.changed() === 2, "Claude Code to be told of the move and of the way back");
+    assert.deepEqual((await s.client.listTools()).tools, before);
+  } finally {
+    await s.close();
+  }
+});
+
+test("another agent keeps the tools it started with after a move, and is never told the list changed", async () => {
+  const fam = family(["1.0.0", "1.1.0"], { "1.1.0": ["extra-tool"] });
+  const s = await session(fam, "1.0.0", {}, "codex");
   try {
     const tools = (await s.client.listTools()).tools.map((t) => t.name).sort();
     s.offer("1.1.0");
@@ -303,7 +345,7 @@ test("a folder reached through a link is the same folder: a server names its own
   const fam = family(["1.0.0", "1.1.0"]);
   const link = path.join(tmp("coffeehouse-swap-link-"), "plugins");
   fs.symlinkSync(fam.fam, link);
-  const linked = { ...fam, engine: (v) => path.join(link, v, "server", "dist", "server.mjs") };
+  const linked = { ...fam, engine: (v) => path.join(link, v, "rooms", "server", "dist", "server.mjs") };
   const s = await session(linked, "1.0.0");
   try {
     // Started through the link; the newer one named by its real path, as a server sees its own.
@@ -395,7 +437,7 @@ test("files rewritten in place are covered too: the old code lives only in the s
   try {
     const before = await s.call("whoami");
     // An org's sync rewrites the folder: newer, and broken.
-    fs.writeFileSync(path.join(fam.roots["1.0.0"], "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: "1.0.1" }));
+    sayVersion(fam.roots["1.0.0"], "1.0.1");
     fs.writeFileSync(path.join(fam.roots["1.0.0"], "crash-soon"), "");
     fs.writeFileSync(path.join(s.ctl, "newer.json"), JSON.stringify({ root: fam.roots["1.0.0"], version: "1.0.1", engine: fam.engine("1.0.0") }));
     await until(() => /server is now 1\.0\.1/.test(s.logs()), "the move");
@@ -607,38 +649,40 @@ test("messages are read whole however they arrive: split across reads, or severa
 // What the server tells its supervisor (src/swap.mjs).
 
 function pluginFolder(parent, version, { engine = true, packageJson = true } = {}) {
-  const root = path.join(parent, version);
+  const root = path.join(parent, version, "rooms");
   fs.mkdirSync(path.join(root, "server", "dist"), { recursive: true });
-  fs.mkdirSync(path.join(root, ".claude-plugin"), { recursive: true });
-  fs.writeFileSync(path.join(root, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "coffeehouse", version }));
-  if (packageJson) fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version }));
+  fs.mkdirSync(path.join(root, "..", ".claude-plugin"), { recursive: true });
+  fs.writeFileSync(path.join(root, "..", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "trail", version }));
+  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: ROOMS }));
+  if (packageJson) sayVersion(root, version);
   if (engine) fs.writeFileSync(path.join(root, "server", "dist", "server.mjs"), "");
   return root;
 }
 
 test("the newer version is the hooks' own folder when a reload moved them to one", () => {
   const cache = tmp("coffeehouse-swap-cache-");
-  const old = pluginFolder(cache, "0.1.68");
-  const next = pluginFolder(cache, "0.1.69");
-  const running = { version: "0.1.68", pluginRoot: old };
-  assert.deepEqual(newerPlugin({ ...running, hooks: { version: "0.1.69", root: next } }), { root: next, version: "0.1.69", engine: path.join(next, "server", "dist", "server.mjs") });
-  assert.equal(newerPlugin({ ...running, hooks: { version: "0.1.68", root: old } }), null, "the same version");
-  assert.equal(newerPlugin({ ...running, hooks: { version: "0.1.67", root: old } }), null, "never back to an older one");
-  assert.equal(newerPlugin({ ...running, hooks: { version: "0.1.69", root: null } }), null, "hooks too old to say their folder");
+  const old = pluginFolder(cache, "0.35.1");
+  const next = pluginFolder(cache, "0.35.2");
+  const older = pluginFolder(cache, "0.35.0");
+  const running = { version: "0.35.1", pluginRoot: old };
+  assert.deepEqual(newerPlugin({ ...running, hooks: { version: ROOMS, root: next } }), { root: next, version: "0.35.2", engine: path.join(next, "server", "dist", "server.mjs") });
+  assert.equal(newerPlugin({ ...running, hooks: { version: ROOMS, root: old } }), null, "the same version");
+  assert.equal(newerPlugin({ ...running, hooks: { version: ROOMS, root: older } }), null, "never back to an older one");
+  assert.equal(newerPlugin({ ...running, hooks: { version: ROOMS, root: null } }), null, "hooks too old to say their folder");
   assert.equal(newerPlugin({ ...running, hooks: { version: null, root: null } }), null);
-  const bare = pluginFolder(cache, "0.1.70", { engine: false });
-  assert.equal(newerPlugin({ ...running, hooks: { version: "0.1.70", root: bare } }), null, "a folder with no server in it yet");
+  const bare = pluginFolder(cache, "0.35.3", { engine: false });
+  assert.equal(newerPlugin({ ...running, hooks: { version: ROOMS, root: bare } }), null, "a folder with no server in it yet");
 });
 
 test("the newer version is the server's own folder when its files were replaced where they are", () => {
   const library = tmp("coffeehouse-swap-library-");
   const root = pluginFolder(library, "plugin_01");
-  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ version: "0.1.69" }));
-  assert.deepEqual(newerPlugin({ version: "0.1.68", pluginRoot: root, hooks: {} }), { root, version: "0.1.69", engine: path.join(root, "server", "dist", "server.mjs") });
+  sayVersion(root, "0.35.2");
+  assert.deepEqual(newerPlugin({ version: "0.35.1", pluginRoot: root, hooks: {} }), { root, version: "0.35.2", engine: path.join(root, "server", "dist", "server.mjs") });
   // A copy without package.json (Claude Code's directory copy) says its version in plugin.json.
   const copy = pluginFolder(library, "copy", { packageJson: false });
-  fs.writeFileSync(path.join(copy, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "coffeehouse", version: "0.1.69" }));
-  assert.equal(newerPlugin({ version: "0.1.68", pluginRoot: copy, hooks: {} })?.version, "0.1.69");
+  fs.writeFileSync(path.join(copy, "..", ".claude-plugin", "plugin.json"), JSON.stringify({ name: "trail", version: "0.35.2" }));
+  assert.equal(newerPlugin({ version: "0.35.1", pluginRoot: copy, hooks: {} })?.version, "0.35.2");
 });
 
 test("a newer version is named only once it has stayed put a while: files may still be landing", () => {
@@ -691,7 +735,7 @@ test("under a supervisor the server finds its session by the agent's process, an
   const next = pluginFolder(cache, "99.0.0");
   // The agent's process: alive, as the server drops the files of sessions whose process is gone.
   const agent = process.pid;
-  bindSession(home, agent, home, "99.0.0", next);
+  bindSession(home, agent, home, ROOMS, next);
   assert.equal(boundPluginRoot(home, agent), next);
   const child = spawn(process.execPath, [path.join(here, "..", "src", "server.mjs")], {
     cwd: home,
@@ -721,9 +765,10 @@ function realFamily(versions) {
   return { fam, roots, engine: (v) => path.join(roots[v], "server", "dist", "server.mjs"), add: (v) => (roots[v] = addVersion(fam, v, built)) };
 }
 function addVersion(fam, v, built) {
-  const root = path.join(fam, v);
+  const root = path.join(fam, v, "rooms");
   fs.mkdirSync(path.join(root, "server", "dist"), { recursive: true });
-  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: v }));
+  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: ROOMS }));
+  sayVersion(root, v);
   fs.copyFileSync(built, path.join(root, "server", "dist", "server.mjs"));
   return root;
 }
@@ -753,11 +798,11 @@ test("the real server moves to a reload's new version folder, then to its own fo
     await status();
     // A reload: the hooks now run from 2.0.0's folder, beside 1.0.0's, and say so.
     fam.add("2.0.0");
-    bindSession(home, process.pid, project, "2.0.0", fam.roots["2.0.0"]);
+    bindSession(home, process.pid, project, ROOMS, fam.roots["2.0.0"]);
     await until(() => /this session's server is now 2\.0\.0/.test(logs), "the move to 2.0.0", 60000);
     await status();
     // An organisation's synced copy: 2.0.0's folder is rewritten in place as 2.1.0.
-    fs.writeFileSync(path.join(fam.roots["2.0.0"], "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: "2.1.0" }));
+    sayVersion(fam.roots["2.0.0"], "2.1.0");
     await until(() => /this session's server is now 2\.1\.0/.test(logs), "the move to 2.1.0", 60000);
     await status();
     assert.deepEqual((await client.listTools()).tools.map((t) => t.name).sort(), tools);
@@ -774,7 +819,7 @@ test("the real server keeps no message for later once a send the relay didn't ta
   new Store(home, project).saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name: "Me", member: "m".repeat(43) });
   const cache = tmp("coffeehouse-swap-cache-");
   const next = pluginFolder(cache, "99.0.0");
-  bindSession(home, process.pid, project, "99.0.0", next);
+  bindSession(home, process.pid, project, ROOMS, next);
   const child = spawn(process.execPath, [path.join(here, "..", "src", "server.mjs")], {
     cwd: project,
     env: { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_HOST_PID: String(process.pid), COFFEEHOUSE_SWAP_SETTLE_MS: "0" },

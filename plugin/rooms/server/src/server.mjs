@@ -19,7 +19,7 @@ import { readInstall } from "./install.mjs";
 import { boundPluginRoot, boundPluginVersion, pruneLatest, pruneSessions } from "./store.mjs";
 import { holdsNow, newerPlugin, settle } from "./swap.mjs";
 import { useEnvironmentProxy } from "./proxy.mjs";
-import { FEATURES, HOST_PID, NO_FOLDER, PLUGIN_ROOT, VERSION, autoJoining, connection, drafted, fail, followRequestSession, home, log, server, sessionDir, signIn, standingCodeRun, store } from "./context.mjs";
+import { FEATURES, HOST_PID, NO_FOLDER, PLUGIN_ROOT, TRAIL_VERSION, autoJoining, connection, drafted, fail, followRequestSession, home, log, server, sessionDir, signIn, standingCodeRun, store } from "./context.mjs";
 import { connect, markOffline, safeFollow } from "./connection.mjs";
 import { dropHouse, others } from "./houses.mjs";
 import { FOR_FIRST } from "./first-todos.mjs";
@@ -126,7 +126,7 @@ let holdingSince = null;
 function swapAnswer(now = Date.now()) {
   const hooks = FEATURES.serverWake ? {} : { version: boundPluginVersion(home, HOST_PID), root: boundPluginRoot(home, HOST_PID) };
   let ready;
-  ({ seen: swapSeen, ready } = settle(swapSeen, newerPlugin({ version: VERSION, pluginRoot: PLUGIN_ROOT, hooks }), now, SWAP_SETTLE_MS));
+  ({ seen: swapSeen, ready } = settle(swapSeen, newerPlugin({ version: TRAIL_VERSION, pluginRoot: PLUGIN_ROOT, hooks }), now, SWAP_SETTLE_MS));
   let holds;
   // Sends still waiting for the relay's answer, on this folder's connection
   // and those to the person's other coffeehouses: only this process would
@@ -147,5 +147,5 @@ if (process.send) {
   });
   const until = Date.now() + 8000;
   while (store.room() && !connection?.open && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
-  process.send({ type: "ready", version: VERSION }, () => {});
+  process.send({ type: "ready", version: TRAIL_VERSION }, () => {});
 }

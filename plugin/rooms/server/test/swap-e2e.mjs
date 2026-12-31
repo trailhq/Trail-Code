@@ -42,10 +42,14 @@ const dirB = tmp("proj-swap-b-");
 // The plugin's install as Claude Code lays it out, a folder per version, each
 // holding the built server.
 const fam = tmp("coffeehouse-swap-e2e-plugins-");
+// The rooms' own number, the same in every Trail version.
+const ROOMS = "0.1.81";
 function version(v) {
-  const root = path.join(fam, v);
+  const root = path.join(fam, v, "rooms");
   fs.mkdirSync(path.join(root, "server", "dist"), { recursive: true });
-  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: v }));
+  fs.mkdirSync(path.join(root, "..", "server"), { recursive: true });
+  fs.writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "coffeehouse-server", version: ROOMS }));
+  fs.writeFileSync(path.join(root, "..", "server", "package.json"), JSON.stringify({ name: "@trailhq/trail-code", version: v }));
   fs.copyFileSync(built, path.join(root, "server", "dist", "server.mjs"));
   return root;
 }
@@ -99,7 +103,7 @@ const watcher = (async () => {
 })();
 
 // A reload: Alex's hooks now run from 2.0.0's folder and say so.
-bindSession(homeA, process.pid, dirA, "2.0.0", version("2.0.0"));
+bindSession(homeA, process.pid, dirA, ROOMS, version("2.0.0"));
 await until(() => /moving this session's server to 2\.0\.0/.test(logsA), "the move to begin");
 // Blair writes to Alex while the move is under way.
 await b.call("send", { kind: "tell", to: ["Alex"], body: "Sent while your server was moving." });
