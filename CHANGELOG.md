@@ -11,9 +11,21 @@
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
 - **Remove on a board task is a cross.** It is at the end of the task's line
   once you open it, not one more button under it. It still goes for everyone,
   so it asks first.
+- **A chat you have open keeps up with Trail.** After an upgrade and
+  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
+  until you started a new chat, so claiming a task on a board said "board isn't
+  available in this session". The server now moves to the new version by itself
+  within a minute, and the pane's new buttons work. A chat that began on 0.35.1
+  or earlier can't do this: start a new one once after this upgrade. Until a
+  chat has caught up, the pane says so and what to do.
 - **Closing a shared session no longer ends in an error now and then.** The
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
@@ -28,13 +40,9 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
-- **A chat you have open keeps up with Trail.** After an upgrade and
-  `/reload-plugins`, the pane was new but Trail's server behind it stayed old
-  until you started a new chat, so claiming a task on a board said "board isn't
-  available in this session". The server now moves to the new version by itself
-  within a minute, and the pane's new buttons work. A chat that began on 0.35.1
-  or earlier can't do this: start a new one once after this upgrade. Until a
-  chat has caught up, the pane says so and what to do.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
 
 ## 0.35.1
 

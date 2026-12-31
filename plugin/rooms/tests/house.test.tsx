@@ -130,6 +130,9 @@ test('Back goes down the screens it came through, never round a loop', () => {
   // Opening a screen already on the way back goes back to it.
   expect(go(nav, person)).toEqual([HOME, { kind: 'people' }, person])
   expect(go(nav, HOME)).toEqual([HOME])
+  // A board opens in the list of them, in the stead of the one open there.
+  const boards = [HOME, { kind: 'board' } as const]
+  expect(go(go(boards, { kind: 'board', id: 'launch' }), { kind: 'board', id: 'bugs' })).toEqual([...boards, { kind: 'board', id: 'bugs' }])
   expect(back(back(back(nav)))).toEqual([HOME])
   expect(back([HOME])).toEqual([HOME])
   // Deep chains are kept bounded, with the room still at the bottom.
