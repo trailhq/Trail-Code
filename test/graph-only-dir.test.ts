@@ -71,6 +71,32 @@ test("--only-dir limits the walk, records the whitelist in the fingerprint, and 
   }
 });
 
+test("a plain build reuses the fingerprint only-dir whitelist (#646)", () => {
+  const d = repoWithDirs();
+  try {
+    runCli(["build", d, "--only-dir", "src/a"]);
+    assert.deepEqual(readFingerprint(join(d, "graft"))?.onlyDirs, ["src/a"], "first build records the whitelist");
+
+    // A plain build (what the Stop-hook sync runs) must keep walking the recorded set.
+    runCli(["build", d]);
+    const graph = graphOf(d);
+    assert.ok(graph, "expected a rebuilt graph");
+    assert.ok(graph!.nodes.some((n) => n.path === "src/a/a.ts"), "src/a stays indexed");
+    assert.ok(!graph!.nodes.some((n) => n.path === "src/b/b.ts"), "src/b must stay skipped without the flag");
+    assert.ok(!graph!.nodes.some((n) => n.path === "top.ts"), "top.ts must stay skipped without the flag");
+    assert.deepEqual(readFingerprint(join(d, "graft"))?.onlyDirs, ["src/a"], "plain build keeps the recorded whitelist");
+
+    // An explicit --only-dir still wins over the recorded list.
+    runCli(["build", d, "--only-dir", "src/b"]);
+    const switched = graphOf(d);
+    assert.ok(switched!.nodes.some((n) => n.path === "src/b/b.ts"), "explicit --only-dir replaces the whitelist");
+    assert.ok(!switched!.nodes.some((n) => n.path === "src/a/a.ts"), "the replaced whitelist stops being indexed");
+    assert.deepEqual(readFingerprint(join(d, "graft"))?.onlyDirs, ["src/b"], "fingerprint records the new whitelist");
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test("--only-dir rejects a prefix that normalizes to empty", () => {
   const d = repoWithDirs();
   try {
