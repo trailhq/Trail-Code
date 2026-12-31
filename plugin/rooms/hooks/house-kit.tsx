@@ -13,7 +13,7 @@ import type { Route, Screen } from './house-scene'
 import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark, scopeOf } from './house-model'
-import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
+import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, GO_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
 import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, TakeLine } from './house-decisions'
 import type { Origin } from './house-origin'
 import { decRowKey } from './house-decisions'
@@ -420,6 +420,15 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   )
   // One of the person's sessions stands still until they answer.
   const blockedDot = (key: string) => (Pic ? <Box key={key} flexShrink={0}><Pic source={BLOCKED_DOT} alt="Blocked until you answer" width={14} height={14} /></Box> : <Text key={key} color="error">●</Text>)
+  const goDot = (key: string) => (Pic ? <Box key={key} flexShrink={0}><Pic source={GO_DOT} alt="Needs your go-ahead" width={14} height={14} /></Box> : <Text key={key} color="warning">○</Text>)
+  // What a row of Home starts with: how a session of the person's stands, the
+  // face of the teammate who asks, or else the logo of where it is from.
+  const rowMark = (r: { k: string; group: DecRow['group']; from: DecRow['from']; face: DecRow['face'] }): RenderNode =>
+    r.group === 'blocked' ? blockedDot(`${r.k}-blocked`)
+    : r.group === 'go' ? goDot(`${r.k}-go-mark`)
+    : r.face && (r.group === 'team' || !Pic) ? face(`${r.k}-face`, r.face, 18)
+    : Pic ? <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} />
+    : claudeMark(`${r.k}-face`, 24)
   // The foot of Home: how the person's sessions stand.
   const decFoot = (m: DecisionsModel) => (m.sessions ? (
     <Box key="dec-foot" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap="md" flexShrink={0} {...edge}>
@@ -451,19 +460,13 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // `opened`: what is drawn under the row that is open.
   const decRow = (r: DecRow, opened: RenderNode | null) => (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
-      {/* Where it came from, as an icon. */}
-      {Pic ? (
-        <Box key={`${r.k}-from`} flexShrink={0} width={3} alignItems="flex-start" paddingTop={0.1}>
-          <Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} />
-        </Box>
-      ) : r.face ? face(`${r.k}-face`, r.face, 20) : claudeMark(`${r.k}-face`, 24)}
+      <Box key={`${r.k}-from`} flexShrink={0} alignItems="flex-start" {...(Pic ? { width: 3, paddingTop: 0.1 } : { minWidth: 3 })}>{rowMark(r)}</Box>
       <Box key={`${r.k}-main`} position="relative" flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
         {/* Show more does what the row's own press does, at the end of the brief's line. */}
         {beside(r, rowPress(r.select.id, r.select.label, r.select.run, (
           <Box flexDirection="column" minWidth={0}>
             {/* One line of it. The whole of a long one shows under the pointer. */}
             <Box key={`${r.k}-title`} flexDirection="row" alignItems="center" gap="xs" minWidth={0}>
-              {r.blocked ? blockedDot(`${r.k}-blocked`) : null}
               <Box flexShrink={1} minWidth={0} hover={{ scope: scopeOf(`${r.k}-t`) }}>
                 <Text weight="semibold" wrap="truncate-end">{r.title}</Text>
               </Box>
@@ -519,5 +522,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, rowMark, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
 }

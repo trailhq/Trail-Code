@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { after, mayAsk, needsPerson, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
 import { claudeCode } from "./plugin-engine.js";
 
@@ -391,6 +391,48 @@ test("what a session writes for the inbox is kept only where it is a headline an
   assert.match(briefPrompt("Merge it?", ["Merge", "Wait"]), /<question>Merge it\?<\/question>\nThey can answer it with: “Merge”, “Wait”\./);
 });
 
+test("a session says whether it is stopped, wants a yes to its next step, or neither", () => {
+  const says = (more: object) => briefIn(JSON.stringify({ headline: "Merge PR 12?", ...more }));
+  assert.deepEqual(says({ needs: "blocked", ready: "Ready to merge" }), { headline: "Merge PR 12?", blocked: true });
+  assert.deepEqual(says({ needs: "go-ahead", ready: "Ready to merge PR 12" }), { headline: "Merge PR 12?", go: true, ready: "Ready to merge PR 12" });
+  // Its own words for the step count only in the shape asked for.
+  for (const ready of [undefined, 7, "I could merge it", `Ready to ${"x".repeat(HEADLINE_MAX)}`]) assert.deepEqual(says({ needs: "go-ahead", ready }), { headline: "Merge PR 12?", go: true });
+  for (const needs of ["neither", undefined, true]) assert.deepEqual(says({ needs }), { headline: "Merge PR 12?" });
+});
+
+test("a question reaches Home once its session says it needs the person, and is asked about again once where it couldn't say", async () => {
+  const real = Date.now;
+  for (const [says, shown] of [["go-ahead", 1], ["blocked", 1], ["neither", 0], [null, 0]] as const) {
+    const a: any = claudeCode({ id: "s-asks", env: CHAT });
+    let forks = 0;
+    a.fork = () => (forks++, says ? { isAnswered: true, text: JSON.stringify({ headline: "Merge PR 12?", needs: says }) } : { isAnswered: false });
+    await a.start();
+    await a.prompt("ship it");
+    await a.end("The PR is green. Merge it?");
+    await a.tick();
+    assert.deepEqual(needsPerson(await a.inbox()), [], "not until it has said");
+    try {
+      for (const later of [11_000, 15_000, 80_000, 150_000, 220_000]) {
+        Date.now = () => real() + later;
+        await a.tick();
+        await new Promise((r) => setImmediate(r));
+        await a.tick();
+      }
+      assert.equal(needsPerson(await a.inbox()).length, shown, String(says));
+      assert.equal(forks, says ? 1 : 2, String(says));
+    } finally {
+      Date.now = real;
+    }
+  }
+});
+
+test("answering or putting away a question takes the ones before it along, and leaves the ones after it", () => {
+  const all = ["a", "b", "c"].map((id, at) => ({ id, kind: "asked" as const, ask: id, at }));
+  assert.deepEqual(after(all, "b").map((x) => x.id), ["c"]);
+  assert.deepEqual(after(all, "gone").map((x) => x.id), ["a", "b", "c"]);
+  assert.deepEqual(after(all, null).map((x) => x.id), ["a", "b", "c"]);
+});
+
 test("the choices of Claude Code's own question are read with what each means", () => {
   assert.equal(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free", description: "No card" }, { label: "Paid", description: "Billed now" }] }] }).detail, "Free: No card · Paid: Billed now");
 });
@@ -539,7 +581,7 @@ test("a question a turn opens with is the person’s to answer once its session 
     assert.equal(forks.length, 1);
     return kept(a.root, "s-asks")?.asked[0];
   };
-  const yes = await asks({ headline: "Say what the letter to your principal is about", brief: "Nothing is drafted.", blocked: true });
+  const yes = await asks({ headline: "Say what the letter to your principal is about", brief: "Nothing is drafted.", needs: "blocked" });
   assert.deepEqual([yes.ask, yes.headline, yes.blocked], ["What’s the letter about?", "Say what the letter to your principal is about", true]);
   assert.equal(await asks({ waits: false }), undefined);
   assert.equal((await asks(null)).ask, "What’s the letter about?", "where it can’t say, it shows as it was put");

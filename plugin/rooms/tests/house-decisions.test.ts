@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf, sectionsOf } from '../hooks/house-decisions'
 import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-artifact-list'
 import { peopleOf } from '../hooks/house-scene'
@@ -93,10 +93,10 @@ function recorder() {
   return { did, act }
 }
 
-test('Decisions holds what waits on an answer: teammates the longest waiting first, then your sessions; not a note, nor what you already started', () => {
+test('Decisions holds what waits on an answer: your sessions, then teammates, each the longest waiting first; not a note, nor what you already started', () => {
   const all = collect(contextOf(data()), recorder().act)
-  expect(all.map(x => [x.who, x.lane])).toEqual([['Prats', 'team'], ['Rushabh', 'team'], ['Your Claude', 'agent'], ['Your Claude', 'agent']])
-  expect(all.map(x => x.title).slice(2)).toEqual(['Claude is waiting for your input', 'Claude needs your permission to use Bash'])
+  expect(all.map(x => [x.who, x.lane])).toEqual([['Your Claude', 'agent'], ['Your Claude', 'agent'], ['Prats', 'team'], ['Rushabh', 'team']])
+  expect(all.map(x => x.title).slice(0, 2)).toEqual(['Claude is waiting for your input', 'Claude needs your permission to use Bash'])
   // All of them are in the list, and none is open until it is pressed.
   const { did, act } = recorder()
   const m = decisionsModel(contextOf(data()), act)
@@ -104,15 +104,15 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   expect(m.focused).toBe(null)
   expect(m.rows.map(r => r.open)).toEqual([false, false, false, false])
   expect(m.count).toBe(4)
-  expect([m.rows[0]!.origin.words, m.rows[0]!.origin.wait]).toEqual(['Prats', 'waiting 2h'])
-  m.rows[0]!.select.run()
+  expect([m.rows[2]!.origin.words, m.rows[2]!.origin.wait]).toEqual(['Prats', 'waiting 2h'])
+  m.rows[2]!.select.run()
   expect(did.at(-1)).toEqual(['decFocus', PRATS])
   // Open, it keeps its place in the list, and its row closes it.
   const open = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act)
   expect(listed(open)).toEqual(listed(m))
   expect(open.focused?.who).toBe('Prats')
-  expect(open.rows.map(r => r.open)).toEqual([true, false, false, false])
-  open.rows[0]!.select.run()
+  expect(open.rows.map(r => r.open)).toEqual([false, false, true, false])
+  open.rows[2]!.select.run()
   expect(did.at(-1)).toEqual(['decFocus', null])
   // What went out today is in Settings, not on Home.
   expect(answeredLink(contextOf(data()), act).label).toBe('Answered today, 1')
@@ -219,7 +219,7 @@ test('your own session says where it is and that it is answered there, offers it
   expect(here.chat).toBe(null)
   // Hidden: gone, until that session asks again (a new time).
   const hidden = decisionsModel(contextOf(data(STATUS, { decHidden: [hiddenItem(w)], items: [w, itemsFrom(WAITS as never)[1]!] })), act)
-  expect(listed(hidden).slice(2)).toEqual(['Claude is waiting for your input'])
+  expect(listed(hidden).slice(0, 1)).toEqual(['Claude is waiting for your input'])
 })
 
 test('a review of your own pull request: Done takes it off For you and sends nothing, with no On it and no box for words to a teammate', () => {
@@ -245,7 +245,8 @@ test('what was answered or is waiting to go is off the list, and opens nothing e
   const m = decisionsModel(contextOf(data(STATUS, { decHidden: [PRATS] })), act)
   expect(m.focused).toBe(null)
   expect(m.count).toBe(3)
-  expect(m.rows[0]!.origin.words).toContain('Rushabh')
+  expect(m.rows.at(-1)!.origin.words).toContain('Rushabh')
+  expect(m.rows.some(r => r.origin.words.includes('Prats'))).toBe(false)
   const none = decisionsModel(contextOf(data({ ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] } as unknown as Status)), act)
   expect(none.rows).toEqual([])
   expect(none.empty?.title).toBe('Nothing is waiting on you.')
@@ -308,17 +309,17 @@ const FEED = {
 }
 const FED = { ...STATUS, feed: FEED } as unknown as Status
 
-test('one inbox from everywhere: due now first, then teammates, your sessions, what is on your todos, then the rest', () => {
+test('one inbox from everywhere: your sessions, then teammates, then the rest, with what is due now first and then what is on your todos', () => {
   const tied = { key: 'chat:c', source: 'Chat', title: 'Which copy?', from: 'Sam', todo: '1', at: 1, ago: '1m ago', minutes: 1 }
   const status = { ...FED, feed: { ...FEED, decisions: [...FEED.decisions, tied] } } as unknown as Status
   const all = collect(contextOf(data(status, { items: itemsFrom(WAITS as never, NOW) })), recorder().act, NOW)
   expect(all.map(x => x.title)).toEqual([
-    // A todo of yours in review, due today.
-    'Review the plan',
-    'Which relay do we deploy first?',
-    'Review PR 37: Rewrite the README',
     'Claude is waiting for your input',
     'Claude needs your permission to use Bash',
+    'Which relay do we deploy first?',
+    'Review PR 37: Rewrite the README',
+    // A todo of yours in review, due today.
+    'Review the plan',
     // On a todo, though it has waited the least.
     'Which copy?',
     'Pick a date',
@@ -1144,7 +1145,7 @@ test('a closed session that can’t be opened has a session started on what it a
   const { did, act } = recorder()
   const closed = { ...SESSION_9, key: 'sess-9-now', kind: 'question' as const, ask: 'Which copy goes first?', folder: '~/code/web', open: false }
   const at = (decFocus: string | null) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [] } as unknown as Status, { items: [closed], decFocus })), act)
-  expect(listed(at(null)).slice(-1)).toEqual(['Which copy goes first?'])
+  expect(listed(at(null)).slice(0, 1)).toEqual(['Which copy goes first?'])
   const mine = at(hiddenItem(closed)).focused!
   expect([mine.start!.id, mine.start!.name, mine.chat, mine.own]).toEqual(['dec-start', 'Start session', null, null])
   mine.start!.run()
@@ -1157,7 +1158,7 @@ test('a closed session that can’t be opened has a session started on what it a
   expect([see({ sessionInfo: { names: {}, gone: ['local_9'] } } as never, chat)].map(x => [x.chat, x.start!.name])).toEqual([[null, 'Start session']])
   // One that still runs is never doubled.
   expect(see({}, { ...closed, open: true }).start).toBe(null)
-  at(null).rows.at(-1)!.clear!.run()
+  at(null).rows[0]!.clear!.run()
   expect(did.at(-1)).toEqual(['decHide', closed])
 })
 
@@ -1170,12 +1171,14 @@ test('a permission, a plan and a question of Claude Code’s own have no choice 
   }
 })
 
-test('one list has every question of your sessions: those stopped by it first, then what a turn ended on, the newest first', () => {
+test('Home has the sessions stopped by a question, then those that want a yes, the newest first; an offer or chat stays in its session', () => {
   const { act } = recorder()
   const kinds = (['permission', 'question', 'plan'] as const).map(kind => ({ ...SESSION_9, key: `s-${kind}`, session: `s-${kind}`, kind, ask: kind === 'permission' ? 'Run the tests' : `A ${kind}`, blocked: true, open: true }))
-  const newer = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', at: FOLLOW.at + 120_000 }
-  const c = contextOf(data({ ...QUIET, feed: { version: 1, sources: [{ id: 'board', name: 'Board', at: 1, ago: '1m', updatedAt: 1, todos: 1 }], todos: [{ key: 'board:1', source: 'Board', title: 'Ship it', status: 'review', mine: true }], decisions: [] } } as unknown as Status, { items: [FOLLOW, ...kinds, newer] }))
-  expect(collect(c, act, FOLLOW.at + 180_000).map(x => x.title)).toEqual(['Allow this: Run the tests?', 'A question', 'Go ahead with this plan: A plan?', 'Ship it', 'Merge it?', 'Which copy goes first?'])
+  const newer = { ...FOLLOW, key: 'sess-8-a1', session: 'sess-8', ask: 'Merge it?', go: true as const, at: FOLLOW.at + 120_000 }
+  const offer = { ...FOLLOW, key: 'sess-7-a1', session: 'sess-7', ask: 'Want a summary too?' }
+  const c = contextOf(data({ ...QUIET, feed: { version: 1, sources: [{ id: 'board', name: 'Board', at: 1, ago: '1m', updatedAt: 1, todos: 1 }], todos: [{ key: 'board:1', source: 'Board', title: 'Ship it', status: 'review', mine: true }], decisions: [] } } as unknown as Status, { items: [{ ...FOLLOW, go: true as const }, offer, ...kinds, newer] }))
+  expect(collect(c, act, FOLLOW.at + 180_000).map(x => x.title)).toEqual(['Allow this: Run the tests?', 'A question', 'Go ahead with this plan: A plan?', 'Merge it?', 'Which copy goes first?', 'Ship it'])
+  expect(sectionsOf(decisionsModel(c, act).rows).map(s => [s.title, s.rows.length])).toEqual([['Blocked', 3], ['Needs your go-ahead', 2], ['Also waiting', 1]])
   expect(todosModel(c, act).groups.map(g => g.title)).toEqual(['Needs your review'])
   expect(decisionsModel(c, act).count).toBe(6)
 })
@@ -1188,7 +1191,7 @@ test('a question a session asks has its headline and brief, its choices, Type, t
     return { m, x: m.focused! }
   }
   const other = { ...FOLLOW, chat: 'local_9', open: true, title: 'Site copy', where: 'Site copy · web', options: ['Short', 'Long'] }
-  for (const i of [other, { ...other, blocked: true }]) {
+  for (const i of [{ ...other, go: true as const }, { ...other, blocked: true }]) {
     const { m, x } = at(i)
     // In its own words until the session has written better ones.
     expect([m.count, x.title, x.brief, [x.origin.meta!.session, x.origin.meta!.folder]]).toEqual([1, 'Which copy goes first?', 'Both are written.', ['Site copy', 'web']])
@@ -1206,15 +1209,15 @@ test('a question a session asks has its headline and brief, its choices, Type, t
     expect(did.at(-1)).toEqual(['decHide', i])
   }
   // In the background it has no window: it is answered from here.
-  const bg = at({ ...other, bg: true as const }).x
+  const bg = at({ ...other, blocked: true, bg: true as const }).x
   expect([bg.chat, bg.start, bg.options.length, bg.own!.sends]).toEqual([null, null, 2, 'Send to session'])
   // Asked before its session was closed and resumed, only there.
-  const before = at({ ...other, before: true }).x
+  const before = at({ ...other, blocked: true, before: true }).x
   expect([before.options, before.own, before.origin.away]).toEqual([[], null, 'Answer it in that session: “Site copy”, in ~/code/web.'])
   // This chat's own is answered here, and has no way to itself.
-  const mine = at({ ...other, here: true }).x
+  const mine = at({ ...other, blocked: true, here: true }).x
   expect([mine.origin.meta!.session, mine.options.length, mine.own!.placeholder, mine.chat, mine.start]).toEqual(['Site copy (this chat)', 2, 'Answer this chat', null, null])
-  expect(at(other, { decHidden: [hiddenItem(other)] }).m.count).toBe(0)
+  expect(at({ ...other, blocked: true }, { decHidden: [hiddenItem(other)] }).m.count).toBe(0)
 })
 
 test('one review two teammates asked for is one row, and an answer goes to both', () => {
@@ -1253,11 +1256,11 @@ test('the cross clears a row from its own list alone', () => {
   expect([none.groups, none.empty?.title]).toEqual([[], 'Nothing else on your list.'])
 
   const m = decisionsModel(contextOf(data()), act)
-  m.rows[0]!.clear!.run()
+  m.rows[2]!.clear!.run()
   const gone = did.at(-1)![1] as string
   expect(gone).toBe(clearedId('decisions', PRATS))
   const after = decisionsModel(contextOf(data(STATUS, { decHidden: [gone], decFocus: PRATS })), act)
-  expect([after.count, listed(after), after.focused]).toEqual([m.count - 1, listed(m).slice(1), null])
+  expect([after.count, listed(after), after.focused]).toEqual([m.count - 1, listed(m).filter((_, i) => i !== 2), null])
   // Todos has what Decisions cleared, as it was.
   const titles = (over: Partial<HouseData>) => rows(over, STATUS).map(r => [r.title, r.state])
   expect(titles({ decHidden: [gone] })).toEqual(titles({}))
@@ -1282,7 +1285,7 @@ test('a review its session needs you for says that session’s question and its 
 })
 
 test('the foot of Home counts the sessions: blocked as the dots say, then running and active', () => {
-  const item = { key: 's-a1', kind: 'asked', ask: 'Push it?', where: 'web', title: 'Site', at: at0, blocked: false, here: false, open: true, session: 's' }
+  const item = { key: 's-a1', kind: 'asked', ask: 'Push it?', where: 'web', title: 'Site', at: at0, blocked: false, go: true, here: false, open: true, session: 's' }
   const foot = (items: object[], over: Partial<HouseData> = {}) => decisionsModel(contextOf(data(asking([], []), { items: items as never, ...over })), recorder().act)
   expect(foot([item]).sessions).toBe(null)
   expect(foot([item]).rows.map(r => r.blocked)).toEqual([false])
@@ -1351,7 +1354,7 @@ test('what the person types to a review’s session goes to that session, not to
 
 test('Show more is the row’s own press, on a long brief alone: it opens the row, and closes it again', () => {
   const { did, act } = recorder()
-  const row = (ask: string, over: Partial<HouseData> = {}) => decisionsModel(contextOf(data({ ...STATUS, feed: undefined, agentsWaiting: [] } as never, { items: [{ key: 's-a1', kind: 'asked', ask, headline: 'Which copy goes first?', brief: ask, where: 'x', title: 'x', folder: '~/x', at: at0, blocked: false, here: false, open: true, session: 's', chat: 'local_r', dismiss: { session: 's', id: 'a1' } }] as never, ...over })), act).rows.find(r => r.title === 'Which copy goes first?')!
+  const row = (ask: string, over: Partial<HouseData> = {}) => decisionsModel(contextOf(data({ ...STATUS, feed: undefined, agentsWaiting: [] } as never, { items: [{ key: 's-a1', kind: 'asked', ask, headline: 'Which copy goes first?', brief: ask, where: 'x', title: 'x', folder: '~/x', at: at0, blocked: true, here: false, open: true, session: 's', chat: 'local_r', dismiss: { session: 's', id: 'a1' } }] as never, ...over })), act).rows.find(r => r.title === 'Which copy goes first?')!
   expect(row('Both are written.').more).toBe(null)
   const long = 'Both are written, and each has been read by two people. '.repeat(3).trim()
   const r = row(long)
@@ -1373,7 +1376,7 @@ test('Show more is the row’s own press, on a long brief alone: it opens the ro
 const AT = Date.UTC(2026, 11, 30, 12)
 const ago = (minutes: number) => AT - minutes * 60_000
 type Its = NonNullable<HouseData['items']>[number]
-const its = (over: Partial<Its> = {}): Its => ({ key: 's1-a', session: 's1', kind: 'asked', ask: 'Which bucket do the backups go to, the old one or the new one?', title: 'Move the backups', where: 'Move the backups · web', folder: '~/code/web', at: ago(30), blocked: false, here: false, open: false, chat: 'local_ab-1', ...over })
+const its = (over: Partial<Its> = {}): Its => ({ key: 's1-a', session: 's1', kind: 'asked', ask: 'Which bucket do the backups go to, the old one or the new one?', title: 'Move the backups', where: 'Move the backups · web', folder: '~/code/web', at: ago(30), blocked: true, here: false, open: false, chat: 'local_ab-1', ...over })
 const NOBODY = { ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] } as unknown as Status
 const putTo = (...yours: object[]) => ({ ...NOBODY, moves: { yours, waiting: [], closed: [], github: 'on' } }) as unknown as Status
 // What a press on its first row does.
@@ -1383,31 +1386,34 @@ const pressed = (status: Status, over: Partial<HouseData> = {}) => {
   return did as [string, any?][]
 }
 
-test('Minimal has the same decisions a line each, the newest first, and what nobody has a time for last', () => {
+test('Minimal has the same decisions in the same parts, a line each, the newest first, and what nobody has a time for last', () => {
   const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam', where: 'Gmail', at: ago(300) }, { key: 'notes:b', source: 'Notes', title: 'Choose a name' }], todos: [] }
   const status = { ...putTo({ ...QUESTION, askedAt: ago(125) }), feed } as unknown as Status
-  const over = { items: [its(), its({ key: 's2-a', session: 's2', ask: 'Drop the old table now that nothing reads from it any more?', at: ago(2 * 1440) }), its({ key: 's3-a', session: 's3', ask: 'Ship the new importer to everyone, or to half of them first?', at: ago(0) })] }
+  const over = { items: [its(), its({ key: 's2-a', session: 's2', ask: 'Drop the old table now that nothing reads from it any more?', blocked: false, go: true, ready: 'Ready to drop the old table', at: ago(2 * 1440) }), its({ key: 's3-a', session: 's3', ask: 'Ship the new importer to everyone, or to half of them first?', at: ago(0) })] }
   const m = minimalModel(contextOf(data(status, over)), recorder().act, AT)
-  expect(m.rows.map(r => [r.from, r.title, r.wait])).toEqual([
-    ['claude', 'Ship the new importer to everyone, or to half of them first?', 'now'],
-    ['claude', 'Which bucket do the backups go to, the old one or the new one?', '30m'],
-    ['coffeehouse', 'Which relay do we deploy first?', '2h'],
-    ['mail', 'Pick a date', '5h'],
-    ['claude', 'Drop the old table now that nothing reads from it any more?', '2d'],
-    ['other', 'Choose a name', ''],
+  expect(m.rows.map(r => [r.group, r.name, r.title, r.wait])).toEqual([
+    ['blocked', 'Move the backups', 'Ship the new importer to everyone, or to half of them first?', 'now'],
+    ['blocked', 'Move the backups', 'Which bucket do the backups go to, the old one or the new one?', '30m'],
+    ['go', 'Move the backups', 'Ready to drop the old table', '2d'],
+    ['team', 'Prats', 'Which relay do we deploy first?', '2h'],
+    ['rest', null, 'Pick a date', '5h'],
+    ['rest', null, 'Choose a name', ''],
   ])
   // What is read out says how long too, and Standard has every one of them.
-  expect(m.rows.map(r => r.go.label).slice(0, 2)).toEqual(['Ship the new importer to everyone, or to half of them first?, just asked', 'Which bucket do the backups go to, the old one or the new one?, waiting 30m'])
+  expect(m.rows.map(r => r.go.label).slice(0, 2)).toEqual(['Move the backups: Ship the new importer to everyone, or to half of them first?, just asked', 'Move the backups: Which bucket do the backups go to, the old one or the new one?, waiting 30m'])
   expect(m.rows).toHaveLength(decisionsModel(contextOf(data(status, over)), recorder().act, AT).count)
 })
 
-test('a short question with no headline says its session’s name first, as its row says nothing else', () => {
-  const title = (over: Partial<Its>) => minimalModel(contextOf(data(NOBODY, { items: [its(over)] })), recorder().act, AT).rows[0]!.title
-  expect(title({ ask: 'What should I do first?' })).toBe('Move the backups: What should I do first?')
-  expect(title({ ask: 'What should I do first?', headline: 'Start with the backups or the logs?' })).toBe('Start with the backups or the logs?')
-  expect(title({ ask: 'What should I do first?', title: undefined })).toBe('What should I do first?')
-  expect(title({ kind: 'permission', ask: 'Run the tests' })).toBe('Allow this: Run the tests?')
-  expect(title({})).toBe('Which bucket do the backups go to, the old one or the new one?')
+test('a row of a session says its name, then what it needs', () => {
+  const title = (over: Partial<Its>) => {
+    const r = minimalModel(contextOf(data(NOBODY, { items: [its(over)] })), recorder().act, AT).rows[0]!
+    return `${r.name} | ${r.title}`
+  }
+  expect(title({ ask: 'What should I do first?' })).toBe('Move the backups | What should I do first?')
+  expect(title({ ask: 'What should I do first?', headline: 'Start with the backups or the logs?' })).toBe('Move the backups | Start with the backups or the logs?')
+  expect(title({ ask: 'What should I do first?', title: undefined, where: 'web' })).toBe('web | What should I do first?')
+  expect(title({ kind: 'permission', ask: 'Run the tests' })).toBe('Move the backups | Needs permission: Run the tests')
+  expect(title({})).toBe('Move the backups | Which bucket do the backups go to, the old one or the new one?')
 })
 
 test('a press on one of your own sessions goes to it, wherever it is', () => {
@@ -1427,6 +1433,19 @@ test('a press on one of your own sessions goes to it, wherever it is', () => {
     expect([name, work.open]).toEqual(['startWork', true])
     expect(work.text).toContain('Pick up what another Claude Code session of mine ended on')
   }
+})
+
+test('a session has one row: a prompt that is up, or the last question that needs the person, whatever offer came after it', () => {
+  const titles = (...items: Its[]) => minimalModel(contextOf(data(NOBODY, { items })), recorder().act, AT).rows.map(r => r.title)
+  const old = its({ key: 's1-1', ask: 'Push it?', blocked: false, go: true, at: ago(50) })
+  const last = its({ key: 's1-2', ask: 'Merge it?', blocked: false, go: true, at: ago(20) })
+  const offer = its({ key: 's1-3', ask: 'Want a summary too?', blocked: false, at: ago(5) })
+  const up = its({ key: 's1-4', kind: 'permission', ask: 'Run the tests', open: true, at: ago(30) })
+  expect(titles(old, last, offer)).toEqual(['Merge it?'])
+  expect(titles(old, last, offer, up)).toEqual(['Needs permission: Run the tests'])
+  expect(titles(offer)).toEqual([])
+  // Cleared, the one before it doesn't come up in its place.
+  expect(minimalModel(contextOf(data(NOBODY, { items: [old, last], decHidden: [hiddenItem(last)] })), recorder().act, AT).rows).toEqual([])
 })
 
 test('what someone in a shared session wants is asked again in the chat, with no time on full access, which nothing waits for', () => {

@@ -9,18 +9,20 @@ export const BRIEF_MAX = 320
 /** Asked once a question has stood this long, so one answered at once costs nothing. */
 export const BRIEF_AFTER_MS = 10_000
 
-const HOW = `Write how it shows in their inbox, among other work, to someone who hasn't read this conversation and has two minutes. Reply with one JSON object and nothing else: {"headline": "...", "brief": "...", "blocked": false}
+const HOW = `Write how it shows in their inbox, among other work, to someone who hasn't read this conversation and has two minutes. Reply with one JSON object and nothing else: {"headline": "...", "brief": "...", "needs": "blocked" | "go-ahead" | "neither", "ready": "..."}
 
 headline: the decision itself, as a question they can answer, at most 55 characters, as it has one line. Start with the verb. Name the thing: the pull request with its number, the file, the person. Never "this", "it" or "the changes" alone. Ask the same thing the question asks, so that each answer to one means the same as an answer to the other.
 brief: at most three short sentences, 280 characters in all. First, where things stand or what changed. Then what you recommend and its weak spot, or what happens if they say no. For a review: what the pull request adds, then the one or two findings that matter most, by name (the table, the screen, the file), then what you need them to decide. Never only that a review is ready or waits. Say so if something they rely on wasn't checked. Don't repeat the headline.
-blocked: true only if you can't go on with what they asked of you until they answer. false if that work is done and this is about what comes next, such as whether to push, post or merge.
+needs: "blocked" if you can't go on with what they asked of you until they answer. "go-ahead" if you have settled on the next step of that work, such as to push, merge, post, send or deploy it, and would take it on a yes alone. "neither" if it is an offer of something more, a question they can leave, or one settled since. In doubt between the first two, "blocked".
+ready: only with "go-ahead": that step, at most 55 characters, starting "Ready to", as in "Ready to merge pull request 12".
 
 Use only what this conversation established. Plain words, no markdown. No passwords, keys or other secrets.`
 
 /** One that may be no question is asked about sooner, as nothing shows until then. */
 export const JUDGE_AFTER_MS = 2_000
 
-export const briefPrompt = (ask: string, options: string[] = []): string => `Your user has stepped away. Your last turn ended on this question to them:
+/** `since`: the session has worked on since it asked, with no word from the person. */
+export const briefPrompt = (ask: string, options: string[] = [], since = false): string => `Your user has stepped away. ${since ? 'You ended a turn on this question to them, and have worked since without hearing from them' : 'Your last turn ended on this question to them'}:
 <question>${ask}</question>${options.length ? `\nThey can answer it with: ${options.map(o => `“${o}”`).join(', ')}.` : ''}
 
 ${HOW}`
@@ -56,10 +58,10 @@ Use only what this conversation established. Plain words, no markdown. No passwo
 const plain = (x: unknown): string => (typeof x === 'string' ? x.replace(/[\p{Cc}\p{Cf}]+/gu, ' ').replace(/\*\*|`/g, '').replace(/\s+/g, ' ').trim() : '')
 
 /** What it wrote, or null where it isn't what was asked for: the question's own words then stay. */
-export function briefIn(said: string): { headline: string; brief?: string; blocked?: true } | null {
+export function briefIn(said: string): { headline: string; brief?: string; blocked?: true; go?: true; ready?: string } | null {
   const [from, to] = [said.indexOf('{'), said.lastIndexOf('}')]
   if (from < 0 || to < from) return null
-  let got: { headline?: unknown; brief?: unknown; blocked?: unknown }
+  let got: { headline?: unknown; brief?: unknown; needs?: unknown; ready?: unknown }
   try {
     got = JSON.parse(said.slice(from, to + 1)) as typeof got
   } catch {
@@ -67,7 +69,8 @@ export function briefIn(said: string): { headline: string; brief?: string; block
   }
   const headline = plain(got?.headline)
   const brief = plain(got?.brief)
+  const ready = plain(got?.ready)
   // Cut short, a headline could ask something else.
   if (!headline || headline.length > HEADLINE_MAX) return null
-  return { headline, ...(brief && { brief: brief.length > BRIEF_MAX ? `${brief.slice(0, BRIEF_MAX - 1).replace(/\s\S*$/, '')}…` : brief }), ...(got.blocked === true && { blocked: true as const }) }
+  return { headline, ...(brief && { brief: brief.length > BRIEF_MAX ? `${brief.slice(0, BRIEF_MAX - 1).replace(/\s\S*$/, '')}…` : brief }), ...(got.needs === 'blocked' && { blocked: true as const }), ...(got.needs === 'go-ahead' && { go: true as const, ...(/^Ready to \S/.test(ready) && ready.length <= HEADLINE_MAX && { ready }) }) }
 }

@@ -26,6 +26,9 @@ export type Ask = {
   before?: boolean
   /** The session said it can't go on until the person answers. The desktop app's box says so, or the session does with its headline (brief.ts). */
   blocked?: boolean
+  /** The session has settled on its next step and waits for a yes alone, as it said with its headline; `ready` is that step in its words. */
+  go?: boolean
+  ready?: string
 }
 
 // One session's file in ~/.trail/inbox/.
@@ -76,6 +79,8 @@ export type Item = {
   where: string
   at: number
   blocked: boolean
+  go?: true
+  ready?: string
   here: boolean
   /** Whether its session runs now. */
   open: boolean
@@ -97,6 +102,26 @@ export type Item = {
  * unless its session said it is stopped until they answer.
  */
 export const holdsUp = (i: Pick<Item, 'kind'> & Partial<Pick<Item, 'blocked'>>): boolean => i.kind !== 'asked' || i.blocked === true
+
+/**
+ * What Home shows of all this: one row a session, for what it needs the person
+ * for. That is what holds it up, or else the last step it wants a yes to. A
+ * question its session didn't say either of is an offer or chat, and stays in
+ * its chat. What a share of this session's asks (`share`) is always shown.
+ */
+export function needsPerson(items: Item[]): Item[] {
+  const rows = items.filter((i) => !i.share && (holdsUp(i) || i.go === true))
+  const first = new Map<string, Item>()
+  for (const i of rows) {
+    const had = first.get(i.session)
+    // A prompt that is up comes before a question a turn ended on.
+    if (!had || Number(i.kind !== 'asked') - Number(had.kind !== 'asked') > 0 || ((i.kind !== 'asked') === (had.kind !== 'asked') && i.at > had.at)) first.set(i.session, i)
+  }
+  return items.filter((i) => i.share || first.get(i.session) === i)
+}
+
+/** A question answered or put away takes the ones before it along: the person has been back since those. */
+export const after = (asked: Ask[], id: string | null): Ask[] => asked.slice(asked.findIndex((a) => a.id === id) + 1)
 
 /**
  * The choices a press in the pane can answer with. Only a question a turn ended
@@ -257,7 +282,7 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
     // One answered from a pane is on its way there. Where that comes to
     // nothing, a closed session's shows again.
     const sent = k.answer && (open || ('at' in k.answer && now - k.answer.at < TYPED_MS)) ? k.answer.id : null
-    for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
+    for (const a of after(k.asked, sent)) if (now - a.at < KEPT_MS) items.push({ ...of(a), blocked: a.blocked === true, ...(a.go === true && !a.blocked && { go: true as const, ...(a.ready && { ready: a.ready }) }), ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }

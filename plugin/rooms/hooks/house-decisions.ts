@@ -55,7 +55,7 @@ import { boardKey } from './house-artifact-list'
 import { fromWords, lookingWords, quotedTitle } from './house-bring'
 import { doneOf, lastSaid, putBack, type DoneModel } from './house-done'
 import type { Item } from '../../hooks/asks'
-import { attachCommand, holdsUp, resumeCommand } from '../../hooks/asks'
+import { attachCommand, holdsUp, needsPerson, resumeCommand } from '../../hooks/asks'
 import { whoReads } from '../../hooks/sharing'
 import type { Feed, FeedDecision, FeedSource, FeedTodo, HandledAsk, Move, ReviewTake } from '../types'
 import type { Action, Actions, Ctx, Change, Errand, Faceable, HouseData, Sessions, TodoPart, WorkStarted } from './house-model'
@@ -99,7 +99,8 @@ export type Body = {
 // A decision as one line alone, as the Minimal view has it: a title that needs
 // nothing under it, when it was asked, or null where nothing says, and the way
 // to its session. What has none gets one started on it.
-export type Line = { title: string; at: number | null; go: () => void }
+// `name`: the session it is, or the teammate who asks; null where the title says it all.
+export type Line = { name: string | null; title: string; at: number | null; go: () => void }
 // The one that is open has the same keys whichever it is (dec-o1 to dec-o4,
 // dec-open, dec-type, ...); its row in the list is keyed by the decision.
 export type Decision = Body & {
@@ -130,10 +131,21 @@ export type Decision = Body & {
   // One of the person's sessions stands still until they answer. A question a
   // session ended its work on (push it? post it?) holds nothing up.
   blocked?: boolean
+  // One of the person's sessions has settled on its next step and wants a yes.
+  go?: boolean
+  // Which part of Home it is in; collect says.
+  group: Group
   // The todo it belongs to, if the feed lists it or the item names one.
   todo: Tie | null
   line: Line
 }
+// Home's parts, in this order: the person's own sessions first.
+export type Group = 'blocked' | 'go' | 'team' | 'rest'
+export const GROUP_WORDS: Record<Group, string> = { blocked: 'Blocked', go: 'Needs your go-ahead', team: 'From teammates', rest: 'Also waiting' }
+const GROUP_ORDER = Object.keys(GROUP_WORDS) as Group[]
+export type Section<R> = { group: Group; title: string; rows: R[] }
+export const sectionsOf = <R extends { group: Group | null }>(rows: R[]): Section<R>[] =>
+  GROUP_ORDER.map(group => ({ group, title: GROUP_WORDS[group], rows: rows.filter(r => r.group === group) })).filter(s => s.rows.length)
 export type Shown = Omit<Decision, 'select'>
 // Where a decision came from, which the app draws as its icon: a chat or
 // mail outside, a todo, this coffeehouse, or a session of the person's.
@@ -158,7 +170,8 @@ export type Tie = { num: string; todo: FeedTodo | null }
 // A row of the list: what, where from, and the press that opens it in place,
 // or closes it again. Only the open one has its link, how long it has waited
 // and its answers.
-export type DecRow = { k: string; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; clear: Action | null; more: Action | null }
+// `group` is null under Running.
+export type DecRow = { k: string; group: Group | null; blocked: boolean; from: From; face: Faceable | null; title: string; brief: string | null; origin: Origin; open: boolean; select: Action; clear: Action | null; more: Action | null }
 // A brief is one line until its row is open. Show more is the row's own press,
 // said at the end of that line: one press shows the rest and the box to answer.
 // A brief this short has nothing more to show.
@@ -339,7 +352,8 @@ function askedDecision(c: Ctx, act: Actions, x: Move, now: number, also: Move[] 
     select: action(`${k}-q`, `${all}: ${title}`, 'Open', undefined, () => act.decFocus(key)),
     lane: 'team',
     ...(x.urgent ? { urgent: true } : {}),
-    ...(review?.blocked ? { blocked: true } : {}),
+    ...(review?.blocked ? { blocked: true } : review?.step === 'needs' && its?.go ? { go: true } : {}),
+    group: 'team',
     ...LOOSE,
     brief,
     context: [session ? `${all} asked for this review.` : null, review?.asks || (review && brief?.includes(review.line)) ? null : review?.line ?? notStarted(c, workKey(x))].filter((l): l is string => Boolean(l)),
@@ -355,6 +369,8 @@ function askedDecision(c: Ctx, act: Actions, x: Move, now: number, also: Move[] 
     take: takeLines(review?.take),
     todo: tieOfPull(c, x.pr?.url),
     line: {
+      // A session of the person's that needs them for it, or who asks.
+      name: review?.blocked || (review?.step === 'needs' && its?.go) ? session : all,
       // What its session asks may not say of which pull request.
       title: review?.asks && x.pr && !namesPull(title, x.pr.number) ? `${pr}: ${title}` : title,
       at: askedAtOf(x, now),
@@ -511,11 +527,8 @@ function toSession(c: Ctx, act: Actions, i: Item, chat: Action | null, start: Ac
   if (i.open) return () => act.tell(`It’s open in another window: ${i.title ? `“${i.title}”, in ${at}` : at}.`)
   return c.d.can.linksOpen && start ? () => start.run() : () => act.copyCommand(resumeCommand(at, i.session))
 }
-// A question this short names little by itself ("What should I do first?"). One
-// its session wrote a headline for stands on its own; without one, that
-// session's name comes first.
-const SHORT_ASK = 45
-const aloneTitle = (i: Item, title: string) => (i.title && !i.headline && i.kind !== 'permission' && i.kind !== 'plan' && title.length <= SHORT_ASK ? `${i.title}: ${title}` : title)
+// What it needs, after the session's name.
+const needOf = (i: Item, title: string) => (i.kind === 'permission' ? `Needs permission: ${i.ask}` : i.ready ?? title)
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
@@ -539,7 +552,8 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     // What visitors wait for has its own no.
     ...(i.share ? {} : { hide: () => act.decHide(i) }),
     lane: 'agent',
-    ...(holdsUp(i) ? { blocked: true } : {}),
+    ...(holdsUp(i) ? { blocked: true } : i.go ? { go: true } : {}),
+    group: 'go',
     ...LOOSE,
     context: [
       i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null,
@@ -551,7 +565,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     start,
     own,
     // Full access stands until it is turned off: nothing has waited for it.
-    line: { title: aloneTitle(i, title), at: i.share?.what === 'full' ? null : i.at, go: toSession(c, act, i, chat, start && action(start.id, start.label, start.name, undefined, () => act.startWork({ ...work, open: true }))) },
+    line: { name: i.share ? null : i.title ?? i.where, title: needOf(i, title), at: i.share?.what === 'full' ? null : i.at, go: toSession(c, act, i, chat, start && action(start.id, start.label, start.name, undefined, () => act.startWork({ ...work, open: true }))) },
   }
 }
 
@@ -612,11 +626,12 @@ function feedDecision(c: Ctx, act: Actions, f: FeedDecision, now: number, last?:
     options: optionsOf(choices),
     select: action(`${k}-q`, `${who}: ${f.title}`, 'Open', undefined, () => act.decFocus(hiddenFeed(f))),
     lane: 'feed',
+    group: 'rest',
     ...LOOSE,
     brief: f.text?.trim() || null,
     context: [notStarted(c, hiddenFeed(f))].filter((l): l is string => Boolean(l)),
     todo: tieOf(c, f.todo, f.source),
-    line: { title: f.title, at: f.at ?? (f.minutes === undefined && !f.ago ? null : now - (f.minutes ?? minutesOf(f.ago!)) * 60_000), go: () => act.startWork({ ...work, open: true }) },
+    line: { name: null, title: f.title, at: f.at ?? (f.minutes === undefined && !f.ago ? null : now - (f.minutes ?? minutesOf(f.ago!)) * 60_000), go: () => act.startWork({ ...work, open: true }) },
   }
 }
 
@@ -757,11 +772,12 @@ function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decisio
     select: action(`${k}-q`, `${t.source}: ${title}`, 'Open', undefined, () => act.decFocus(key)),
     hide: () => act.feedHide(reviewId(t)),
     lane: 'review',
+    group: 'rest',
     ...LOOSE,
     context: did ? handledLines(did) : [],
     take: takeLines(did?.take),
     todo: { num: t.num ?? '', todo: t },
-    line: { title: title === t.title ? title : `${t.title}: ${title}`, at: null, go: toTodoSession(c, act, t, chat, now) },
+    line: { name: null, title: title === t.title ? title : `${t.title}: ${title}`, at: null, go: toTodoSession(c, act, t, chat, now) },
   }
 }
 // The way to a todo's session from the Minimal view: the one that reviewed it,
@@ -779,7 +795,7 @@ function todoStart(c: Ctx, t: FeedTodo, review: boolean): { key: string; title: 
 }
 // What comes next on a todo: what its source says, or its first step left.
 const nextOf = (t: FeedTodo): string | null => t.next ?? t.left?.[0] ?? null
-const cutTo = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
+export const cutTo = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
 
 // What answered today: your answers from here, and what went out without
 // asking (auto), each with its time.
@@ -841,9 +857,10 @@ const asksWaiting = (c: Ctx, hidden: ReadonlySet<string>, now: number): Move[] =
 // what a review's own session waits for: that is said on the review.
 function itemsLeft(c: Ctx, hidden: ReadonlySet<string>, now: number): Item[] {
   const said = new Set(asksWaiting(c, hidden, now).map(x => reviewOn(c, x, now)?.chat).filter(Boolean))
-  return (c.d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat)))
+  return needsPerson(c.d.items ?? []).filter(i => !hidden.has(hiddenItem(i)) && !(i.chat && said.has(i.chat)))
 }
-// Everything that waits on the person, in line: what is due by tomorrow or
+// Everything that waits on the person: their sessions that stand still, those
+// that want a yes, their teammates, then the rest. In each, in line: what is due by tomorrow or
 // belongs to a todo that is due or late, the soonest first; then teammates,
 // who are stopped until they hear, the longest waiting first; then the
 // person's own sessions; then what is on their todos; then the rest; and last,
@@ -873,8 +890,12 @@ export function collect(c: Ctx, act: Actions, now = Date.now()): Decision[] {
     x.rank = x.urgent ? -1 : at < Infinity ? 0 : x.lane === 'team' ? 1 : later.has(x.key) ? 5 : x.lane === 'agent' ? 2 : x.todo ? 3 : 4
     x.todoLine = todoLine(c, act, x, x.todo ? (count.get(x.todo.num) ?? 0) : 0, now)
   }
+  // What someone in a shared session asks is theirs, not the session's; full
+  // access stands until it is turned off, and nothing waits for it.
+  const shares = new Map(items.filter(i => i.share).map(i => [hiddenItem(i), i.share!.what === 'full' ? 'rest' as const : 'team' as const]))
+  for (const x of all) x.group = shares.get(x.key) ?? (x.blocked ? 'blocked' : x.go ? 'go' : x.lane === 'team' ? 'team' : 'rest')
   const twice = githubTwice(c, feed).map(hiddenAsked)
-  return all.filter(x => !twice.includes(x.key)).sort((a, b) => a.rank - b.rank || (a.rank === 0 ? days.get(a.key)! - days.get(b.key)! : 0) || (a.rank === -1 || a.rank === 5 ? a.minutes - b.minutes : b.minutes - a.minutes))
+  return all.filter(x => !twice.includes(x.key)).sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || a.rank - b.rank || (a.rank === 0 ? days.get(a.key)! - days.get(b.key)! : 0) || (a.rank === -1 || a.rank === 5 ? a.minutes - b.minutes : b.minutes - a.minutes))
 }
 
 // "Todo #59 Handle access requests · 3d late, 2 waiting on you".
@@ -926,13 +947,14 @@ function runningRows(c: Ctx, act: Actions, now: number): DecisionsModel['running
     const open = d.decFocus === key
     if (open) focused = { ...LOOSE_BODY, context: runMore(r, title), chat: go ? action('dec-chat', `View the session: ${title}`, VIEW, undefined, () => act.openChat(go)) : null, origin }
     const press = () => act.decFocus(open ? null : key)
-    return { k, blocked: false, from: 'claude', face: null, title, brief, origin, open, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
+    return { k, group: null, blocked: false, from: 'claude', face: null, title, brief, origin, open, more: moreOf(k, title, brief, open, press), select: action(`${k}-q`, `Running: ${title}${open ? ', open' : ''}`, open ? 'Close' : 'Open', undefined, press), clear: null }
   })
   return { rows, focused }
 }
 const LOOSE_BODY: Body = { context: [], take: [], draft: null, todoLine: null, chat: null, start: null, options: [], own: null, more: [] }
 
 export const BLOCKED = 'blocked until you answer'
+export const GO = 'needs your go-ahead'
 // The line that says which session a row is from, and its folder by its name.
 // Where the title is that name already it isn't said twice.
 function metaOf(act: Actions, k: string, name: string | null, title: string, folder: string | undefined, chat: string | null): Meta {
@@ -964,6 +986,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
   return {
     rows: all.map(x => ({
       k: x.k,
+      group: x.group,
       blocked: x.blocked === true,
       from: x.from,
       face: x.face,
@@ -972,7 +995,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
       // Its link is there once it is open.
       origin: x === open ? x.origin : { ...x.origin, open: null },
       open: x === open,
-      select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : null, x.origin.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null) } : {}) },
+      select: { ...x.select, label: [x.select.label, x.blocked ? BLOCKED : x.go ? GO : null, x.origin.wait, x === open ? 'open' : null].filter(Boolean).join(', '), ...(x === open ? { name: 'Close', run: () => act.decFocus(null) } : {}) },
       clear: clearOf(act, 'decisions', x),
       more: moreOf(x.k, x.title, x.brief, x === open, x === open ? () => act.decFocus(null) : x.select.run),
     })),
@@ -986,9 +1009,9 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
 }
 
 // The Minimal view's: the same decisions, less the ones cleared there, a line
-// each. The newest first, so that what a session was left on days ago doesn't
+// each. In each part the newest first, so that what a session was left on days ago doesn't
 // stand over what has just come up; what nobody has a time for, last.
-export type MinimalRow = { k: string; from: From; title: string; wait: string; go: Action; clear: Action }
+export type MinimalRow = { k: string; group: Group; from: From; face: Faceable | null; name: string | null; title: string; wait: string; go: Action; clear: Action }
 export type MinimalModel = { rows: MinimalRow[]; empty: DecisionsModel['empty']; reconnecting: boolean }
 const shortWait = (at: number | null, now: number) => {
   if (at === null) return ''
@@ -997,12 +1020,13 @@ const shortWait = (at: number | null, now: number) => {
 }
 export function minimalModel(c: Ctx, act: Actions, now = Date.now()): MinimalModel {
   const waits = collect(c, act, now)
-  const all = waits.filter(x => !isCleared(c, 'decisions', x.key)).sort((a, b) => (b.line.at ?? 0) - (a.line.at ?? 0))
+  const all = waits.filter(x => !isCleared(c, 'decisions', x.key)).sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || (b.line.at ?? 0) - (a.line.at ?? 0))
   return {
     rows: all.map(x => {
-      const { title, at, go } = x.line
+      const { name, title, at, go } = x.line
+      const said = name ? `${name}: ${title}` : title
       const wait = shortWait(at, now)
-      return { k: x.k, from: x.from, title, wait, go: action(`${x.k}-q`, `${title}${wait === 'now' ? ', just asked' : wait ? `, waiting ${wait}` : ''}`, 'Open', undefined, go), clear: clearOf(act, 'decisions', { ...x, title }) }
+      return { k: x.k, group: x.group, from: x.from, face: x.face, name, title, wait, go: action(`${x.k}-q`, `${said}${wait === 'now' ? ', just asked' : wait ? `, waiting ${wait}` : ''}`, 'Open', undefined, go), clear: clearOf(act, 'decisions', { ...x, title: said }) }
     }),
     empty: emptyOf(c.d, waits.length, all.length),
     reconnecting: !c.d.start && !c.d.view.connected,
