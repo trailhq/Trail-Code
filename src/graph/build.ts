@@ -17,7 +17,7 @@ import { readFileSync } from "node:fs";
 import { basename, dirname, resolve } from "node:path";
 import { walkDir } from "../ingest/fs.js";
 import { contextDirFor, ensureGitignored, ensureSearchable } from "../context/node-file.js";
-import { extractFile, languageLabelOf, languageOf, type Language, type RawEdge } from "./extract.js";
+import { extractFile, languageLabelOf, languageOf, type ExtractResult, type Language, type RawEdge } from "./extract.js";
 import { extractGeneric, fallbackLangOf, genericLangOf, warmGenericGrammars, type GenericLang } from "./generic.js";
 import { containerLangOf, extractContainer, warmContainerGrammars, type ContainerLang } from "./container.js";
 import { depthReady, missingDepthPackages, warmDepthGrammars } from "./depth-parser.js";
@@ -215,6 +215,37 @@ function readGoModules(root: string, repoFiles: string[]): GoModule[] {
   return mods;
 }
 
+/**
+ * Stop a file's parse result from keeping the file's text alive. The extractors cut
+ * names and signatures out of the source, and V8 stores such a string as a view into
+ * the whole file, so a handful of nodes would hold all of it in memory. A JSON round
+ * trip is what makes a real copy: `slice` and the like return another view.
+ *
+ * Each distinct string is copied once and reused. A symbol's id is the `source` of
+ * every edge out of it and the path is on all of them, so a copy per use can take
+ * more memory than the text it frees. Only direct fields are copied: the one nested
+ * value the extractors emit, an edge's `kinds`, holds constants.
+ */
+function detachFromSource(result: ExtractResult): ExtractResult {
+  const copies = new Map<string, string>();
+  const detach = (item: object): void => {
+    const fields = item as Record<string, unknown>;
+    for (const key of Object.keys(fields)) {
+      const value = fields[key];
+      if (typeof value !== "string") continue;
+      let copy = copies.get(value);
+      if (copy === undefined) {
+        copy = JSON.parse(JSON.stringify(value)) as string;
+        copies.set(value, copy);
+      }
+      fields[key] = copy;
+    }
+  };
+  result.nodes.forEach(detach);
+  result.rawEdges.forEach(detach);
+  return result;
+}
+
 export async function buildGraph(
   dir: string,
   opts: GraphBuildOptions = {},
@@ -236,6 +267,9 @@ export async function buildGraph(
 
   const nodes: NodeV1[] = [];
   const rawEdges: RawEdge[] = [];
+  // Only the meaning pass reads these again, and it needs a summarizer. Without
+  // one, holding every file's text for the whole build is wasted memory.
+  const keepSources = opts.summarizer !== undefined;
   const sources = new Map<string, string>();
   /** Display labels, not grammars — `.mjs` is parsed as typescript but reported as
    * javascript, or the banner claims a repo's JavaScript went unindexed. */
@@ -328,7 +362,7 @@ export async function buildGraph(
     // re-parsing it affordable, and a run that now succeeds repairs the entry.
     if (cached && hash === cached.hash && cached.via === via && !cached.error) {
       entries[rel] = { ...cached, size: f.size, mtimeMs: f.mtimeMs };
-      sources.set(rel, source);
+      if (keepSources) sources.set(rel, source);
       reused++;
       nodes.push(...cached.nodes);
       rawEdges.push(...cached.rawEdges);
@@ -338,14 +372,16 @@ export async function buildGraph(
 
     parsed++;
     try {
-      const { nodes: fileNodes, rawEdges: fileEdges } = lang
-        ? extractFile(rel, source, lang)
-        : container
-          ? extractContainer(rel, source, container)
-          : extractGeneric(rel, source, generic!.name);
+      const { nodes: fileNodes, rawEdges: fileEdges } = detachFromSource(
+        lang
+          ? extractFile(rel, source, lang)
+          : container
+            ? extractContainer(rel, source, container)
+            : extractGeneric(rel, source, generic!.name),
+      );
       nodes.push(...fileNodes);
       rawEdges.push(...fileEdges);
-      sources.set(rel, source);
+      if (keepSources) sources.set(rel, source);
       langs.add(label);
       entries[rel] = { size: f.size, mtimeMs: f.mtimeMs, hash, nodes: fileNodes, rawEdges: fileEdges, ...(via ? { via } : {}) };
     } catch (err) {
