@@ -164,6 +164,23 @@ export const TRAIL_SVG =
 // The page it opens is open: the cog in the accent colour, no fill behind.
 export const cogSvg = (open: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="${COG}" fill="${open ? '#d97757' : '#8a877f'}" fill-rule="evenodd"/></svg>`
+// The Decision Inbox as cards, one above the other, or as a list, in the cog's grey. Which is picked is
+// the fill behind it, in both.
+export const inboxAsSvg = (as: 'cards' | 'list') => {
+  const c = '#8a877f'
+  const drawn = as === 'cards'
+    ? [2.2, 9].map(y => `<rect x="1.8" y="${y}" width="12.4" height="4.8" rx="1.4"/>`).join('')
+    : [3.5, 8, 12.5].map(y => `<path d="M6 ${y}h8.2"/><circle cx="2.4" cy="${y}" r=".5" fill="${c}"/>`).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><g fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${drawn}</g></svg>`
+}
+// The Decision Inbox with nothing in it: an empty tray, and a tick.
+export const EMPTY_INBOX = { width: 132, height: 104 }
+export const EMPTY_INBOX_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 132 104" width="${EMPTY_INBOX.width}" height="${EMPTY_INBOX.height}">` +
+  '<ellipse cx="66" cy="96" rx="46" ry="4" fill="rgba(128,128,128,0.14)"/>' +
+  '<path d="M22 56 36.6 28.4A8 8 0 0 1 43.7 24h44.6a8 8 0 0 1 7.1 4.4L110 56v24a8 8 0 0 1-8 8H30a8 8 0 0 1-8-8Z" fill="rgba(128,128,128,0.10)" stroke="#8a877f" stroke-width="2.4" stroke-linejoin="round"/>' +
+  '<path d="M22 56h24.5a4 4 0 0 1 3.6 2.2l2.8 5.6a4 4 0 0 0 3.6 2.2h19a4 4 0 0 0 3.6-2.2l2.8-5.6a4 4 0 0 1 3.6-2.2H110" fill="none" stroke="#8a877f" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+  '<circle cx="98" cy="26" r="14" fill="#2EA043"/><path d="m91.8 26.4 4.4 4.4 8-8.6" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 
 // Where the tree's line turns from the owner's line to an agent: the
 // stroke in the middle, as the line is, rounded on the last one.

@@ -524,5 +524,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, fromIcon, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, fromIcon, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar, rowButton }
 }

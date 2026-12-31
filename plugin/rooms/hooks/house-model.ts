@@ -203,10 +203,14 @@ export type Actions = {
   // Settings: the Rooms tab, and what Home shows, or not.
   setTab: (tab: 'rooms' | 'tasks' | 'people', on: boolean) => void
   setLayout: (layout: Layout) => void
-  // On a card of the Cards view: off it, back on it, and all of what it asks.
-  cardRemove: (i: Item) => void
+  // On a card of the Minimal view: off it, back on it, and all of what it asks.
+  cardRemove: (key: string, i?: Item) => void
   cardUndo: (key: string) => void
   cardMore: (key: string) => void
+  // The rest of a long inbox, some at a time; and cards or a list.
+  cardsNext: () => void
+  cardsLess: () => void
+  setInboxAs: (to: InboxAs) => void
   // Their yes or no to one board being read and saved to with their account.
 }
 
@@ -233,11 +237,12 @@ export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
 export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
-// The views of Home (Settings, under View): as it has always been, with its
-// tabs and each decision answered in place, the decisions as one plain list
-// (house-minimal.tsx), or the person's own sessions that wait, a card each
-// (house-cards.tsx).
-export type Layout = 'standard' | 'minimal' | 'cards'
+// The two views of Home (Settings, under View): as it has always been, with its
+// tabs and each decision answered in place, or the decisions alone, as a line each
+// or as cards, where a press goes to the session for it (house-cards.tsx).
+export type Layout = 'standard' | 'minimal'
+// How the Minimal view draws what waits: as cards, or a line each.
+export type InboxAs = 'cards' | 'list'
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
   // and its size.
@@ -303,9 +308,12 @@ export type HouseData = {
   // Minimal has no tabs, and nothing on Home but the decisions: with it, what is
   // set of those reads as if it were on for Rooms and off for Home (house.tsx).
   layout?: Layout
-  // The Cards view's cards with their Undo still up, and those that show all they ask.
+  // The Minimal view's cards with their Undo still up, and those that show all they ask.
   cardsRemoved?: string[]
   cardsMore?: string[]
+  // How many of them are drawn, the first ones; and as cards or as a list.
+  cardsShown?: number
+  inboxAs?: InboxAs
   roomsTab?: boolean
   // Todos, and what is assigned to the person, are in Home too (Settings).
   tasksHere?: boolean
