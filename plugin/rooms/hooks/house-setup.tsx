@@ -1,5 +1,5 @@
 // What the room pane (house.tsx) draws outside a coffeehouse: the ways in,
-// in the room pane's own frame, so /house is the one pane before a
+// in the room pane's own frame, so /inbox is the one pane before a
 // coffeehouse and after it.
 // - Two steps: start one here with a single press (or join the one this
 //   repo already has, or one the relay lists for it); then invite someone,

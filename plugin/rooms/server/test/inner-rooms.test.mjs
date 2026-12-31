@@ -391,10 +391,10 @@ test("no skill has the name of a command that opens the pane", () => {
   const skills = fs.readdirSync(path.join(plugin, "..", "skills"));
   const source = fs.readFileSync(path.join(plugin, "hooks", "room.tsx"), "utf8");
   const registered = [...source.matchAll(/\$\.command\.register\(\{\s*name:\s*'([^']+)'/g)].map((m) => m[1]);
-  assert.deepEqual(registered, ["house"]);
+  assert.deepEqual(registered, ["inbox"]);
   for (const name of registered) assert.ok(!skills.includes(name), `the skill ${name} would take /${name} from the pane`);
   const ran = [...source.matchAll(/on\('command\.run',\s*\{\s*command:\s*'([^']+)'/g)].map((m) => m[1]).filter((n) => n !== "cd");
-  assert.deepEqual(ran.sort(), ["house"], "/room is the room skill's, not the pane's");
+  assert.deepEqual(ran.sort(), ["inbox"], "/room is the room skill's, not the pane's");
   assert.ok(skills.includes("room"));
 });
 

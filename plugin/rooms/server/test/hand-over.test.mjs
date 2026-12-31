@@ -146,8 +146,8 @@ test("the agent hears of an offer and of a hand-over once each, quoted", () => {
   const { store, prompt } = hookRoom({ handOverToYou: { from: "Ana", at: 5 } });
   const first = prompt();
   assert.match(first, /"Ana" offers your user this room/);
-  // Accept and Decline are drawn in /house, the pane the person opens.
-  assert.match(first, /Accept or Decline in the Trail pane \(\/house\)/);
+  // Accept and Decline are drawn in /inbox, the pane the person opens.
+  assert.match(first, /Accept or Decline in the Trail pane \(\/inbox\)/);
   assert.doesNotMatch(prompt(), /offers your user/, "once per offer");
   store.updateState({ handOverToYou: null, handedOver: { from: "Ana", to: "Bo", at: 9 } });
   assert.match(prompt(), /"Ana" handed this room to "Bo"\./);

@@ -276,14 +276,18 @@ function tieOf(c: Ctx, num: string | undefined, source: string): Tie | null {
   return { num, todo: same.find(x => x.source === source) ?? same[0] ?? null }
 }
 
+// Whoever asks, to draw their face.
+const askerOf = (c: Ctx, name: string): Faceable => {
+  const seat = seatOf(c.d.people, name)
+  return { name, colour: seat?.colour, initials: seat?.initials ?? initialsOf(name), isAgent: seat?.isAgent, role: seat?.role, look: seat?.look }
+}
+
 // A teammate's question, review or pull request, as a decision.
 // `also`: the others who asked for the same review. One answer goes to all.
 function askedDecision(c: Ctx, act: Actions, x: Move, now: number, also: Move[] = []): Decision {
-  const { d } = c
   const k = askedKey(x)
   const from = x.from ?? x.who
-  const seat = seatOf(d.people, from)
-  const face: Faceable = { name: from, colour: seat?.colour, initials: seat?.initials ?? initialsOf(from), isAgent: seat?.isAgent, role: seat?.role, look: seat?.look }
+  const face = askerOf(c, from)
   const minutes = minutesOf(x.ago)
   const here = !x.house && (!x.room || x.room === c.room)
   const draft = x.draft ?? (here ? c.needs.get(x.seq)?.draft : undefined) ?? null
@@ -431,7 +435,7 @@ function handledRow(c: Ctx, act: Actions, x: HandledAsk, now: number): TodoRow {
     take: open ? takeLines(x.take) : [],
     acts,
     ...sharedAs(share),
-    asked: { on: 'coffeehouse', short: didWords(x), line: `${x.who} asked you${where} (#${x.seq}). ${handledLines(x).join(' ')}` },
+    asked: { on: 'coffeehouse', face: askerOf(c, x.who), short: didWords(x), line: `${x.who} asked you${where} (#${x.seq}). ${handledLines(x).join(' ')}` },
     moves: [],
   }
 }
@@ -988,7 +992,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
 // The Minimal view's: the same decisions, less the ones cleared there, a line
 // each. The newest first, so that what a session was left on days ago doesn't
 // stand over what has just come up; what nobody has a time for, last.
-export type MinimalRow = { k: string; from: From; title: string; wait: string; go: Action; clear: Action }
+export type MinimalRow = { k: string; from: From; face: Faceable | null; title: string; wait: string; go: Action; clear: Action }
 export type MinimalModel = { rows: MinimalRow[]; empty: DecisionsModel['empty']; reconnecting: boolean }
 const shortWait = (at: number | null, now: number) => {
   if (at === null) return ''
@@ -1002,7 +1006,7 @@ export function minimalModel(c: Ctx, act: Actions, now = Date.now()): MinimalMod
     rows: all.map(x => {
       const { title, at, go } = x.line
       const wait = shortWait(at, now)
-      return { k: x.k, from: x.from, title, wait, go: action(`${x.k}-q`, `${title}${wait === 'now' ? ', just asked' : wait ? `, waiting ${wait}` : ''}`, 'Open', undefined, go), clear: clearOf(act, 'decisions', { ...x, title }) }
+      return { k: x.k, from: x.from, face: x.face, title, wait, go: action(`${x.k}-q`, `${title}${wait === 'now' ? ', just asked' : wait ? `, waiting ${wait}` : ''}`, 'Open', undefined, go), clear: clearOf(act, 'decisions', { ...x, title }) }
     }),
     empty: emptyOf(c.d, waits.length, all.length),
     reconnecting: !c.d.start && !c.d.view.connected,
@@ -1066,7 +1070,7 @@ export type TodoRow = {
   acts: Action[]
   // A teammate put it to the person in a coffeehouse, and it is on no list of
   // theirs: who, and since when, for its line and once it is opened.
-  asked: { on: 'coffeehouse' | 'github'; short: string; line: string } | null
+  asked: { on: 'coffeehouse' | 'github'; face?: Faceable; short: string; line: string } | null
   // What GitHub has a todo of theirs back in review for, short: "2 new commits".
   news?: string
   // Where it can be moved, once Move to is pressed, or who it can be for;
@@ -1356,7 +1360,7 @@ function askRow(c: Ctx, act: Actions, x: Move, waits: Decision[], now: number): 
     addSub: null,
     subBox: null,
     acts: github ? githubActs(act, acts, k, x, () => act.askDone(hiddenAsked(x), x)) : acts,
-    asked: github ? { on: 'github', short: `${x.pr!.repo} · ${ago}`, line: `${githubLine(x, ago)}${on?.ask && !review ? ` Your Claude asks: ${on.ask}` : ''}` } : { on: 'coffeehouse', short: review ? ago : x.looksDone ? 'looks answered' : waitsToStart(c, x) ? 'waits for you to start it' : ago, line: `${from} asked you${where}, ${ago === 'just now' ? ago : `${ago} ago`} (#${x.seq}).${x.again ? ` They wrote about it again in #${x.again}.` : ''}${x.looksDone ? ` Looks answered in #${x.looksDone}.` : ''}${waitsToStart(c, x) && !review ? ' It won’t start by itself.' : ''}${on?.ask && !review ? ` Your Claude asks: ${on.ask}` : ''}` },
+    asked: github ? { on: 'github', short: `${x.pr!.repo} · ${ago}`, line: `${githubLine(x, ago)}${on?.ask && !review ? ` Your Claude asks: ${on.ask}` : ''}` } : { on: 'coffeehouse', face: askerOf(c, from), short: review ? ago : x.looksDone ? 'looks answered' : waitsToStart(c, x) ? 'waits for you to start it' : ago, line: `${from} asked you${where}, ${ago === 'just now' ? ago : `${ago} ago`} (#${x.seq}).${x.again ? ` They wrote about it again in #${x.again}.` : ''}${x.looksDone ? ` Looks answered in #${x.looksDone}.` : ''}${waitsToStart(c, x) && !review ? ' It won’t start by itself.' : ''}${on?.ask && !review ? ` Your Claude asks: ${on.ask}` : ''}` },
     moves: [],
   }
 }

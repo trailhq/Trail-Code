@@ -1,7 +1,6 @@
 // Reviews asked of the person on GitHub, or theirs again since its author
 // pushed, with no message about them in any room (server/src/github-asks.mjs):
-// as the status gives them, for the pane's lists (house-github.ts) and, where
-// they were asked, the line above the prompt.
+// as the status gives them, for the pane's lists (house-github.ts) and a toast.
 
 import type { Move } from '../types'
 
@@ -27,15 +26,14 @@ export function reviewsAskedOf(s: { reviewsAsked?: unknown }): Move[] {
 
 export const pullName = (x: Move) => `${x.pr!.repo} PR ${x.pr!.number}`
 
-// The new ones, for the line above the prompt. The ones that were there when
+// The new ones, for the toasts. The ones that were there when
 // this computer first looked are only listed, and one a todo is about is no
 // news.
 type Asked = { reviewsAsked?: unknown }
 const newOf = (s: Asked) => reviewsAskedOf(s).filter(x => x.fresh && !x.onTodo)
-export const newAsks = (s: Asked) => newOf(s).map(x => ({ who: x.who, quote: `Review ${pullName(x)} · ${x.title}` }))
 
 // Without those the person's Claude was started on since, as the pane keeps
-// them (house.tsx's workStarted): the line has nothing more to ask.
+// them (house.tsx's workStarted): there is nothing more to ask.
 export const notStartedOf = (s: Asked, work: unknown) => reviewsAskedOf(s).filter(x => !(Array.isArray(work) && work.some((w: { key?: unknown } | null) => typeof w?.key === 'string' && w.key.endsWith(x.key))))
 
 // A toast for each asked while this session is open; several at once are one.

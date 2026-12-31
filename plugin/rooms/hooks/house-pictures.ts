@@ -93,11 +93,11 @@ export const sendSvg = (ready: boolean) =>
 const SLACK = [['#36C5F0', 0], ['#2EB67D', 90], ['#ECB22E', 180], ['#E01E5A', 270]]
   .map(([colour, turn]) => `<g fill="${colour}" transform="rotate(${turn} 8 8)"><rect x="1" y="4.7" width="6.4" height="2.6" rx="1.3"/><path d="M7.4 3.9H6.1A1.3 1.3 0 1 1 7.4 2.6Z"/></g>`)
   .join('')
-// Where a decision came from. Slack's four colours, GitHub's cat and the
-// coffeehouse's cup are their own; mail, a todo and the rest are strokes.
+// Where a decision came from. Slack's four colours, GitHub's cat and
+// Trail's mark are their own; mail, a todo and the rest are strokes.
 export const FROM_WORDS = { slack: 'From Slack', mail: 'From email', github: 'From GitHub', todo: 'From a todo', coffeehouse: 'From a room', claude: 'From your Claude', other: 'From one of your tools' } as const
 export function fromSvg(from: keyof typeof FROM_WORDS): string {
-  if (from === 'coffeehouse') return LOGO_SVG
+  if (from === 'coffeehouse') return TRAIL_SVG
   if (from === 'github') return toolSvg('github')
   if (from === 'claude') return toolSvg('claude')
   const stroke = (paths: string) => `<g fill="none" stroke="#8a877f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${paths}</g>`
@@ -154,53 +154,13 @@ const COG = (() => {
   }
   return `M${pts.join('L')}Z M8,5.6a2.4,2.4 0 1,0 0.001,0Z`
 })()
-// The coffeehouse mark, as assets/coffeehouse-icon.svg draws it: a cup
-// with steam, in dots on a dark tile. o is steam, # is the cup, . is an
-// unlit dot.
-const LOGO_DOTS = [
-  '................',
-  '.....o...o......',
-  '......o...o.....',
-  '.....o...o......',
-  '......o...o.....',
-  '................',
-  '..##########....',
-  '..##########....',
-  '..##########.##.',
-  '..##########..#.',
-  '..##########..#.',
-  '..##########.##.',
-  '...########.....',
-  '....######......',
-  '.#############..',
-  '................',
-]
 export const LOGO = 22
 // Trail's mark, the brand kit's own shape and red (Trail-Logo-Icon.svg), cut
 // close to its edges so that it fills its place. It reads on a light pane and a
-// dark one. The cup under it is a room's.
+// dark one.
 export const TRAIL_SVG =
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="4.5 4.5 25 25" width="${LOGO}" height="${LOGO}">` +
   '<path d="M29 11.3407V13.3948H22.4359V26.9435H20.3973V11.3407H29ZM17.8977 20.4411V26.9435H15.8591V20.4411H17.8977ZM13.6432 15.6256V26.9435H11.6046V17.6798H5V15.6256H13.6432ZM17.8977 11.3407V18.0471H15.8591V13.3948H5V11.3407H17.8977ZM29 15.6256V17.6798H24.814V15.6256H29ZM29 7.05566V9.10987H13.7927V7.05566H29ZM11.4146 7.05566V9.10987H5V7.05566H11.4146Z" fill="#F23030"/></svg>'
-// The steam moves: its dots swap sides every 0.8 s, as pixel steam rises,
-// fainter as it goes up. Drawn as an image, the SVG's own CSS runs it; it
-// stays still for anyone who asks for less motion.
-export const LOGO_SVG = (() => {
-  const dot = (x: number, y: number, lit: boolean, colour: string, extra = '') =>
-    `<circle cx="${(2.7 + x).toFixed(1)}" cy="${(2.7 + y).toFixed(1)}" r="${lit ? 0.42 : 0.3}" fill="${colour}"${extra}/>`
-  const fade = [1, 0.45, 0.7, 0.9, 1]
-  const still = LOGO_DOTS.flatMap((row, y) => [...row].map((c, x) => (c === '#' ? dot(x, y, true, '#efede8') : dot(x, y, false, '#1f1f23'))))
-  // The other frame: each steam dot one step to the other side.
-  const steam = (shift: number) =>
-    LOGO_DOTS.flatMap((row, y) => [...row].flatMap((c, x) => (c === 'o' ? [dot(x + shift * (y % 2 ? 1 : -1), y, true, '#d9a872', ` fill-opacity="${fade[y]}"`)] : [])))
-  return (
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20.4 20.4" width="${LOGO}" height="${LOGO}">` +
-    '<style>.a,.b{animation:cs 1.6s steps(1) infinite}.b{animation-delay:-.8s}@keyframes cs{50%{opacity:0}}' +
-    '@media (prefers-reduced-motion:reduce){.a,.b{animation:none}.b{opacity:0}}</style>' +
-    `<rect x=".1" y=".1" width="20.2" height="20.2" rx="4.08" fill="#0b0b0c" stroke="#ffffff14" stroke-width=".2"/>${still.join('')}` +
-    `<g class="a">${steam(0).join('')}</g><g class="b">${steam(1).join('')}</g></svg>`
-  )
-})()
 // The page it opens is open: the cog in the accent colour, no fill behind.
 export const cogSvg = (open: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="${COG}" fill="${open ? '#d97757' : '#8a877f'}" fill-rule="evenodd"/></svg>`

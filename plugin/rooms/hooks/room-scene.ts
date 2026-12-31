@@ -648,7 +648,7 @@ export function preview(body: string): string {
     .join('')
 }
 
-// How every text /house prints for a phone starts, so the computer, which
+// How every text /inbox prints for a phone starts, so the computer, which
 // shares the transcript, can tell those rows apart and not draw them.
 export const CARD = '**Trail**'
 
@@ -657,15 +657,15 @@ export const CARD = '**Trail**'
 // keeps the text: better shown twice than not at all.
 const DRAWS_PANE = new Set(['terminal', 'desktop', 'vscode'])
 
-// Whether a command's output row on `surface` is /house's text for the phone,
+// Whether a command's output row on `surface` is /inbox's text for the phone,
 // to be drawn as nothing there. The row's text comes with the plugin's name in
-// front ("coffeehouse: ☕ …"), or bare.
+// front ("trail: **Trail** …"), or bare.
 export function hidesRoomText(surface: string, command: string, text: string, plugin: string): boolean {
   const bare = text.startsWith(`${plugin}: `) ? text.slice(plugin.length + 2) : text
-  return DRAWS_PANE.has(surface) && /(^|:)house$/.test(command) && bare.startsWith(CARD)
+  return DRAWS_PANE.has(surface) && /(^|:)inbox$/.test(command) && bare.startsWith(CARD)
 }
 
-// The room as markdown, for /house typed on a phone over Remote Control, where
+// The room as markdown, for /inbox typed on a phone over Remote Control, where
 // no pane is drawn. It says what the pane says, top to bottom: who is active
 // and idle, the questions waiting on you (each whole, as the inbox shows it,
 // with a reply Claude drafted), the newest of what came in since you looked,
@@ -697,7 +697,7 @@ export function roomText(view: RoomView): string {
     if (n.draft) blocks.push('_Claude drafted a reply:_', quote(n.draft))
     blocks.push(...reacted(n.reactions.filter(r => r.who !== me)))
   }
-  if (view.needsYouCount > MAX_ASKS) blocks.push(`_+${view.needsYouCount - Math.min(view.needsYou.length, MAX_ASKS)} more need you: open /house on your computer_`)
+  if (view.needsYouCount > MAX_ASKS) blocks.push(`_+${view.needsYouCount - Math.min(view.needsYou.length, MAX_ASKS)} more need you: open /inbox on your computer_`)
   const needed = new Set(view.needsYou.map(n => n.seq))
   const fresh = view.fresh.filter(m => !needed.has(m.seq)).slice(0, FRESH_TEXT_MAX)
   if (fresh.length) {
@@ -721,7 +721,7 @@ export function roomText(view: RoomView): string {
   if (view.me) blocks.push(...person(view.me, 'You'))
   const seatBy = new Map(view.onlineSeats.map(seat => [seat.name, seat]))
   // A busy room lists the first few online, active first, and names the
-  // rest, so /house on a phone stays a screen or two.
+  // rest, so /inbox on a phone stays a screen or two.
   for (const p of view.online.slice(0, PEOPLE_TEXT_MAX)) {
     const seat = seatBy.get(p.name)
     blocks.push(...(seat ? person(seat) : [`**${p.name}**${state(p.active) ? ` · ${state(p.active)}` : ''}`]))
@@ -732,22 +732,22 @@ export function roomText(view: RoomView): string {
   const offlineCount = offline.length + view.offlineMore
   if (offlineCount) blocks.push(offline.length ? `Offline (${offlineCount}) · ${someNames(offline)}` : `Offline (${offlineCount})`)
   if (!view.me && !view.online.length && !offlineCount) blocks.push('Nobody else here yet.')
-  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /house history_' : '_Everyone: /house history_')
+  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /inbox history_' : '_Everyone: /inbox history_')
   return blocks.join('\n\n')
 }
 
-// How many online teammates /house lists as text, each with their last words.
+// How many online teammates /inbox lists as text, each with their last words.
 export const PEOPLE_TEXT_MAX = 8
 
-// How many of the newest messages /house shows as text under what's new.
+// How many of the newest messages /inbox shows as text under what's new.
 const FRESH_TEXT_MAX = 5
 
-// How many messages /house history lists as text, and how each is clipped: a
+// How many messages /inbox history lists as text, and how each is clipped: a
 // phone shows them one after another, so fewer than the pane, each short.
 export const HISTORY_TEXT_MAX = 15
 const TEXT_WIDTH = 60
 
-// The room's History as markdown, newest first, for /house history typed over
+// The room's History as markdown, newest first, for /inbox history typed over
 // Remote Control: who said what to whom, how long ago, and the message quoted
 // and cut to a few rows, with what is left out counted.
 export function historyText(messages: Heard[], me: string | undefined): string {
