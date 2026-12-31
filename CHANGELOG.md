@@ -2,13 +2,12 @@
 
 ## Unreleased
 
-- **A pull request you reviewed isn't a decision again until someone asks.** New
-  commits alone used to put it back under Decisions with Start session, saying
-  no review was started. Now only being asked again does, and the row says you
-  reviewed it and how many commits are new. Open session goes back to the
-  session that reviewed it, and Start another session starts a new one. With
-  Todos on in Settings, one pushed to since is still there under Needs your
-  review.
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
@@ -23,6 +22,13 @@
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
   them. Trail now says nothing about it when git can't answer in time.
+- **A pull request you reviewed isn't a decision again until someone asks.** New
+  commits alone used to put it back under Decisions with Start session, saying
+  no review was started. Now only being asked again does, and the row says you
+  reviewed it and how many commits are new. Open session goes back to the
+  session that reviewed it, and Start another session starts a new one. With
+  Todos on in Settings, one pushed to since is still there under Needs your
+  review.
 - **One button says who a board task is for.** An open task had both Claim and
   Assign. Now it has Assign, and You is the first name under it. If someone
   took it before you, you're still told who.
