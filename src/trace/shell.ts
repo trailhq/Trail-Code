@@ -24,7 +24,7 @@ import {
   quotedTextHit, readsFiles, scriptKind, shellOnly, shellScript, simpleCommands, stripKeywords, writesFile,
 } from './shell-words.js';
 
-export { PLUMBING, RUNNERS, bareCommand, heredocInterpreter, hookUnrun, inlineScript, quotedTextHit, readsFiles, scriptKind, simpleCommands };
+export { PLUMBING, RUNNERS, bareCommand, base, heredocInterpreter, hookUnrun, inlineScript, quotedTextHit, readsFiles, scriptKind, simpleCommands, unquote, words, writesFile };
 
 export interface Segment { text: string; sep: '&&' | '||' | ';' | '|' | '&' | '' }
 

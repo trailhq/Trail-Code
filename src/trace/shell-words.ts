@@ -247,6 +247,9 @@ export function bareCommand(simple: string): string {
 
 /** Programs that only read or print the text they are given (or read from a pipe), by their bare name: a path or a copy could be anything. No pager (`!` runs a shell). */
 const TEXT_PROGRAMS = /^(?:grep|egrep|fgrep|rg|ag|echo|printf|cat|sed|awk|gawk|mawk|nawk|git|head|tail|wc|sort|uniq|cut|tr|nl|column)$/;
+/** #923: programs that POST a quoted body. curl/wget need a data flag; an httpie call is all payload. */
+const DATA_POST = /^(?:curl|wget|http|https)$/;
+const DATA_FLAG = /(?:^|\s)(?:--data(?:-raw|-binary|-urlencode)?|--form(?:-string)?|--post-data|-d|-F)(?:=|\s)/;
 /** Words that change what a bare program name runs: an alias, a function, PATH. */
 const RENAMES = /^(?:alias|function|hash|enable|builtin)$|^[\w.-]+\(\)|^PATH\+?=/;
 /** awk that runs a command (`system(…)`, a pipe, getline, an extension), sed's `e` command or `s///e` flag; flags that run a program. */
@@ -345,7 +348,10 @@ function textProgram<T>(head: string, bodies: string[], hitOf: (text: string) =>
   if (plain === null || !literalBodies(plain, bodies)) return false;
   const w = words(plain);
   const prog = w[0] ?? '';
-  if (!TEXT_PROGRAMS.test(prog)) return false;
+  // #923: a POST whose body is a quoted literal (curl -d/--data*, wget --post-data, an httpie call) is a
+  // text program too — its payload is data, like grep's pattern. A hit outside the quotes still denies.
+  const postsData = DATA_POST.test(prog) && (prog === 'http' || prog === 'https' || DATA_FLAG.test(plain));
+  if (!TEXT_PROGRAMS.test(prog) && !postsData) return false;
   if (prog === 'git' && !/^(?:commit|log|grep)$/.test(w[1] ?? '')) return false;
   const runs = RUNS_FLAG[prog];
   if (runs && w.some((x) => runs.test(unquote(x)))) return false;
