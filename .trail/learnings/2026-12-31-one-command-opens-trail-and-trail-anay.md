@@ -3,7 +3,7 @@ title: "One command opens Trail, and Trail's own mark replaces the coffee cup"
 author: Anay
 date: 2026-12-31
 branch: anay/home-blocked-sessions
-cost: { minutes: 19, tokens: 399826 }
+cost: { minutes: 20, tokens: 401791 }
 id: l-f8b71ab5
 scope: repo
 status: active
@@ -33,6 +33,9 @@ In the code: `startRoom` and the one `command.run` hook in `plugin/rooms/hooks/r
 - A teammate's row has their face and name, and a session's has a status mark and its name. This replaces the logo of where it came from, and brings back who asks in words, which Pulkit had taken off Minimal: Anay chose it for the new parts, as everything on Home is in Trail already.
 
 In the code: `needsPerson` and `after` in `plugin/hooks/asks.ts`, `HOW` in `plugin/hooks/brief.ts`, `sectionsOf` and `collect` in `plugin/rooms/hooks/house-decisions.ts`, `rowMark` in `house-kit.tsx`.
+- In Minimal, a teammate's row has their face and no name in words, because the face already says who asks and the name beside it says it twice. This corrects the line above that says face and name, and keeps to what Pulkit decided. A session's row keeps its name, because its mark says only how it stands.
+
+In the code: `row` in `plugin/rooms/hooks/house-minimal.tsx`.
 
 ## Tried and ruled out
 - Keeping the old name as a hidden alias: a registered command is one Claude sees and recommends.

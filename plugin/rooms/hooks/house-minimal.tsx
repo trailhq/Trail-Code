@@ -1,6 +1,6 @@
 // The Minimal view of Home, which Settings has under View: what waits on the
-// person as plain lists and nothing else. A row is how a session stands or who
-// asks, the name, what it needs and how long it has waited. A press on it goes
+// person as plain lists and nothing else. A row is how a session stands and
+// its name, or the face of who asks, then what it needs and how long it has waited. A press on it goes
 // to its session; nothing opens in place, and nothing is answered here.
 //
 // It draws house-decisions.ts's minimalModel. The Standard view is
@@ -36,7 +36,8 @@ export function appMinimal(el: El, kit: Kit, m: MinimalModel): RenderNode {
           <Button key={pressedKey(r.go.id)} label={r.go.label} plain onPress={pressing(r.go.id, r.go.run)} hover={{ color: 'text' }}>
             <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0} {...ROOM} hover={lit}>
               <Box minWidth={2.5} flexShrink={0} justifyContent="center">{kit.rowMark(r)}</Box>
-              {r.name ? <Box flexShrink={0}><Text weight="semibold">{cutTo(r.name, NAME_CHARS)}</Text></Box> : null}
+              {/* A teammate's face is their name here; the row's label says it in words. */}
+              {r.name && r.group !== 'team' ? <Box flexShrink={0}><Text weight="semibold">{cutTo(r.name, NAME_CHARS)}</Text></Box> : null}
               <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end">{r.title}</Text></Box>
               <Box minWidth={3} flexShrink={0} justifyContent="flex-end"><Text size="footnote" dimColor hover={{ ...lit, color: CLEAR, dimColor: false }}>{r.wait}</Text></Box>
             </Box>

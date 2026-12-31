@@ -7,8 +7,7 @@
   Needs your go-ahead, for one that has settled on its next step, such as to
   merge or post, and waits for your yes. Teammates' questions follow, with their
   faces. A session has one row, and an offer or a question that can wait stays
-  in its own chat. In Minimal, a row now starts with the name of the session or
-  the teammate.
+  in its own chat. In Minimal, a session's row now starts with its name.
 - **`/inbox` is the one command that opens Trail, and the coffee cup is gone.**
   `/house`, the name from Coffeehouse, is no longer offered; on a phone,
   `/inbox` now answers with your room as text, as `/house` did. Trail's own

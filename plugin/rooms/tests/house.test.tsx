@@ -3402,8 +3402,13 @@ test('Minimal opens as it was left: a line each, how many beside each heading, a
   const words = await texts(ui)
   const count = (heading: string) => Number(words[words.indexOf(heading) + 1])
   expect([count('Blocked'), count('From teammates')]).toEqual([1, rows.length - 1])
-  // A teammate's row has their name, and a session's its own.
-  expect(words).toEqual(expect.arrayContaining(['Prats', 'Rushabh', 'web']))
+  // A session's row has its name. A teammate's has their face in place of it,
+  // and the name only in what is read out.
+  expect(words).toContain('web')
+  expect(words.filter(w => w === 'Prats' || w === 'Rushabh')).toEqual([])
+  const team = (await ui.findAll({ type: 'Svg' })).map(p => String((p as { props?: { alt?: string } }).props?.alt))
+  expect(team).toEqual(expect.arrayContaining(['Prats', 'Rushabh']))
+  expect((await ui.findAll({ type: 'Button' })).some(b => String((b as { props?: { label?: string } }).props?.label).startsWith('Prats: '))).toBe(true)
   // Each with its cross, and no brief, no answers and no way to open one here.
   expect((await keysOf(ui)).filter(k => /^d(c|ec)-/.test(k)).sort()).toEqual(rows.flatMap(k => [k, k.replace(/-q$/, '-x')]).sort())
   const own = (await ui.findAll({ type: 'Button' })).find(b => /^dc-ag-.*-q$/.test(String(b.key)) && /permission/.test(String((b as { props?: { label?: string } }).props?.label)))!
