@@ -4,8 +4,6 @@
 // model in cards with pictures and hover. Whether an action exists is decided
 // here; what draws it chooses only its look and where it sits.
 
-import type { BoardAsk } from '../server/src/board.mjs'
-import type { BoardPart } from './house-board-tasks'
 import type { Elements, RenderElement, UiPressArgument } from 'claude-code'
 import type { CharacterLook, FaceStyle, FeedTodo, HandledAsk, Heard, HouseReply, MadeInvite, Move, NeedsYou, SharedHere, VisitHere } from '../types'
 import { letters, preview, shortAgo } from './room-scene'
@@ -107,9 +105,9 @@ export type Actions = {
   toggleMore: () => void
   toggleForYou: () => void
   toggleRoom: () => void
-  // The tabs at the top (Home, Boards, Rooms), and the room you're
+  // The tabs at the top (Home, Rooms), and the room you're
   // in opened from Rooms.
-  tab: (to: 'decisions' | 'board' | 'rooms' | 'room') => void
+  tab: (to: 'decisions' | 'rooms' | 'room') => void
   fill: (text: string, about?: { room?: string; seq: number; what: string }) => void
   // Start session: a session of its own starts on this at once where the app can
   // start one, or else a turn in this chat. Started already, it opens that.
@@ -204,15 +202,6 @@ export type Actions = {
   toDecision: (key: string) => void
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
-  // The house's boards: a change to them (`said` once it is made), a board
-  // opened or closed, a task on it opened, a part of either opened, and a task
-  // shown there from Decisions, or back.
-  changeBoard: (ask: BoardAsk, said: string) => void
-  openBoard: (id: string) => void
-  openBoardTask: (id: string) => void
-  toggleBoardPart: (part: BoardPart) => void
-  showOnBoard: (id: string) => void
-  showInInbox: (id: string) => void
   // An https link a feed gave, in the person's browser.
   openLink: (url: string) => void
   // Settings: the Rooms tab, and what Home shows, or not.
@@ -329,8 +318,6 @@ export type HouseData = {
   workStarted?: WorkStarted[]
   errands?: Errand[]
   newTodo?: boolean
-  boardOpen?: string | null
-  boardParts?: string[]
   // What the person said of each board (boardKey), and whether one can be
   // reached from here at all.
   boardsOk?: Record<string, boolean>
@@ -426,7 +413,7 @@ export function contextOf(d: HouseData): Ctx {
 // ------------------------------------------------------------ actions
 
 // What the tool icons show; house-pictures.ts draws each.
-export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'assign' | 'open' | 'home' | 'delete' | 'clear'
+export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'delete' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
 // renames it: pressed.ts), what a screen reader says, the word drawn beside
@@ -554,7 +541,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // With Whose move, the first screen is Home.
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.roomOpen && c.d.view.moves ? 'Home' : `#${c.room}`) : s.kind === 'board' ? 'Boards' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Home' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.roomOpen && c.d.view.moves ? 'Home' : `#${c.room}`) : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Home' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.

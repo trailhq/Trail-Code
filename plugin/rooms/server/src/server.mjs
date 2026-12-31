@@ -26,7 +26,6 @@ import { FOR_FIRST } from "./first-todos.mjs";
 import { autoJoin } from "./joining.mjs";
 import { watchForWake } from "./wake-command.mjs";
 import { registerBadge } from "./tools/badge.mjs";
-import { registerBoard } from "./tools/board.mjs";
 import { registerFeedback } from "./tools/feedback.mjs";
 import { registerMessages } from "./tools/messages.mjs";
 import { registerMode } from "./tools/mode.mjs";
@@ -88,7 +87,7 @@ const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);
   defined.set(name, [config, handler]);
 };
-for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos, registerBoard]) register(define);
+for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
 for (const name of ordered) if (!FOR_FIRST || name === "add_todos") tool(name, ...defined.get(name));
 

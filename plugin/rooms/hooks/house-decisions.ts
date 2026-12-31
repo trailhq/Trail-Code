@@ -53,7 +53,7 @@ import type { Head } from './house-heads'
 import { askedHead, namesOf, namesPull, sessionHead } from './house-heads'
 import { runHead, runMore, type Run } from './house-running'
 import { giveChoices, sharedFrom, sharedLine, whoChoices } from './house-shared'
-import { boardKey } from './house-board'
+import { boardKey } from './house-artifact-list'
 import { fromWords, lookingWords, quotedTitle } from './house-bring'
 import { doneOf, lastSaid, putBack, type DoneModel } from './house-done'
 import type { Item } from '../../hooks/asks'
@@ -635,7 +635,7 @@ export const VIEW = 'Open session'
 const waitsToStart = (c: Ctx, x: Move) => x.toStart === true && !x.looksDone && !askIsDoing(c, x)
 const isReviewAsk = (x: Move) => x.kind === 'review' && !x.merge && Boolean(x.pr)
 const startWords = (c: Ctx, x: Move) => (waitsToStart(c, x) ? WORK : workWords(c, workKey(x)))
-export const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? VIEW : WORK)
+const workWords = (c: Ctx, key: string) => (workOf(c.d.workStarted, key) ? VIEW : WORK)
 
 // What the person changed here that the feed doesn't show yet, for a day once
 // it is saved: by then its source has it. One not saved is kept until it is,
@@ -1111,7 +1111,7 @@ export type TodosModel = { done: DoneModel | null; create: Action | null; box: {
 // Where a todo can stand, as its group's heading and Move to both say it.
 export const GROUPS: Record<TodoState, string> = { todo: 'To do', doing: 'Working on', review: 'Needs your review', waiting: 'Waiting on others' }
 
-export const todoKey = (t: { key: string }) => `td-${keyOf(t.key).slice(0, 64)}`
+const todoKey = (t: { key: string }) => `td-${keyOf(t.key).slice(0, 64)}`
 // What a session started on it is kept by.
 export const todoWork = (t: FeedTodo) => `td|${t.key}`
 
@@ -1154,7 +1154,7 @@ export function dueOf(due: string | undefined, now: number): { text: string; day
 // permission or a choice it is stopped at, or the question it last ended on,
 // which stands until they write there, whatever has run in it since. One the
 // app marks only for a turn Coffeehouse started needs nothing of them.
-export function sessionOn(c: Ctx, id: string): (Pick<AgentOn, 'state' | 'words' | 'ask' | 'about'> & { blocked: boolean }) | null {
+function sessionOn(c: Ctx, id: string): (Pick<AgentOn, 'state' | 'words' | 'ask' | 'about'> & { blocked: boolean }) | null {
   const q = c.d.view.sessionQuestions?.find(x => x.chat === id)
   const waits = c.d.view.agentsWaiting?.find(w => w.chat === id)
   // Where the app hasn't said how it is doing, what it asks still stands.
@@ -1635,15 +1635,14 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
 }
 
 // Tasks, under Decisions in Home where Settings has it on: the rest of the person's todos as one group,
-// with what on the house's boards is theirs (`board`, house-board-tasks.ts) after
-// what is already under way. With no heading of its own for it, each row says
+// what is under way first. With no heading of its own for it, each row says
 // where it stands. What a teammate waits on the person for is under Decisions,
 // and is here only while the person's Claude is on it: it is never in both.
-export function tasksModel(c: Ctx, act: Actions, board: TodoRow[], now = Date.now()): TodosModel {
+export function tasksModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const m = todosModel(c, act, now)
   const needed = new Set(asksWaiting(c, new Set(c.d.decHidden ?? []), now).map(askTodoKey))
   const at = (...states: TodoState[]) => m.groups.flatMap(g => (states.includes(g.state) ? g.rows.filter(r => !needed.has(r.key)).map(r => (g.state === 'todo' ? r : { ...r, stands: GROUPS[g.state] })) : []))
-  const rows = [...at('review', 'doing'), ...board, ...at('todo', 'waiting')]
+  const rows = [...at('review', 'doing'), ...at('todo', 'waiting')]
   return { ...m, groups: rows.length ? [{ k: 'td-g-tasks', title: 'Todos', state: 'todo', rows }] : [], empty: rows.length ? null : m.empty }
 }
 

@@ -128,9 +128,6 @@ test('Back goes down the screens it came through, never round a loop', () => {
   // Opening a screen already on the way back goes back to it.
   expect(go(nav, person)).toEqual([HOME, { kind: 'people' }, person])
   expect(go(nav, HOME)).toEqual([HOME])
-  // A board opens in the list of them, in the stead of the one open there.
-  const boards = [HOME, { kind: 'board' } as const]
-  expect(go(go(boards, { kind: 'board', id: 'launch' }), { kind: 'board', id: 'bugs' })).toEqual([...boards, { kind: 'board', id: 'bugs' }])
   expect(back(back(back(nav)))).toEqual([HOME])
   expect(back([HOME])).toEqual([HOME])
   // Deep chains are kept bounded, with the room still at the bottom.
@@ -3471,20 +3468,14 @@ test('in Minimal a press on what has no session starts one, once, and goes there
   await ui.unmount()
 })
 
-test('Minimal has Boards and Rooms in the header’s menu, each a page with its name and a way back', async ($, on) => {
-  const board = { me: 'Shrish', house: { mayEdit: true }, boards: [{ id: 'general', name: 'General', by: null, mayEdit: false, artifacts: [] }], tasks: [] }
-  await house($, on, 'desktop', true, { ...DECIDING, board } as unknown as Status, { houseLayout: 'minimal', houseRoomsTab: false })
+test('Minimal has Rooms in the header’s menu, a page with its name and a way back', async ($, on) => {
+  await house($, on, 'desktop', true, DECIDING as unknown as Status, { houseLayout: 'minimal', houseRoomsTab: false })
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const press = (key: string) => pressKeyed(ui, key)
   expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual([])
   await press('more-top')
   // Rooms has no tab to turn off here, so it is there whatever Settings said of it.
-  expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual(['tab-board', 'tab-rooms'])
-  await press('tab-board')
-  expect(await texts(ui)).toEqual(expect.arrayContaining(['Boards', 'General']))
-  await press('back')
-  expect(await texts(ui)).toContain('Decisions inbox')
-  await press('more-top')
+  expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual(['tab-rooms'])
   await press('tab-rooms')
   expect(await keysOf(ui)).toEqual(expect.arrayContaining(['back', 'room-general']))
   await press('back')

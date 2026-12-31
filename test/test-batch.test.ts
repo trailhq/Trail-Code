@@ -65,9 +65,9 @@ test("a pull request's title can't write to the terminal or run on", () => {
 });
 
 test("only what the relay runs needs the staging relay", () => {
-  assert.equal(changesRelay(["relay/src/board.js"]), true);
+  assert.equal(changesRelay(["relay/src/index.js"]), true);
   assert.equal(changesRelay(["src/cli.ts", "relay/migrations/0008_x.sql"]), true);
-  assert.equal(changesRelay(["relay/README.md", "relay/test/board.test.js", "relay/srcs.js"]), false);
+  assert.equal(changesRelay(["relay/README.md", "relay/test/index.test.js", "relay/srcs.js"]), false);
 });
 
 test("the list is the pull requests merged into staging, each once", () => {
