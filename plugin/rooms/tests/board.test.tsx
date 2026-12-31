@@ -106,10 +106,10 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press('tab-board')
     // The list: every board, what is on it, and none of the tasks.
     expect((await keys()).filter(k => k.startsWith('bo-'))).toEqual(['bo-general', 'bo-launch', 'bo-bugs'])
-    for (const t of ['General', 'Nothing on it yet', 'Launch', '1 open · 1 assigned', '1 yours', 'Bugs', '1 open']) expect(await words()).toContain(t)
+    for (const t of ['General', 'Nothing on it yet', 'Launch', '2 open', '1 yours', 'Bugs', '1 open']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
     await press('bo-launch')
-    for (const t of ['Launch', 'Open', 'Assigned', 'Task the demo', 'Pick a date']) expect(await words()).toContain(t)
+    for (const t of ['Launch', 'Assigned to you', 'Task the demo', 'Open', 'Pick a date']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
     await press('board-back')
     await press('bo-bugs')
@@ -196,7 +196,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const w = world(['Bea', { id: 'a', title: 'Fix the login', note: 'It fails on Safari' }], ['Bea', { id: 'b', title: 'Write the notes', who: 'Bea' }])
     const { keys, label, words, press, seen, openOn } = await open($, on, surface, w)
     await openOn()
-    for (const t of ['Open', 'Assigned', 'Fix the login', 'Write the notes']) expect(await words()).toContain(t)
+    for (const t of ['Open', 'Fix the login', 'Write the notes']) expect(await words()).toContain(t)
     await press('bd-1-q')
     expect(await words()).toContain('Bea added it.')
     expect(await words()).toContain('It fails on Safari')
@@ -316,6 +316,32 @@ for (const surface of ['desktop', 'terminal'] as const) {
     if (surface === 'desktop') expect([String(seen.started[0]!.prompt).includes('Fix the login'), await label('bd-2-work')]).toEqual([true, expect.stringMatching(/^Open session/)])
     else expect(seen.said[0]).toContain('Fix the login')
     expect(seen.asks).toEqual([])
+  })
+
+  test(`what isn't the person's is all under Open, what nobody has first, and a teammate's keeps their name (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'Theirs', who: 'Bea' }], ['Bea', { id: 'b', title: 'Up for grabs' }], ['Bea', { id: 'c', title: 'My own', who: 'Maya' }], ['Bea', { id: 'd', title: 'Over' }])
+    w.rows[3] = { ...w.rows[3]!, state: 'done' }
+    const { label, words, press } = await open($, on, surface, w)
+    await press('tab-board')
+    // The card counts what is unfinished as open, whoever has it.
+    expect(await label('bo-general')).toBe('Open General: 3 open · 1 done, 1 yours')
+    expect(await words()).toContain('3 open · 1 done')
+    expect(await words()).not.toContain('assigned')
+    await press('bo-general')
+    const t = await words()
+    const at = ['Assigned to you', 'My own', 'Open', 'Up for grabs', 'Theirs', 'Bea', 'Done'].map(x => t.indexOf(x))
+    expect([at.every(x => x >= 0), at]).toEqual([true, [...at].sort((x, y) => x - y)])
+    expect(t.match(/Assigned/g)).toEqual(['Assigned'])
+    await press('bd-1-q')
+    expect(await words()).toContain('Bea has it.')
+  })
+
+  test(`with only a teammate's task left, it is under Open and the board isn't said to be finished (${surface})`, async ($, on) => {
+    const { words, openOn } = await open($, on, surface, world(['Bea', { id: 'a', title: 'Theirs', who: 'Bea' }]))
+    await openOn()
+    const t = await words()
+    for (const x of ['Open', 'Theirs', 'Bea']) expect(t).toContain(x)
+    for (const x of ['Assigned', 'Nothing is left to do.', 'Nothing on General yet.']) expect(t).not.toContain(x)
   })
 
   test(`with todos in Home turned on, one assigned to the person is under Todos there, worked on like any todo and never changed (${surface})`, async ($, on) => {

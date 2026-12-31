@@ -22,6 +22,10 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **A board has two lists of what is left: yours, then Open.** What teammates
+  have was in a list of its own called Assigned. Now it is under Open, after
+  what nobody has, still with their name and face. A board's card counts it as
+  open too, such as "6 open · 4 done".
 
 ## 0.35.1
 

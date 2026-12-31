@@ -125,10 +125,13 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   }
 }
 
-// What is on one, in a few words: "2 open · 1 assigned · 4 done".
+const unfinished = (r: BoardTask) => r.state === 'open' || r.state === 'assigned'
+
+// What is on one, in a few words: "6 open · 4 done". One somebody has is open
+// too, until it is done.
 const onIt = (b: Board, x: TeamBoard): string => {
-  const n = (state: State) => b.tasks.filter(r => r.board === x.id && r.state === state).length
-  return ([[n('open'), 'open'], [n('assigned'), 'assigned'], [x.ended.done, 'done'], [x.ended.closed, 'closed']] as const).filter(([k]) => k).map(([k, word]) => `${k} ${word}`).join(' · ')
+  const left = b.tasks.filter(r => r.board === x.id && unfinished(r)).length
+  return ([[left, 'open'], [x.ended.done, 'done'], [x.ended.closed, 'closed']] as const).filter(([k]) => k).map(([k, word]) => `${k} ${word}`).join(' · ')
 }
 
 // The list. What is made there opens (house.tsx), to be filled at once.
@@ -151,13 +154,13 @@ export function boardModel(c: Ctx, act: Actions, b: Board, id: string): BoardMod
   const parts = c.d.boardParts ?? []
   const on = b.boards.find(x => x.id === id) ?? b.boards[0]!
   const { name, ended } = on
-  const all = b.tasks.filter(r => r.board === on.id && (r.state === 'open' || r.state === 'assigned')).length + ended.done + ended.closed
+  const all = b.tasks.filter(r => r.board === on.id && unfinished(r)).length + ended.done + ended.closed
   const rows = (state: State, which: (r: BoardTask) => boolean = () => true) => b.tasks.filter(r => r.board === on.id && r.state === state && which(r)).map(r => rowOf(c, act, b, r))
   // The person's own come first: Home shows them only where Settings says so.
+  // Then the rest of what is left, what nobody has before what a teammate has.
   const groups = [
     { k: 'board-mine', title: 'Assigned to you', state: 'assigned' as const, rows: rows('assigned', r => r.who === b.me) },
-    { k: 'board-open', title: 'Open', state: 'open' as const, rows: rows('open') },
-    { k: 'board-assigned', title: 'Assigned', state: 'assigned' as const, rows: rows('assigned', r => r.who !== b.me) },
+    { k: 'board-open', title: 'Open', state: 'open' as const, rows: [...rows('open'), ...rows('assigned', r => r.who !== b.me)] },
   ].filter(g => g.rows.length)
   const folds = ([['done', 'Done'], ['closed', 'Closed']] as const).filter(([state]) => ended[state]).map(([state, title]) => {
     const open = parts.includes(state)
