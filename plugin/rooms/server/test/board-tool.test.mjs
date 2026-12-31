@@ -168,7 +168,9 @@ test("a board one makes shows for the other with what is on it, and the relay is
     assert.match((await bea.board({ on: "Lunch" })).text, /no board called "Lunch"\. There is "General" and "Launch week"/);
     assert.match((await bea.board({ number: 3, move_to: "Launch week", claim: true })).text, /Changed on the board "Launch week".*\n#3 "Water the plants": assigned to you/);
     await until(() => boardOf(maya.store)?.tasks.every((x) => x.board !== "general"));
-    assert.equal(/launch|demo|plants/i.test(JSON.stringify(r.asks)), false);
+    // What is sealed is random letters, which spell "demo" in about 1 run of
+    // 2,000. They have no spaces, so "the demo" is only there if it leaked.
+    assert.doesNotMatch(JSON.stringify(r.asks), /launch|the demo|plants/i);
   }));
 
 test("whoever made a board, or the house, renames it and takes it off, and what was on it is on General", () =>
