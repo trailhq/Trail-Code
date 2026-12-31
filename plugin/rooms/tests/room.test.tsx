@@ -1073,7 +1073,7 @@ test('a hand-over shows once', async ($, on) => {
   expect(seen).toEqual(['8'])
 })
 
-// Visit in the room pane: the room drawn as a café in the browser, served on
+// Visit in the room pane: the room drawn as a game in the browser, served on
 // this machine for as long as the session runs.
 const cafeKit = (on: Kit[1], said: { line: string; code?: number; info?: object; open?: boolean }) => {
   const spawned: string[][] = []
@@ -1135,7 +1135,7 @@ test("Visit says why when the café can't start", async ($, on) => {
   await roomSession($, on, { status: () => STATUS })
   const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   await pressKeyed(ui, 'visit-top')
-  expect(toasts).toContain("The café didn't open: Trail couldn't start: it needs Node 18 or later.")
+  expect(toasts).toContain("Your room didn't open: Trail couldn't start: it needs Node 18 or later.")
   // A press after that tries again.
   await pressKeyed(ui, 'visit-top')
   expect(spawned).toHaveLength(2)
@@ -1153,7 +1153,7 @@ test("Visit gives the address to open by hand when the system can't open a brows
   })
   const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   await pressKeyed(ui, 'visit-top')
-  expect(toasts).toContain('Open the café in your browser: http://127.0.0.1:5123/?key=0123456789abcdef0123456789abcdef')
+  expect(toasts).toContain('Open your room in your browser: http://127.0.0.1:5123/?key=0123456789abcdef0123456789abcdef')
   await ui.unmount()
 })
 

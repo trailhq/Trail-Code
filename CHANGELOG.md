@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Visit your room opens a strategy game.** Each of your todos is an empire
+  and its steps are the buildings: a finished one stands, the next one is
+  going up. Your open Claude Code sessions are the villagers, at work on the
+  todo they are linked to or waiting by the fire, and each says what it is
+  doing. Teammates have outposts on the edge of the map, and their messages
+  ride in on horseback. What waits on you is marked, and a todo past its date
+  is under siege. It works with Trail's own list and any list your tools
+  write, in a room or not. Nothing on the page changes a todo or a session.
+  Visit your room is in the ⋯ menu at the top of the Trail pane. The game takes
+  the place of the pixel café that opened there before.
 - **The line above the prompt is about your agents.** When one of your other
   sessions is blocked or needs your approval, such as for a permission, a plan
   or a merge, it gives that session's name and all it asks. When several wait,

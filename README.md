@@ -209,9 +209,9 @@ trail uninstall         # what it would remove; add -y to remove it
 </picture>
 </p>
 
-Fancy an RTS-style view? Start a room with `/trail:start`, then press **Visit your room** (**Visit ↗** in a terminal). The game opens in your browser and runs on your computer; the room uses our relay.
+Fancy an RTS-style view? Type `/inbox`, open the **⋯** menu and press **Visit your room**. You don't need a team room for it. The game opens in your browser and runs on your computer; if you are in a room, its messages come through our relay.
 
-Every todo is an empire, and its steps are the buildings. Your sessions are the villagers, and a working one says what it's doing. A teammate's message arrives on horseback. A todo past its date is under siege.
+Every todo is an empire, and its steps are the buildings. No todos yet? Ask Claude to add one to your Trail todos. Your sessions are the villagers, and a working one says what it's doing. A teammate's message arrives on horseback. A todo past its date is under siege.
 
 ## The code map
 
