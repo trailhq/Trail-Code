@@ -126,7 +126,7 @@ test("a question an open session waited on is kept when that session closes, onc
   const c = computer();
   c.session("asks", "idle", [typed("Fix the refunds"), says("Both work.\n\nRetry 3 times or 5?")], { hostSessionId: "local_a1" });
   c.session("done", "idle", [typed("go"), says("All done.")]);
-  c.session("old", "idle", [typed("go", 6000), says("Ship it?", 5900)]);
+  c.session("old", "idle", [typed("go", 3700), says("Ship it?", 3600)]);
   c.open();
   assert.equal(keptOf(c, "asks"), null);
   for (const id of ["asks", "done", "old"]) closes(c, id);
@@ -134,6 +134,7 @@ test("a question an open session waited on is kept when that session closes, onc
   const kept = keptOf(c, "asks");
   assert.deepEqual([kept.v, kept.session, kept.folder, kept.title, kept.chat, kept.you, kept.seenAt], [1, "asks", "/w/app", "About asks", "local_a1", "Fix the refunds", 0]);
   assert.deepEqual([kept.asked.length, kept.asked[0].id, kept.asked[0].ask, kept.asked[0].at], [1, "before-trail", "Retry 3 times or 5?", Date.parse(at(10))]);
+  assert.equal(kept.transcript, path.join(c.claudeDir, "projects", "-w-app", "asks.jsonl"));
   assert.deepEqual([keptOf(c, "done"), keptOf(c, "old")], [null, null]);
   // Put away by the person, it stays away.
   fs.rmSync(path.join(c.trailHome, "inbox", "asks.json"));

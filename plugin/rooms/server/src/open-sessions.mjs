@@ -32,8 +32,8 @@ const CHAT = /^local_[\w-]{1,64}$/;
 // How much of a conversation's end says how it stands.
 const TAIL_BYTES = 256 * 1024;
 const MOST = 20;
-// As long as the inbox keeps a question (KEPT_MS in plugin/hooks/asks.ts).
-const KEPT_MS = 3 * 24 * 3600_000;
+// As long as the inbox shows a closed session's question (CLOSED_KEPT_MS in plugin/hooks/asks.ts).
+const KEPT_MS = 2 * 24 * 3600_000;
 // The one question kept for a session that never had Trail (src/init/closed-sessions.ts too).
 const BEFORE_TRAIL = "before-trail";
 // When a process started, as ps says it. Claude Code writes it another way on
@@ -220,7 +220,7 @@ function keepAsked(file, { trailHome, session, was, now }) {
   const [you, title] = [lastWords(file), oneLine(was.title, 80)].map((t) => (looksSecret(t) ? "" : t));
   const asked = { id: BEFORE_TRAIL, kind: "asked", ask: end.ask, ...(end.detail && !looksSecret(end.detail) && { detail: end.detail }), ...(end.options && { options: end.options }), at: end.at };
   try {
-    fs.writeFileSync(path.join(trailHome, "inbox", `${session}.json`), JSON.stringify({ v: 1, session, folder: was.folder, ...(title && { title }), ...(was.chat && { chat: was.chat }), you, seenAt: 0, asked: [asked] }), { flag: "wx", mode: 0o600 });
+    fs.writeFileSync(path.join(trailHome, "inbox", `${session}.json`), JSON.stringify({ v: 1, session, folder: was.folder, transcript: file, ...(title && { title }), ...(was.chat && { chat: was.chat }), you, seenAt: 0, asked: [asked] }), { flag: "wx", mode: 0o600 });
   } catch (err) {
     // It keeps its own, or another pane was first.
     if (err.code !== "EEXIST") throw err;

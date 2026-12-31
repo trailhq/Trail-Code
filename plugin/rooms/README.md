@@ -26,7 +26,7 @@ Claude drafts every message and shows it to you before it goes. `/trail:status` 
 
 If no tool of yours gives Trail a todo list, Todos, in Home, keeps one for you, in `~/.trail/rooms/todos.json`.
 
-It doesn't start empty. The first time you run `trail init`, Home shows the Claude Code sessions you already had open, and the ones you closed on a question in the last three days: read on your computer, with no model. Your own Claude Code also looks through the last two weeks of the Slack and email it is connected to, and puts up to five things that are still open for you there too. With neither connected, it looks in your task tool and your open pull requests.
+It doesn't start empty. The first time you run `trail init`, Home shows the Claude Code sessions you already had open, and the ones you closed on a question in the last two days: read on your computer, with no model. Your own Claude Code also looks through the last two weeks of the Slack and email it is connected to, and puts up to five things that are still open for you there too. With neither connected, it looks in your task tool and your open pull requests.
 
 - It can only read there: it can't send, change or delete anything, or run commands. It has one other tool, to add those todos.
 - It happens once per person, takes a minute or two, and is stopped after three. Nothing it reads is sent to Trail.

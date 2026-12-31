@@ -19,8 +19,8 @@ import { scrub } from "./look-back.js";
 import { readSession, scratch, transcriptFiles } from "./sessions.js";
 import { eachLine, firstCwd } from "./transcript.js";
 
-/** As long as the inbox keeps a question (KEPT_MS in plugin/hooks/asks.ts). */
-const DAYS = 3 * 24 * 3600_000;
+/** As long as the inbox shows a closed session's question (CLOSED_KEPT_MS in plugin/hooks/asks.ts). */
+const DAYS = 2 * 24 * 3600_000;
 /** One written to this lately may still be going, whatever Claude Code's list of open sessions says. */
 const GOING_MS = 10 * 60_000;
 const MOST = 10;
@@ -81,7 +81,7 @@ export async function keepClosedSessions(o: { home: string; trailHome: string; n
       at: end.at,
     };
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    writeFileSync(file, JSON.stringify({ v: 1, session: read.id, folder: cwd, ...(title && { title }), you: flatLine(scrub(you), 300), seenAt: 0, asked: [asked] }), { flag: "wx", mode: 0o600 });
+    writeFileSync(file, JSON.stringify({ v: 1, session: read.id, folder: cwd, transcript: f.path, ...(title && { title }), you: flatLine(scrub(you), 300), seenAt: 0, asked: [asked] }), { flag: "wx", mode: 0o600 });
     wrote++;
   }
   return wrote;

@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { foundOf, mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, inboxOf, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { foundOf, mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, inboxOf, resumeCommand, takesWords, type Item } from "../plugin/hooks/asks.js";
 import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
 import { claudeCode } from "./plugin-engine.js";
 

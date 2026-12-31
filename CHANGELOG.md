@@ -10,7 +10,7 @@
   ones still running. A session from before Trail can only be answered in
   its own window, which a press opens in the desktop app. If one closes on a
   question, the question stays. Sessions you closed on a question in the
-  last three days are there too, and those you can answer from the pane. None of
+  last two days are there too, and those you can answer from the pane. None of
   that needs a connector or a model. If your Claude is connected to Slack or
   email, up to five things still open for you join the list as they're found;
   `--plain` skips that. `trail init --full` is the whole setup, with the map and

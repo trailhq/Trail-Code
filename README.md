@@ -66,7 +66,7 @@ npm install -g @trailhq/trail-code
 trail init
 ```
 
-That adds Trail to Claude Code and shows what's pending on you: the sessions you already have open, the ones you closed on a question in the last three days, and up to five things still open for you in the Slack and email your own Claude is connected to. [It only reads](#what-leaves-your-computer). `trail init --plain` leaves Slack and email out. Nothing goes in your repo.
+That adds Trail to Claude Code and shows what's pending on you: the sessions you already have open, the ones you closed on a question in the last two days, and up to five things still open for you in the Slack and email your own Claude is connected to. [It only reads](#what-leaves-your-computer). `trail init --plain` leaves Slack and email out. Nothing goes in your repo.
 
 Or have Claude do it. Paste this into Claude Code, in your repo:
 

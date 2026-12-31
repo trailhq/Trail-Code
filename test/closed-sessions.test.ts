@@ -47,6 +47,8 @@ test("a session closed on a question yesterday is in the inbox, as one whose pan
   const file = join(c.inbox, "s1.json");
   const kept = readKept(readFileSync(file, "utf8"))!;
   assert.deepEqual([kept.session, kept.folder, kept.seenAt, kept.title, kept.you], ["s1", "/w/app", 0, "Retries of the refund job", "Look at the retries for s1"]);
+  // Where its conversation is: one the person deletes takes its question with it.
+  assert.equal(kept.transcript, join(c.home, ".claude", "projects", "-w-app", "s1.jsonl"));
   if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
   const [i, ...rest] = inboxOf({ kept: [kept], session: "me", home: c.home, now: NOW });
   assert.equal(rest.length, 0);
@@ -55,7 +57,7 @@ test("a session closed on a question yesterday is in the inbox, as one whose pan
 
 test("one that is old, finished, open, a script's or in a scratch folder isn't", async () => {
   const c = computer();
-  c.session("old", ASKS, { ago: 4 * 24 * HOUR });
+  c.session("old", ASKS, { ago: 2.5 * 24 * HOUR });
   c.session("done", "All done.");
   c.session("open", ASKS);
   c.session("script", ASKS, { entrypoint: "sdk-cli" });
