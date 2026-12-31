@@ -144,7 +144,7 @@ export const OPEN_MS = 90_000
 /** A question nobody came back to in this long is let go. */
 export const KEPT_MS = 3 * 24 * 60 * 60_000
 /** One a closed session ended on shows this long, unless it is stopped for the answer or waits for a yes alone: most were settled elsewhere by then. */
-export const CLOSED_KEPT_MS = 24 * 60 * 60_000
+export const CLOSED_KEPT_MS = 2 * 24 * 60 * 60_000
 const MAX_ASKED = 5
 
 export const cut = (text: string, max: number): string => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)

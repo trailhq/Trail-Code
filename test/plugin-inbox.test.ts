@@ -317,16 +317,16 @@ test("questions nobody came back to in three days are let go", async () => {
   assert.equal(kept(a.root, "s-asks"), null);
 });
 
-test("a closed session's question is let go after a day, unless it is stopped or waits for a yes", () => {
+test("a closed session's question is let go after two days, unless it is stopped or waits for a yes", () => {
   const DAY = 24 * 60 * 60_000;
   const now = 10 * DAY;
   const shown = (seenAt: number, at: number, over: object = {}) =>
     asks(inboxOf({ kept: [{ v: 1, session: "s-asks", folder: "/w", seenAt, asked: [{ id: "a1", kind: "asked", ask: "Post it?", at, ...over }] }], session: "s-looks", home: "/home", now })).length;
-  assert.equal(shown(0, now - DAY + 60_000), 1, "closed, asked within the day");
-  assert.equal(shown(0, now - DAY - 60_000), 0, "closed, asked over a day ago");
-  assert.equal(shown(now, now - 2 * DAY), 1, "one that still runs keeps its question");
-  assert.equal(shown(0, now - 2 * DAY, { blocked: true }), 1, "stopped until the person answers");
-  assert.equal(shown(0, now - 2 * DAY, { go: true }), 1, "waits for a yes alone");
+  assert.equal(shown(0, now - 2 * DAY + 60_000), 1, "closed, asked within two days");
+  assert.equal(shown(0, now - 2 * DAY - 60_000), 0, "closed, asked over two days ago");
+  assert.equal(shown(now, now - 2.5 * DAY), 1, "one that still runs keeps its question");
+  assert.equal(shown(0, now - 2.5 * DAY, { blocked: true }), 1, "stopped until the person answers");
+  assert.equal(shown(0, now - 2.5 * DAY, { go: true }), 1, "waits for a yes alone");
   assert.equal(shown(0, now - 4 * DAY, { blocked: true }), 0, "three days is the most for any");
 });
 
