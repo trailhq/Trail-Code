@@ -316,3 +316,11 @@ export function opensAtFoot(o: { seated: boolean; view: RoomView | null; depth: 
   if (o.view?.kind !== 'room' || o.depth > 1) return false
   return !o.view.moves || Boolean(o.view.visit) || o.roomOpen
 }
+
+// Where the pane is scrolled to as a decision opens (`key`) or closes. One opens
+// on a page of its own, from its top; back on the list, the row it was opened
+// from is in sight. A Running row opens and closes where it is.
+export function standsAt(key: string | null, row?: string): 'start' | { key: string } | null {
+  if (key === null) return row ? { key: row } : null
+  return key.startsWith('run|') ? null : 'start'
+}

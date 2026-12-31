@@ -1,5 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
+import { standsAt } from '../hooks/house-scene'
 import { trailInbox, trailOwn } from './trail-own'
 
 // A decision's own page in the pane: an answer goes at once and the next decision
@@ -23,9 +24,10 @@ const kids = (n: Node): Node[] => (n.children ?? []).filter((c): c is Node => ty
 const under = (n: Node): Node[] => [n, ...kids(n).flatMap(under)]
 const said = (n: Node): string => (n.children ?? []).map(c => (typeof c === 'string' ? c : typeof c === 'object' && c !== null ? said(c as Node) : '')).join('')
 
-type Opts = { view?: 'minimal' | 'standard'; status?: object; surface?: string; rows?: object[]; resume?: object }
-async function open($: any, on: any, sessions: object[], { view = 'minimal', status = room(), surface = 'desktop', rows = [], resume = { ok: true } }: Opts = {}) {
-  const store = new Map<string, unknown>([['houseLayout', view]])
+// `tools`: what else the session has, each with what it answers.
+type Opts = { view?: 'minimal' | 'standard'; as?: 'list' | 'cards'; status?: object; surface?: string; rows?: object[]; resume?: object; tools?: Record<string, string> }
+async function open($: any, on: any, sessions: object[], { view = 'minimal', as = 'list', status = room(), surface = 'desktop', rows = [], resume = { ok: true }, tools = {} }: Opts = {}) {
+  const store = new Map<string, unknown>([['houseLayout', view], ['houseInboxAs', as]])
   const files = trailInbox(on, [])
   for (const k of sessions as { session: string }[]) files.set(`${k.session}.json`, structuredClone(k))
   const [toasts, spoken, opened, resumed]: [string[], string[], string[], unknown[]] = [[], [], [], []]
@@ -43,8 +45,11 @@ async function open($: any, on: any, sessions: object[], { view = 'minimal', sta
     const got = at >= 0 ? resume : e.argv.includes('status') ? status : e.argv.includes('history') ? { messages: [] } : { ok: true }
     return { value: { exitCode: 0, stdout: JSON.stringify(got), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  on('mcp.call', () => ({ value: { content: [], isError: true } }))
-  on('tool.list', () => ({ value: [] }))
+  on('mcp.call', (_: unknown, e: { tool: string }) => {
+    const text = Object.entries(tools).find(([name]) => name.endsWith(`__${e.tool}`))?.[1]
+    return { value: text === undefined ? { content: [], isError: true } : { content: [{ type: 'text', text }], isError: false } }
+  })
+  on('tool.list', () => ({ value: Object.keys(tools).map(name => ({ name })) }))
   on('tool.register', () => ({ value: { tool: 'mcp__trail__x' } }))
   on('session.info', () => ({ value: {} }))
   on('session.cwd', () => ({ value: '/work' }))
@@ -273,4 +278,50 @@ for (const surface of ['terminal', 'vscode', 'mobile']) test(`every kind has its
     expect(presses.filter(b => !String(b.props?.label ?? '').trim())).toEqual([])
     await p.press(/^dec-back$/)
   }
+})
+
+// The kit doesn't scroll the pane, so where it is to stand is checked, and that
+// the row is there to go to (house-page.test.ts has which one Back names).
+test('a decision opens from the top of its page, and closes onto the row it was opened from', () => {
+  expect([standsAt('ag|s1|a1'), standsAt(null, 'dc-ag-s1-a1-row')]).toEqual(['start', { key: 'dc-ag-s1-a1-row' }])
+  // Answered, there is no row to go to; and a Running row opens in its place.
+  expect([standsAt(null), standsAt('run|s1')]).toEqual([null, null])
+})
+
+for (const [where, how] of [['the list in Standard', { view: 'standard' }], ['the list in Minimal', {}], ['the cards in Minimal', { as: 'cards' }]] as [string, Opts][])
+  test(`the row a decision was opened from can be gone back to: ${where}`, LONG, async ($: any, on: any) => {
+    const p = await open($, on, [COPY, LOGS, PORT], how)
+    const pressed = (await p.keys()).find(k => /^dc-ag-logs-.*-q$/.test(k))!
+    await p.row('logs')
+    await p.press(/^dec-back$/)
+    const row = await p.named(pressed.replace(/-q$/, '-row'))
+    expect(row && said(row)).toContain('Drop the old logs?')
+  })
+
+// A teammate's review asked of the person, and how far their Claude is with it.
+const review = (take?: object) => room({ key: 'github.com/acme/app#37|Sam', kind: 'review', reason: 'pull request', seq: 194, who: 'Sam', from: 'Sam', room: 'general', line: 'Review PR 37 · Rewrite the README', title: 'Review app PR 37', ask: true, askedAt: Date.now() - 600_000, ago: '10m', minutes: 10, pr: { url: 'https://github.com/acme/app/pull/37', number: 37, repo: 'app' }, body: 'Please review it.', ...(take && { take }) })
+const REVIEW_ROW = /^dc-(?!ag-).*-q$/
+// A page with nothing left on it still has its way back; the list has none.
+const onPage = async (p: { keys: () => Promise<string[]> }) => (await p.keys()).includes('dec-back')
+
+test('a review leaves its page once a session has started on it', LONG, async ($: any, on: any) => {
+  const p = await open($, on, [], { view: 'standard', status: review(), tools: { mcp__ccd_session__start_session: 'Started session local_ab-12.' } })
+  await p.press(REVIEW_ROW)
+  expect(await onPage(p)).toBe(true)
+  const start = (await p.buttons()).find(b => /Start session/.test(String(b.props?.label)))!
+  await p.press(new RegExp(`^${plain(start.key)}$`))
+  expect(p.toasts.join(' ')).toContain('Your Claude started on')
+  expect(await onPage(p)).toBe(false)
+})
+
+test('a review leaves its page once it is posted, and not before', LONG, async ($: any, on: any) => {
+  const tools = { mcp__plugin_trail_rooms__review: 'Not posted: gh is signed out.' }
+  const p = await open($, on, [], { status: review({ state: 'ready', at: Date.now(), verdict: 'fix first', points: [{ text: 'A blocked key can’t be deleted.' }], chat: 'local_ab-12' }), tools })
+  await p.press(REVIEW_ROW)
+  const post = async () => p.press(new RegExp(`^${plain((await p.buttons()).find(b => /Post the review/.test(String(b.props?.label)))!.key)}$`))
+  await post()
+  expect([p.toasts.at(-1), await onPage(p)]).toEqual([expect.stringContaining('isn’t posted'), true])
+  tools.mcp__plugin_trail_rooms__review = 'Posted your review of #37 on GitHub as a comment.'
+  await post()
+  expect([p.toasts.at(-1), await onPage(p)]).toEqual(['Your review is posted. It waits on Sam now.', false])
 })
