@@ -510,7 +510,8 @@ test("a newer version that stops on its first call, long after the move, still s
     await sleep(1500);
     await quietly(() => s.call("whoami"));
     await until(async () => (await quietly(() => s.call("whoami"))).pid === before.pid, "the way back to the old server");
-    assert.match(s.logs(), /back to 1\.0\.0/);
+    // The log comes over stderr, which can arrive after the call's answer.
+    await until(() => /back to 1\.0\.0/.test(s.logs()), "the log to say it went back");
     assert.equal(s.starts().filter(([v]) => v === "1.1.0").length, 1, "the broken version is refused, not started again");
   } finally {
     await s.close();
