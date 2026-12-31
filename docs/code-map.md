@@ -17,15 +17,15 @@ The graft map tells your agent *where* things are. Learnings tell it *why* they 
 
 ```bash
 npm install -g @trailhq/trail-code   # install the CLI, once
-trail init                      # in your repo: build the graft map, set up .trail/, wire your agents
+trail init --full               # in your repo: build the graft map, set up .trail/, wire your agents
 ```
 
 > [!TIP]
 > **`npm install -g` says EACCES?** Your Node's global folder needs sudo. Skip sudo, or every upgrade will need it too: run `mkdir -p ~/.npm-global && npm config set prefix ~/.npm-global`, add `~/.npm-global/bin` to your `PATH`, open a new terminal and install again. Trail needs Node 22.3 or newer (20.16 works too).
 
-That is the whole setup. `trail init` sets up Claude Code and names the other coding agents it finds, with the command that adds them. It builds the graft map from your code, creates `.trail/` for the repo's learnings, and adds a statusline, hooks and Trail's plugin to Claude Code. With the plugin, type `/inbox` in Claude Code to open Trail: your todos and decisions, rooms you share with teammates, and links to a live session. Init also reads your past Claude Code sessions in the repo, once, for what you told Claude more than once, and saves those as learnings. Your own Claude Code does that reading, in about a minute. The first time you run it, it also looks in the Slack and email your Claude is connected to, only reading, and starts your todo list with up to five things that are still open for you. Then work the way you always do. No daemon, nothing to babysit.
+That is the whole setup. `trail init --full` sets up Claude Code and names the other coding agents it finds, with the command that adds them. It builds the graft map from your code, creates `.trail/` for the repo's learnings, and adds a statusline, hooks and Trail's plugin to Claude Code. With the plugin, type `/inbox` in Claude Code to open Trail: your todos and decisions, rooms you share with teammates, and links to a live session. Init also reads your past Claude Code sessions in the repo, once, for what you told Claude more than once, and saves those as learnings. Your own Claude Code does that reading, in about a minute. The first time you run it, it also looks in the Slack and email your Claude is connected to, only reading, and starts your todo list with up to five things that are still open for you. Then work the way you always do. No daemon, nothing to babysit.
 
-On a repo whose team hasn't set up trail yet, `trail init` asks who it's for. My team, which enter picks, sets it up for you to commit once, as below. Just me keeps all of it out of git for your clone only (in `.git/info/exclude`) and your learnings in `~/.trail`, so there is nothing to commit and nothing asks you to share. Run `trail init --team` when you want your team on it.
+On a repo whose team hasn't set up trail yet, it asks who it's for. My team, which enter picks, sets it up for you to commit once, as below. Just me keeps all of it out of git for your clone only (in `.git/info/exclude`) and your learnings in `~/.trail`, so there is nothing to commit and nothing asks you to share. Run `trail init --team` when you want your team on it.
 
 Commit the setup so your teammates get it too. The graft map itself, in `graft/`, is a local cache like `node_modules` and is added to `.gitignore`, so it stays out of the commit:
 
@@ -600,7 +600,10 @@ trail skills keep <name>             # keep a skill Trail held because nobody sa
 trail forget <name>                  # forget a skill; trail skills restore <name> brings it back
 
 # setup
-trail init [dir]                     # set up Claude Code, and name the other agents found (asks which only where Claude Code isn't found)
+trail init [dir]                     # new to Trail: put it in Claude Code and show what's pending on you; nothing goes in the repo
+                                     # set up already: as --full (asks which agents only where Claude Code isn't found)
+trail init --full                    # the whole setup: the graft map, learnings and wiring for Claude Code in this repo
+trail init --inbox                   # the short setup, for an agent or a script with no terminal
 trail init --dry-run                 # list the agent wiring it would write, then exit
 trail init --agents cursor kiro      # replace the selection; remove other agents' wiring, including user-level files
                                      # pass every agent you use; --no-global leaves user-level files alone

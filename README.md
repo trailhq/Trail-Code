@@ -63,23 +63,23 @@ A faster model won't shorten that, and one more session only joins the queue.
 
 ```bash
 npm install -g @trailhq/trail-code
-trail init --plain   # in your repo
+trail init
 ```
+
+That adds Trail to Claude Code and shows what's pending on you: the sessions you already have open, the ones you closed on a question in the last three days, and up to five things still open for you in the Slack and email your own Claude is connected to. [It only reads](#what-leaves-your-computer). `trail init --plain` leaves Slack and email out. Nothing goes in your repo.
 
 Or have Claude do it. Paste this into Claude Code, in your repo:
 
 ```text
-Set up Trail-code here. Run `npm install -g @trailhq/trail-code`, then preview
-`trail init --plain --agents claude --dry-run`. Keep all existing agents, and ask
-before removing anything. Ask whether it's for my team or just me, then apply it
-with --team or --just-me in place of --dry-run, and show me `trail status`.
+Set up Trail-code for me: run `npm install -g @trailhq/trail-code`, then
+`trail init --inbox`, and tell me what it said.
 ```
 
-Then type `/inbox` in any session, in any project, even one that's already open.
+Then open a new session, in any project, and type `/inbox`. A session that was open before Trail shows what it's waiting for, and pressing it takes you there to answer.
 
-It lives inside Claude Code or Codex, so there's no new app, no account and no API key. For Codex, use `--agents agents`, or `--agents claude agents` for both. You need Claude Code 2.1.337 or newer, and Node 20.16+ or 22.3+. If npm says `EACCES`, [fix it without sudo](docs/code-map.md#quick-start).
+It lives inside Claude Code or Codex, so there's no new app, no account and no API key. For Codex, use `trail init --agents agents`, or `--agents claude agents` for both. You need Claude Code 2.1.337 or newer, and Node 20.16+ or 22.3+. If npm says `EACCES`, [fix it without sudo](docs/code-map.md#quick-start).
 
-Don't want to start with an empty inbox? Leave out `--plain`. Your own Claude then looks through the last 14 days of the Slack and email it's connected to, and adds up to five things still open for you. [It only reads](#what-leaves-your-computer).
+Want your agents to [stop asking what you've settled](#answer-it-once), and to have [a map of the code](#the-code-map)? Run `trail init --full` in your repo. It asks whether that's for your team or just you.
 
 ## The Decision Inbox
 
@@ -182,7 +182,7 @@ This is what Trail-code adds:
 
 That's all of it, unless you keep your todos in another tool, connect a Trail workspace or have a model write up the code map. The docs say [what the last two send](docs/code-map.md#what-stays-on-your-machine).
 
-Without `--plain`, the first `trail init` has your own Claude read this repo's past sessions and pull request reviews for decisions worth saving. If Slack or email is connected, it also reads the last 14 days of those for open tasks. It only reads.
+Without `--plain`, the first `trail init` has your own Claude read the last 14 days of the Slack or email it's connected to for open tasks, or your task tool and open pull requests if it has neither. What your sessions wait on is read on your computer, with no model. `trail init --full` also has your own Claude read this repo's past sessions and pull request reviews for decisions worth saving. It only reads.
 
 Like every plugin, Trail-code runs with your permissions.
 
@@ -215,7 +215,7 @@ Every todo is an empire, and its steps are the buildings. Your sessions are the 
 
 ## The code map
 
-`trail init` also gives your agents a map of the repo: its functions, where each one is and who calls it. It's built on your computer from the code itself, with no model, and it updates when the code changes.
+`trail init --full` also gives your agents a map of the repo: its functions, where each one is and who calls it. It's built on your computer from the code itself, with no model, and it updates when the code changes.
 
 Does it help? We gave Claude 50 real GitHub issues from SWE-bench Verified. It solved 27 without the map and 33 with it. On the ones it solved both times, it used 23% fewer tokens with the map. That's our own run, on 50 of the benchmark's 500 issues.
 

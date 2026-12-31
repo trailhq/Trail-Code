@@ -663,13 +663,17 @@ test("an open session that also left a question as closed is only the open one, 
   assert.equal(only(await at.inbox()).open, false);
 });
 
-test("where setup was the short one, a session with Trail leaves a mark that it speaks for itself, until it ends", async () => {
+test("where setup was the short one, a session leaves a mark that it speaks for itself from its next turn, until it ends", async () => {
   const plain = await looker(fs.mkdtempSync(path.join(os.tmpdir(), "marks-")));
   assert.equal(fs.existsSync(path.join(plain.root, "inbox", ".on", "s-looks")), false);
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "marks-"));
   fs.writeFileSync(path.join(root, "first-look.json"), '{"at":1}');
   const cc = await looker(root);
   const mark = path.join(root, "inbox", ".on", "s-looks");
+  // Trail can come into a session that was open already: what it asked before still waits.
+  assert.equal(fs.existsSync(mark), false);
+  await cc.prompt("go on");
+  await cc.tick();
   assert.equal(fs.existsSync(mark), true);
   await cc.raise("session.end", { reason: "other", sessionId: "s-looks" });
   assert.equal(fs.existsSync(mark), false);

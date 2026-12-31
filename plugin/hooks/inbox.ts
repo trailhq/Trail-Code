@@ -69,12 +69,14 @@ type State = {
   /** The sessions that were open before Trail, as the pane's status last had them, and the ones that say themselves how they are. */
   open: unknown
   known: Set<string>
+  /** Whether a turn has run here with Trail in it, and whether that is noted (`speaks`). */
+  spoke: 'no' | 'yes' | 'said'
   /** What the last turn may have asked, until its session says whether it did. */
   maybe?: Ask
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set() })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set(), spoke: 'no' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -142,6 +144,16 @@ async function deleted($: EngineInterface, k: Kept): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+// From its first turn with Trail a session says itself what it asks, and nobody
+// needs to read it from Claude Code's own files (../rooms/server/src/open-sessions.mjs).
+// Not before: Trail can come into a session that was open, and stopped on a
+// question it knows nothing of.
+async function speaks($: EngineInterface): Promise<void> {
+  if (s.spoke !== 'yes') return
+  s.spoke = 'said'
+  if (await $.fs.exists(`${await trailHome($)}/first-look.json`)) await $.fs.write(await markOf($, s.session), '').catch(() => undefined)
 }
 
 async function keep($: EngineInterface, now: number): Promise<void> {
@@ -317,6 +329,7 @@ async function tick($: EngineInterface): Promise<void> {
     const id = String(await $.session.id())
     if (id !== s.session) await begin($, id)
     const now = Date.now()
+    await speaks($)
     await keep($, now)
     await look($, now)
     void headline($, now).catch(() => undefined)
@@ -346,12 +359,9 @@ export async function answerClosed($: EngineInterface, { session, id }: { sessio
 // A session resumed goes on with the questions it closed on.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
+  Object.assign(s, { session: id, spoke: 'no', pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
-  // From here this session says itself what it asks: nobody needs to read it
-  // from Claude Code's own files (../rooms/server/src/open-sessions.mjs).
-  if (await $.fs.exists(`${await trailHome($)}/first-look.json`)) await $.fs.write(await markOf($, id), '').catch(() => undefined)
   if (!had) return
   Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
@@ -429,10 +439,12 @@ export function turnBegan(theirs: () => boolean = () => false): void {
   if (!s.running) Object.assign(s, { since: Date.now(), job: undefined, jobAt: 0, jobOn: '' })
   s.theirs = theirs
   s.running = true
+  if (s.spoke === 'no') s.spoke = 'yes'
 }
 export function turnOver(shell: Shell, e: TurnCompleteInput): void {
   s.pending.clear()
   s.running = false
+  if (s.spoke === 'no') s.spoke = 'yes'
   // What a visitor's turn asks, it asks the visitor.
   const theirs = shell.visitor() !== null || e.isAborted || e.reason !== 'answer'
   const what = theirs ? null : s.box !== undefined ? s.box : askedAtEnd(e.answer)
