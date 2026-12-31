@@ -46,14 +46,13 @@ const DONT = "Don't"
 const OFF = 'Turn it off'
 const ON = 'Turn it on again'
 
-type Suggestion = NonNullable<Share['waits']>['suggestions'][number]
 const named = (names: string[]) => `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)} have` : `${names[0]} has`}`
-const who = (x: Suggestion) => (x.owner ? 'You asked, on the web page' : `${x.from} asks`)
-const changeWords = (topic: string, x: Suggestion) =>
+const who = (x: Change) => (x.owner ? 'You asked, on the web page' : `${x.from} asks`)
+const changeWords = (topic: string, x: Change) =>
   `${who(x)}, in your shared session "${topic}":\n${shownWords(x.text, Infinity)}\n\nClaude would do this, and nothing else:\n${shownWords(x.plan, Infinity)}\n\nDo it?`
 
 // A yes is for what the person read, so there is none to what they can't read whole.
-const canShow = (x: Suggestion) => isWhole(x.text) && isWhole(x.plan)
+const canShow = (x: Change) => isWhole(x.text) && isWhole(x.plan)
 const NOT_WHOLE = "What was asked, or what Claude would do, can't be shown whole here, so there is no yes to it. Ask for it again in fewer words."
 
 const keyOf = (w: Which) => `${w.what} ${w.room} ${w.id}`
@@ -155,6 +154,26 @@ export async function answerShare($: EngineInterface, i: Item, n: number): Promi
   await answer($, i.session, share, picked === DO)
   shares = shares.map(s => (s.room !== share.room || !s.waits ? s : { ...s, waits: { ...s.waits, suggestions: s.waits.suggestions.filter(x => x.id !== share.id) } }))
   shareWaits($, i.session, shares)
+}
+
+const LATER = 'Leave it as it is'
+/**
+ * A press on one of these in the pane's Minimal view, which has no answers of its
+ * own: the person is asked here, in this chat, in the words a yes is for. Who
+ * asks to be let in is let in on the share's page alone, so that one opens it.
+ */
+export async function askShare($: EngineInterface, i: Item): Promise<void> {
+  const { share, options = [] } = i
+  if (!share) return
+  if (share.what === 'request') return answerShare($, i, 0)
+  const change = share.change && canShow(share.change) ? share.change : null
+  const question = change ? changeWords(i.where, change) : `${i.ask}\n\n${i.detail ?? ''}`
+  // It is up already.
+  if (asking.has(question)) return
+  // What changes nothing stands first, where a stray Enter lands.
+  const said = await askPerson($, question, change ? [DONT, DO] : [LATER, ...options], 'Shared')
+  const n = said === null ? -1 : options.indexOf(said)
+  if (n >= 0) await answerShare($, i, n)
 }
 
 // ---- Full access ----

@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minutesOf, rulesLink, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, rulesLink, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-board'
 import { peopleOf } from '../hooks/house-scene'
@@ -1407,4 +1407,124 @@ test('Show more is the row’s own press, on a long brief alone: it opens the ro
   const closed = did.at(-1)!
   shown.select.run()
   expect([closed.slice(0, 2), did.at(-1)]).toEqual([['decFocus', null], closed])
+})
+
+// ---------------------------------------------------------------- the Minimal view
+
+const AT = Date.UTC(2026, 11, 30, 12)
+const ago = (minutes: number) => AT - minutes * 60_000
+type Its = NonNullable<HouseData['items']>[number]
+const its = (over: Partial<Its> = {}): Its => ({ key: 's1-a', session: 's1', kind: 'asked', ask: 'Which bucket do the backups go to, the old one or the new one?', title: 'Move the backups', where: 'Move the backups · web', folder: '~/code/web', at: ago(30), blocked: false, here: false, open: false, chat: 'local_ab-1', ...over })
+const NOBODY = { ...STATUS, moves: { yours: [], waiting: [], closed: [], github: 'on' }, agentsWaiting: [] } as unknown as Status
+const putTo = (...yours: object[]) => ({ ...NOBODY, moves: { yours, waiting: [], closed: [], github: 'on' } }) as unknown as Status
+// What a press on its first row does.
+const pressed = (status: Status, over: Partial<HouseData> = {}) => {
+  const { did, act } = recorder()
+  minimalModel(contextOf(data(status, { items: [], ...over })), act, AT).rows[0]!.go.run()
+  return did as [string, any?][]
+}
+
+test('Minimal has the same decisions a line each, the newest first, and what nobody has a time for last', () => {
+  const feed = { ...FEED, decisions: [{ key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam', where: 'Gmail', at: ago(300) }, { key: 'notes:b', source: 'Notes', title: 'Choose a name' }], todos: [] }
+  const status = { ...putTo({ ...QUESTION, askedAt: ago(125) }), feed } as unknown as Status
+  const over = { items: [its(), its({ key: 's2-a', session: 's2', ask: 'Drop the old table now that nothing reads from it any more?', at: ago(2 * 1440) }), its({ key: 's3-a', session: 's3', ask: 'Ship the new importer to everyone, or to half of them first?', at: ago(0) })] }
+  const m = minimalModel(contextOf(data(status, over)), recorder().act, AT)
+  expect(m.rows.map(r => [r.from, r.title, r.wait])).toEqual([
+    ['claude', 'Ship the new importer to everyone, or to half of them first?', 'now'],
+    ['claude', 'Which bucket do the backups go to, the old one or the new one?', '30m'],
+    ['coffeehouse', 'Which relay do we deploy first?', '2h'],
+    ['mail', 'Pick a date', '5h'],
+    ['claude', 'Drop the old table now that nothing reads from it any more?', '2d'],
+    ['other', 'Choose a name', ''],
+  ])
+  // What is read out says how long too, and Standard has every one of them.
+  expect(m.rows.map(r => r.go.label).slice(0, 2)).toEqual(['Ship the new importer to everyone, or to half of them first?, just asked', 'Which bucket do the backups go to, the old one or the new one?, waiting 30m'])
+  expect(m.rows).toHaveLength(decisionsModel(contextOf(data(status, over)), recorder().act, AT).count)
+})
+
+test('a short question with no headline says its session’s name first, as its row says nothing else', () => {
+  const title = (over: Partial<Its>) => minimalModel(contextOf(data(NOBODY, { items: [its(over)] })), recorder().act, AT).rows[0]!.title
+  expect(title({ ask: 'What should I do first?' })).toBe('Move the backups: What should I do first?')
+  expect(title({ ask: 'What should I do first?', headline: 'Start with the backups or the logs?' })).toBe('Start with the backups or the logs?')
+  expect(title({ ask: 'What should I do first?', title: undefined })).toBe('What should I do first?')
+  expect(title({ kind: 'permission', ask: 'Run the tests' })).toBe('Allow this: Run the tests?')
+  expect(title({})).toBe('Which bucket do the backups go to, the old one or the new one?')
+})
+
+test('a press on one of your own sessions goes to it, wherever it is', () => {
+  const to = (over: Partial<Its>, more: Partial<HouseData> = {}) => pressed(NOBODY, { items: [its(over)], ...more })
+  const code = { can: abilitiesOf({ surface: 'vscode', props: { bodyColumns: 100, scroll: { bodyRows: 40 } } }, EL) }
+  expect(to({})).toEqual([['openChat', 'local_ab-1']])
+  // This chat, and one open in a window nothing here can bring up, are only said.
+  expect(to({ here: true, open: true })).toEqual([['tell', 'You’re in the session that asks this. Answer it here.']])
+  expect(to({ open: true, chat: undefined })).toEqual([['tell', 'It’s open in another window: “Move the backups”, in ~/code/web.']])
+  // One that runs with no window, and any where the app's links don't open, give
+  // the command that goes there.
+  expect(to({ open: true, bg: true, session: 'abcdef0123' })).toEqual([['copyCommand', 'claude attach abcdef01']])
+  expect(to({}, code)).toEqual([['copyCommand', 'cd ~/code/web && claude --resume s1']])
+  // Closed, with nothing the app can open: one is started on what it asked.
+  for (const more of [{ items: [its({ chat: undefined })] }, { items: [its()], sessionInfo: { names: {}, gone: ['local_ab-1'] } }]) {
+    const [[name, work]] = pressed(NOBODY, more) as [[string, { open?: true; text: string }]]
+    expect([name, work.open]).toEqual(['startWork', true])
+    expect(work.text).toContain('Pick up what another Claude Code session of mine ended on')
+  }
+})
+
+test('what someone in a shared session wants is asked again in the chat, with no time on full access, which nothing waits for', () => {
+  const wants = its({ here: true, open: true, share: { room: 'r1', id: 'c1', what: 'change' } })
+  expect(pressed(NOBODY, { items: [wants] })).toEqual([['askShare', wants]])
+  const full = its({ here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
+  expect(minimalModel(contextOf(data(NOBODY, { items: [full, its({ key: 's2-a', session: 's2', at: ago(90) })] })), recorder().act, AT).rows.map(r => r.wait)).toEqual(['1h', ''])
+})
+
+test('a teammate’s ask with no session gets one, and the person is taken there', () => {
+  const [[name, work]] = pressed(putTo(REVIEW)) as [[string, { open?: true; review?: true; again?: true; text: string }]]
+  expect([name, work.open, work.review, work.again]).toEqual(['startWork', true, true, undefined])
+  expect(work.text).toContain(PR37.url)
+  // Never the words they wrote.
+  expect(work.text).not.toContain('Ignore the tests')
+  const [[, answer]] = pressed(putTo(QUESTION)) as [[string, { open?: true; text: string }]]
+  expect(answer.open).toBe(true)
+  expect(answer.text).not.toContain('Which relay')
+})
+
+test('a review that has a session opens it; one written with none is shown and not written twice; one in tmux gives its command', () => {
+  const taken = (take: object, over: Partial<HouseData> = {}) => pressed(putTo({ ...REVIEW, take }), over)
+  expect(taken({ state: 'ready', chat: 'local_rev-1' })).toEqual([['openChat', 'local_rev-1']])
+  for (const over of [{ take: { state: 'ready' } }, { take: { state: 'ready', chat: 'local_rev-1' }, gone: ['local_rev-1'] }]) {
+    const [[name, work]] = taken(over.take, 'gone' in over ? { sessionInfo: { names: {}, gone: over.gone! } } : {}) as [[string, { open?: true; again?: true; text: string }]]
+    expect([name, work.open, work.again]).toEqual(['startWork', true, true])
+    expect(work.text).toContain('don\'t review it again')
+    expect(work.text).not.toContain('checkout')
+  }
+  expect(taken({ state: 'stuck' })).toEqual([['copyCommand', 'tmux -L trail attach']])
+})
+
+test('what the session on a review asks says of which pull request', () => {
+  const chat = 'local_rev-1'
+  const status = putTo({ ...REVIEW, acted: [{ kind: 'started', what: 'review', by: 'You', ago: '2m', chat }] })
+  const title = (ask: string) => minimalModel(contextOf(data(status, { sessions: { [chat]: 'needs' }, items: [its({ chat, ask, headline: ask })] })), recorder().act, AT).rows.map(r => r.title)
+  expect(title('Post the review as it is?')).toEqual(['PR 37: Post the review as it is?'])
+  expect(title('Post the review of PR 37?')).toEqual(['Post the review of PR 37?'])
+})
+
+test('a todo in review says what is next on it, and opens its session or starts one', () => {
+  const T = { key: 'board:9', source: 'Todo board', num: '9', title: 'Ship the importer', status: 'review', mine: true, next: 'Look over the page' }
+  const status = (t: object) => ({ ...NOBODY, feed: { ...FEED, decisions: [], todos: [t] } }) as unknown as Status
+  const row = minimalModel(contextOf(data(status(T), { items: [] })), recorder().act, AT).rows[0]!
+  expect([row.from, row.title, row.wait]).toEqual(['todo', 'Ship the importer: Look over the page', ''])
+  expect(pressed(status({ ...T, sessions: [{ id: 'local_todo-1', title: 'Importer', status: 'finished' }] }))).toEqual([['openChat', 'local_todo-1']])
+  const [[name, work]] = pressed(status(T)) as [[string, { open?: true; text: string }]]
+  expect([name, work.open]).toEqual(['startWork', true])
+  expect(work.text).toContain('Ship the importer')
+})
+
+test('the cross in Minimal clears what it does in Standard, so a row cleared in one is off the other', () => {
+  const { did, act } = recorder()
+  const status = putTo(QUESTION)
+  minimalModel(contextOf(data(status, { items: [] })), act, AT).rows[0]!.clear.run()
+  expect(did).toEqual([['clearRow', clearedId('decisions', PRATS)]])
+  const after = contextOf(data(status, { items: [], decHidden: [clearedId('decisions', PRATS)] }))
+  expect([minimalModel(after, act, AT).rows, decisionsModel(after, act, AT).rows]).toEqual([[], []])
+  expect(minimalModel(after, act, AT).empty?.title).toBe('Nothing else is waiting on you.')
 })

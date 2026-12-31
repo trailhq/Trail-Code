@@ -3401,6 +3401,109 @@ test('Settings turns Rooms off and on, kept for next time, and has no switch for
   await ui.unmount()
 })
 
+// ---------------------------------------------------------------- the Minimal view
+
+const switches = (keys: string[]) => keys.filter(k => /^tabs-/.test(k))
+
+test('Settings has two views: Standard until Minimal is picked, kept for next time, and back again as it was', async ($, on) => {
+  const { kept } = await house($, on, 'desktop', true, FED, { ...FIRST_TIME, housePeopleHere: false })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await keysOf(ui)).toEqual(expect.arrayContaining(['tab-decisions', 'tab-rooms', 'todo-new']))
+  await pressKeyed(ui, 'settings')
+  expect((await ui.findAll({ type: 'Button' })).map(b => String((b as { props?: { label?: string } }).props?.label)).filter(l => l.startsWith('View: ')).map(l => l.split('.')[0])).toEqual(['View: Standard, picked', 'View: Minimal'])
+  expect(switches(await keysOf(ui))).toEqual(['tabs-rooms', 'tabs-people', 'tabs-tasks'])
+  await pressKeyed(ui, 'view-minimal')
+  expect(kept).toMatchObject({ houseLayout: 'minimal' })
+  // None of these does anything in Minimal, and what they say is left as it was.
+  expect(switches(await keysOf(ui))).toEqual([])
+  expect(kept).toMatchObject({ houseTasksHere: true, housePeopleHere: false })
+  await pressKeyed(ui, 'back')
+  const keys = await keysOf(ui)
+  expect(keys.filter(k => /^(tab|td|pc|todo)-/.test(k))).toEqual([])
+  expect(await texts(ui)).toContain('Decisions inbox')
+  await pressKeyed(ui, 'settings')
+  await pressKeyed(ui, 'view-standard')
+  expect(kept).toMatchObject({ houseLayout: 'standard' })
+  await pressKeyed(ui, 'back')
+  expect(await keysOf(ui)).toEqual(expect.arrayContaining(['tab-decisions', 'tab-rooms', 'todo-new']))
+  expect(await texts(ui)).not.toContain('Decisions inbox')
+  await ui.unmount()
+})
+
+test('Minimal opens as it was left: a line each, its count beside the heading, and nothing opens in place', async ($, on) => {
+  const opened: string[] = []
+  const steps = (argv: readonly string[]) => (argv.some(a => a.startsWith('claude://')) ? (opened.push(argv.at(-1)!), {}) : undefined)
+  await house($, on, 'desktop', true, DECIDING, { houseLayout: 'minimal' }, HISTORY, {}, { steps })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const rows = (await keysOf(ui)).filter(k => /^dc-.*-q$/.test(k))
+  const words = await texts(ui)
+  expect(words[words.indexOf('Decisions inbox') + 1]).toBe(String(rows.length))
+  // Each with its cross, and no brief, no answers and no way to open one here.
+  expect((await keysOf(ui)).filter(k => /^d(c|ec)-/.test(k)).sort()).toEqual(rows.flatMap(k => [k, k.replace(/-q$/, '-x')]).sort())
+  const own = (await ui.findAll({ type: 'Button' })).find(b => /^dc-ag-.*-q$/.test(String(b.key)) && /permission/.test(String((b as { props?: { label?: string } }).props?.label)))!
+  await ui.press({ key: String(own.key) })
+  expect(opened).toEqual(['claude://code/continue?session=local_def-456'])
+  expect((await keysOf(ui)).some(k => k.startsWith('dec-'))).toBe(false)
+  // The cross is over the row, and only under the pointer.
+  type Drawn = { hover?: { display?: string }; props?: { key?: string; position?: string; display?: string }; children?: unknown[] }
+  const under = (n: unknown): Drawn[] => (n && typeof n === 'object' ? [n as Drawn, ...((n as Drawn).children ?? []).flatMap(under)] : [])
+  const over = under((await ui.findAll({ type: 'Box' }))[0]).filter(b => b.props?.key?.endsWith('-over'))
+  expect(over.map(b => [b.props!.position, b.props!.display, b.hover?.display])).toEqual(rows.map(() => ['absolute', 'none', 'flex']))
+  await pressKeyed(ui, rows[0]!.replace(/-q$/, '-x'))
+  expect((await keysOf(ui)).filter(k => /^dc-.*-q$/.test(k))).toEqual(rows.slice(1))
+  await ui.unmount()
+})
+
+test('in Minimal a press on what has no session starts one, once, and goes there', async ($, on) => {
+  const opened: string[] = []
+  const steps = (argv: readonly string[]) => (argv.some(a => a.startsWith('claude://')) ? (opened.push(argv.at(-1)!), {}) : undefined)
+  const ran = submitted(on)
+  const { calls, filled } = await house($, on, 'desktop', true, FED, { ...FIRST_TIME, houseLayout: 'minimal' }, HISTORY, {}, { steps, appSessions: true, server: () => ({ text: 'Started session local_ab-12.' }) })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pressKeyed(ui, 'dc-fd-board_ask-1-q')
+  expect(calls.map(c => c.tool)).toEqual(['start_session'])
+  expect(opened).toEqual(['claude://code/continue?session=local_ab-12'])
+  // It goes back to that one from then on.
+  await pressKeyed(ui, 'dc-fd-board_ask-1-q')
+  expect(calls).toHaveLength(1)
+  expect(opened).toHaveLength(2)
+  expect([...ran, ...filled]).toEqual([])
+  await ui.unmount()
+})
+
+test('Minimal has Boards and Rooms in the header’s menu, each a page with its name and a way back', async ($, on) => {
+  const board = { me: 'Shrish', house: { mayEdit: true }, boards: [{ id: 'general', name: 'General', by: null, mayEdit: false, artifacts: [] }], tasks: [] }
+  await house($, on, 'desktop', true, { ...DECIDING, board } as unknown as Status, { houseLayout: 'minimal', houseRoomsTab: false })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const press = (key: string) => pressKeyed(ui, key)
+  expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual([])
+  await press('more-top')
+  // Rooms has no tab to turn off here, so it is there whatever Settings said of it.
+  expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual(['tab-board', 'tab-rooms'])
+  await press('tab-board')
+  expect(await texts(ui)).toEqual(expect.arrayContaining(['Boards', 'General']))
+  await press('back')
+  expect(await texts(ui)).toContain('Decisions inbox')
+  await press('more-top')
+  await press('tab-rooms')
+  expect(await keysOf(ui)).toEqual(expect.arrayContaining(['back', 'room-general']))
+  await press('back')
+  expect(await texts(ui)).toContain('Decisions inbox')
+  await ui.unmount()
+})
+
+test('in a folder in no room, Minimal has the way to start or join one under its list', async ($, on) => {
+  await house($, on, 'desktop', true, { inRoom: false, dir: '/work/app', offer: null, agentsWaiting: WAITS } as never, { houseLayout: 'minimal' })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await keysOf(ui)).filter(k => k.startsWith('tab-'))).toEqual(['tab-rooms'])
+  expect(await texts(ui)).toEqual(expect.arrayContaining(['Decisions inbox', 'Start or join a room ›']))
+  await pressKeyed(ui, 'tab-rooms')
+  expect(await texts(ui)).not.toContain('Decisions inbox')
+  await pressKeyed(ui, 'back')
+  expect(await texts(ui)).toContain('Decisions inbox')
+  await ui.unmount()
+})
+
 // Activity was a tab before, and home while it was on: whoever had it on, by
 // its own switch or the one it shared with Rooms, opens on Home.
 for (const had of [{ houseActivityTab: true }, { houseAllTabs: true }] as Record<string, unknown>[])

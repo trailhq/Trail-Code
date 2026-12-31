@@ -117,7 +117,8 @@ export type Actions = {
   // `told`: its text already says to ask first and whose words are information.
   // `review`: a review, which never runs in this chat: with no new session it
   // waits, and says so. `again`: a new session, whatever one did before.
-  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; move?: Change }) => void
+  // `open`: the person is taken there, as from a row of the Minimal view.
+  startWork: (w: { key: string; title: string; text: string; told?: true; review?: true; again?: true; open?: true; move?: Change }) => void
   // Post the review your Claude wrote, on the pull request, as a comment under
   // the person's account: this press is their yes. `move`: its todo's change
   // once it is up.
@@ -188,6 +189,9 @@ export type Actions = {
   // choices, by its number, or with your own words. With no answer, the words
   // are what is typed in its box.
   answerAsk: (i: Item, answer?: number | string) => void
+  // What someone in a session the person shares wants: asked of them again, in
+  // this chat.
+  askShare: (i: Item) => void
   // A command to paste in a terminal, copied.
   copyCommand: (text: string) => void
   // Done on a feed's decision, or the cross on its todo (server/src/feed.mjs):
@@ -213,6 +217,7 @@ export type Actions = {
   openLink: (url: string) => void
   // Settings: the Rooms tab, and what Home shows, or not.
   setTab: (tab: 'rooms' | 'tasks' | 'people', on: boolean) => void
+  setLayout: (layout: Layout) => void
   // Their yes or no to one board being read and saved to with their account.
   // Rules: turn one on or off, a teammate's by name (null: answering
   // everyone, the mode).
@@ -242,6 +247,10 @@ export type BoardReads = Record<string, { reading?: true; failed?: string }>
 // What is opened on a todo; `done`, on none: the Done group.
 export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
+// The two views of Home (Settings, under View): as it has always been, with its
+// tabs and each decision answered in place, or the decisions as one plain list
+// (house-minimal.tsx).
+export type Layout = 'standard' | 'minimal'
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
   // and its size.
@@ -307,6 +316,9 @@ export type HouseData = {
   rulesNew?: string[]
   mySession?: string | null
   // The Rooms tab, on unless turned off (Settings); and the todo opened in Todos.
+  // Minimal has no tabs, and nothing on Home but the decisions: with it, what is
+  // set of those reads as if it were on for Rooms and off for Home (house.tsx).
+  layout?: Layout
   roomsTab?: boolean
   // Todos, and what is assigned to the person, are in Home too (Settings).
   tasksHere?: boolean

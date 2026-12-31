@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **A Minimal view of the pane.** Under View in Settings, pick Minimal and Home
+  is just your decisions, one line each: where it's from, what it is and how
+  long it has waited, the newest first. Click one and you're in the session that
+  asks. What has no session yet, such as a review a teammate asked for, gets one
+  started on it, which asks before it posts anything. A cross to clear a row
+  shows when you point at it. There are no tabs: Boards and Rooms are in the ⋯
+  menu. Standard, the view you have now, stays as it is and is what you get
+  until you pick the other.
+- **Trail's own logo is at the top of the pane,** where the cup was.
+- **The command that reopens a session works in a folder with a space in its
+  name.** When you copied it from the pane for a folder under your home folder,
+  the `~` was inside quotes, where a shell doesn't read it, so it couldn't find
+  the folder.
 - **The Trail pane looks the same in a terminal as in the Claude desktop app.**
   It is built for the app, and a terminal now draws that same layout, without
   the pictures. The separate terminal layout is gone, with its key shortcuts,
