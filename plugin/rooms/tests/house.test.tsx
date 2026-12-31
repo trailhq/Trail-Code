@@ -2120,7 +2120,7 @@ test('an answer goes back to whoever asked a few seconds after the press, and Un
   // Pressed again and left: it goes, as an answer to the question, in its room.
   await pressKeyed(ui, 'dec-o2')
   await clock.advance(6000)
-  expect(calls.filter(c => c.tool === 'send')).toEqual([{ ...calls.find(c => c.tool === 'send')!, args: { kind: 'answer', reply_to: 150, body: HELD, room: 'general' } }])
+  expect(calls.filter(c => c.tool === 'send')).toEqual([{ ...calls.find(c => c.tool === 'send')!, args: { kind: 'answer', reply_to: 150, body: HELD, pane: true, room: 'general' } }])
   expect(toasts).toContain('Sent to Prats')
   // And it is in Answered today.
   if (await ui.find({ type: 'Button', key: 'settings' })) await pressKeyed(ui, 'settings')
@@ -2204,7 +2204,7 @@ test('a second press on the same answer is the first one again: it goes once, an
   // Pressed twice again and left: one answer goes, not two.
   await twice()
   await clock.advance(6000)
-  expect(sent().map(c => c.args)).toEqual([{ kind: 'answer', reply_to: 150, body: HELD, room: 'general' }])
+  expect(sent().map(c => c.args)).toEqual([{ kind: 'answer', reply_to: 150, body: HELD, pane: true, room: 'general' }])
   await ui.unmount()
 })
 
@@ -2239,7 +2239,7 @@ test('a second press once the first is waiting to go, before the pane redraws, i
   expect(calls.filter(c => c.tool === 'send')).toEqual([])
   expect(await texts(ui)).toContain(`Sending to Prats: “${HELD}”`)
   await clock.advance(6000)
-  expect(calls.filter(c => c.tool === 'send').map(c => c.args)).toEqual([{ kind: 'answer', reply_to: 150, body: HELD, room: 'general' }])
+  expect(calls.filter(c => c.tool === 'send').map(c => c.args)).toEqual([{ kind: 'answer', reply_to: 150, body: HELD, pane: true, room: 'general' }])
   await clock.advance(6000)
   expect(calls.filter(c => c.tool === 'send')).toHaveLength(1)
   await ui.unmount()
@@ -2293,7 +2293,7 @@ test('what is typed there goes to that session word for word, as a question to w
   await ui.input({ key: 'say', text: 'and why not a lock?' })
   const { room: _room, ...args } = calls.at(-1)!.args
   expect(calls.at(-1)!.tool).toBe('send')
-  expect(args).toEqual({ kind: 'ask', to: ['Anay'], body: 'and why not a lock?', house: VISITED.house })
+  expect(args).toEqual({ kind: 'ask', to: ['Anay'], body: 'and why not a lock?', pane: true, house: VISITED.house })
   expect(toasts.at(-1)).toBe("Sent to Anay's session")
   await ui.unmount()
 })

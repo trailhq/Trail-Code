@@ -3,6 +3,7 @@
 
 import { chatHere, declaredFeatures } from "../../server/src/agent.mjs";
 import { noteSessionFresh, nobodyThere } from "../../server/src/attended.mjs";
+import { newMessages } from "../../server/src/inbox.mjs";
 import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
 import { bindAgentSession, homeDir, inVisitorTurn, noteSessionStarted, noteVisitorTurn, sessionStarted } from "../../server/src/store.mjs";
@@ -180,7 +181,7 @@ export function noteThisTurn() {
 
 // What is new for this session, read once for the event's answer.
 export function readNews() {
-  unread = notInBackground(store.unread());
+  unread = notInBackground(newMessages(store));
   // Only messages meant for me (store.forMe) interrupt: the tool and stop hooks
   // and the wake. The rest wait for a prompt, where the summary counts them.
   forMe = notInBackground(store.unreadForMe());

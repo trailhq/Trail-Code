@@ -645,10 +645,10 @@ async function sendFromPane($: EngineInterface, typed: string, target: Target, b
   const r = target.reply
   const to = r ? [] : target.to ? [target.to] : askedOf(body, v)
   const args: Record<string, unknown> = r
-    ? { kind: r.kind === 'ask' ? 'answer' : 'tell', reply_to: r.seq, body }
+    ? { kind: r.kind === 'ask' ? 'answer' : 'tell', reply_to: r.seq, body, pane: true }
     : to.length
-      ? { kind: 'ask', to, body }
-      : { kind: 'tell', body }
+      ? { kind: 'ask', to, body, pane: true }
+      : { kind: 'tell', body, pane: true }
   if (room) args.room = room
   if (house) args.house = house
   const visit = v?.kind === 'room' ? v.visit : undefined
@@ -1617,7 +1617,7 @@ async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
       say(how === 'done' ? `Marked ✓ done for ${from}${there}` : `Marked 👀 on it for ${from}${there}`, undefined, 4000)
       await logAnswer($, text)
     } else {
-      const args: Record<string, unknown> = { kind: x.kind === 'answer' ? 'answer' : 'tell', reply_to: x.seq, body: text.trim(), ...(room ? { room } : {}), ...(house ? { house } : {}) }
+      const args: Record<string, unknown> = { kind: x.kind === 'answer' ? 'answer' : 'tell', reply_to: x.seq, body: text.trim(), pane: true, ...(room ? { room } : {}), ...(house ? { house } : {}) }
       const consent =
         how === 'draft'
           ? `The user pressed Send on the suggested reply to ${from}'s message in Decisions, in the Trail pane${house ? `, showing their room "${house}"` : ''}.`
