@@ -1021,6 +1021,8 @@ export function minimalModel(c: Ctx, act: Actions, now = Date.now()): MinimalMod
 // be undone.
 export type Card = { k: string; key: string; blocked: boolean; from: From; session: string; title: string; full: string[]; wait: string; go: Action | null; more: Action | null; remove: Action | null; removed: { line: string; undo: Action } | null }
 export type CardsModel = { rows: Card[]; empty: DecisionsModel['empty'] }
+/** What waits, less what a session the person has archived in the app since had asked: they are done with it. One that runs again still asks. */
+export const unarchived = (items: readonly Item[], archived: readonly string[] = []): Item[] => items.filter(i => i.open || !i.chat || !archived.includes(i.chat))
 /** What the Cards view has a card for: all that waits but what the person took off it. */
 export const cardItems = (items: readonly Item[], hidden: readonly string[]): Item[] => items.filter(i => !hidden.includes(hiddenItem(i)) && !hidden.includes(clearedId('decisions', hiddenItem(i))))
 // What stands still first, the longest waiting at the top; then the questions
