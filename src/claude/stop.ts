@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process';
 import { claudeScriptPath } from './paths.js';
 import { emitHook, payloadSessionId } from './hook-io.js';
 import { stopPart } from './skills-wiring.js';
-import { acquireLock, patchStats, readSession, readStats, writeSession, type SessionState } from './state.js';
+import { acquireLock, claimLockPid, patchStats, readSession, readStats, writeSession, type SessionState } from './state.js';
 import { catchUpTranscript, hasSavingsTally, type TranscriptCatchUp } from './tally.js';
 import { detectHost } from '../trace/host.js';
 import { hookCursorPath } from '../trace/state.js';
@@ -245,6 +245,10 @@ function startSync(dir: string): void {
     if (stats?.dirty && acquireLock(dir)) {
       patchStats(dir, { syncing: true });
       const child = spawn(process.execPath, [syncRun, dir], { detached: true, stdio: 'ignore', windowsHide: true });
+      // The lock names the builder from the instant of the spawn: this process
+      // exits now, and the child's own claimLock only lands 0.2–0.4 s in — in
+      // that gap a dead pid must not hand the lock to a second build (review of #635).
+      if (child.pid !== undefined) claimLockPid(dir, child.pid);
       child.unref();
     }
   } catch {

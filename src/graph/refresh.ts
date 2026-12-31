@@ -44,7 +44,7 @@ import { fileURLToPath } from "node:url";
 import { contextDirFor } from "../context/node-file.js";
 import { isTrailMapDir } from "../context/map-dir.js";
 import { homeFolderRefusal } from "../init-guard.js";
-import { acquireLockIn, lockHeldIn, releaseLockIn } from "../util/state.js";
+import { acquireLockIn, claimLockPidIn, lockHeldIn, releaseLockIn } from "../util/state.js";
 import { CACHE_DIR } from "../context/node-file.js";
 import { buildGraph } from "./build.js";
 import { driftCount, isClean, probeDrift, readFingerprint, type Drift } from "./fingerprint.js";
@@ -112,7 +112,7 @@ function firstBuildWait(opts: RefreshOptions): number {
  * caller holds the lock; the child (`claude/sync-run.ts`) releases it when the
  * build ends, however it ends. Plain `build`: structural, $0, offline.
  */
-function startFirstBuild(dir: string): boolean {
+function startFirstBuild(dir: string, lockCache: string): boolean {
   const run = process.env.GRAFT_TEST_SYNC_RUN ?? fileURLToPath(new URL("../claude/sync-run.js", import.meta.url));
   if (!existsSync(run)) return false;
   try {
@@ -120,6 +120,10 @@ function startFirstBuild(dir: string): boolean {
     // Launch failures emit an error later, but already have no pid. Returning
     // false lets the caller release its lock before any query waits on it.
     child.once("error", () => {});
+    // The lock names the builder from the instant of the spawn (same shape as
+    // startSync): the caller exits and the child claims only on startup, and
+    // that gap must not read as a dead owner (review of #635).
+    if (child.pid !== undefined) claimLockPidIn(lockCache, child.pid);
     child.unref();
     return child.pid !== undefined;
   } catch {
@@ -149,7 +153,7 @@ async function buildMissingMap(dir: string, outDir: string, opts: RefreshOptions
   const started = Date.now();
   // The lock free and still no map: nobody is building it, so this query starts it.
   // Taken here, released by the child.
-  if (!lockHeldIn(lockCache) && acquireLockIn(lockCache) && !startFirstBuild(dir)) releaseLockIn(lockCache);
+  if (!lockHeldIn(lockCache) && acquireLockIn(lockCache) && !startFirstBuild(dir, lockCache)) releaseLockIn(lockCache);
   const deadline = started + firstBuildWait(opts);
   while (lockHeldIn(lockCache) && Date.now() < deadline) await sleep(FIRST_BUILD_POLL_MS);
   if (existsSync(wiringPath(outDir))) {
