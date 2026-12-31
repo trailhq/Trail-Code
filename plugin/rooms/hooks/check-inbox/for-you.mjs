@@ -1,6 +1,7 @@
 // For you: whose move it is, in every room and in the person's other
 // coffeehouses, and the pull request and people reads behind it.
 
+import { chatHere } from "../../server/src/agent.mjs";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -16,6 +17,7 @@ import { isStuck } from "../../server/src/session-links.mjs";
 import { PR_DAYS, movesOf, prRefOf, roomRepo } from "../../server/src/moves.mjs";
 import { WAKE_MARK, isShortWake } from "../../server/src/wake.mjs";
 import { MAIN_ROOM, houseKey, isWithin, otherHouses, isRoomName, homeDir, isPlainName } from "../../server/src/store.mjs";
+import { onStaging } from "../../server/src/test-version.mjs";
 import { AGENT, args, emit, event, focused, folderHouse, house, input, looking, ownHouse, room, SCRIPT, store } from "./setup.mjs";
 import { copiesOf } from "./marks.mjs";
 import { ago, suggestedOpen, whole } from "./shared.mjs";
@@ -156,7 +158,7 @@ export function trackAsks() {
   for (const x of whoseMove([room.name]).yours) {
     if (!Number.isInteger(x.seq) || !(nums.has(x.seq) || (x.pr && nums.has(x.pr.number)))) continue;
     // The desktop app's own id for this chat, so For you can open it.
-    const host = /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null;
+    const host = chatHere();
     kept[`${x.room ?? MAIN_ROOM}#${x.seq}`] = { what, at: now, session: sid, ...(host ? { host } : {}) };
     changed = true;
   }
@@ -177,10 +179,13 @@ function otherHousesForYou() {
     const ownKey = focused && ownHouse.room() ? houseKey(ownHouse.room()) : null;
     const mine = ownHouse.projectDir;
     const inThisFolder = (h) => (h.folders ?? [h.folder]).some((f) => isWithin(f, mine) || isWithin(mine, f));
+    const staging = onStaging(store);
     otherHousesRead = otherHouses(homeDir(), room ? store : null).filter((h) => h.kind !== "visit").map((h) => {
       let yours = [];
+      // A staging room's questions are made up: they and real ones never share a list.
+      const apart = onStaging(h.store) !== staging;
       try {
-        yours = forYouIn(h.store, cache);
+        yours = apart ? [] : forYouIn(h.store, cache);
         // In a live share its own session answers; the person is told of
         // what it passed to them, and of what it couldn't answer. A visit is told of only where it is shown
         // (links.mjs).
@@ -189,7 +194,7 @@ function otherHousesForYou() {
         // One coffeehouse's files are never worth failing the others'.
       }
       const home = (looking && h.store.dir === folderHouse.dir) || (!looking && focused && h.key === ownKey);
-      return { name: cleanLabel(h.name) || "another room", here: inThisFolder(h), home: Boolean(home), kind: h.kind, key: h.key, store: h.store, yours };
+      return { name: cleanLabel(h.name) || "another room", here: inThisFolder(h), home: Boolean(home), kind: h.kind, key: h.key, store: h.store, yours, apart };
     });
   } catch {
     // Another coffeehouse's files are never worth failing this one's status.
@@ -427,7 +432,7 @@ function handledForYou(cache) {
     }
   };
   from(house, roomStores(), null);
-  for (const h of otherHousesForYou()) if (!h.kind) from(h.store, roomStoresOf(h.store), h.name);
+  for (const h of otherHousesForYou()) if (!h.kind && !h.apart) from(h.store, roomStoresOf(h.store), h.name);
   const now = Date.now();
   return out
     // The settled ones last: they are kept only for the todos they are about.

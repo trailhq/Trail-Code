@@ -405,6 +405,16 @@ test("a title is cleaned as the page's text is, and never missing", () => {
   assert.equal(page.entries[0].artifact.title, "The & page");
 });
 
+test("a turn's end is told in the Claude app too, once, and not where a Stop hook kept it going", () => {
+  const user = { type: "user", message: { content: "fix it" } };
+  const said = (text: string) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  const hooks = (entrypoint: string, hasOutput = false) => ({ type: "system", subtype: "stop_hook_summary", entrypoint, hasOutput });
+  const ends = (...rows: object[]) => buildSnapshot(lines(user, said("fixed"), ...rows)).turnEnds;
+  assert.deepEqual(ends(hooks("claude-desktop")), [2]);
+  assert.deepEqual(ends(hooks("claude-desktop", true), said("and tested"), hooks("claude-desktop")), [3]);
+  assert.deepEqual(ends(hooks("cli"), { type: "system", subtype: "turn_duration", entrypoint: "cli" }), [2]);
+});
+
 test("the turn that asked to share is left out, unless it also did work", () => {
   const user = (text) => ({ type: "user", message: { content: [{ type: "text", text }] } });
   const said = (text) => ({ type: "assistant", message: { content: [{ type: "text", text }] } });

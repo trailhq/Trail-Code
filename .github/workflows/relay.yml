@@ -1,0 +1,247 @@
+# Relay: puts relay/ live. The Release workflow runs this when the relay
+# changed since the last release. For a relay fix that shouldn't wait for one,
+# someone with write access clicks Run workflow (Actions, Relay) on main. Either
+# way, this does the rest:
+#
+#   the relay's tests
+#   → its database migrations and its code to the staging Worker
+#   → the end-to-end tests there, of Trail's rooms and of Coffeehouse's latest
+#     release: people run both plugins on this relay
+#   → the same to the live Worker, which is then asked for its /config
+#
+# A test release (release.yml) stops after staging, and stays there for
+# people to try. Any other run puts that test version's relay back on staging
+# when it is done.
+#
+# Merging to main deploys nothing. Setup, and going back a version:
+# docs/releasing.md.
+
+name: Relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_only:
+        description: Stop after staging and its tests
+        type: boolean
+        default: false
+  # The Release workflow, with the commit it is about to publish.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to deploy
+        type: string
+        required: true
+      test:
+        description: A test release, which stops at staging and stays there
+        type: boolean
+        default: false
+    # The relay environment's own. A caller has to name them, and passes nothing
+    # it can read itself.
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        required: true
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+
+permissions:
+  contents: read
+
+# One deploy at a time, and none cut short by the next.
+concurrency:
+  group: relay
+  cancel-in-progress: false
+
+env:
+  STAGING_URL: https://coffeehouse-staging.trailhq.workers.dev
+  LIVE_URL: https://coffeehouse.trailhq.workers.dev
+  WRANGLER_SEND_METRICS: 'false'
+
+jobs:
+  test:
+    name: Relay tests
+    if: github.repository == 'trailhq/Trail-Code'
+    runs-on: ubuntu-latest
+    # As in CI: a test that never ends must not hold this for six hours.
+    timeout-minutes: 5
+    steps:
+      - name: Only from main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Run Relay on main, not ${GITHUB_REF}."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Test
+        run: npm ci && npm test
+        working-directory: relay
+
+  staging:
+    name: To staging
+    needs: test
+    runs-on: ubuntu-latest
+    # Holds the Cloudflare token. Only main can deploy to it, so a copy of this
+    # file edited on another branch can't.
+    environment: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Install wrangler
+        run: npm ci --ignore-scripts
+        working-directory: relay
+      # CI and the tests on staging take a while. If a relay fix was merged and
+      # put live meanwhile, this would put an older relay over it.
+      - name: Main hasn't moved past this commit
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD || {
+            echo "::error::main moved on since this run started, so it stopped before deploying. Start it again."
+            exit 1
+          }
+      # Migrations already applied are skipped.
+      - name: Apply database migrations
+        run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy
+        run: npx --no-install wrangler deploy --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # Apart from the deploys, so that nothing it installs is near the token.
+  e2e:
+    name: End to end on staging
+    needs: staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Build Trail
+        run: npm ci
+      - name: Trail's rooms
+        run: node plugin/rooms/server/test/e2e.mjs "$STAGING_URL"
+      - name: Find Coffeehouse's latest release
+        id: coffeehouse
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "tag=$(gh release view --repo trailhq/coffeehouse --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: trailhq/coffeehouse
+          ref: ${{ steps.coffeehouse.outputs.tag }}
+          path: coffeehouse
+          persist-credentials: false
+      - name: Coffeehouse
+        run: npm ci && node test/e2e.mjs "$STAGING_URL"
+        working-directory: coffeehouse/plugin/server
+
+  production:
+    name: To production
+    needs: e2e
+    if: ${{ !inputs.staging_only && !inputs.test }}
+    runs-on: ubuntu-latest
+    environment: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Install wrangler
+        run: npm ci --ignore-scripts
+        working-directory: relay
+      # CI and the tests on staging take a while. If a relay fix was merged and
+      # put live meanwhile, this would put an older relay over it.
+      - name: Main hasn't moved past this commit
+        run: |
+          git fetch -q origin main
+          git merge-base --is-ancestor FETCH_HEAD HEAD || {
+            echo "::error::main moved on since this run started, so it stopped before deploying. Start it again."
+            exit 1
+          }
+      - name: Apply database migrations
+        run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy
+        run: npx --no-install wrangler deploy --config wrangler.trailhq.jsonc
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: The live relay answers
+        run: curl --fail --silent --show-error --retry 5 --retry-all-errors "$LIVE_URL/config"
+
+  restore:
+    name: The test version's relay back to staging
+    needs: [staging, e2e, production]
+    # Also when the tests or the live deploy failed: staging was replaced by then.
+    if: ${{ !inputs.test && !cancelled() && needs.staging.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: relay
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      # None when a release has passed the last test version: people on it are
+      # told to go back to the release.
+      - name: Find the test version people are on
+        id: test
+        run: |
+          tag=$(node scripts/test-version.mjs --current)
+          echo "${tag:-No test version is out.}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if [ -n "$tag" ]; then git checkout -q "$tag"; fi
+      - name: Install wrangler
+        if: steps.test.outputs.tag != ''
+        run: npm ci --ignore-scripts
+        working-directory: relay
+      - name: Apply database migrations
+        if: steps.test.outputs.tag != ''
+        run: npx --no-install wrangler d1 migrations apply METRICS --remote --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy
+        if: steps.test.outputs.tag != ''
+        run: npx --no-install wrangler deploy --config wrangler.trailhq.jsonc --env staging
+        working-directory: relay
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

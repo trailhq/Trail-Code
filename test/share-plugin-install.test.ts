@@ -317,3 +317,14 @@ test("the launcher says what to do when Node is missing or too old", { skip: pro
   assert.equal(run().status, 127);
   assert.match(run().stderr, /found Node 18\.2\.0/);
 });
+
+test("a switch can put an older plugin back, and a session's start can't", () => {
+  const { env } = computer();
+  refreshCopy(packaged("0.35.1-test.2"), { env });
+  const older = packaged("0.35.0");
+  keepPluginCurrent(env, older);
+  assert.equal(currentCopy(env)?.version, "0.35.1-test.2", "not at a session's start");
+  assert.equal(refreshCopy(older, { env }), "kept");
+  assert.equal(refreshCopy(older, { env, back: true }), "written");
+  assert.equal(currentCopy(env)?.version, "0.35.0");
+});

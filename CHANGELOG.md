@@ -11,6 +11,254 @@
   is under siege. It works with Trail's own list and any list your tools
   write, in a room or not. Nothing on the page changes a todo or a session.
   It takes the place of the pixel café that opened there before.
+- **The line above the prompt is about your agents.** When one of your other
+  sessions is blocked or needs your approval, such as for a permission, a plan
+  or a merge, it gives that session's name and all it asks. When several wait,
+  it says how many, and their names. When none does, it says how many are
+  running. What this chat asked you is no longer repeated above it. Who asked
+  you, who answered and who is online are in the pane, and a notice still says
+  when something for you arrives.
+- **A teammate's row in the pane has their face,** in place of the coffee cup.
+- **`/inbox` is the one command that opens Trail.** `/house`, the name from
+  Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
+  room as text, as `/house` did. The line above the prompt starts with Trail's
+  own mark in the app, where the cup was.
+
+## 0.35.3
+
+- **Teammates' questions wait for you; Claude no longer answers them in your
+  name.** In auto, Claude answered on its own, often only to say the
+  question had been passed to you. Now each question waits on Home,
+  in auto too, with a drafted reply where your Claude can write one, and it goes
+  only on your yes. The Rules page in the room's Settings is gone, and so are
+  `/trail:auto-answer` and its tool. `/trail:mode` still decides whether what
+  you ask to send goes without a second question, and "always allow" someone now
+  covers only that. Nothing changes for a room agent you set up, a session you
+  share live, or reviews you're asked for. Answered today is now in Settings.
+- **One tool for who can get into a room, instead of five.** Making a room
+  private, requiring GitHub sign-in, changing the invite, removing someone and
+  listing invites are now one tool, so Claude has less to read and choose from.
+  The commands, such as `/trail:rotate`, are the same. Claude Code now asks you
+  about each of these changes, even if you chose "always allow", and Claude can
+  make them only in a turn you typed. Listing invites is left to your settings.
+  If your own permission rules name one of the five old tools, name `owner`
+  instead.
+- **Boards are gone from team rooms.** The Boards tab, the tasks on them that
+  showed on Home and Claude's `board` tool are all taken out, to keep Trail to
+  what it's for. Your own todos stay as they are, and so does a list of yours
+  kept on claude.ai. Once a team room's relay is updated, the tab goes from
+  older versions of Trail too. Tasks already on a board are no longer shown
+  anywhere, and nothing deletes them from the relay.
+- **A Minimal view of the pane.** Under View in Settings, pick Minimal and Home
+  is just your decisions, one line each: where it's from, what it is and how
+  long it has waited, the newest first. Click one and you're in the session that
+  asks. What has no session yet, such as a review a teammate asked for, gets one
+  started on it, which asks before it posts anything. A cross to clear a row
+  shows when you point at it. There are no tabs: Rooms is in the ⋯ menu.
+  Standard, the view you have now, stays as it is and is what you get until you
+  pick the other.
+- **Trail's own logo is at the top of the pane,** where the cup was.
+- **The command that reopens a session works in a folder with a space in its
+  name.** When you copied it from the pane for a folder under your home folder,
+  the `~` was inside quotes, where a shell doesn't read it, so it couldn't find
+  the folder.
+- **The Trail pane looks the same in a terminal as in the Claude desktop app.**
+  It is built for the app, and a terminal now draws that same layout, without
+  the pictures. The separate terminal layout is gone, with its key shortcuts,
+  key hints and sizes. The `trail` command, room agents and the line above the
+  prompt work as before.
+- **The Activity tab is gone. Home is where you see what needs your decision.**
+  Activity listed the same questions, review requests and pull request feedback
+  a second time. Its Waiting on list, what you had asked others and not heard
+  back on, is gone too, with its Nudge and Done, and so are its lists of what
+  was sent for you and what closed on GitHub. If you had Activity on, the pane
+  now opens on Home, and its switch is gone from Settings. Home says when Trail
+  is reconnecting, so it never looks up to date when it isn't.
+
+## 0.35.2
+
+- **Adding several tasks to a board asks you once.** When you ask Claude to put
+  tasks on a board, your yes to the first covers the others it adds before it
+  finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
+  Claude Code may still ask about the board tool itself: choose "don't ask
+  again" there, once in each project. Taking a task or a board off for everyone
+  now always asks.
+- **The number on the Boards tab is how many boards there are.** It counted
+  tasks, so six boards could say 40. What is open on each board, and what is
+  yours, is still on its card in the list.
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
+- **Remove on a board task is a cross.** It is at the end of the task's line
+  once you open it, not one more button under it. It still goes for everyone,
+  so it asks first.
+- **Closing a shared session no longer ends in an error now and then.** The
+  session was closed, but its folder on your computer was still being written
+  to as it was deleted, so you were told something went wrong. Now it is tried
+  again, and what can't be deleted at once is cleaned up later.
+- **A slow git no longer reads as uncommitted changes.** When a skill's steps
+  came in, "Uncommitted changes here" could show in a repo where the only new
+  files were the ones `trail init` wrote, because git took too long to list
+  them. Trail now says nothing about it when git can't answer in time.
+- **One button says who a board task is for.** An open task had both Claim and
+  Assign. Now it has Assign, and You is the first name under it. If someone
+  took it before you, you're still told who.
+- **Won't do is gone from a board task.** Mark it done, or remove one you added.
+  When one won't be done, ask Claude to close it and say why. It still shows
+  under Closed, and can be reopened.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
+
+## 0.35.1
+
+- **The pane no longer goes blank over a long row.** In the desktop app, one
+  row on Home with a long name, such as a review asked for in another folder's
+  room, left the whole pane saying "trail has not drawn in this pane". It draws
+  now, however long the names are.
+
+## 0.35.0
+
+- **Your team room has boards.** A Boards tab in the pane where everyone in the
+  room sees what there is to do. Make a board for each thing you're working on,
+  such as Launch or Bugs, and open it to see its tasks. There is always one
+  called General. Add a task, claim one, or say who it's for; move it to another
+  board; mark it done, or close it with a reason when it won't be done. If two
+  people claim one at once, the first has it and the other is told who. What
+  someone who leaves the room had is open again.
+- **Whoever made a board, or the room, can rename or remove it.** Its tasks go
+  to General, and keep their numbers.
+- **The relay keeps the boards,** and sees who has what and how it stands, never
+  the words or a board's name. If your team runs its own relay, update that
+  first; until then there is no Boards tab.
+- **Decisions is now Home,** and the Todos tab is gone. Home has what waits on
+  your answer, with what Claude asked you when it finished, and what your
+  sessions are doing. Todos in Home, in Settings, puts your todos under them.
+- **A decision says what there is to decide.** A review shows what your Claude
+  found, or the question its session stopped on, with that session's name. A
+  glowing red dot marks one a session can't go on without. The foot of Home
+  counts your sessions: blocked, running and active.
+- **Home shows what's running.** Under Decisions, Running lists every session
+  of yours at work. Like a decision, each has a title and a few lines its
+  session wrote, with the session's name and folder under them. It writes them
+  in the background once it has worked for 15 seconds, and again at most every
+  5 minutes. Open one to see its steps and go to it. A review you asked
+  Claude for stays there until it needs you.
+- **A busy computer no longer blanks the pane.** Reading the room gets 15
+  seconds instead of 5. When that runs out, what was on screen stays and Trail
+  tries again by itself; it only says so after four in a row.
+- **A question is caught wherever it is in a reply.** A session that asked
+  first and then said what would help showed nowhere. Now that session says
+  whether it waits on you, with one short background question to it.
+- **Open a decision and the box to answer is there.** It is as wide as the row
+  and grows as you type, with Open session and Send to session under it. What
+  it is about is one line until then; Show more opens the row too. A long title
+  shows whole under the pointer. A row's session name opens that session, and
+  how long it has waited is at the right.
+- **Hide who's here from Home.** Settings has a switch, People in Home, for the
+  row of faces above your decisions. Someone who joins still shows.
+- **Rules are in Settings,** with what was answered today on the same page.
+  Home has no message box for the room; that is in the room.
+- **A review no longer drops out of Home unfinished.** Naming the pull request
+  in a session was enough to count it as handled once that session stopped.
+- **What's assigned to you on a board is first there,** with Start session, and
+  Open session once there is one. With Todos in Home on, it is in Home too.
+  Working on it doesn't change the board.
+- **Claude changes the boards only when you ask it to,** and asks first about
+  words you haven't seen.
+- **Every todo and decision has a cross that clears it from Home.** It goes
+  from there on this computer and stays gone. Nothing is sent, and it stays as
+  it is on the list or with the person it came from.
+- **Answer a waiting session without leaving the pane.** Type under what
+  Claude asked you in another session, or one of its choices, and that session
+  has your answer. A closed one goes on in the background, in the permission
+  mode it was in, with nothing to open; what it asks next comes to Home too.
+  A permission or a plan is still answered in the session that asks.
+- **See which session a message came from.** Open one you sent and it says
+  "You asked this in", with the session's name and folder, and Open session
+  takes you back. It is kept on this computer only, for 30 days.
+- **Each decision says what it is about in one title,** and opened, shows only
+  what helps you answer: who asked, a link to the thread, your Claude's draft
+  and the buttons. "Work on it" is now Start session. A row's cross replaces
+  Hide, and people you always allow are under Rules.
+
+## 0.34.1
+
+- **The room pane has its Todos and Decisions tabs back,** in place of the one
+  Decisions tab from 0.34.0. Review all, Later, Start session and the pull
+  request links that came with that tab are gone with it. Your todos and
+  decisions are where they were.
+
+## 0.34.0
+
+- **A shared session is private until you say who can open it.**
+  `/share-session` and a todo's Share now open the share's page in your
+  browser, where you pick people, a team, anyone at your company, or anyone
+  with the link who is signed in. Until then only you can open it. Say "with Priya" and the page has
+  Priya filled in. It needs a Trail account: without one, the page to sign in
+  opens first. Where Trail or the relay can't keep a share private yet,
+  nothing is shared and it says why.
+- **People you let in can do more than talk, if you say so.** On the page you
+  choose what each of them may do. With Can suggest, Claude says what it would
+  do for them and asks you, one change at a time: Do it, or Don't. With Full
+  access, Claude does it in your session with your session's tools, with no
+  further yes from you, and so it does for you when you write on the page
+  yourself: files in the shared repo are changed without a
+  question, files anywhere else (and git's, Claude Code's and editors' own
+  settings in the repo) are always asked about, and commands follow your
+  session's permission mode. A line in your chat says when someone gets full
+  access. Take someone out, or give them less, and what Claude
+  is doing for them stops. You say yes only to what you can read whole: a
+  request or a plan too long to show can only be said no to. To turn
+  full access off for a session, type `/share-session stop full access`, or
+  press Turn it off in `/inbox`; it stays off until you turn it on again
+  there or with `/share-session allow full access`.
+- **Who asks to be let in shows in `/inbox`,** under Decisions, with the
+  changes that wait for your yes.
+- **A shared session can be read for 30 days after it ends.** You and the
+  people you let in open it on its page by signing in, or in Claude Code. For
+  that, Trail now stores the key to a session you share, encrypted, and gives
+  it only to someone you've let in. The key is saved before you get the link:
+  if that fails, nothing is shared. `/trail:close-share`, or Stop sharing on
+  the page, closes it for everyone at once and deletes it, also after it
+  ended. Encrypted recovery copies can take up to 30 more days to clear. If
+  Trail or the relay can't be reached, it says what is left to delete and
+  what finishes it.
+- **Go on from a session shared with you in your own Claude Code.** The prompt
+  on its page has a code that works once, within 15 minutes, and joins under
+  the name Trail knows you by. Your Claude reads a long session a part at a
+  time, back to its start. While it is open you can write there too, as far as
+  the person who shared it lets you: what waits for their yes, or got a no,
+  is said.
+- **Shares made by an earlier version stay as they are.** Share the same
+  session again and it asks whether to keep that share, or to close it and
+  make a private one.
+- **A line inside a teammate's message no longer looks to Claude like another
+  message.**
+- **A room's relay no longer lets a message slip past while you reconnect.**
+  One sent in the moment between your session connecting and catching up could
+  make it skip everything it had missed. It now arrives after what came before
+  it. This needs the relay updated, not the plugin.
+- **One Decisions tab in the room pane, in place of Todos and Decisions.**
+  Each thing is there once. What needs your answer is on top, with the first
+  one's answers ready to press. Under it are PR reviews, Bugs and features,
+  and Other, one line an item; point at a row for its action, or open it for
+  the rest. Waiting on others, Later and Done fold into a line at the foot, one
+  open at a time.
+- **Review all** starts a review for every pull request you were asked about,
+  each in a session of its own. Nothing is posted until you say so.
+- **A pull request's number opens it on GitHub,** from its line in Decisions;
+  Open in GitHub is in the opened item too.
+- **Work on it is Start session in the Claude desktop app,** which is what it
+  does. In a terminal, where Claude works in the chat you are in, it is still
+  Work on it.
+- **Later on an item** puts it away for 3 hours, until tomorrow or until next
+  week. It is kept on this computer, and Bring back returns it at once.
+
+## 0.33.0
+
 - **`trail init` puts all of Trail in Claude Code.** Wherever it sets up
   Claude Code, with a question or without (`--yes`, `--agents auto`,
   `--pair`, `--connect`), it now adds Trail's plugin too: type `/inbox` for
@@ -29,6 +277,24 @@
 - **`npx @trailhq/trail-code join CODE` brings a teammate in.** One command
   installs Trail, adds it to Claude Code and joins the room they were invited
   to. Every invite says it, and invites made in Coffeehouse still work.
+- **`/share-session` shares at once.** Type it and nothing else: it shares the
+  chat you are in, everything said so far and what comes next, copies the link
+  and says who can open it. Your team can, or anyone with the link where Trail
+  knows no team of yours. Say more after it ("with Priya, for an hour") and
+  Claude does as you say, as before.
+- **Share the session a todo is on, from the todo.** Every todo you open has
+  Share next to Work on it, reviews too. It copies a link to the todo's
+  session, then Copy link and Stop sharing take its place. It is grey until
+  Claude has worked on the todo, and says so under the pointer. Claude's mark
+  on a todo says it has a session, a green one that the session is shared. It
+  needn't be open: one you closed or archived is shared too, and answers
+  visitors once you open it.
+- **Starting Claude on a todo is Work on it everywhere.** A review had Start
+  the review for the same thing.
+- **Shared Claude app sessions stay live.** Their page now shows what comes
+  next, and visitors get their answers, as in a terminal.
+- **A reload keeps the pane on Todos.** It no longer goes to the first screen
+  and back while your todos are read again.
 - **A review someone asks you for on GitHub is a todo.** With GitHub's `gh`
   signed in, Todos lists the open pull requests whose review a person asked
   of you by name in the last 14 days, with who asked, the repo and when. Your
@@ -60,14 +326,14 @@
   with the new `add_todos` tool. Each todo says where it came from and opens
   its link. One that is there already, or that you finished or deleted, is
   never added again.
-- **Todos has Follow up, for sessions that finished on a question.** When
-  Claude ends its turn by asking you something, nothing is stopped, so it is
-  first in Todos and no longer in Decisions. It opens back to that session,
+- **Todos starts with Claude asked you, for sessions that ended on a question.**
+  When Claude ends its turn by asking you something, nothing is stopped, so it
+  is first in Todos and no longer in Decisions. It opens back to that session,
   or gives you the command that resumes one you closed. Decisions, and the
   line above the prompt that says another session waits, keep to what is
   stopped until you answer: a permission, a question with choices, a plan, or
   a session that says it can't go on without you, answered there too.
-- **A question in Follow up is answered from its row.** Each of its choices is
+- **What Claude asked you is answered from its row.** Each of its choices is
   a button. A press sends that choice as your answer, in this chat or in the
   other session it came from, and the row goes. A question with no choices has
   a box to answer it, when it is from this chat. The row says when it is from

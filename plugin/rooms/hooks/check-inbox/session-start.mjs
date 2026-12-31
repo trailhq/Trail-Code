@@ -3,6 +3,7 @@
 import { presenceLine, roomPresence } from "../../server/src/inbox.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { answerFor } from "../../server/src/people.mjs";
+import { startsTurns } from "./background.mjs";
 import { modeOf } from "../../server/src/mode.mjs";
 import { otherHouses, isRoomName, homeDir, settings } from "../../server/src/store.mjs";
 import { emit, FEATURES, focused, house, room, store } from "./setup.mjs";
@@ -31,7 +32,7 @@ function modeLine() {
   return named.length ? `${line} They chose to always allow ${named.slice(0, 20).map((n) => q(n)).join(", ")}: a message they ask you to send to those people alone goes without a draft or a question, and you tell them in one line what went out.` : line;
 }
 function modeWords(mode) {
-  if (mode === "auto") return "Your user is in auto: send what they ask for without showing a draft or asking, then tell them in one line what went out.";
+  if (mode === "auto") return "Your user is in auto: send what they ask for without showing a draft or asking, then tell them in one line what went out." + (startsTurns() ? "" : " A teammate's question still waits for them: draft the answer and send it only on their yes.");
   if (mode === null && FEATURES.commands) return "Your user hasn't chosen auto or manual for messages yet: send what they ask for without asking first, and Trail shows them the message and asks.";
   if (FEATURES.commands) return "Your user is in manual: show them each message and ask before sending it, as the rooms skill says."; 
   const show = `unless they gave you the exact words, show them the exact message word for word as a quote and ask ${mode === null ? "them to pick Always allow (recommended), Allow once or Don't send" : '"Send it?"'} first, even when they asked for it.`;

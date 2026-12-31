@@ -86,7 +86,7 @@ export const ABOUT_VISITORS = "(a part about visitors isn't shown)";
 
 /** What Coffeehouse, installed beside, starts a turn of its own with. */
 const WOKEN = 'arrived while this session was idle';
-const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos)$/i;
+const OWN_TOOL = /coffeehouse|plugin_trail_rooms__|(?:^|__)(?:share_session|close_share|share_people|visitor_messages|shared_todos|propose_change)$/i;
 /** A message is in the person's chat within this long of its coming (plugin/hooks/register.ts `poll`). */
 const SHOWN_IN = 5_000;
 /** Words sent within this long of a visitor's turn were begun while it ran, for all anyone can tell. */
@@ -97,7 +97,7 @@ const SOMEONE = /\b(?:s?he|her|hers|him|his|they|them|theirs?)\b/i;
 const ANSWERS = /(?:^|__)visitor_messages$/i;
 /** Whether a tool shares, or closes a share, or is one of Coffeehouse's: none is shown, and none runs in a visitor's turn. */
 export const isShareTool = (tool: string): boolean => OWN_TOOL.test(tool);
-const OWN_TOOL_NAMED = /coffeehouse|plugin_trail_rooms__|__(?:share_session|close_share|share_people|visitor_messages)\b|\bvisitor[ _+]*messages?\b/i;
+const OWN_TOOL_NAMED = /coffeehouse|plugin_trail_rooms__|__(?:share_session|close_share|share_people|visitor_messages|propose_change)\b|\bvisitor[ _+]*messages?\b/i;
 const OWN_FOLDER = /[/\\]\.(?:coffeehouse|unpair)\b|\b(?:COFFEEHOUSE|UNPAIR|TRAIL)_HOME\b|(?:~|\$HOME|\$\{HOME\})[/\\]\.trail\b|[/\\]live-shares\b/;
 /** A command that runs trail or graft, which print learnings, the person's private ones among them. */
 const RUNS_TRAIL = /(?:^|[;&|(\n]|\bnpx\s(?:-\S+\s+)*)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:[^\s;&|()]*\/)?(?:trail|graft|trail-code)(?:@\S+)?(?:\s|$)/;
@@ -174,6 +174,14 @@ export interface Shared {
   /** Since when what the session does is sent as it happens. Absent for a page that isn't out yet. */
   since?: number;
 }
+
+/**
+ * The line a turn ends with. Only a terminal writes `turn_duration`. Elsewhere,
+ * as in the Claude app, it is what the Stop hooks came to, which has output
+ * where one of them kept the turn going.
+ */
+const endsTurn = (o: any): boolean =>
+  o?.type === 'system' && (o.subtype === 'turn_duration' || (o.subtype === 'stop_hook_summary' && o.entrypoint !== 'cli' && o.hasOutput !== true));
 
 export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topic = null, host = null, visitors = new Map(), waits = [], since }: Where & Shared = {}): Built {
   const removed: Removed = { context: 0, secrets: 0, coffeehouse: 0 };
@@ -396,7 +404,7 @@ export function buildSnapshot(jsonl: string, { repoDir = null, home = null, topi
     if (o?.type === 'ai-title' && typeof o.aiTitle === 'string') aiTitle = o.aiTitle;
     if (o?.type === 'custom-title' && typeof o.customTitle === 'string') given = o.customTitle;
     const at = typeof o?.timestamp === 'string' ? o.timestamp : null;
-    if (o?.type === 'system' && o.subtype === 'turn_duration') {
+    if (endsTurn(o)) {
       if (at) last = Date.parse(at);
       turnOver();
       open = null;

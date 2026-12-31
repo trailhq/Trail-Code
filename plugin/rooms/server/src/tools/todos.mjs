@@ -50,7 +50,7 @@ function addTodos({ todos }) {
   const { added, skipped } = done;
   return text(
     [
-      added.length ? `Added ${count(added.length)} to your user's list, in Trail's pane under Todos:` : "Nothing new to add.",
+      added.length ? `Added ${count(added.length)} to your user's list, in Trail's pane, under Todos in Home:` : "Nothing new to add.",
       ...added.map((t) => `#${t.num} ${t.title}`),
       skipped.length && `Skipped ${skipped.length}:`,
       ...skipped.map((s) => `“${s.title}”: same ${s.by} as ${s.deleted ? "one your user deleted" : `#${s.num}${s.done ? ", which is done" : ""}`}`),

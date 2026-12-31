@@ -9,7 +9,7 @@ import { coffeehouseTool } from './tool-names'
 // touches the engine.
 
 export type Link = { room: string; house: string; role: 'host' | 'visitor'; host: string; topic: string; expiresAt: number | null; isNew?: boolean; wake: number; from?: string; drive?: boolean; driveMode?: string; asking?: string[]; stuck?: { seq: number; from: string }; wakeRulesAt: number; todoNews?: NewsLine[] }
-type Ended = { role: 'host' | 'visitor'; host: string; topic: string; why: 'expired' | 'closed' }
+type Ended = { role: 'host' | 'visitor'; host: string; topic: string; /** out: they can't open it any more. kept: it ended, and can be read until `until`. */ why: 'expired' | 'closed' | 'out' | 'kept'; until?: number }
 export type Links = { links: Link[]; replaced: { room: string; topic: string }[]; ended: Ended[] }
 
 // A turn started for a link: which one, and the flag that makes a step of the
@@ -72,11 +72,16 @@ export function linkToasts(now: Links, said: Set<string>): string[] {
     out.push(text)
   }
   for (const l of now.links) if (l.role === 'host' && l.wake) once(`ask ${l.room} ${l.wake}`, `Someone asked your shared session "${l.topic}"`)
-  for (const l of now.links) for (const name of l.asking ?? []) once(`asking ${l.room} ${name}`, `${name} wants to use your shared session "${l.topic}". Open /house to let them, or keep them to questions.`)
-  for (const l of now.links) if (l.stuck) once(`stuck ${l.room} ${l.stuck.seq}`, `${l.stuck.from}'s question in your shared session "${l.topic}" has no answer yet. Open it with /house to answer it yourself.`)
+  for (const l of now.links) for (const name of l.asking ?? []) once(`asking ${l.room} ${name}`, `${name} wants to use your shared session "${l.topic}". Open /inbox to let them, or keep them to questions.`)
+  for (const l of now.links) if (l.stuck) once(`stuck ${l.room} ${l.stuck.seq}`, `${l.stuck.from}'s question in your shared session "${l.topic}" has no answer yet. Open it with /inbox to answer it yourself.`)
   for (const r of now.replaced) once(`replaced ${r.room}`, `This session replaced the one you shared ("${r.topic}"). Resume that one to keep answering.`)
   // The hook script tells each end once itself.
-  for (const e of now.ended) out.push(`${e.role === 'host' ? 'Your' : `${e.host}'s`} shared session "${e.topic}" ${e.why === 'closed' ? 'was closed' : 'expired'}.`)
+  for (const e of now.ended) {
+    const which = `${e.role === 'host' ? 'Your' : `${e.host}'s`} shared session "${e.topic}"`
+    if (e.why === 'out') out.push(`You can't open ${which} any more.`)
+    else if (e.why === 'kept') out.push(`${which} ended.${e.until ? ` Claude can still read it here until ${new Date(e.until).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}.` : ''}`)
+    else out.push(`${which} ${e.why === 'closed' ? 'was closed' : 'expired'}.`)
+  }
   return out
 }
 

@@ -62,7 +62,7 @@ async function housePane($: Kit[0], on: Kit[1], status: object) {
   on('process.run', (_, e) => trailOwn(e) ?? ran(JSON.stringify(e.argv.includes('history') ? { messages: [] } : status)))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
-  on('session.surfaces', () => ({ value: ['terminal'] }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', () => ({ value: undefined }))
@@ -72,12 +72,12 @@ async function housePane($: Kit[0], on: Kit[1], status: object) {
   on('clock.every', () => ({ value: undefined }))
   on('clock.sleep', () => ({ value: undefined }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/work', surface: 'terminal', isInteractive: true })
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return $.ui.mount({ plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'terminal', props: { title: 'Trail', isFocused: true, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  return $.ui.mount({ plugin: 'trail', component: 'Pane', requestId: 'house-next', surface: 'desktop', props: { title: 'Trail', isFocused: false, bodyColumns: 80, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} } })
 }
 
-test('a /house press of Accept or Decline goes on, once, for that answer only', async ($, on) => {
+test('a /inbox press of Accept or Decline goes on, once, for that answer only', async ($, on) => {
   engine(on)
   on('mcp.call', () => ({ deny: 'plugins may not call MCP servers here' }))
   ;(on as any)('tool.list', () => ({ value: [{ name: ANSWER }, { name: OFFER }] }))
@@ -100,7 +100,7 @@ test('a /house press of Accept or Decline goes on, once, for that answer only', 
   await ui.unmount()
 })
 
-test('an answer not pressed in /house still asks, offer on screen or not, and Cancel arms nothing', async ($, on) => {
+test('an answer not pressed in /inbox still asks, offer on screen or not, and Cancel arms nothing', async ($, on) => {
   engine(on)
   on('mcp.call', () => ({ deny: 'plugins may not call MCP servers here' }))
   ;(on as any)('tool.list', () => ({ value: [{ name: ANSWER }, { name: OFFER }] }))

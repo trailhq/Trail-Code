@@ -18,7 +18,7 @@
 
 import { createHash, randomUUID } from "node:crypto";
 import { noteAnswered } from "./inbox.mjs";
-import { answersAsker } from "./people.mjs";
+import { postsReviewFor } from "./people.mjs";
 import { prShort } from "./review.mjs";
 import { changeRuns, runs } from "./review-runs.mjs";
 import { settings } from "./store.mjs";
@@ -100,14 +100,14 @@ export async function announceRuns(conn, { now = Date.now() } = {}) {
     const store = q.rid ? house.inner(q.rid) : house;
     const asked = store.messages().find((m) => m.seq === q.seq);
     const asker = asked?.from ?? (q.seq === run.seq && (run.rid ?? null) === q.rid ? run.asker : null);
-    // Only to someone the person has said is answered without them: a
+    // Only to someone whose reviews the person has said are posted without them: a
     // request answered from a run (alsoAnswers) may be from someone else, and
     // a review GitHub already had may have been posted from another computer.
     // Or when the person said post themselves (personPosted): that yes is
     // for the line to whoever asked in the request it was the review of, and
     // no one who asked for it later.
     const said = run.personPosted && sameRequest(q, { room: run.room, rid: run.rid ?? null, seq: run.seq });
-    if (!asker || !(said || answersAsker(mine, store, asked ?? { from: asker })) || sending.has(id)) continue;
+    if (!asker || !(said || postsReviewFor(mine, store, asked ?? { from: asker })) || sending.has(id)) continue;
     sending.add(id);
     try {
       const line = {

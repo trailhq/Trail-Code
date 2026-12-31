@@ -4,10 +4,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { recipientName } from "../../server/src/agent.mjs";
+import { chatHere, recipientName } from "../../server/src/agent.mjs";
 import { noteHandled } from "../../server/src/handled.mjs";
 import { noteAnswered } from "../../server/src/inbox.mjs";
-import { NAMED_AT_ONCE, mayName, whereOf, addPerson, removePerson, answersAsker, answersSomeone, coversName, coversPerson, actsFor, actsMayReply, shownInTurn, shownToActs, actsForNames, logActed, logActedTool } from "../../server/src/people.mjs";
+import { NAMED_AT_ONCE, mayName, addPerson, answersAsker, answersSomeone, coversName, actsFor, actsMayReply, shownInTurn, shownToActs, actsForNames, logActed, logActedTool } from "../../server/src/people.mjs";
 import { MODES, answersHere, decides, decisionWaiting, looksSecret, modeOf, noteSentForYou, okayFor, passedOn, returnOkay, setMode, takeOkay } from "../../server/src/mode.mjs";
 import { insideDir, reviewsRoot } from "../../server/src/review.mjs";
 import { vetSkill } from "../../server/src/review-skill.mjs";
@@ -133,28 +133,14 @@ function onAnswerFor() {
   emit({ ok });
 }
 
-// Turned off in the room pane's Rules: that person is no longer always
-// allowed here. Taking someone off only ever closes up, so it needs nothing
-// more than the name.
-function onStopAnswerFor() {
-  const name = args[1];
-  let ok = false;
-  try {
-    ok = Boolean(room) && typeof name === "string" && isPlainName(name) && removePerson(homeDir(), name, whereOf(store).house);
-  } catch {
-    ok = false;
-  }
-  emit({ ok });
-}
-
 // The events this module answers, for check-inbox.mjs to look up.
-export const events = { heard: onHeard, inside: onInside, skill: onSkill, answerable: onAnswerable, acts: onActs, sendcheck: onSendcheck, sent: onSent, "take-okay": onTakeOkay, "return-okay": onReturnOkay, mode: onMode, "answer-for": onAnswerFor, "stop-answer-for": onStopAnswerFor };
+export const events = { heard: onHeard, inside: onInside, skill: onSkill, answerable: onAnswerable, acts: onActs, sendcheck: onSendcheck, sent: onSent, "take-okay": onTakeOkay, "return-okay": onReturnOkay, mode: onMode, "answer-for": onAnswerFor };
 
 // How this turn is held: "person" (the person started it: every tool),
 // "draft" or "answer" (woken), or null (no wake involved). A wake on its way
 // with no prompt seen since holds the turn, in case the prompt hook didn't
 // run for it (Grok runs none for a woken turn): as an answer turn only if
-// the wake was one and auto-answer is still on, the rule startTurn follows,
+// the wake was one and this session still answers, the rule startTurn follows,
 // else as a draft. Without a session id nothing can be told apart, so any
 // wake in the folder holds it as a draft.
 export function heldAs(h) {
@@ -257,10 +243,10 @@ function sendCheck(json, sid = args[2] ?? "") {
     // it goes.
     ...(here && send.room && { here: true }),
     ...(own && { own: true }),
-    // Everyone is answered here, or whoever asked is a person they named.
+    // A room agent answers whoever asked, or it is a session shared live.
     // Never from a session nobody is at, such as a scheduled task that read the
     // inbox itself.
-    answers: (answersHere(s, store) || (Boolean(asked) && coversPerson(s, asked, whereOf(store)))) && !nobody,
+    answers: (asked ? answersAsker(s, store, asked) : answersHere(s, store)) && !nobody,
     nobody,
     ...(named && !nobody && { named: true }),
     // Only the first send's dialog offers, and it opens only before a mode
@@ -347,7 +333,7 @@ function actsNow(seq, sid, tool) {
 }
 
 // In a woken turn, only Coffeehouse's own reading and replying runs; nothing
-// is sent unless auto-answer is on, and then only an answer to a question.
+// is sent unless a room agent answers here, and then only an answer to a question.
 // This is the gate for agents whose hooks can't ask the session's own
 // permission verdict (Codex, Grok): a turn for people the person lets have
 // tools run for them (people.mjs) is held here like any other.
@@ -419,6 +405,6 @@ export function noteWokenAnswer() {
   const sent = JSON.stringify(input.tool_response ?? "").match(/Sent as #(\d+)/);
   if (!sent) return;
   noteAnswered(store, args.reply_to);
-  noteHandled(store, args.reply_to, Date.now(), { chat: /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null });
+  noteHandled(store, args.reply_to, Date.now(), { chat: chatHere() });
   noteSentForYou(store, Number(sent[1]));
 }

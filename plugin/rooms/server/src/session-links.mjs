@@ -212,10 +212,10 @@ export function dropLinks(home, room) {
 }
 
 // Says to every session linked to a room that it is over: before dropLinks.
-export function noteEnded(home, room, { host, topic, why }, now = Date.now()) {
+export function noteEnded(home, room, { host, topic, why, until }, now = Date.now()) {
   if (!read(home).links.some((l) => l.room === room)) return;
   update(home, (all) => {
-    const told = all.links.filter((l) => l.room === room).map((l) => ({ sid: l.sid, room, role: l.role, host, topic, why, at: now }));
+    const told = all.links.filter((l) => l.room === room).map((l) => ({ sid: l.sid, room, role: l.role, host, topic, why, ...(until && { until }), at: now }));
     all.ended = [...all.ended.filter((e) => now - e.at < ENDED_MS && e.room !== room), ...told];
   });
 }
@@ -229,7 +229,7 @@ export function takeEnded(home, sid) {
     mine = all.ended.filter(untold);
     for (const e of mine) e.told = true;
   });
-  return mine.map(({ role, host, topic, why }) => ({ role, host, topic, why }));
+  return mine.map(({ role, host, topic, why, until }) => ({ role, host, topic, why, ...(until && { until }) }));
 }
 
 // The visit that ended last, for a message sent after it; null when none did

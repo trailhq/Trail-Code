@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
 import { claudeCode } from "./plugin-engine.js";
 
 const CHAT = { CLAUDE_CODE_HOST_SESSION_ID: "local_abc-1" };
@@ -62,7 +63,8 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedInBox({ recap: "All done." }), null);
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
-  assert.equal(resumeCommand("~/work/my app", "s1"), "cd '~/work/my app' && claude --resume s1");
+  assert.equal(resumeCommand("~/work/my app", "s1"), "cd ~/'work/my app' && claude --resume s1", "the shell reads ~ only outside quotes");
+  assert.equal(resumeCommand("/srv/it's here", "s1"), "cd '/srv/it'\\''s here' && claude --resume s1");
 });
 
 test("another session's inbox has the question, what the person had asked for, and its chat", async () => {
@@ -79,18 +81,21 @@ test("a question a turn ended on holds nothing up; a call still waiting does", a
   for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
 });
 
-test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
+test("a later turn that isn't the person's leaves the question as it was", async () => {
   const a = await asker("Should I draft the message?");
   await a.prompt("a teammate wrote", { kind: "plugin", name: "coffeehouse" });
   await a.end("I couldn't read that message.");
   await a.tick();
   const [q] = kept(a.root, "s-asks").asked;
-  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true], "the line above the prompt shows it again");
+  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true]);
 });
 
 test("the person's next prompt settles it", async () => {
   const a = await asker("Should I draft the message?");
   await a.prompt("yes");
+  await a.tick();
+  assert.deepEqual(kept(a.root, "s-asks").asked, []);
+  await a.end("Drafted.");
   await a.tick();
   assert.equal(kept(a.root, "s-asks"), null);
 });
@@ -107,13 +112,13 @@ test("a permission shows while it is up, only when Claude Code says it waits, an
     Date.now = () => real() + 2_000;
     a.state = { status: "busy" };
     await a.tick();
-    assert.equal(kept(a.root, "s-asks"), null, "a check that settles by itself is no question");
+    assert.equal(kept(a.root, "s-asks").blocked, undefined, "a check that settles by itself is no question");
     a.state = { status: "waiting" };
     await a.tick();
     assert.equal(kept(a.root, "s-asks").blocked.ask, "Publish the package");
     await a.call("Bash", { command: "npm publish" });
     await a.tick();
-    assert.equal(kept(a.root, "s-asks"), null);
+    assert.equal(kept(a.root, "s-asks").blocked, undefined);
   } finally {
     Date.now = real;
   }
@@ -151,10 +156,41 @@ test("a choice pressed in another session's pane hands over its number alone, an
   assert.equal(await cc.answerThere(it, 1), true);
   assert.deepEqual(kept(a.root, "s-asks"), { ...before, answer: { id: it.dismiss!.id, n: 1 } });
   assert.deepEqual(await cc.inbox(), []);
-  // Closed before it could take it: the question is there again, with no choice to press.
+  // Closed before it could take it: the question is there again, and nothing is handed to a session that can't read it.
   age(a.root, "s-asks", 5 * 60_000);
   const back = only(await cc.inbox());
-  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", [], false]);
+  assert.deepEqual([back.ask, choicesOf(back), await cc.answerThere(back, 0)], ["Should I post it?", ["Post it", "Not now"], false]);
+});
+
+test("a closed session goes on with what is typed or pressed: off the list at once, and back where it couldn't", async () => {
+  for (const [answer, words] of [[" post it tomorrow ", "post it tomorrow"], [1, "Not now"]] as const) {
+    const a = await asker(NOTE);
+    age(a.root, "s-asks", 5 * 60_000);
+    const cc = await looker(a.root);
+    const it = only(await cc.inbox());
+    const before = kept(a.root, "s-asks");
+    const told: unknown[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async (to) => (told.push(to), false)), false);
+    assert.deepEqual([told, kept(a.root, "s-asks")], [[{ session: "s-asks", folder: before.folder, words }], before]);
+    assert.equal(only(await cc.inbox()).key, it.key);
+    let during: Item[] = [];
+    assert.equal(await cc.answerClosed(it, answer, async () => ((during = await cc.inbox()), true)), true);
+    assert.deepEqual([during, await cc.inbox(), JSON.stringify(kept(a.root, "s-asks")).includes("tomorrow")], [[], [], false]);
+    assert.equal(await cc.answerClosed(it, "  ", async () => true), false);
+    // It never came back: the question is theirs again.
+    scribble(a.root, "s-asks", { answer: { ...kept(a.root, "s-asks").answer, at: Date.now() - 61_000 } });
+    assert.equal(only(await cc.inbox()).key, it.key);
+  }
+});
+
+test("a session in the background keeps the chat it was, not the one it was started from", async () => {
+  const a = await asker(NOTE, { env: { CLAUDE_CODE_HOST_SESSION_ID: "local_own" } });
+  const env = { CLAUDE_CODE_HOST_SESSION_ID: "local_other", CLAUDE_CODE_SESSION_KIND: "bg" };
+  for (const [id, chat] of [["s-asks", "local_own"], ["s-new", undefined]] as const) {
+    const again = await asker(NOTE, { id, root: a.root, env });
+    assert.deepEqual([kept(a.root, id).chat, kept(a.root, id).bg], [chat, true], id);
+    assert.equal(only((await again.inbox()).filter((i: Item) => i.session === id)).bg, true);
+  }
 });
 
 test("the session that asked answers itself with the choice it knows by that number, once", async () => {
@@ -167,7 +203,7 @@ test("the session that asked answers itself with the choice it knows by that num
   assert.equal(kept(a.root, "s-asks"), null);
 });
 
-test("no words from the file get into a session: not its choices changed there, not free text, not a number it has no choice for", async () => {
+test("what the file can put in a session is an answer to its question alone: not its choices changed there, not words with no time, not a number it has no choice for", async () => {
   const a = await asker(NOTE);
   const [ask] = kept(a.root, "s-asks").asked;
   const told = async (answer: unknown, more: object = {}) => {
@@ -183,10 +219,41 @@ test("no words from the file get into a session: not its choices changed there, 
   assert.deepEqual(a.submitted, ["Post it"]);
 });
 
-test("a permission or a question of Claude Code's own takes no choice from a file", async () => {
+test("words typed in another session's pane are handed over with the time, and that session answers itself with them, once", async () => {
+  const a = await asker(NOTE);
+  const cc = await looker(a.root);
+  const it = only(await cc.inbox());
+  assert.equal(await cc.answerThere(it, "   "), false);
+  assert.equal(await cc.answerThere(it, "  post it, but tomorrow "), true);
+  const { answer } = kept(a.root, "s-asks");
+  assert.deepEqual([answer.id, answer.text, Math.abs(Date.now() - answer.at) < 5_000], [it.dismiss!.id, "post it, but tomorrow", true]);
+  assert.deepEqual(await cc.inbox(), []);
+});
+
+test("the session that asked takes typed words only as a fresh answer to what it asked, and says in the chat where they came from", async () => {
+  const a = await asker("Which day do we launch?");
+  const [{ id }] = kept(a.root, "s-asks").asked;
+  const now = Date.now();
+  // Of another question, long ago, from the future, or far too long.
+  for (const answer of [{ id: "a1", text: "Monday", at: now }, { id, text: "Monday", at: now - 61_000 }, { id, text: "Monday", at: now + 60_000 }, { id, text: "x".repeat(4_001), at: now }]) {
+    scribble(a.root, "s-asks", { answer });
+    await a.tick();
+    assert.deepEqual(a.submitted, []);
+    assert.equal(kept(a.root, "s-asks").answer, undefined);
+  }
+  scribble(a.root, "s-asks", { answer: { id, text: "Monday", at: Date.now() } });
+  await a.tick();
+  await a.tick();
+  assert.deepEqual(a.submitted, ["Monday"]);
+  assert.ok(a.logs.some((l) => l.includes("Typed in the Trail pane")), a.logs.join("\n"));
+  assert.equal(kept(a.root, "s-asks"), null);
+});
+
+test("a permission or a question of Claude Code's own takes no choice and no words from a file", async () => {
   const a = claudeCode({ id: "s-asks" });
   await a.start();
   await a.prompt("ship it");
+  a.state = { status: "waiting" };
   let during: any;
   await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
     const real = Date.now;
@@ -195,6 +262,8 @@ test("a permission or a question of Claude Code's own takes no choice from a fil
       await a.tick();
       during = only(await a.inbox());
       scribble(a.root, "s-asks", { answer: { id: kept(a.root, "s-asks").blocked.id, n: 0 } });
+      await a.tick();
+      scribble(a.root, "s-asks", { answer: { id: kept(a.root, "s-asks").blocked.id, text: "Free", at: Date.now() } });
       await a.tick();
     } finally {
       Date.now = real;
@@ -312,4 +381,170 @@ test("what a visitor writes is never among what waits on the person: it shows in
   assert.deepEqual(cc.logs.filter((l) => l.startsWith("│")), ["│ when does it ship?", "│ what is left to do?"]);
   // Nor from another session of the person's, open or closed.
   assert.deepEqual(await (await looker(cc.root)).inbox(), []);
+});
+
+test("what a session writes for the inbox is kept only where it is a headline and a brief", () => {
+  const good = { headline: "Merge PR 12 before the release?", brief: "All **checks** pass.\nNobody has tried it on Windows." };
+  assert.deepEqual(briefIn("```json\n" + JSON.stringify(good) + "\n```"), { headline: "Merge PR 12 before the release?", brief: "All checks pass. Nobody has tried it on Windows." });
+  assert.deepEqual(briefIn('{"headline":"Merge PR 12?"}'), { headline: "Merge PR 12?" });
+  for (const bad of ["", "Merge it?", "{not json}", '{"brief":"b"}', '{"headline":7}', JSON.stringify({ headline: "x".repeat(HEADLINE_MAX + 1) })]) assert.equal(briefIn(bad), null, bad);
+  assert.match(briefPrompt("Merge it?", ["Merge", "Wait"]), /<question>Merge it\?<\/question>\nThey can answer it with: “Merge”, “Wait”\./);
+});
+
+test("the choices of Claude Code's own question are read with what each means", () => {
+  assert.equal(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free", description: "No card" }, { label: "Paid", description: "Billed now" }] }] }).detail, "Free: No card · Paid: Billed now");
+});
+
+test("a question that stands a while gets a headline the session writes in the background, once, and answered sooner costs nothing", async () => {
+  const a: any = claudeCode({ id: "s-asks", env: CHAT });
+  const forks: string[] = [];
+  a.fork = (prompt: string) => (forks.push(prompt), { isAnswered: true, text: '{"headline":"Delete the old release notes?","brief":"The entries are moved."}' });
+  await a.start();
+  await a.prompt("tidy the release notes");
+  await a.end("I moved the entries. Should the old ones go?");
+  await a.tick();
+  assert.equal(forks.length, 0, "not at once");
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 11_000;
+    await a.tick();
+    await new Promise((r) => setImmediate(r));
+    await a.tick();
+    await a.tick();
+    assert.equal(forks.length, 1);
+    assert.match(forks[0]!, /Should the old ones go\?/);
+    const [q] = kept(a.root, "s-asks").asked;
+    assert.deepEqual([q.ask, q.headline, q.brief], ["Should the old ones go?", "Delete the old release notes?", "The entries are moved."]);
+    const it = only(await a.inbox());
+    assert.deepEqual([it.headline, it.brief], ["Delete the old release notes?", "The entries are moved."]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("a session says what it is on and what it has done while a turn runs, and nothing once it is over", async () => {
+  const a = claudeCode({ id: "s-asks", env: CHAT });
+  await a.start();
+  await a.prompt("fix the login page");
+  const doing = async () => (await a.tick(), kept(a.root, "s-asks")?.doing);
+  await a.call("Bash", { command: "curl -H 'Authorization: k3y' x", description: "Check the service" });
+  assert.equal((await doing()).now, "Check the service");
+  await a.call("Bash", { command: "echo k3y" });
+  assert.equal((await doing()).now, "Check the service", "a command with no words of its own is never shown");
+  await a.call("mcp__ccd_turn__update_plan", { items: [{ content: "Find the cause", status: "completed" }, { content: "Fix it", status: "in_progress" }, { content: "Test it", status: "pending" }] });
+  const { since, ...said } = await doing();
+  assert.deepEqual(said, { now: "Fix it", did: ["Find the cause"], of: 3 });
+  assert.equal(JSON.stringify(kept(a.root, "s-asks")).includes("k3y"), false);
+  const k = kept(a.root, "s-asks");
+  const seen = (over: object, at = k.seenAt) => runningOf({ kept: [{ ...k, ...over }], session: "other", now: at });
+  assert.deepEqual([seen({}).length, seen({}, k.seenAt + 120_000).length, seen({ blocked: { id: "u", kind: "permission", ask: "x", at: 1 } }).length], [1, 0, 0], "not one that closed, nor one that waits on the person");
+  await a.end("Fixed.");
+  assert.equal(await doing(), undefined);
+});
+
+test("a job that runs a while is described by its session, again only as it moves on, and never for a visitor or a short turn", async () => {
+  const real = Date.now;
+  const a = claudeCode({ id: "s-asks", env: CHAT }) as any;
+  const forks: string[] = [];
+  a.fork = (p: string) => (forks.push(p), { isAnswered: true, text: '{"headline":"Fix the login redirect","brief":"The cause is found."}' });
+  await a.start();
+  const at = async (ms: number) => {
+    Date.now = () => real() + ms;
+    try {
+      await a.tick();
+      await a.tick();
+    } finally {
+      Date.now = real;
+    }
+    return kept(a.root, "s-asks")?.doing;
+  };
+  await a.prompt("fix the login page");
+  await a.call("Bash", { command: "x", description: "Check the service" });
+  await at(5_000);
+  assert.equal(forks.length, 0, "a short turn costs nothing");
+  const doing = await at(20_000);
+  assert.deepEqual([doing.headline, doing.brief, doing.now], ["Fix the login redirect", "The cause is found.", "Check the service"]);
+  assert.match(forks[0]!, /Check the service/);
+  await at(40_000);
+  await at(20 * 60_000);
+  assert.equal(forks.length, 1, "nothing has moved on");
+  await a.call("Bash", { command: "x", description: "Run the tests" });
+  await at(21 * 60_000);
+  assert.equal(forks.length, 2);
+  assert.match(forks[1]!, /exactly this, unless[^\n]*Fix the login redirect/);
+  const [run] = runningOf({ kept: [kept(a.root, "s-asks")], session: "other", now: kept(a.root, "s-asks").seenAt });
+  assert.deepEqual([run!.headline, run!.brief], ["Fix the login redirect", "The cause is found."]);
+  await a.end("Fixed.");
+  await a.prompt("now the sign-up page");
+  assert.equal((await at(1_000)).headline, undefined, "another job, not described yet");
+});
+
+test("a job is described while a command of its runs, not while one waits for the person's yes, and tried again where that fails", async () => {
+  const real = Date.now;
+  const a = claudeCode({ id: "s-asks", env: CHAT }) as any;
+  let asked = 0;
+  let answers = false;
+  a.fork = () => (asked++, answers ? { isAnswered: true, text: '{"headline":"Fix the login page"}' } : { isAnswered: false });
+  await a.start();
+  const at = async (ms: number) => {
+    Date.now = () => real() + ms;
+    try {
+      for (let i = 0; i < 3; i++) {
+        await a.tick();
+        await new Promise((r) => setImmediate(r));
+      }
+    } finally {
+      Date.now = real;
+    }
+    return kept(a.root, "s-asks")?.doing?.headline;
+  };
+  await a.prompt("fix the login page");
+  // Checked and running: it stands as pending until it ends.
+  await a.raise("tool.check", { tool: "Bash", input: { command: "x", description: "Run the tests" }, tool_use_id: "u1" }, () => ({ decision: "ask" }));
+  a.state = { status: "waiting" };
+  await at(20_000);
+  assert.equal(asked, 0, "it waits on the person");
+  a.state = { status: "busy" };
+  assert.equal(await at(23_000), undefined);
+  await at(40_000);
+  assert.equal(asked, 1, "not again at once");
+  answers = true;
+  assert.equal(await at(90_000), "Fix the login page");
+  assert.equal(asked, 2);
+});
+
+const LETTER = "What’s the letter about? For example, it could be a leave request or an apology.\n\nIt would also help to know:\n\n- **Who you are:** student or parent\n- **Names:** the school’s, or I can leave blanks\n\nA line or two is enough. I’ll write the full letter from that and leave blanks for anything missing.";
+test("a question a turn opens with is the person’s to answer once its session says so, and one it answered itself is not", async () => {
+  assert.equal(askedAtEnd(LETTER), null, "its last words ask nothing");
+  assert.equal(mayAsk(LETTER), "What’s the letter about?");
+  assert.equal(mayAsk("Send me the size and I'll redo the table. The rest stands."), "Send me the size and I'll redo the table.");
+  for (const none of ["Done. All 12 tests pass.", "```\nready?\n```\nIt runs.", "> which one?\nThat is what they wrote.", "Fixed. Anything else? I am here."]) assert.equal(mayAsk(none), null, none);
+  const real = Date.now;
+  const asks = async (says: object | null) => {
+    const a = claudeCode({ id: "s-asks", env: CHAT }) as any;
+    const forks: string[] = [];
+    a.fork = (p: string) => (forks.push(p), says ? { isAnswered: true, text: JSON.stringify(says) } : { isAnswered: false });
+    await a.start();
+    await a.prompt("write a letter to my principal");
+    await a.end(LETTER);
+    await a.tick();
+    assert.equal(forks.length, 0, "not at once");
+    Date.now = () => real() + 3_000;
+    try {
+      await a.tick();
+      await a.tick();
+    } finally {
+      Date.now = real;
+    }
+    assert.equal(forks.length, 1);
+    return kept(a.root, "s-asks")?.asked[0];
+  };
+  const yes = await asks({ headline: "Say what the letter to your principal is about", brief: "Nothing is drafted.", needs: "blocked" });
+  assert.deepEqual([yes.ask, yes.headline, yes.blocked], ["What’s the letter about?", "Say what the letter to your principal is about", true]);
+  const go = await asks({ headline: "Send the letter to your principal", needs: "go-ahead" });
+  assert.deepEqual([go.go, go.blocked], [true, undefined], "one that waits for a yes alone");
+  const offer = await asks({ headline: "Write a shorter one too", needs: "neither" });
+  assert.deepEqual([offer.go, offer.blocked], [undefined, undefined]);
+  assert.equal(await asks({ waits: false }), undefined);
+  assert.equal((await asks(null)).ask, "What’s the letter about?", "where it can’t say, it shows as it was put");
 });

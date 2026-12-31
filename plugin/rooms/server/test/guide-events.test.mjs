@@ -16,7 +16,7 @@ import { newKey } from "../src/crypto.mjs";
 import { GUIDE_EVENTS, MAX_QUEUED, guideEvent, queueGuideEvent, takeGuideEvents } from "../src/guide-events.mjs";
 import { RelayConnection } from "../src/relay-client.mjs";
 import { Store } from "../src/store.mjs";
-// As the relay lists them (relay/src/protocol.js in trailhq/coffeehouse).
+// As the relay lists them (relay/src/protocol.js).
 const RELAY_GUIDE_EVENTS = {"guide_open": ["button"], "guide_nudge_click": ["hello", "onboarding", "reviews", "incident", "help", "general"]};
 
 const here = path.dirname(fileURLToPath(import.meta.url));

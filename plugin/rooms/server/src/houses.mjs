@@ -16,6 +16,8 @@ import { dropEnded, lineUnsent, linesDue } from "./live-share.mjs";
 import { streamShare } from "./share-stream.mjs";
 import { askedReviews, log, home, VERSION, FEATURES, START_OR_JOIN, store, connection, currentPluginVersion, countsOff, installFor, server } from "./context.mjs";
 import { tokenFor } from "./signin.mjs";
+import { passesFor } from "./shared-open.mjs";
+import { visits } from "./visits.mjs";
 
 // --- Your other coffeehouses (see otherHouses in store.mjs) ---
 //
@@ -69,7 +71,10 @@ function openHouse(h, counted) {
   const room = h.store.room();
   // A coffeehouse joined before member secrets has none: a session in its
   // own folder makes one, and connecting without one would be refused.
-  if (!room?.member) return null;
+  // One opened with its page's code has none either: it gets in with passes,
+  // and not at all once the shared session ended.
+  const visit = room?.passes === true ? visits(home).find((v) => v.room === room.room && v.trail && !v.ended) : null;
+  if (!room?.member && !visit) return null;
   const conn = new RelayConnection({
     store: h.store,
     room,
@@ -93,6 +98,7 @@ function openHouse(h, counted) {
     // A review posted on GitHub gets its line in the room from whichever of
     // the person's servers is connected there (review-announce.mjs).
     onLive: (c) => announceRuns(c),
+    ...(visit && { passes: passesFor(visit.trail, visit) }),
   });
   conn.connect();
   const open = { key: h.key, name: h.name, folder: h.folder, store: h.store, conn, counted };
@@ -123,6 +129,7 @@ export function useHouse(h) {
     open.counted = true;
     if (!countsOff()) open.conn.countFromNow();
   }
+  if (!open && h.store.room()?.passes === true) throw new Error("That shared session ended: it can only be read now, with read_shared_session.");
   if (!open) throw new Error(`The room "${h.name}" was joined by an older Trail. Open a session in ${h.folder} once, then try again.`);
   return open;
 }
@@ -247,11 +254,14 @@ export async function roomSettled(rid, maxMs = 4000) {
 export function dropOver() {
   const standing = (room) => {
     const mine = [...others.values()].find((o) => o.store.room()?.room === room);
-    if (mine) return { open: mine.conn.open, refused: mine.conn.refused };
+    // One that connects with passes hears from Trail whether it is still live,
+    // so this computer's clock doesn't end it between two connections.
+    if (mine) return { open: mine.conn.open || (Boolean(mine.conn.passes) && !mine.conn.refused), refused: mine.conn.refused };
     const h = otherHouses(home, null).find((x) => x.store.room()?.room === room);
     return { open: h?.store.state().connected === true };
   };
   const over = new Set(dropEnded(home, Date.now(), standing));
+  for (const v of visits(home)) if (v.ended) over.add(v.room);
   if (over.size) for (const [key, o] of [...others]) if (over.has(o.conn.room.room)) dropHouse(key);
 }
 

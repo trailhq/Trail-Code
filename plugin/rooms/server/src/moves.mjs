@@ -78,15 +78,22 @@ const THEY_ASK = /^[A-Z][\w'’ -]{0,40}? (?:asks|is asking|wants to (?:ask|know
 // account"), else its question or its first sentence; past the hello, the
 // thanks and the "Sam here." or "It's Sam's Claude. Sam asks:" an agent
 // starts with, and with nothing in PRIVATE. The whole message is a press away.
-export function askTitle(body, max = 90) {
+// One that points at a "this" or an "it" and names nothing has the sentence
+// after it too, which says what that is.
+const NAMELESS = /\b(?:this|that|it|these|those|them)\b(?=[.?!,;:…]|\s*$|\s+(?:and|or|out|now|today|please|when|if|before|after|for (?:me|us))\b)/i;
+const NAMELESS_MAX = 60;
+export function askTitle(body, max = 240) {
   let s = String(body ?? "").replace(/\s+/g, " ").trim().replace(/\*\*|`/g, "");
   s = s.replace(/^(?:hi|hey|hello)\b[^,.!:]{0,40}[,.!:]\s*/i, "").replace(/^[A-Z][\w'’ -]{0,40}? here(?:,[^.:]{0,60})?[.:,]\s*/, "").replace(ITS_AGENT, "").replace(THEY_ASK, "");
   const all = s.split(/(?<=[.?!])\s+/);
   const thanks = /^(?:thanks|thank you)\b/i;
   const at = all.findIndex((x) => REQUEST.test(x));
-  s = at >= 0 ? doing(all[at], all.slice(0, at)) : (all.find((x) => !thanks.test(x)) ?? all[0]);
-  for (const re of PRIVATE) s = s.replace(re, "…");
-  s = firstLine(s, 400).replace(/\s*\(\s*…\s*\)/g, "").replace(/(?:…\s*){2,}/g, "… ").trim();
+  const chosen = at >= 0 ? at : Math.max(0, all.findIndex((x) => !thanks.test(x)));
+  // One sentence, without what is private in it.
+  const clean = (x) => firstLine(PRIVATE.reduce((t, re) => t.replace(re, "…"), x), 400).replace(/\s*\(\s*…\s*\)/g, "").replace(/(?:…\s*){2,}/g, "… ").trim();
+  s = clean(at >= 0 ? doing(all[at], all.slice(0, at)) : all[chosen]);
+  const next = all[chosen + 1];
+  if (next && s.length <= NAMELESS_MAX && NAMELESS.test(s) && !thanks.test(next)) s = `${/[.?!…]$/.test(s) ? s : `${s}.`} ${clean(next)}`;
   if (s.length > max) s = `${s.slice(0, max - 1).replace(/\s+\S*$/, "")}…`;
   return /[A-Za-z]{2}/.test(s) ? s[0].toUpperCase() + s.slice(1) : "";
 }

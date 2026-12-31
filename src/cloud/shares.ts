@@ -3,8 +3,9 @@
  * members, and the share's registration, which is what lets Trail sign the
  * passes its visitors come with (`/api/cli/shares…`).
  *
- * Never sent: the share's link, code, token or key, its title or topic, or
- * anything said in it.
+ * It also keeps, sealed, the share's code and the title of its page, so that
+ * the people let in find it again by signing in (`saveShareLink`). Never sent:
+ * the room's token or key, or anything said in the session.
  */
 import { remoteKey } from '../notes/home.js';
 import { authed, cloudIn, isError, readClouds, type ApiError, type Cloud } from './workspace.js';
@@ -27,11 +28,18 @@ export interface Options {
   /** The id of the key passes are signed with, and the relays they are signed for. */
   key: string;
   relays: string[];
+  /** Whether it keeps shares that are private until their page says who is let in. */
+  access?: boolean;
+  /** For how many days after its end a share can still be read, where it keeps what opens one. */
+  keep_days?: number;
 }
 export interface Registered {
   id: string;
-  audience: Audience;
+  /** Absent in a share that is private until its page says otherwise. */
+  audience?: Audience;
   people: Person[];
+  /** Who asked to be let in to such a share, and still waits. */
+  requests: { email: string; at: number }[];
 }
 
 /** `local/…`: a folder on this computer, which nobody else can open in Trail. */
@@ -69,27 +77,43 @@ export interface Registration {
   room: string;
   relay: string;
   key: string;
-  audience: Audience;
+  /** Private until its page says who is let in. */
+  access: true;
   repo?: string;
   name: string;
   ends_at: string;
-  people?: string[];
+  /** Whom the person named as they shared it, for the page to fill in. It lets nobody in. */
+  propose?: string[];
 }
-const read = (r: Registered | ApiError): Registered | ApiError => (isError(r) ? r : typeof r?.id === 'string' && r.id ? { id: r.id, audience: r.audience, people: peopleIn(r) } : odd);
-/** Registers it; once more when no answer came, which is safe. An answer that isn't this share is an error. */
+const requestsIn = (r: any): Registered['requests'] =>
+  (Array.isArray(r?.requests) ? r.requests : []).flatMap((x: any) => {
+    const at = typeof x?.at === 'number' ? x.at : Date.parse(x?.at);
+    return typeof x?.email === 'string' && /^[^\s\p{C}]{3,254}$/u.test(x.email) && Number.isFinite(at) ? [{ email: x.email, at }] : [];
+  });
+const read = (r: Registered | ApiError): Registered | ApiError => (isError(r) ? r : typeof r?.id === 'string' && r.id ? { id: r.id, audience: r.audience, people: peopleIn(r), requests: requestsIn(r) } : odd);
+/** Registers it; once more when no answer came, which is safe. An answer that doesn't say it is private is an error. */
 export async function registerShare(c: Cloud, share: Registration, fetchImpl?: Fetch): Promise<Registered | ApiError> {
   const send = () => authed<Registered>(c, 'POST', SHARES, share, { fetchImpl, timeoutMs: 8_000 });
   let r = await send();
   if (isError(r) && (r.status === undefined || r.status >= 500)) r = await send();
-  const got = read(r);
-  if (isError(got)) return got;
-  const asked = [...(share.people ?? [])].sort().join();
-  const same = got.audience === share.audience && (share.audience !== 'private' || got.people.map((p) => p.id).sort().join() === asked);
-  return same ? got : odd;
+  if (isError(r)) return r;
+  const { access, private: closed } = r as { access?: unknown; private?: unknown };
+  return access === true && closed === true ? read(r) : odd;
 }
 export const readShare = async (c: Cloud, share: string, fetchImpl?: Fetch) => read(await authed<Registered>(c, 'GET', `${SHARES}/${id(share)}`, undefined, { fetchImpl, timeoutMs: 8_000 }));
 export const changePeople = async (c: Cloud, share: string, change: { add?: string[]; remove?: string[] }, fetchImpl?: Fetch) =>
   read(await authed<Registered>(c, 'POST', `${SHARES}/${id(share)}/people`, change, { fetchImpl, timeoutMs: 8_000 }));
-/** Takes it off the person's list. It leaves it by itself when the share ends, so a failure is nobody's to hear of. */
-export const closeRegistered = async (c: Cloud, share: string, fetchImpl?: Fetch): Promise<void> =>
-  void (await authed<unknown>(c, 'POST', `${SHARES}/${id(share)}/close`, {}, { fetchImpl, timeoutMs: 3_000 }));
+/** Keeps what opens the share, and what it is called, for the people let in. What went wrong never says either. */
+export async function saveShareLink(c: Cloud, share: string, link: { code: string; title: string }, fetchImpl: Fetch = fetch): Promise<true | ApiError> {
+  const once: Fetch = (url, init) => fetchImpl(url, { ...init, redirect: 'error' });
+  const r = await authed<unknown>(c, 'PUT', `${SHARES}/${id(share)}/link`, link, { fetchImpl: once, timeoutMs: 8_000 });
+  if (isError(r)) return { error: "Trail didn't save it", ...(r.status && { status: r.status }) };
+  return r === null ? true : odd;
+}
+/** Takes it off the person's list, and deletes what opens it. "unknown": Trail has no such share of this account. */
+export async function closeRegistered(c: Cloud, share: string, fetchImpl?: Fetch): Promise<'gone' | 'unknown' | 'away'> {
+  const r = await authed<unknown>(c, 'POST', `${SHARES}/${id(share)}/close`, {}, { fetchImpl, timeoutMs: 8_000 });
+  if (!isError(r)) return 'gone';
+  // Only in Trail's own words: whatever stands before it can answer 404 too.
+  return r.status === 404 && r.code === 'not_found' ? 'unknown' : 'away';
+}

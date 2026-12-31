@@ -28,6 +28,8 @@ export const ASKED_HOLD_MS = 60_000;
 export const KINDS = ["tell", "ask", "answer"];
 // A shared session's work as it happens (share-stream.mjs): not a message.
 export const WORK = "work";
+// What a shared session says became of a message someone asked it.
+export const STATUS = "status";
 // A reaction to a teammate's message: done (✓, dealt with; it closes their
 // question) or seen (👀, on it); none takes the person's reaction back
 // (Undo). Sealed as a message of its own kind, which plugins from before
@@ -103,10 +105,9 @@ export function isSpareFolder(dir) {
 // One person's choices, for all their rooms: <home>/settings.json.
 //   mode         "auto" or "manual": how messages go out (mode.mjs, with
 //                modeAt, when it was chosen, and answerIn, the published
-//                coffeehouses questions are answered in). Absent until chosen.
-//   autoAnswer   the switch before mode: answer a teammate's question without
-//                the person, from a turn started while the session sat idle.
-//                Off unless true. Choosing a mode writes it too.
+//                coffeehouses auto holds in). Absent until chosen.
+//   autoAnswer   the switch before mode, still read (mode.mjs). Choosing a
+//                mode writes it too, for an older plugin on this computer.
 //   usageCounts  false asks a relay that counts usage to leave me out.
 //   reviewChecks commands my agent may run in a pull request's review copy,
 //                by name ({ "test": "npm ci && npm test" }); none unless set.
@@ -722,18 +723,23 @@ function readSession(home, id) {
   }
 }
 
-// Plugin versions ("0.1.28"): what a message's sender ran, and compare.
-const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}$/;
+// Plugin versions ("0.1.28", or a test one, "0.1.29-test.3"): what a message's
+// sender ran, and compare. A test version is older than its release.
+const VERSION = /^\d{1,4}(\.\d{1,4}){1,3}(-test\.\d{1,4})?$/;
 export function isVersion(v) {
   return typeof v === "string" && VERSION.test(v);
 }
 export function newerVersion(a, b) {
-  const x = a.split(".").map(Number);
-  const y = b.split(".").map(Number);
+  const parts = (v) => {
+    const [main, test] = v.split("-test.");
+    return { main: main.split(".").map(Number), test: test === undefined ? Infinity : Number(test) };
+  };
+  const { main: x, test: xTest } = parts(a);
+  const { main: y, test: yTest } = parts(b);
   for (let i = 0; i < Math.max(x.length, y.length); i++) {
     if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
   }
-  return false;
+  return xTest > yTest;
 }
 
 // This plugin's own version, from its manifest; null if it can't be read.
@@ -1790,12 +1796,26 @@ export class Store {
   // What a shared session sends as it works (share-stream.mjs), kept apart
   // from the room's messages: nothing that reads messages (the inbox,
   // unread, questions, wakes) ever counts one. { seq, from, ts, body }.
+  // owner: whoever shared it wrote it in a browser, and not the session.
   appendWork(work) {
+    return this.appendApart("work.jsonl", { seq: work.seq, from: work.from, ts: work.ts, body: String(work.body), ...(work.owner && { owner: true }) });
+  }
+
+  // And what it says became of a message someone asked it (reply_to).
+  appendStatus(status) {
+    return this.appendApart("statuses.jsonl", { seq: status.seq, from: status.from, ts: status.ts, body: String(status.body), reply_to: status.reply_to, ...(status.owner && { owner: true }) });
+  }
+
+  statuses() {
+    return this.readLines("statuses.jsonl");
+  }
+
+  appendApart(file, line) {
     this.ensureDir();
     return this.withLock("append.lock", () => {
-      if (this.readLines("work.jsonl").some((w) => w.seq === work.seq)) return false;
-      fs.appendFileSync(this.file("work.jsonl"), JSON.stringify({ seq: work.seq, from: work.from, ts: work.ts, body: String(work.body) }) + "\n", { mode: FILE_MODE });
-      if (work.seq > this.state().lastSeq) this.updateState({ lastSeq: work.seq });
+      if (this.readLines(file).some((w) => w.seq === line.seq)) return false;
+      fs.appendFileSync(this.file(file), JSON.stringify(line) + "\n", { mode: FILE_MODE });
+      if (line.seq > this.state().lastSeq) this.updateState({ lastSeq: line.seq });
       return true;
     });
   }

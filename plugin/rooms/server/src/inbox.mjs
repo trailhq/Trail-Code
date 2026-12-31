@@ -190,7 +190,7 @@ export function firstWords(body, max = QUOTE_CHARS) {
 }
 
 // Records that my Claude answered question `replyTo` with nobody at the
-// keyboard (auto-answer), so the headline and the inbox can say so until the
+// keyboard (a room agent's answer), so the headline and the inbox can say so until the
 // person has seen it. Kept apart from hook-state.json: the hooks and the
 // server both write this one.
 export function noteAnswered(store, replyTo, now = Date.now()) {

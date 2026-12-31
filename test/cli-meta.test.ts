@@ -170,3 +170,9 @@ test('formatUpgradeReport: an unrecognised failure keeps npm\'s own error above 
   const out = formatUpgradeReport({ ran: true, ok: false, oldVersion: '0.4.4', installError: 'npm error code E404\n' });
   assert.equal(out, 'npm error code E404\n✗ npm install -g @nanonets/graft@latest failed');
 });
+
+test("a test version's report names the way back, not upgrade", () => {
+  const said = formatVersionReport("0.35.1-test.3", { ok: true, version: "0.35.0" });
+  assert.match(said, /to go back: trail use latest/);
+  assert.doesNotMatch(said, /upgrade/);
+});

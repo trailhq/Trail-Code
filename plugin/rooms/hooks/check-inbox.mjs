@@ -43,13 +43,13 @@
 //               typed: it waits on the question's card in the room pane, for
 //               the person's Send, and goes nowhere until then
 //   answered N -> note that question N was answered with nobody at the
-//               keyboard (auto-answer), for the headline and the inbox
+//               keyboard (a room agent's answer), for the headline and the inbox
 //   seen     -> the person is back at the keyboard: drop those notes
 //   handed-over-seen AT -> the room pane said the hand-over made at AT:
 //               status stops listing it for this folder
-//   welcomed -> the person pressed Welcome on the line above the prompt, or
+//   welcomed -> the person wrote to whoever joined from the pane, or
 //               wrote a prompt (their agent offers the welcome then): the
-//               "joined the coffeehouse" notice leaves the line
+//               "joined the coffeehouse" notice goes
 //   visit-check JSON, visit-allow ROOM -> before message_session sends: which
 //               shared session it is for and what the person said about
 //               sending there; and their "Always allow" for it
@@ -130,7 +130,7 @@ import { promptNotes, quietPrompt } from "./check-inbox/prompt.mjs";
 import { sessionStart } from "./check-inbox/session-start.mjs";
 import { alsoSay, event, exit, FEATURES, input, readRoom, room, sayAlso, session, setUp } from "./check-inbox/setup.mjs";
 import { afterStop, afterTool, quietStop } from "./check-inbox/tool-and-stop.mjs";
-import { claudeCode, noteQuestion, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
+import { claudeCode, noteQuestion, noteSentFrom, noteThisTurn, noteWaitingSession, quiet, readNews, startHookEvent, visitorsTurn } from "./check-inbox/turn.mjs";
 import { onEnd } from "./check-inbox/wakes.mjs";
 import { endLinkTurn, inLinkTurn, linkTurnDue } from "../server/src/session-links.mjs";
 import { takeNotices } from "../server/src/artifact-keep.mjs";
@@ -196,6 +196,7 @@ startHookEvent();
 // A session waiting on the person, in a coffeehouse or not: the pane lists it.
 noteWaitingSession();
 noteQuestion();
+noteSentFrom();
 // What this session published that its shared page doesn't show, and why
 // (server/src/artifact-keep.mjs): told once, to the session itself, with its
 // person there.

@@ -41,7 +41,7 @@ function feed(w: World) {
   }
 }
 
-async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: World) {
+async function open($: Kit[0], on: Kit[1], w: World) {
   const seen = { toasts: [] as string[], saves: [] as [string, object][], agents: 0 }
   const ran = (o: unknown) => ({ value: { exitCode: 0, stdout: JSON.stringify(o), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
   const save = (ask: TodoAsk): string | null => {
@@ -83,23 +83,23 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
   any('fs.exists', () => ({ value: false }))
   on('session.cwd', () => ({ value: '/work' }))
   on('session.root', () => ({ value: '/work' }))
-  on('session.surfaces', () => ({ value: [surface] }))
+  on('session.surfaces', () => ({ value: ['desktop'] }))
   on('command.register', (_, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.close', () => ({ value: undefined }))
   on('ui.panes', () => ({ value: [{ id: 'house-next', title: 'Trail', isShown: true, isFocused: false, isPlaced: true }] }))
   on('ui.toast', (_, e) => (seen.toasts.push(e.text), { value: undefined }))
   on('ui.log', () => ({ value: undefined }))
-  on('store.get', () => ({ value: undefined }))
+  on('store.get', (_, e) => ({ value: (e as unknown as { key: string }).key === 'houseTasksHere' ? true : undefined }))
   on('store.set', () => ({ value: undefined }))
   on('store.delete', () => ({ value: undefined }))
   on('clock.every', () => ({ value: undefined }))
   on('clock.sleep', () => ({ value: undefined }))
   any('clock.now', () => ({ value: Date.now() }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/work', surface, isInteractive: true })
-  await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = (await $.ui.mount({ ...PANE, surface })) as unknown as Mounted
+  await $.session.start({ cwd: '/work', surface: 'desktop', isInteractive: true })
+  await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
+  const ui = (await $.ui.mount({ ...PANE, surface: 'desktop' })) as unknown as Mounted
   const plain = (k: unknown) => String(k).replace(/~\d+$/, '')
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => plain(b.key))
   const words = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '')).join(' ')
@@ -108,87 +108,85 @@ async function open($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal', w: W
     if (!b) throw new Error(`no ${key} among ${(await keys()).join(', ')}`)
     await ui.press({ key: String(b.key) })
   }
-  await press('tab-todos')
+  await press('tab-decisions')
   return { ...seen, seen, keys, words, press }
 }
 const ROW = 'td-_shared-r1_1'
 
-for (const surface of ['desktop', 'terminal'] as const) {
-  test(`whoever shared a session sees its todos beside their own, assigns one, and takes one back (${surface})`, async ($, on) => {
-    const w = world('host', ['Anay', { id: 'a', title: 'Test the link', who: ['Anay'] }], ['Rushabh', { id: 'b', title: 'Pick a name', who: ['Rushabh'] }])
-    w.own = change(w.own, { op: 'add', data: { title: 'Buy milk', status: 'todo', done: false } }).next!
-    const { keys, words, press, saves, seen } = await open($, on, surface, w)
-    const all = await words()
-    for (const t of ['Test the link', 'Pick a name', 'Buy milk']) expect(all).toContain(t)
-    // Under “Waiting on others”, the app's row names only who.
-    expect(all.toLowerCase()).toContain(surface === 'desktop' ? 'on rushabh' : 'waiting on rushabh')
-    await press(`${ROW}-q`)
-    expect(await words()).toContain('Rushabh sees this too, in the shared session “the crash”. It’s for you. You added it.')
-    expect(await keys()).not.toContain(`${ROW}-sub`)
-    await press(`${ROW}-give`)
-    // Not to the one who has it already.
-    expect((await keys()).filter(k => k.includes('-for-'))).toEqual([`${ROW}-for-1`, `${ROW}-for-both`, `${ROW}-for-any`])
-    await press(`${ROW}-for-1`)
-    expect(saves).toEqual([['host r1', { number: 1, for: ['Rushabh'] }]])
-    expect(todos(w)[0]!.who).toEqual(['Rushabh'])
-    expect(seen.toasts).toContain('Assigned.')
-    await press(`${ROW}-give`)
-    await press(`${ROW}-for-me`)
-    expect(todos(w)[0]!.who).toEqual(['Anay'])
-    expect([seen.agents, w.own.todos.length]).toEqual([0, 1])
-  })
+test('whoever shared a session sees its todos beside their own, assigns one, and takes one back', async ($, on) => {
+  const w = world('host', ['Anay', { id: 'a', title: 'Test the link', who: ['Anay'] }], ['Rushabh', { id: 'b', title: 'Pick a name', who: ['Rushabh'] }])
+  w.own = change(w.own, { op: 'add', data: { title: 'Buy milk', status: 'todo', done: false } }).next!
+  const { keys, words, press, saves, seen } = await open($, on, w)
+  const all = await words()
+  for (const t of ['Test the link', 'Pick a name', 'Buy milk']) expect(all).toContain(t)
+  // Under “Waiting on others”, the app's row names only who.
+  expect(all.toLowerCase()).toContain('on rushabh')
+  await press(`${ROW}-q`)
+  expect(await words()).toContain('Rushabh sees this too, in the shared session “the crash”. It’s for you. You added it.')
+  expect(await keys()).not.toContain(`${ROW}-sub`)
+  await press(`${ROW}-give`)
+  // Not to the one who has it already.
+  expect((await keys()).filter(k => k.includes('-for-'))).toEqual([`${ROW}-for-1`, `${ROW}-for-both`, `${ROW}-for-any`])
+  await press(`${ROW}-for-1`)
+  expect(saves).toEqual([['host r1', { number: 1, for: ['Rushabh'] }]])
+  expect(todos(w)[0]!.who).toEqual(['Rushabh'])
+  expect(seen.toasts).toContain('Assigned.')
+  await press(`${ROW}-give`)
+  await press(`${ROW}-for-me`)
+  expect(todos(w)[0]!.who).toEqual(['Anay'])
+  expect([seen.agents, w.own.todos.length]).toEqual([0, 1])
+})
 
-  test(`someone who joined assigns one to whoever shared it, moves theirs on, and finishes it (${surface})`, async ($, on) => {
-    const w = world('visit', ['Anay', { id: 'a', title: 'Test the link', who: ['Rushabh'] }])
-    const { keys, words, press, saves } = await open($, on, surface, w)
-    await press(`${ROW}-q`)
-    expect(await words()).toContain('Anay added it.')
-    expect(await keys()).not.toContain(`${ROW}-delete`)
-    await press(`${ROW}-move`)
-    expect((await keys()).filter(k => k.startsWith(`${ROW}-to-`))).toEqual([`${ROW}-to-doing`])
-    await press(`${ROW}-to-doing`)
-    expect(todos(w)[0]!.status).toBe('doing')
-    await press(`${ROW}-give`)
-    await press(`${ROW}-for-1`)
-    expect(todos(w)[0]!.who).toEqual(['Anay'])
-    await press(`${ROW}-give`)
-    await press(`${ROW}-for-me`)
-    await press(`${ROW}-done`)
-    expect(todos(w)[0]!.status).toBe('done')
-    expect(saves.map(s => s[0])).toEqual(Array(4).fill('session_todos r1'))
-  })
+test('someone who joined assigns one to whoever shared it, moves theirs on, and finishes it', async ($, on) => {
+  const w = world('visit', ['Anay', { id: 'a', title: 'Test the link', who: ['Rushabh'] }])
+  const { keys, words, press, saves } = await open($, on, w)
+  await press(`${ROW}-q`)
+  expect(await words()).toContain('Anay added it.')
+  expect(await keys()).not.toContain(`${ROW}-delete`)
+  await press(`${ROW}-move`)
+  expect((await keys()).filter(k => k.startsWith(`${ROW}-to-`))).toEqual([`${ROW}-to-doing`])
+  await press(`${ROW}-to-doing`)
+  expect(todos(w)[0]!.status).toBe('doing')
+  await press(`${ROW}-give`)
+  await press(`${ROW}-for-1`)
+  expect(todos(w)[0]!.who).toEqual(['Anay'])
+  await press(`${ROW}-give`)
+  await press(`${ROW}-for-me`)
+  await press(`${ROW}-done`)
+  expect(todos(w)[0]!.status).toBe('done')
+  expect(saves.map(s => s[0])).toEqual(Array(4).fill('session_todos r1'))
+})
 
-  test(`one of their own goes on the shared list only when they share it, and then leaves theirs (${surface})`, async ($, on) => {
-    const w = world('host')
-    w.own = change(w.own, { op: 'add', data: { title: 'Fix the copy', status: 'todo', done: false } }).next!
-    const { words, press, seen } = await open($, on, surface, w)
-    expect(todos(w)).toEqual([])
-    await press('td-_todos_1-q')
-    await press('td-_todos_1-give')
-    await press('td-_todos_1-l1-for-1')
-    expect(todos(w).map(t => [t.title, t.who, t.by])).toEqual([['Fix the copy', ['Rushabh'], 'Anay']])
-    expect(w.own.todos.length).toBe(0)
-    expect(seen.toasts).toContain('Rushabh can see it now.')
-    expect((await words()).split('Fix the copy').length).toBe(2)
-  })
+test('one of their own goes on the shared list only when they share it, and then leaves theirs', async ($, on) => {
+  const w = world('host')
+  w.own = change(w.own, { op: 'add', data: { title: 'Fix the copy', status: 'todo', done: false } }).next!
+  const { words, press, seen } = await open($, on, w)
+  expect(todos(w)).toEqual([])
+  await press('td-_todos_1-q')
+  await press('td-_todos_1-give')
+  await press('td-_todos_1-l1-for-1')
+  expect(todos(w).map(t => [t.title, t.who, t.by])).toEqual([['Fix the copy', ['Rushabh'], 'Anay']])
+  expect(w.own.todos.length).toBe(0)
+  expect(seen.toasts).toContain('Rushabh can see it now.')
+  expect((await words()).split('Fix the copy').length).toBe(2)
+})
 
-  test(`one that couldn’t be shared stays on their own list, and says why (${surface})`, async ($, on) => {
-    const w = world('host')
-    w.own = change(w.own, { op: 'add', data: { title: 'Fix the copy', status: 'todo', done: false } }).next!
-    w.refuse = 'it looks like it holds a key'
-    const { press, seen } = await open($, on, surface, w)
-    await press('td-_todos_1-q')
-    await press('td-_todos_1-give')
-    await press('td-_todos_1-l1-for-1')
-    expect([todos(w).length, w.own.todos.length]).toEqual([0, 1])
-    expect(seen.toasts.join(' ')).toContain('it looks like it holds a key')
-  })
-}
+test('one that couldn’t be shared stays on their own list, and says why', async ($, on) => {
+  const w = world('host')
+  w.own = change(w.own, { op: 'add', data: { title: 'Fix the copy', status: 'todo', done: false } }).next!
+  w.refuse = 'it looks like it holds a key'
+  const { press, seen } = await open($, on, w)
+  await press('td-_todos_1-q')
+  await press('td-_todos_1-give')
+  await press('td-_todos_1-l1-for-1')
+  expect([todos(w).length, w.own.todos.length]).toEqual([0, 1])
+  expect(seen.toasts.join(' ')).toContain('it looks like it holds a key')
+})
 
 test('a change to a shared list that is over goes nowhere else', async ($, on) => {
   const w = world('host', ['Anay', { id: 'a', title: 'Test the link', who: ['Anay'] }])
   w.own = change(w.own, { op: 'add', data: { title: 'Test the link', status: 'todo', done: false } }).next!
-  const { press, saves, seen } = await open($, on, 'terminal', w)
+  const { press, saves, seen } = await open($, on, w)
   await press(`${ROW}-q`)
   w.refuse = 'the share is over'
   await press(`${ROW}-done`)

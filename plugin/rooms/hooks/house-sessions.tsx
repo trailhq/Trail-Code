@@ -2,10 +2,8 @@
 // `sessions`), kept apart from their coffeehouses: the list of them, drawn
 // in the room pane and on its setup screen, and a visit itself, which is a
 // conversation with that one session and has nothing of a team's.
-// Whether an action exists is decided in the models here, once, and
-// `graphic` (the surface draws cards) decides only how it looks (AGENTS.md,
-// principle 7). It gets the surface's elements, what was read, and the
-// actions; never $.
+// Whether an action exists is decided in the models here. It gets the
+// surface's elements, what was read, and the actions; never $.
 
 import type { RenderNode, UiPressArgument } from 'claude-code'
 import type { SharedHere, SharedSessions, VisitHere } from '../types'
@@ -63,15 +61,15 @@ export function sessionsModel(s: SharedSessions, act: SessionActions): { shared:
   return { shared: s.shared.map(shared), visiting: s.visiting.map(visiting) }
 }
 
-export function drawSessions(el: El, graphic: boolean, s: SharedSessions, act: SessionActions): RenderNode {
+export function drawSessions(el: El, s: SharedSessions, act: SessionActions): RenderNode {
   const { Box, Text, Button } = el
   const m = sessionsModel(s, act)
   const row = (it: SessionItem) => (
-    <Box key={`${it.k}-row`} flexDirection="column" flexShrink={0} minWidth={0} {...(graphic ? { backgroundColor: 'rgba(128,128,128,0.08)', paddingX: 1, paddingY: 'xs' as const, gap: 'xs' as const } : {})}>
+    <Box key={`${it.k}-row`} flexDirection="column" flexShrink={0} minWidth={0} backgroundColor="rgba(128,128,128,0.08)" paddingX={1} paddingY="xs" gap="xs">
       <Text weight="semibold" wrap="truncate-end">{it.title}</Text>
       <Text dimColor size="footnote" wrap="truncate-end">{it.sub}</Text>
-      <Box key={`${it.k}-tools`} flexDirection="row" columnGap={graphic ? 1 : 2}>
-        {it.tools.map(t => (graphic ? <Button key={t.id} label={t.label} variant="secondary" onPress={t.run}><Text size="footnote">{t.name}</Text></Button> : <Button key={t.id} label={t.name} plain dimColor onPress={t.run} />))}
+      <Box key={`${it.k}-tools`} flexDirection="row" columnGap={1}>
+        {it.tools.map(t => <Button key={t.id} label={t.label} variant="secondary" onPress={t.run}><Text size="footnote">{t.name}</Text></Button>)}
       </Box>
     </Box>
   )
@@ -115,7 +113,7 @@ export function visitModel(c: Ctx, act: Actions, v: VisitHere): VisitModel {
   const earlier = all.length - shown.length
   return {
     back: leaveSession(act),
-    // What the session published is drawn on its page, not in a terminal.
+    // What the session published is drawn on its page.
     page: v.link ? action('visit-page', `Open the page of ${v.host}'s session in your browser`, 'Open the page', undefined, () => act.openPage(v)) : null,
     title: `${v.host}'s session`,
     topic: v.topic,
@@ -129,23 +127,14 @@ export function visitModel(c: Ctx, act: Actions, v: VisitHere): VisitModel {
   }
 }
 
-// `short`: a terminal pane with few rows, where the head is one line.
-export function drawVisit(el: El, kit: Kit, look: { graphic: boolean; short: boolean }, m: VisitModel): RenderNode {
+export function drawVisit(el: El, kit: Kit, m: VisitModel): RenderNode {
   const { Box, Text, Markdown } = el
   const { press, small, edge } = kit
   const back = press(m.back.id, m.back.label, m.back.run, <Text dimColor size="footnote">{m.back.name}</Text>)
   const page = m.page ? press(m.page.id, m.page.label, m.page.run, <Text dimColor size="footnote">{m.page.name}</Text>) : null
   const state = <Text key="visit-state" size="footnote" wrap="truncate-end" {...(m.hostOpen ? { dimColor: true } : { color: 'warning' })}>{line([m.left, m.state])}</Text>
   const title = <Text key="visit-title" weight="semibold" wrap="truncate-end">{m.title}</Text>
-  const head = look.short ? (
-    <Box key="visit-head" flexDirection="row" alignItems="center" gap={1} flexShrink={0} {...edge}>
-      <Box flexShrink={0}>{back}</Box>
-      {page ? <Box key="visit-page-at" flexShrink={0}>{page}</Box> : null}
-      <Box flexShrink={0}>{title}</Box>
-      <Box flexShrink={0}>{state}</Box>
-      <Box flexShrink={1} minWidth={0}>{small('visit-topic', m.topic)}</Box>
-    </Box>
-  ) : (
+  const head = (
     <Box key="visit-head" flexDirection="column" flexShrink={0} {...edge}>
       <Box flexDirection="row" justifyContent="space-between">{[back, page].filter(Boolean)}</Box>
       {title}
@@ -167,7 +156,7 @@ export function drawVisit(el: El, kit: Kit, look: { graphic: boolean; short: boo
     <Box key="visit" flexDirection="column" gap="sm" flexGrow={1} minHeight={0}>
       {head}
       {kit.reconnecting(m.reconnecting)}
-      <Box key="visit-said" flexDirection="column" gap={look.short ? 'sm' : 'md'} flexGrow={1} {...(look.graphic ? { justifyContent: 'flex-end' as const } : { minHeight: 0, overflowY: 'scroll' as const })}>
+      <Box key="visit-said" flexDirection="column" gap="md" flexGrow={1} justifyContent="flex-end">
         {older}
         {rows.length ? rows : <Box key="empty-at" {...edge}>{small('empty', m.empty)}</Box>}
       </Box>

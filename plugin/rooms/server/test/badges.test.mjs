@@ -24,7 +24,7 @@ test("every badge colour carries white initials at 4.5:1 or better", () => {
 });
 
 test("the plugin's name skeleton is the relay's", () => {
-  // As the relay's own nameSkeleton (relay/src/protocol.js in trailhq/coffeehouse) gives them.
+  // As the relay's own nameSkeleton (relay/src/protocol.js) gives them.
   const relays = {"Sam": "sam", "sam": "sam", "5am": "sam", "SAm": "sam", "Will": "wlll", "WiIl": "wlll", "rn": "m", "Vvidushi": "wldushl", "O'Neil-Park": "onellpark", "a.b_c d": "abcd", "0scar": "oscar", "l1|i": "llll", "Prats - Grok": "pratsgrok"};
   for (const [name, skeleton] of Object.entries(relays)) assert.equal(nameSkeleton(name), skeleton, name);
 });

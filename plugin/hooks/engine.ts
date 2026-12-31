@@ -2,9 +2,21 @@ import type { EngineInterface } from 'claude-code'
 
 // The share engine (src/share), through its script and its own file.
 
+/** For what asks Trail or the relay. */
+export const TRAIL_MS = 30_000
+
 export async function engine<T>($: EngineInterface, call: string, args: unknown[], timeoutMs = 8_000): Promise<T> {
-  const argv = [`${$.plugin.root}/server/hook.mjs`, call]
-  const init = { stdin: JSON.stringify(args), timeoutMs }
+  return script($, 'hook', call, args, timeoutMs)
+}
+
+/** One share made at once (src/share/server.ts, `shareAtOnce`): what it said, or why not. */
+export async function shareAtOnce($: EngineInterface, what: object): Promise<{ text: string; isError?: true }> {
+  return script($, 'share', 'now', what, TRAIL_MS)
+}
+
+async function script<T>($: EngineInterface, name: 'hook' | 'share', call: string, input: unknown, timeoutMs: number): Promise<T> {
+  const argv = [`${$.plugin.root}/server/${name}.mjs`, call]
+  const init = { stdin: JSON.stringify(input), timeoutMs }
   let ran
   try {
     ran = await $.process.run(['sh', `${$.plugin.root}/scripts/node.sh`, ...argv], init)
@@ -17,7 +29,7 @@ export async function engine<T>($: EngineInterface, call: string, args: unknown[
   return JSON.parse(ran.stdout) as T
 }
 
-export type Links = { links?: { session: string; pid: number | null }[]; turns?: Record<string, { running?: boolean }[]>; ended?: { session: string; told?: boolean }[] }
+export type Links = { links?: { session: string; room?: string; pid: number | null }[]; turns?: Record<string, { running?: boolean; from?: string; mode?: string; room?: string | null; seq?: number | null }[]>; works?: Record<string, { session: string; room: string; seq: number }>; heard?: string[]; ended?: { session: string; told?: boolean }[] }
 // The engine's own file, read without starting Node: most sessions share
 // nothing, and pay one small read. Null when there is none.
 export async function links($: EngineInterface): Promise<Links | null> {

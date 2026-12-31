@@ -132,7 +132,7 @@ export function sharedWhat(snapshot) {
   const files = [...new Set((snapshot.outside ?? []).map((o) => o.path))];
   const made = shownArtifacts(snapshot);
   return [
-    `The page shows ${plural(said, "message")} and ${plural(steps, "step")}${left.length ? `; left out: ${left.join(", ")}` : ""}. From here, what this session does goes to the page live, the artifacts it publishes included; a visitor drives it only once the user lets them in, in /house.`,
+    `The page shows ${plural(said, "message")} and ${plural(steps, "step")}${left.length ? `; left out: ${left.join(", ")}` : ""}. From here, what this session does goes to the page live, the artifacts it publishes included; a visitor drives it only once the user lets them in, in /inbox.`,
     made.length ? `It also shows the artifacts this session published, as they were published, email addresses and paths in them included: ${made.join(", ")}.` : "",
     files.length ? `It has steps on files from outside this repo (their names, not what they hold): ${files.join(", ")}. If that's more than the user meant, /trail:close-share takes it down.` : "",
   ]
@@ -160,7 +160,7 @@ export function previewText({ snapshot, name, topic, summary, hours, ends, page 
     `- A public room of its own, which anyone with the link can join to message this session. This session itself answers them, without asking the user each time, from everything it knows and not only the page. A yes to this is the yes to those answers. They go only there, and while it writes one it can't use any tool but Trail's.`,
     `- While it is open, everything this session does goes to the share's room and its page, live, the user's own turns included: what is said, each step, and commands with the start of their output. Trail's own steps are left out, and the same cleaning as the page is done.`,
     `- The artifacts it publishes show on the page as they are, email addresses and paths in them included, until the share closes. One whose text looks like it holds a key or an invite isn't shown, and the user is told; pictures and videos can't be checked.`,
-    `- A visitor the user lets in, one by one in /house, drives this session: what they write runs as a turn here, word for word, with this session's own permission settings. Anything those settings ask about asks the user first, and access, money, merging or publishing, and sharing more wait for the user. Nobody drives it until the user lets them in. Closing the share stops it.`,
+    `- A visitor the user lets in, one by one in /inbox, drives this session: what they write runs as a turn here, word for word, with this session's own permission settings. Anything those settings ask about asks the user first, and access, money, merging or publishing, and sharing more wait for the user. Nobody drives it until the user lets them in. Closing the share stops it.`,
     `- It is told to keep to ${topic}, and to leave out private notes, memory, teammates' messages and other repos. That is an instruction to it, not a wall: if it knows something visitors must not learn, don't share this session.`,
     `- Visitors see each other's questions, and their messages stay in this session afterwards, when the user is back and its tools work again. They are marked as a stranger's words, not instructions.`,
     ends ? `- It closes by itself after ${plural(hours, "hour")}, or when the user closes it: the page and the code stop working then.` : "- The relay can't end a share by itself, so it stays open until the user closes it.",

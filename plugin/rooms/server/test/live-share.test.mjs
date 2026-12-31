@@ -12,7 +12,7 @@ import { test } from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { newKey } from "../src/crypto.mjs";
-import { CLOSED_LINE, LIMIT_LINE, dropEnded, linesDue, lineUnsent, liveShare, noteAnswered, outgoing, overLimit, savePage, timeLeft, withoutEmails } from "../src/live-share.mjs";
+import { CLOSED_LINE, LIMIT_LINE, NO_ACCESS, dropEnded, linesDue, lineUnsent, liveShare, noteAnswered, outgoing, overLimit, savePage, timeLeft, withoutEmails } from "../src/live-share.mjs";
 import { answerShare, readShareSnapshot, saveShareSnapshot } from "../src/share-answer.mjs";
 import { previewText, shareCallKey } from "../src/share.mjs";
 import { anyLinks, dropLinks, linkSession, linksFor, noteEnded, takeEnded } from "../src/session-links.mjs";
@@ -69,7 +69,7 @@ test("the preview says an allowed visitor drives the session and everything stre
   assert.doesNotMatch(p, /never the command it ran/);
   assert.match(p, /everything this session does goes to the share's room and its page, live, the user's own turns included/);
   assert.match(p, /Trail's own steps are left out/);
-  assert.match(p, /visitor the user lets in, one by one in \/house, drives this session/);
+  assert.match(p, /visitor the user lets in, one by one in \/inbox, drives this session/);
   assert.match(p, /with this session's own permission settings/);
   assert.match(p, /asks the user first/);
   assert.match(p, /Closing the share stops it/);
@@ -140,6 +140,28 @@ test("a share the relay ended is dropped at once, whatever this computer's clock
   dropEnded(home, T, (room) => ({ open: false, refused: refused[room] }));
   assert.deepEqual([shares(home), visits(home)], [[], []]);
   assert.equal(takeEnded(home, "s-me")[0].why, "closed");
+});
+
+test("a visit opened from its page stays to be read when the session ends, and goes when it is closed, too old, or theirs no more", () => {
+  const room = "d".repeat(24);
+  const made = () => {
+    const home = tmp();
+    const folder = visiting(home, room, null);
+    saveVisit(home, { ...visits(home)[0], endsAt: T + HOUR, expiresAt: T + 30 * 24 * HOUR, trail: { url: "https://trail.example", id: "x", token: "t" } });
+    return { home, folder };
+  };
+  const { home, folder } = made();
+  assert.deepEqual(dropEnded(home, T, () => ({ open: false, refused: "this shared session expired" })), []);
+  assert.deepEqual([visits(home)[0].ended, fs.existsSync(folder)], [true, true]);
+  assert.deepEqual(takeEnded(home, "s-me"), [{ role: "visitor", host: "Anay", topic: "the crash", why: "kept", until: T + 30 * 24 * HOUR }]);
+  dropEnded(home, T + 2 * HOUR);
+  assert.deepEqual(takeEnded(home, "s-me"), [], "told once");
+  assert.deepEqual(dropEnded(home, T + 31 * 24 * HOUR), [room]);
+  for (const [refused, why] of [[NO_ACCESS, "out"], ["this room was closed", "closed"]]) {
+    const one = made();
+    assert.deepEqual(dropEnded(one.home, T, () => ({ open: false, refused })), [room]);
+    assert.deepEqual([visits(one.home), fs.existsSync(one.folder), takeEnded(one.home, "s-me")[0].why], [[], false, why]);
+  }
 });
 
 test("with the relay still holding it open, a clock that runs ahead drops nothing; nor does any other refusal", () => {

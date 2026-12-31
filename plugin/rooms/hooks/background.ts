@@ -1,13 +1,12 @@
-// Teammates' questions, answered without a turn in the person's session: the
-// module asks Claude once, on the session's own conversation, with no tool
-// and nothing shown there ($.model.fork), and what comes back is only words.
-// This file reads those words; statusline.ts asks for them and passes each
-// reply through the checks a woken turn's answers pass before one is sent.
+// Replies to teammates' questions, drafted without a turn in the person's
+// session: the module asks Claude once, on the session's own conversation, with
+// no tool and nothing shown there ($.model.fork), and what comes back is only
+// words. This file reads those words; statusline.ts asks for them and keeps
+// each on its question's card, for the person to send. None is sent here.
 
 // What the hook script took for this session (check-inbox/background.mjs):
-// the questions, whether a reply to each may go without the person, and what
-// to ask Claude.
-export type Asks = { asks: { seq: number; sends: boolean }[]; prompt?: string }
+// the questions, and what to ask Claude.
+export type Asks = { asks: { seq: number }[]; prompt?: string }
 export type Reply = { seq: number; pass: boolean; text: string }
 
 const MAX_REPLY = 8000

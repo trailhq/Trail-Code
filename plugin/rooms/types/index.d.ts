@@ -138,8 +138,12 @@ export type Moves = { yours: Move[]; handled?: HandledAsk[]; elsewhere?: Move[];
 export type AgentWaiting = { session: string; kind: 'permission' | 'question'; message: string; folder?: string; path?: string; chat?: string; at: number; ago: string; minutes: number }
 // What a session of the person's in the desktop app last asked them, by its
 // chat, with where things stood (server/src/questions.mjs). `woken`: its last
-// turn was one Coffeehouse started.
-export type SessionQuestion = { chat: string; ask?: string; about?: string; woken?: boolean; at: number; ago: string }
+// turn was one Coffeehouse started. `blocked`: it can't go on until they answer.
+export type SessionQuestion = { chat: string; ask?: string; about?: string; blocked?: boolean; woken?: boolean; at: number; ago: string }
+// Which session of the person's sent a message of theirs in the room shown,
+// with its chat in the desktop app where it has one
+// (server/src/session-traces.mjs).
+export type Trace = { seq: number; session: string; folder: string; chat?: string }
 // Todos and what waits on the person from outside Coffeehouse, as the
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
@@ -160,11 +164,6 @@ export type FeedSource = { id: string; name: string; link?: string; file?: strin
 export type SharedWith = { side: 'host' | 'visit'; room: string; topic: string; me: string; people: string[] }
 // `done`: the last todos marked done, the newest first.
 export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[]; done?: FeedDone[] }
-// What answers for the person here, for the room pane's Rules: the people
-// always allowed who count here (with the login the relay vouched for, and
-// whether tools may run for them), the teammates who could be named, and
-// whether a repo publishes this coffeehouse.
-export type Rules = { people: { name: string; login?: string; acts?: boolean }[]; nameable: string[]; published: boolean }
 // A message that went out today without asking the person first (auto).
 export type SentForYou = { seq: number; to: string[]; body: string; ago: string }
 export type NeedsYou = Badge & { seq: number; from: string; kind: string; to: string[]; body: string; ago: string; agent?: string; mine: 'done' | 'seen' | null; reactions: Reaction[]; draft?: string; replyTo?: RepliedTo; review?: { kind: 'request' | 'findings' | 'fixes' | 'waiting' | 'decisions'; pr: string } }
@@ -185,15 +184,19 @@ export type OtherHouse = { name: string; forMe: number; ask: { from: string; roo
 export type SharedHere = { house: string; topic: string; left: string | null; open: number; link: string | null; asking?: { name: string; canDrive: boolean }[] }
 export type VisitHere = { house: string; host: string; topic: string; left: string | null; hostOpen: boolean; link: string | null }
 export type SharedSessions = { shared: SharedHere[]; visiting: VisitHere[] }
+// The test version of Trail this is, and the pull requests in it (`relay`: to
+// be tried only where the staging relay is). Absent in a release.
+export type TestVersion = { version: string; prs: { number: number; title: string; relay: boolean }[] }
 export type RoomView =
   // Outside a coffeehouse: the person's coffeehouses, this folder's repos'
   // first, to move this session to one. Absent when there is none.
   // `feed`, `agentsWaiting`, `sessionQuestions`, `reviewsAsked`: as in a room, for Todos and
   // Decisions, which need none.
-  | { kind: 'outside'; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; reviewsAsked?: Move[] }
+  | { kind: 'outside'; test?: TestVersion; houses?: OtherHouse[]; sessions?: SharedSessions; feed?: Feed; agentsWaiting?: AgentWaiting[]; sessionQuestions?: SessionQuestion[]; reviewsAsked?: Move[] }
   | { kind: 'error'; why: string }
   | {
       kind: 'room'
+      test?: TestVersion
       // What the header calls the room: its own name, else this folder's;
       // null from an older script.
       title: string | null
@@ -311,19 +314,14 @@ export type RoomView =
       handOverToYou: { from: string; at: number } | null
       handOverPending: { to: string; at: number } | null
       handedOver: { from: string; to: string; at: number } | null
-      // How the person's messages go out (null: not chosen yet), and whether
-      // teammates' questions are answered here without them. Absent from an
-      // older script.
-      mode?: 'auto' | 'manual' | null
-      autoAnswer?: boolean
-      // The person's own sessions that wait on them, the longest first, and
-      // what answers for them here. Absent from an older script.
+      // The person's own sessions that wait on them, the longest first. Absent
+      // from an older script.
       agentsWaiting?: AgentWaiting[]
       sessionQuestions?: SessionQuestion[]
+      traces?: Trace[]
       // Reviews asked of the person on GitHub, that no message is about.
       reviewsAsked?: Move[]
       feed?: Feed
-      rules?: Rules | null
     }
 
 // One thing a teammate told the room, as check-inbox's `person` prints it;
@@ -458,8 +456,6 @@ export type HouseScreen =
   // teammates and from their own sessions; and its two pages, the rules
   // that answer for them and what was answered today.
   | { kind: 'decisions' }
-  | { kind: 'todos' }
-  | { kind: 'rules' }
   | { kind: 'answered' }
 // How faces are drawn in the room pane: initials on a colour, or pixel
 // characters (hooks/face-art.ts). Kept across sessions in the plugin's store.
@@ -487,6 +483,7 @@ declare module 'claude-code' {
       houseEarlierOpen: boolean
       // The header's menu (Visit, How to use, Settings) is open, in the app.
       houseMoreOpen: boolean
+      houseTestOpen: boolean
       houseMaking: boolean
       houseInvite: Shaped<MadeInvite | null>
       houseCopied: boolean
@@ -590,13 +587,16 @@ declare module 'claude-code' {
       houseDecPending: Shaped<{ token: number; key: string; text: string; done?: boolean } | null>
       houseDecText: string
       houseDecDrawn: string | null
-      houseDecHas: boolean
+      // The row the box for your own words is open on, by its key.
+      houseTyping: string | null
       houseDecLog: Shaped<{ at: number; text: string; by: 'you' | 'rule' }[]>
       houseRulesOff: string[]
       houseRulesNew: string[]
       // Rooms and Activity beside Todos and Decisions, kept across sessions
       // in the plugin's store. The todo opened in Todos, by its key.
       houseRoomsTab: boolean
+      // Which view of Home the person picked in Settings, kept the same way.
+      houseLayout: 'standard' | 'minimal'
       houseActivityTab: boolean
       houseTodoOpen: string | null
       // Decisions, past the three in front of you: whether what can wait is

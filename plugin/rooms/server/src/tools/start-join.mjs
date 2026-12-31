@@ -7,21 +7,21 @@ import { newKey } from "../crypto.mjs";
 import { helloOfferText, helloPlan, presenceLine } from "../inbox.mjs";
 import { isPlaceholderName, placeholderNameAnswer } from "../agent.mjs";
 import { BUILT_IN_RELAY } from "../relays.mjs";
-import { REPO_ROOM_FILES, encodeInvite, newRoomRelay, repoInvite } from "../invite.mjs";
+import { REPO_ROOM_FILES, encodeInvite, newRoomRelay, onceCode, repoInvite } from "../invite.mjs";
 import { createRoom, fetchCode, listRepoRooms, redeemTicket, leaveRoom, relayRooms } from "../relay-client.mjs";
 import { parseCode, resolveInvite } from "../codes.mjs";
 import { cleanLabel, findRepoRooms, repoListing, repoTop, rootCommits } from "../repo.mjs";
 import { nameOffers, offerList, refusedNameAnswer } from "../names.mjs";
 import { Store, sameRelay, isPlainName, keepName, leftMembership, membershipElsewhere, noteAutoJoin, rememberLeft } from "../store.mjs";
 import { usualName } from "../rooms.mjs";
-import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, PEER_FRAME, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
-import { connect, roomVisibility } from "../connection.mjs";
+import { log, home, FEATURES, START_OR_JOIN, store, connection, newMemberSecret, text, fail, repoRooms, forgetRoomInMemory, setRepoRooms, setConnection, setStore, justMeHere } from "../context.mjs";
+import { connect } from "../connection.mjs";
 import { unregisterAsked } from "../listing.mjs";
 import { quietSignIn, nameSources, startSignIn } from "../signin.mjs";
 import { invitation } from "../invitation.mjs";
 import { historySettled, beginEmpty } from "../joining.mjs";
-import { formatMessages } from "./messages.mjs";
-import { joinShare, openInviteFor, peekAnswer } from "./visit.mjs";
+import { MESSAGES_FRAME, formatMessages } from "./messages.mjs";
+import { joinOnce, joinShare, openInviteFor, peekAnswer } from "./visit.mjs";
 
 async function repoRoomsHere() {
   const defaultRelay = newRoomRelay({ projectDir: store.projectDir, builtIn: BUILT_IN_RELAY }).url;
@@ -123,7 +123,7 @@ export function welcomeBrief(me, { invitedBy = null } = {}) {
     ``,
     `Now brief your user from what's below, in a few short lines: what this room is working on, who is active and what each person is on, questions or PRs still open, and what they could pick up. Then ${helloOffer(s, me, invitedBy)}`,
     ``,
-    PEER_FRAME,
+    MESSAGES_FRAME,
     ``,
     `Latest from each person:`,
     ...latest,
@@ -279,31 +279,6 @@ export function registerStartJoin(tool) {
   );
 
   tool(
-    "invites",
-    {
-      description: "List a private room's invites: who made each, when it expires, and who used it. Use when the user asks.",
-      inputSchema: {},
-    },
-    async () => {
-      if (!store.room()) return fail(`Not in a room. ${START_OR_JOIN}`);
-      if (roomVisibility() !== "private") return text("This room is public: it has standing invites, not one-time ones, so there's no list.");
-      let invites;
-      try {
-        invites = await connection.admin({ type: "invites" });
-      } catch (err) {
-        return fail(`Couldn't list the invites: ${err.message}`);
-      }
-      if (!invites.length) return text("No invites made yet.");
-      const when = (t) => (t ? new Date(t).toISOString().replace("T", " ").slice(0, 16) + " UTC" : "");
-      return text(
-        invites
-          .map((i) => (i.usedBy ? `- ${i.createdBy}'s invite, used by ${i.usedBy} at ${when(i.usedAt)}` : `- ${i.createdBy}'s invite, unused${i.expiresAt && i.expiresAt < Date.now() ? ", expired" : `, expires ${when(i.expiresAt)}`}`))
-          .join("\n"),
-      );
-    },
-  );
-
-  tool(
     "invite",
     {
       description: "Show an invite code for this project's room, for the user to send a teammate by direct message. Use only when the user asks to invite someone.",
@@ -319,11 +294,11 @@ export function registerStartJoin(tool) {
     "join",
     {
       description:
-        "Join a teammate's room from an invite the user pasted, or a session a teammate shared, from its code or link. Use only when the user asks to join. " +
+        "Join a teammate's room from an invite the user pasted, or a session a teammate shared, from its link, its code, or the one-time code its page gives (TRS-...). Use only when the user asks to join. " +
         "A shared session joins from any folder and leaves this project's room as it is; it needs no name when the user has used one on this computer before." +
         " Before asking the user anything for a room, call the status tool: if it asks for Trail's hooks, show that first and ask your questions only once they say it's done; if it says this folder is already in a room, say so and ask whether to keep it before anything else.",
       inputSchema: {
-        invite: z.string().optional().describe("The invite exactly as the user pasted it: a link to a /join page (pass it whole, with everything after the #), a code like K7QM-4XPA-9RTW-HD3F, a relay and a code like relay.example.com/K7QM-4XPA-9RTW-HD3F, or older up1. text"),
+        invite: z.string().optional().describe("The invite exactly as the user pasted it: a link to a /join page (pass it whole, with everything after the #), a code like K7QM-4XPA-9RTW-HD3F, a one-time code like TRS-7K2M-9QXA-4HTD-W3PF, a relay and a code like relay.example.com/K7QM-4XPA-9RTW-HD3F, or older up1. text"),
         repo_room: z.number().int().min(0).optional().describe("Instead of an invite: the number of a room this repo has, as the start tool listed it"),
         name: z.string().trim().regex(/^[A-Za-z0-9 .'_-]{1,32}$/, "use 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -").optional().describe("The user's name, as teammates should see it. Leave it out to use the name they go by on this computer (the one they last started or joined as); the answer says which, or asks for one when there is none. When you ask for it, ask exactly \"What name do you want to join with?\", together with any other question you have (one set of questions, this one first); a person's name, never the agent's (Trail adds the agent's name after it)"),
         peek: z.boolean().optional().describe("Set by Trail's installer; leave it out"),
@@ -332,6 +307,9 @@ export function registerStartJoin(tool) {
     async ({ invite, repo_room, name: given, peek }) => {
       // Looked at first: a shared session's code has nothing to do with this
       // folder. One redeemed already in this session is an ordinary one.
+      const once = invite !== undefined && repo_room === undefined ? onceCode(invite) : null;
+      // It works once, so a look at it uses nothing up and can't say more.
+      if (once) return peek ? text(JSON.stringify({ share: true, once: true })) : joinOnce(once);
       const opened = invite !== undefined && repo_room === undefined && !pendingJoins.has(parseCode(invite)?.code) ? await openInviteFor(invite) : null;
       if (peek) return opened ? peekAnswer(opened) : fail("Give the invite to look at.");
       if (opened?.share) return joinShare(opened.parts, given, opened.link);

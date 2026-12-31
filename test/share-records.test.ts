@@ -125,12 +125,14 @@ test("one process listens to a room at a time, and a gone one is taken over", ()
   assert.equal(room.listen(process.pid, 1000 + 18_000), true);
 });
 
-test("a process of an older Trail, which sends no turn's answer, gives way at once", () => {
+test("a process of an older Trail, which sends no turn's answer or none in the Claude app, gives way at once", () => {
   const room = openRoom(path.join(tmp(), "share-x"));
   assert.equal(room.outdated(), false, "none listens yet");
-  writePrivate(path.join(room.folder, "state.json"), JSON.stringify({ listener: { pid: process.ppid, at: 1000 } }));
-  assert.equal(room.outdated(), true);
-  assert.equal(room.listen(process.pid, 1500), true);
-  assert.equal(room.outdated(), false);
+  for (const answers of [undefined, true]) {
+    writePrivate(path.join(room.folder, "state.json"), JSON.stringify({ listener: { pid: process.ppid, at: 1000, answers } }));
+    assert.equal(room.outdated(), true);
+    assert.equal(room.listen(process.pid, 1500), true);
+    assert.equal(room.outdated(), false);
+  }
   assert.equal(room.listen(process.ppid, 2000), false);
 });

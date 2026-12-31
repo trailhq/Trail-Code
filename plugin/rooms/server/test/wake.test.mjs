@@ -33,10 +33,15 @@ const tmp = (prefix) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), pr
 const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const codexFile = (key) => readJson(path.join(pluginRoot, "adapters", "codex", key === "hooks" ? "hooks.json" : "mcp.json"));
 
-function room({ name = "Alex" } = {}) {
+// `agent`: a room agent's session, which has a Trail folder of its own: the
+// only kind that answers without the person.
+const roomsHomes = new Map();
+const envOf = (home) => ({ PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: roomsHomes.get(home) ?? path.join(home, ".trail", "rooms") });
+function room({ name = "Alex", agent = false } = {}) {
   const home = tmp("coffeehouse-wake-home-");
   const folder = tmp("coffeehouse-wake-proj-");
-  const store = new Store(path.join(home, ".trail", "rooms"), folder);
+  roomsHomes.set(home, agent ? path.join(home, ".trail", "agents", "review") : path.join(home, ".trail", "rooms"));
+  const store = new Store(roomsHomes.get(home), folder);
   store.saveRoom({ relayUrl: "http://127.0.0.1:9", room: "r1", token: "t", key: newKey(), name, member: "m".repeat(43) });
   return { home, folder, store };
 }
@@ -102,7 +107,7 @@ const HOOK = path.join(pluginRoot, "hooks", "check-inbox.mjs");
 function hook(event, { home, folder, input = {}, features = "wake,server-wake" }) {
   const out = execFileSync(process.execPath, [HOOK, event, `--features=${features}`], {
     input: JSON.stringify({ cwd: folder, session_id: "s1", ...input }),
-    env: { PATH: process.env.PATH, HOME: home },
+    env: envOf(home),
   }).toString();
   return out ? JSON.parse(out) : null;
 }
@@ -140,10 +145,10 @@ test("a woken turn may only read and draft, and anything else is denied", () => 
   assert.equal(tool("Bash", { command: "ls" }), "allow", "the next turn is the person's");
 });
 
-test("with auto-answer on, a woken turn may send answers to questions and nothing else", () => {
-  const { home, folder, store } = room();
+test("a room agent's woken turn may send answers to questions and nothing else", () => {
+  const { home, folder, store } = room({ agent: true });
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(store.home, { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -162,9 +167,9 @@ test("with auto-answer on, a woken turn may send answers to questions and nothin
 // in. send and inbox take a room and a house; a teammate's message can't point
 // the turn at another one's inbox, or send an answer there.
 test("a woken turn reads and answers only in the room and room it was woken in", () => {
-  const { home, folder, store } = room();
+  const { home, folder, store } = room({ agent: true });
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(store.home, { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -188,16 +193,16 @@ test("a woken turn reads and answers only in the room and room it was woken in",
 // count never blocks a send. Here another process holds the lock on the
 // hook state, so the note's write times out.
 test("an answer let out with nobody at the keyboard still goes when its note can't be written", () => {
-  const { home, folder, store } = room();
+  const { home, folder, store } = room({ agent: true });
   store.appendMessage(ask(2));
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(store.home, { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
   fs.writeFileSync(store.file("hook-state.lock"), "");
   const out = hook("pretool", { home, folder, input: { tool_name: "mcp__coffeehouse__send", tool_input: { kind: "answer", reply_to: 2, body: "yes" } } });
   assert.equal(decision(out), "allow", "the gate lets it out");
-  const answerable = execFileSync(process.execPath, [HOOK, "answerable", "2", "[]"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString();
+  const answerable = execFileSync(process.execPath, [HOOK, "answerable", "2", "[]"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString();
   assert.deepEqual(JSON.parse(answerable), { ok: true }, "and Claude Code's module is told it may go");
   fs.rmSync(store.file("hook-state.lock"));
   assert.deepEqual(store.hookState().automaticAnswers ?? {}, {}, "neither could note it");
@@ -225,7 +230,8 @@ test("the server runs the agent's wake command when a message for me arrives whi
   const { home, folder, store } = room();
   const record = path.join(tmp("coffeehouse-wake-cmd-"), "woken.json");
   const fake = path.join(path.dirname(record), "fake-agent.mjs");
-  fs.writeFileSync(fake, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(process.argv.slice(2)));\n`);
+  // Written beside it, then renamed: the test reads the record as soon as it exists.
+  fs.writeFileSync(fake, `import fs from "node:fs"; fs.writeFileSync(${JSON.stringify(`${record}.tmp`)}, JSON.stringify(process.argv.slice(2))); fs.renameSync(${JSON.stringify(`${record}.tmp`)}, ${JSON.stringify(record)});\n`);
   store.updateHookState({ sessions: { s1: Date.now() } });
   bindAgentSession(path.join(home, ".trail", "rooms"), "s1", folder);
   const { client } = await startServer({
@@ -522,8 +528,8 @@ test("the woken turn's gate passes Trail's tools by their new names, and only on
 // A bare "send" is a common tool name, so an answer is noted for "answered
 // for you" only when Coffeehouse's own send delivered it.
 test("only Trail's own send notes an answer a woken turn delivered", () => {
-  const { home, folder, store } = room();
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  const { home, folder, store } = room({ agent: true });
+  updateSettings(store.home, { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -576,7 +582,7 @@ test("a woken review turn hands its review in with submit and sends nothing in t
     assert.match(rules, /Don't send the review, or anything about it, in the room yourself: Trail posts it on the pull request, or keeps it for my yes, and tells whoever asked in one line\./);
     assert.doesNotMatch(rules, /review report|the message report gives you/);
   }
-  assert.match(wakeRules({ autoAnswer: false, review: true }), /the review waits for me to say post/);
+  assert.match(wakeRules({ autoAnswer: false, review: true }), /it is posted, with the link, or it waits for me to say post/);
 });
 
 test("a posted line wakes the author with suggestion rules, never action", () => {
@@ -743,7 +749,7 @@ test("one person's sessions in two folders of the same room don't both wake for 
   assert.equal(b.store.hookState().wakeSeq, 1, "and lets the message go");
   // Claude Code's claim through the hook is the same person-wide claim.
   for (const s of [a, b]) s.store.appendMessage(ask(2, { review: { ...REVIEW, commit: "b".repeat(40) } }));
-  const claim = (folder) => JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "2", "rules", "--features=commands,wake"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString());
+  const claim = (folder) => JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "2", "rules", "--features=commands,wake"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString());
   assert.deepEqual(claim(b.folder), { claimed: true, review: true });
   assert.deepEqual(claim(a.folder), { claimed: false, review: false });
 });
@@ -880,7 +886,7 @@ test("the person's own turn is never a review turn held by the gate, and a turn 
 
 test("the module's check on a path: inside the review copies only, after following links", () => {
   const { home, folder, store } = room();
-  const inside = (target) => JSON.parse(execFileSync(process.execPath, [HOOK, "inside", target, "--features=commands,wake"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString()).inside;
+  const inside = (target) => JSON.parse(execFileSync(process.execPath, [HOOK, "inside", target, "--features=commands,wake"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString()).inside;
   const copy = path.join(store.dir, "reviews", "a".repeat(16));
   assert.equal(inside(path.join(copy, "app.js")), false, "no copy yet");
   fs.mkdirSync(path.join(copy, "src"), { recursive: true });
@@ -924,7 +930,7 @@ test("the module's check on a skill: the person's own, the project's and this pl
 
 test("the prompt hook gives a one-line wake its rules, says that it did, and leaves every other prompt alone", () => {
   const { home, folder, store } = room();
-  const status = () => JSON.parse(execFileSync(process.execPath, [HOOK, "status", "--features=commands,wake"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString());
+  const status = () => JSON.parse(execFileSync(process.execPath, [HOOK, "status", "--features=commands,wake"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString());
   const context = (prompt) => hook("prompt", { home, folder, features: "commands,wake", input: { prompt } })?.hookSpecificOutput?.additionalContext ?? "";
   store.appendMessage(ask(1));
   assert.equal(status().wakeRulesAt, 0);
@@ -942,13 +948,13 @@ test("the prompt hook gives a one-line wake its rules, says that it did, and lea
   assert.doesNotMatch(given, /review/, "an ordinary wake says nothing of reviews");
   assert.ok(status().wakeRulesAt >= before, "the module can see the rules were given");
 
-  // A review request waiting, and answering without the person turned on:
+  // A review request waiting:
   // the wake claimed for it (with no rules of the module's) is a review wake.
   store.appendMessage(ask(2, { review: REVIEW }));
   fs.writeFileSync(path.join(home, ".trail", "rooms", "settings.json"), JSON.stringify({ autoAnswer: true }));
-  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "2", "--features=commands,wake"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString()), { claimed: true, review: true });
+  assert.deepEqual(JSON.parse(execFileSync(process.execPath, [HOOK, "wake", "2", "--features=commands,wake"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString()), { claimed: true, review: true });
   const review = context(line);
-  assert.ok(review.startsWith(wakeRules({ autoAnswer: true, review: true })));
+  assert.ok(review.startsWith(wakeRules({ autoAnswer: false, review: true })));
   assert.match(review, /hand the finished review in with review submit/);
 });
 
@@ -988,10 +994,10 @@ test("the prompt hook gives a one-line wake the rules the module passed with its
 // answer sent wherever they pointed it. It may only answer a question waiting
 // on the person, and it goes back to whoever asked.
 test("a woken answer only answers a question waiting on the person, back to whoever asked", () => {
-  const { home, folder, store } = room();
+  const { home, folder, store } = room({ agent: true });
   store.appendMessage(ask(2));
   store.appendMessage(ask(3, { to: ["Riley"] }));
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(store.home, { autoAnswer: true });
   hook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "s1", seq: 2, mode: "answer" } });
   hook("prompt", { home, folder, input: { prompt: `messages ${WAKE_MARK}` } });
@@ -1025,15 +1031,15 @@ test("a failed send of an answer let out without the person puts its note back, 
 });
 
 test("the answerable step says whether a question is waiting on the person", () => {
-  const { home, folder, store } = room();
+  const { home, folder, store } = room({ agent: true });
   store.appendMessage(ask(2));
   store.appendMessage(ask(3, { to: ["Riley"] }));
   const answerable = (seq, to = []) =>
-    JSON.parse(execFileSync(process.execPath, [HOOK, "answerable", String(seq), JSON.stringify(to)], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString());
+    JSON.parse(execFileSync(process.execPath, [HOOK, "answerable", String(seq), JSON.stringify(to)], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString());
   // Each answer is checked against whoever asked (people.mjs): with nobody
   // answered without the person, none goes.
   assert.deepEqual(answerable(2), { ok: false, why: "person" });
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(store.home, { autoAnswer: true });
   assert.deepEqual(answerable(2), { ok: true });
   assert.deepEqual(answerable(2, ["Priya"]), { ok: true }, "back to whoever asked");
   assert.deepEqual(answerable(2, ["Riley"]), { ok: false, why: "to" }, "to someone else");
@@ -1171,7 +1177,7 @@ test("#764 with no earlier review is a review request: it wakes a review turn, w
   assert.deepEqual(reviewAsksOpen(store).map((x) => [x.seq, x.review.kind, x.review.pr]), [[764, "request", PR_162]]);
   assert.equal(reviewAskFor(store, 764).review.commit, null, "its commit is the pull request's head, taken at checkout");
   assert.deepEqual(calls, ["api user --jq .login", `pr view ${PR_162} --json author`], "gh is asked only whose it is");
-  const status = JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString());
+  const status = JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString());
   assert.deepEqual(status.needsYou.find((x) => x.seq === 764)?.review, { kind: "request", pr: PR_162 }, "the pane's card offers the review");
   hook("prompt", { home, folder, input: { prompt: woke.prompt } });
   assert.notEqual(decision(hook("pretool", { home, folder, input: { tool_name: REVIEW_TOOL, tool_input: { action: "checkout", seq: 764 } } })), "deny", "the woken turn may check it out");
@@ -1401,7 +1407,7 @@ test("a slow gh holds up no message and no echo of my own send; the wake waits f
   answer();
   await decided();
   assert.deepEqual(reviewAsksOpen(store).map((m) => [m.seq, m.review.kind]), [[764, "request"]], "read before the decision, and still waiting");
-  const status = JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { PATH: process.env.PATH, HOME: home, CLAUDE_PROJECT_DIR: folder } }).toString());
+  const status = JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { env: { ...envOf(home), CLAUDE_PROJECT_DIR: folder } }).toString());
   assert.equal(status.reviewAsk.seq, 764);
   assert.ok(status.reviewAsk.at > 0);
   assert.deepEqual(status.needsYou.find((x) => x.seq === 764)?.review, { kind: "request", pr: PR_162 }, "the pane offers it");

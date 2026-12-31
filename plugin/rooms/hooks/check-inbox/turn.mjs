@@ -1,13 +1,15 @@
 // The setup for an agent's own hook events: who is there, whether the turn
 // is the person's, and what is new for this session.
 
-import { declaredFeatures } from "../../server/src/agent.mjs";
+import { chatHere, declaredFeatures } from "../../server/src/agent.mjs";
 import { noteSessionFresh, nobodyThere } from "../../server/src/attended.mjs";
 import { driveOf, isShortWake } from "../../server/src/wake.mjs";
 import { keepLauncher } from "../status-line.mjs";
 import { bindAgentSession, homeDir, inVisitorTurn, noteSessionStarted, noteVisitorTurn, sessionStarted } from "../../server/src/store.mjs";
 import { boxFilled, promptedIn } from "../../server/src/questions.mjs";
+import { noteTrace } from "../../server/src/session-traces.mjs";
 import { clearWaiting, noteWaiting, waitingKind } from "../../server/src/waiting.mjs";
+import { WOKEN_TOOLS } from "../../server/src/wake.mjs";
 import { heldAs, inThisTurn, noteWokenAnswer } from "./checks.mjs";
 import { trackAsks } from "./for-you.mjs";
 import { AGENT, claudePid, DECLARED, event, FEATURES, input, MINE, session, store } from "./setup.mjs";
@@ -104,7 +106,7 @@ export function noteWaitingSession() {
     if (event === "notify") {
       const kind = waitingKind(input.notification_type, input.message);
       if (!kind) return;
-      const chat = /^local_[A-Za-z0-9-]{1,64}$/.test(process.env.CLAUDE_CODE_HOST_SESSION_ID ?? "") ? process.env.CLAUDE_CODE_HOST_SESSION_ID : null;
+      const chat = chatHere();
       noteWaiting(homeDir(), { session: sid, kind, message: input.message, folder: store.projectDir, chat, pid: claudePid });
     } else if (event === "tool") {
       // Only the tool it asked for: another that ran beside the prompt (a
@@ -118,13 +120,30 @@ export function noteWaitingSession() {
   }
 }
 
+// A message this session sent to the room, kept by its number there, so its
+// answer can say which conversation asked (server/src/session-traces.mjs). One
+// to another team room has its number there, and isn't kept.
+export function noteSentFrom() {
+  if (AGENT || event !== "tool" || !store.room()) return;
+  const tool = String(input.tool_name ?? "");
+  const asked = input.tool_input ?? {};
+  if (!WOKEN_TOOLS.test(tool) || !tool.endsWith("__send") || asked.house) return;
+  const sent = JSON.stringify(input.tool_response ?? "").match(/Sent as #(\d+)/);
+  if (!sent) return;
+  try {
+    noteTrace(homeDir(), { house: store.room().room, room: asked.room || store.roomName(), seq: Number(sent[1]), session: input.session_id, chat: chatHere(), folder: store.projectDir });
+  } catch {
+    // The answer says less about where it was asked; it still comes.
+  }
+}
+
 // What this session last asked the person, for the todo it works on
 // (server/src/questions.mjs). Only in the desktop app, whose chats the pane
 // can name. The app's box has a hook of its own (box, for its one tool), so
 // that no other tool call has to start Node to look for it.
 export function noteQuestion() {
   if (AGENT || FEATURES.serverWake || input.agent_id) return;
-  const chat = process.env.CLAUDE_CODE_HOST_SESSION_ID;
+  const chat = chatHere();
   try {
     if (event === "prompt") promptedIn(homeDir(), chat, String(input.prompt ?? ""));
     else if (event === "box") boxFilled(homeDir(), chat, input.tool_input);

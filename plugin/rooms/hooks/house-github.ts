@@ -13,8 +13,8 @@ export const onGitHub = (x: Move) => x.askedOn === 'github'
 const pullOf = (link: string | undefined) => /^https:\/\/[^/]+\/[^/]+\/[^/]+\/pull\/\d+/.exec(link ?? '')?.[0].toLowerCase()
 const isOn = (x: Move, links: (string | undefined)[]) => links.some(l => pullOf(l) === pullOf(x.pr!.url))
 const asks = (c: Ctx): Move[] => c.d.view.reviewsAsked ?? []
-// Those with a row of their own.
-export const githubAsks = (c: Ctx): Move[] => asks(c).filter(x => !x.onTodo)
+// Those with a row of their own: with the todos put away in Settings, each has.
+export const githubAsks = (c: Ctx): Move[] => asks(c).filter(x => !x.onTodo || !c.d.tasksHere)
 // Those a todo is about, the newest first: that todo's row stands for them.
 export const githubAsksOn = (c: Ctx, t: FeedTodo): Move[] => asks(c).filter(x => x.onTodo && isOn(x, [t.link, ...(t.subtasks ?? []).map(s => s.link)]))
 // Those Decisions has already, from the person's own tools.
@@ -44,11 +44,10 @@ export function githubActs(act: Actions, acts: Action[], k: string, x: Move, don
     action(`${k}-done`, 'Done: take it off your lists. Nothing is sent', 'Done', undefined, done),
   ]
 }
-// and in Decisions.
-export const githubChoices = <T extends { id: string }>(act: Actions, choices: T[], x: Move, done: () => void) => [
+// and in Decisions, where its page is a link beside who asked.
+export const githubChoices = <T extends { id: string }>(choices: T[], done: () => void) => [
   ...choices.filter(o => !NEEDS_ROOM.test(o.id)),
-  { id: 'github', label: 'Open in GitHub', reason: null, run: page(act, x) },
-  { id: 'done', label: 'Done', reason: null, run: done },
+  { id: 'done', label: 'Done', says: 'Takes it off your lists. Nothing is sent', run: done },
 ]
 
 // What made it theirs: in words, short for the end of a todo's line, and whole.

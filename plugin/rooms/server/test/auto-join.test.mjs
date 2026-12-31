@@ -23,7 +23,14 @@ function world({ name = "Billing crew", used = "Ana" } = {}) {
   const repo = tmp("coffeehouse-repo-");
   fs.mkdirSync(path.join(repo, ".git"));
   fs.writeFileSync(path.join(repo, ".coffeehouse.json"), JSON.stringify({ ...(name && { name }), invite: encodeInvite(CREDS) }));
-  if (used) new Store(home, tmp("coffeehouse-other-")).saveRoom({ relayUrl: "https://relay.example", room: "c".repeat(24), token: "t", key: "k", name: used, member: "m-other" });
+  if (used) {
+    const other = new Store(home, tmp("coffeehouse-other-"));
+    other.saveRoom({ relayUrl: "https://relay.example", room: "c".repeat(24), token: "t", key: "k", name: used, member: "m-other" });
+    // A minute old: the name last used goes by the files' times, and a room a
+    // test saves next can otherwise get the same one.
+    const before = new Date(Date.now() - 60_000);
+    fs.utimesSync(path.join(other.dir, "room.json"), before, before);
+  }
   return { home, repo };
 }
 

@@ -1,5 +1,5 @@
 // Writes a list's todos, just read from its own database by the pane
-// (house-board.ts), into this plugin's copy of the feed file that names that
+// (house-artifact-list.ts), into this plugin's copy of the feed file that names that
 // database. Reads { id, at, docs, done } on stdin (`done`: the
 // person's last ones done, absent where they couldn't be read). Only a source that already asks
 // for it (`db`) is written, and only its `todos`, `done` and `todosAt`.

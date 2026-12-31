@@ -21,7 +21,7 @@ import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { answersAsker } from "./people.mjs";
+import { postsReviewFor } from "./people.mjs";
 import { REVIEW_OPEN_MS, prRef, prShort, reviewAsksOpen, reviewAsksWaiting } from "./review.mjs";
 import { prRepo, reviewSearchRoots, worksOn } from "./review-copy.mjs";
 import { canPostOn, headOfPr } from "./review-post.mjs";
@@ -208,7 +208,7 @@ export function storeFor(home, run) {
 // does one that can't be done in tmux (whyNotTmux).
 export function asksHere(store, now = Date.now(), { roots } = {}) {
   const mine = settings(store.home);
-  return reviewAsksWaiting(store, now).filter((m) => m.review?.kind === "request" && now - (m.ts ?? 0) < REVIEW_OPEN_MS && answersAsker(mine, store, m) && !whyNotTmux(store, m.review.pr, { roots }));
+  return reviewAsksWaiting(store, now).filter((m) => m.review?.kind === "request" && now - (m.ts ?? 0) < REVIEW_OPEN_MS && postsReviewFor(mine, store, m) && !whyNotTmux(store, m.review.pr, { roots }));
 }
 
 // Gives a failed run's requests back to the person's sessions, under the

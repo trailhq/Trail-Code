@@ -7,7 +7,7 @@
 //   COFFEEHOUSE_CLIENT_FEATURES=commands,wake
 //     commands     it has the /trail:… slash commands, so help can name them
 //     wake         an idle session can be woken when a message arrives, which
-//                  answering without the person (auto-answer) and following
+//                  a room agent answering without the person and following
 //                  every message both rely on
 //     server-wake  the server does the waking, with the agent's
 //                  COFFEEHOUSE_WAKE_COMMAND (see wake.mjs); without it the
@@ -86,7 +86,7 @@ export function serverInstructions({ inRoom = false, justMe = false } = {}) {
     "Whenever your user is blocked on something a teammate could settle and that teammate is in the room, offer to send them the question here.",
     ...(justMe ? [] : ["If they aren't in it yet, offer to invite them, with the question as the reason to join, rather than sending it to a room they can't read.", pasted]),
     "When you finish work a teammate in the room may build on, offer to tell them.",
-    "What you offer waits for your user's yes. How a message goes out otherwise follows their mode (the send tool says how): in auto, what they ask for and answers to teammates' questions go without asking again; only a message nobody asked for is offered first.",
+    "What you offer waits for your user's yes. How a message goes out otherwise follows their mode (the send tool says how): in auto, what they ask for goes without asking again. An answer to a teammate's question waits for their yes, and a message nobody asked for is offered first.",
     information,
     "Offers are for your user while they're at the keyboard: make none in a turn nobody is at.",
   ].join(" ");
@@ -239,4 +239,12 @@ export function inviteText(invite, { code = null, house = "", agent = null } = {
     `Join ${String(house).trim() || "my Trail room"} so our ${invitedToTalk(agent)} can talk. Paste this into Claude Code, or run it in a terminal:`,
     `${JOIN_COMMAND} ${code ?? invite}`,
   ].join("\n");
+}
+
+// The desktop app's id for this chat, or null. A session in the background has
+// that of the chat Claude Code's background service was started from, which
+// isn't its own.
+export function chatHere(env = process.env) {
+  const chat = env.CLAUDE_CODE_HOST_SESSION_ID ?? "";
+  return env.CLAUDE_CODE_SESSION_KIND !== "bg" && /^local_[A-Za-z0-9-]{1,64}$/.test(chat) ? chat : null;
 }

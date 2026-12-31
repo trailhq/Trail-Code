@@ -222,8 +222,10 @@ test('post-edit hands the stale count to a detached child and does not wait for 
   const argsFile = join(d, 'runner-args.json');
   const runner = join(d, 'runner-stub.cjs');
   // Records its argv, then lingers: if post-edit waited on it, the hook would take >2s.
+  // Written beside argsFile, then renamed: the test reads argsFile as soon as it exists.
   writeFileSync(runner,
-    `require('fs').writeFileSync(${JSON.stringify(argsFile)}, JSON.stringify(process.argv.slice(2)));\n` +
+    `require('fs').writeFileSync(${JSON.stringify(`${argsFile}.tmp`)}, JSON.stringify(process.argv.slice(2)));\n` +
+    `require('fs').renameSync(${JSON.stringify(`${argsFile}.tmp`)}, ${JSON.stringify(argsFile)});\n` +
     `setTimeout(() => {}, 2000);\n`);
   process.env.CLAUDE_PROJECT_DIR = d;
   process.env.GRAFT_TEST_STALE_COUNT_RUN = runner;

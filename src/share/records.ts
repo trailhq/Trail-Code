@@ -4,6 +4,8 @@
  *
  *   shares.json            one record a share (Share)
  *   links.json             which Claude Code session each belongs to (links.ts)
+ *   closing.json           closed shares whose deletion isn't done everywhere yet, and ones being made (closing.ts)
+ *   ended.json             shares whose time is up, by what closing them needs, while they can be read (ending.ts)
  *   calls.json             which session a share_session call came from
  *   shown.json, previews/  what a preview showed
  *   share-<topic>-<room>/  one share: its room (room.ts), page.json, artifacts/
@@ -14,7 +16,7 @@ import { homedir } from 'node:os';
 import path from 'node:path';
 import { readJsonSafe, trailPath, withLock, writePrivate } from '../util/private-fs.js';
 import type { Seat } from './room.js';
-import type { Audience, Person } from '../cloud/shares.js';
+import type { Audience } from '../cloud/shares.js';
 
 export const shareHome = (env: NodeJS.ProcessEnv = process.env): string => trailPath(env, 'live-shares');
 
@@ -45,11 +47,18 @@ export interface Share {
   folder: string;
   /** The Claude Code session that was shared, and the name visitors see. */
   session: string;
+  /** Its id in the Claude app, where the person shared it from there with one press. */
+  app?: string;
   name: string;
   topic: string;
   link: string;
   createdAt: number;
   expiresAt: number;
+  /** Until when it can be read after that, by whoever is let in. Absent in one that is deleted at its end. */
+  keptUntil?: number;
+  /** What its page is called now, and what Trail was last told it is (title.ts). */
+  title?: string;
+  savedTitle?: string;
   pageKey: string;
   stream: Stream;
   /** When each turn of the last hour was started for a visitor. */
@@ -59,8 +68,12 @@ export interface Share {
   limitToldAt?: number;
   /** Who can open it. Absent when it was made with no Trail account. */
   audience?: Audience;
-  /** Its registration with Trail: its id there, the Trail, and the workspace's id and name. */
-  cloud?: { id: string; url: string; workspace: string; name: string };
+  /** Private until its owner opens it on its page, where who is let in and what they may ask for is set (access.ts). It has no audience. */
+  access?: true;
+  /** In such a share: the person turned full access off here. */
+  fullRefused?: true;
+  /** Its registration with Trail: its id there, the Trail, the workspace's id and name, and the account it is under. */
+  cloud?: { id: string; url: string; workspace: string; name: string; account?: string };
   /** The key its owner's passes are signed with: without one, nobody manages it from the web. */
   ownerKey?: string;
   /** Removed from it, by name. What they write waits for nobody until they are let back in. */
@@ -93,9 +106,24 @@ export function updateShare(home: string, room: string, fn: (s: Share) => Share)
 }
 export const dropShare = (home: string, room: string): void => changeShares(home, (list) => list.filter((s) => s.room !== room));
 
-/** Removes a share's folder, and nothing that isn't one of `home`'s. */
+const REMOVE_TRIES = 5;
+/**
+ * Removes a share's folder, and nothing that isn't one of `home`'s. Another
+ * process may still write there until it sees that the share is over, so it is
+ * tried a few times, each listing the folder anew (Node 20's own `maxRetries`
+ * doesn't). Never throws: by now the share is closed. What stays, or is written
+ * after this, goes when a share server next starts an hour or more later
+ * (runner.ts, `tidy`).
+ */
 export function removeFolder(home: string, folder: string): void {
-  if (path.dirname(path.resolve(folder)) === path.resolve(home) && path.basename(folder).startsWith('share-')) rmSync(folder, { recursive: true, force: true });
+  if (path.dirname(path.resolve(folder)) !== path.resolve(home) || !path.basename(folder).startsWith('share-')) return;
+  for (let i = 0; i < REMOVE_TRIES; i++) {
+    try {
+      return rmSync(folder, { recursive: true, force: true });
+    } catch {
+      // Written to in the middle, or held open.
+    }
+  }
 }
 
 /** share-<a few words of the topic>-<six of the room's id>. */
@@ -131,12 +159,17 @@ function keep<T extends object>(file: string, key: string, value: T, ms: number,
   });
 }
 
-/** Who the person said can open it, in Claude Code's own question. Never the agent's to say, so never read from its call. */
+/**
+ * What the session's own hook found before the call: that a private share can
+ * be made here (`private`), and whom the person named, for its page to fill in.
+ * Never read from the agent's call. An older Trail's server knows no
+ * `private` and makes nothing of it.
+ */
 export interface Chosen {
-  audience?: Audience;
-  people?: Pick<Person, 'id' | 'name' | 'email'>[];
+  private?: true;
+  propose?: string[];
 }
-const chosen = ({ audience, people }: Chosen): Chosen => ({ ...(audience && { audience }), ...(people && { people }) });
+const chosen = ({ private: closed, propose }: Chosen): Chosen => ({ ...(closed === true && { private: true as const }), ...(Array.isArray(propose) && { propose: propose.filter((p) => typeof p === 'string') }) });
 export interface CallText {
   topic: unknown;
   summary: unknown;
@@ -153,8 +186,8 @@ export interface CallSession {
   cwd: string;
 }
 const callsFile = (home: string) => path.join(home, 'calls.json');
-export const noteCall = (home: string, { topic, summary, session, transcript, cwd, audience, people }: CallText & CallSession & Chosen, now = Date.now()): void =>
-  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, audience, people }, CALL_MS, now);
+export const noteCall = (home: string, { topic, summary, session, transcript, cwd, private: closed, propose }: CallText & CallSession & Chosen, now = Date.now()): void =>
+  keep(callsFile(home), callKey({ topic, summary }), { session, transcript, cwd, private: closed, propose }, CALL_MS, now);
 
 export function sessionOfCall(home: string, call: CallText, now = Date.now()): (CallSession & Chosen) | null {
   const v = kept<CallSession & Chosen>(callsFile(home))[callKey(call)];
@@ -187,4 +220,4 @@ export function shownPreview(home: string, key: string, session: string, now = D
 }
 
 /** What closing a share needs, from its record: it works with the share's folder gone. */
-export const closeSeat = (s: Share): Pick<Seat, 'relayUrl' | 'room' | 'member'> => ({ relayUrl: s.relayUrl, room: s.room, member: s.member });
+export const closeSeat = (s: Pick<Share, 'relayUrl' | 'room' | 'member'>): Pick<Seat, 'relayUrl' | 'room' | 'member'> => ({ relayUrl: s.relayUrl, room: s.room, member: s.member });

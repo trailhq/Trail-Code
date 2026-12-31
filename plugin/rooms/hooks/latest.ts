@@ -18,8 +18,36 @@ type Read = { readFrom?: ReadFrom }
 export const PANE_MS = 30_000
 export const LINE_MS = 60_000
 
+// How long a read may take. It is a second's work, but on a computer busy with
+// builds or tests it can wait several for its turn.
+export const READ_MS = 15_000
+
+// A read that ran out of time says nothing about the room, so the last answer
+// stays on screen for this many in a row before the person is told.
+export const SLOW_READS = 4
+export const tooSlow = (why: unknown): boolean => /aborted: still running after \d+ms/.test(why instanceof Error ? why.message : String(why))
+
+// A timer's reads one at a time: while one is out the next ticks pass, up to
+// this many, so a slow computer isn't given more to do and one that never
+// comes back doesn't stop the rest.
+const PASSES = 5
+export function oneAtATime(): (read: () => Promise<void>) => Promise<void> {
+  let out: object | null = null
+  let passed = 0
+  return async read => {
+    if (out && passed++ < PASSES) return
+    const mine = (out = {})
+    passed = 0
+    try {
+      await read()
+    } finally {
+      if (out === mine) out = null
+    }
+  }
+}
+
 // How long to wait for the session that is reading the room now: past this it
-// closed, or its read hangs (each is given 5 seconds).
+// closed, or its read is a slow one, and this session reads the room itself.
 const CLAIM_MS = 6_000
 const STEP_MS = 250
 

@@ -1,6 +1,8 @@
 // End-to-end check of auto in a coffeehouse made with the start tool, against
 // a running relay (npx wrangler dev in relay/), with the bundled server and
 // the real check-inbox script, as Claude Code's module calls it:
+// Alice's is a room agent's session (a Trail folder of its own), the only
+// kind that answers without its user.
 // 1. Alice starts one in a plain folder that is no repo, shared as /start
 //    shares it, and turns auto on. Status says nothing of a published invite.
 // 2. Bob asks her something while she's away: her session wakes to answer,
@@ -22,15 +24,18 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { inviteIn } from "./invite-of.mjs";
 
+// The servers this starts are not counted as usage.
+process.env.COFFEEHOUSE_NO_COUNT = "1";
 const relay = process.argv[2] || "http://localhost:8787";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const plain = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|COFFEEHOUSE_|UNPAIR_)/.test(k)));
 const open = [];
 
-async function person() {
+async function person({ agent = false } = {}) {
   const userHome = tmp("mode-e2e-home-");
   const env = { ...plain, HOME: userHome, COFFEEHOUSE_NO_COUNT: "1", COFFEEHOUSE_RELAY_URL: relay, COFFEEHOUSE_CLIENT_FEATURES: "commands,wake" };
+  if (agent) env.TRAIL_ROOMS_HOME = path.join(userHome, ".trail", "agents", "alice");
   return {
     async session(dir) {
       const client = new Client({ name: "claude-code", version: "2.1.348" });
@@ -57,7 +62,7 @@ async function until(what, look) {
 const seqOf = (sent) => Number(/Sent as #(\d+)/.exec(sent)[1]);
 
 try {
-  const alice = await person();
+  const alice = await person({ agent: true });
   const bob = await person();
   const dirA = tmp("mode-e2e-a-");
   const a = await alice.session(dirA);

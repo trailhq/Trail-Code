@@ -1,6 +1,7 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
+import { testVersionOf } from './test-bar'
 import type { ReadFrom } from './latest'
 
 // The room pane's view of the room, apart from the engine so it can be tested
@@ -114,19 +115,17 @@ export type Status = {
   houses?: { house?: unknown; forMe?: unknown; ask?: { from?: unknown; room?: unknown; quote?: unknown } | null; home?: unknown; kind?: unknown; here?: unknown }[]
   // The coffeehouse shown, when the pane asked for another one.
   lookingAt?: unknown
+  // The test version of Trail this is (test-bar.tsx). Absent in a release.
+  test?: unknown
   // That coffeehouse is one made for a session the person shared.
   shared?: unknown
-  // How the person's messages go out, and whether questions are answered
-  // here without them.
-  mode?: unknown
-  autoAnswer?: unknown
-  // The person's own sessions that wait on them, and what answers for them
-  // here (absent from older scripts).
+  // The person's own sessions that wait on them (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Which session of theirs sent each of their messages in this room.
+  traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
   reviewsAsked?: unknown
-  rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
@@ -336,7 +335,18 @@ export function sessionQuestionsOf(s: Pick<Status, 'sessionQuestions'>): Session
     if (typeof q.chat !== 'string' || !CHAT_ID.test(q.chat) || typeof q.at !== 'number' || !Number.isFinite(q.at)) return []
     const ask = text(q.ask, 200)
     const about = text(q.about, 400)
-    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+    return [{ chat: q.chat, ...(ask ? { ask } : {}), ...(ask && about ? { about } : {}), ...(ask && q.blocked === true ? { blocked: true } : {}), ...(q.woken === true ? { woken: true } : {}), at: q.at, ago: text(q.ago, 20) ?? '' }]
+  })
+}
+
+// Which session sent each message, held to the same. A folder goes in a command
+// the person pastes, so one with a line break in it is no folder.
+export function tracesOf(s: Pick<Status, 'traces'>): Trace[] {
+  return (Array.isArray(s.traces) ? (s.traces as unknown[]) : []).flatMap(raw => {
+    const t = (raw ?? {}) as Record<string, unknown>
+    if (typeof t.seq !== 'number' || !Number.isInteger(t.seq) || typeof t.session !== 'string' || !/^[A-Za-z0-9-]{1,64}$/.test(t.session)) return []
+    if (typeof t.folder !== 'string' || !t.folder || t.folder.length > 1000 || /[\u0000-\u001f\u007f]/.test(t.folder)) return []
+    return [{ seq: t.seq, session: t.session, folder: t.folder, ...(typeof t.chat === 'string' && CHAT_ID.test(t.chat) ? { chat: t.chat } : {}) }]
   })
 }
 
@@ -426,21 +436,6 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
   return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }
 
-// What answers for the person here, as the pane may show it. Null from an
-// older script.
-export function rulesOf(s: Pick<Status, 'rules'>): Rules | null {
-  const r = s.rules as { people?: unknown; nameable?: unknown; published?: unknown } | undefined
-  if (!r || typeof r !== 'object') return null
-  const plain = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9 .'’_-]{1,60}$/.test(v)
-  const people = (Array.isArray(r.people) ? r.people : []).flatMap(raw => {
-    const p = (raw ?? {}) as { name?: unknown; login?: unknown; acts?: unknown }
-    if (!plain(p.name)) return []
-    const login = typeof p.login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(p.login) ? p.login : null
-    return [{ name: p.name, ...(login ? { login } : {}), ...(p.acts === true ? { acts: true } : {}) }]
-  })
-  return { people, nameable: (Array.isArray(r.nameable) ? r.nameable : []).filter(plain), published: r.published === true }
-}
-
 // "Closes in 23h": whole hours, then days past two, so it changes seldom.
 export function closesIn(expiresAt: unknown, now = Date.now()): string | null {
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null
@@ -496,9 +491,10 @@ function waitsOf(s: Status) {
 
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
+  const test = testVersionOf(s.test)
   if (!s.inRoom) {
     const houses = otherHouses(s)
-    return { kind: 'outside', ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}), ...waitsOf(s) }
+    return { kind: 'outside', ...(test ? { test } : {}), ...(houses.length ? { houses } : {}), ...(sessions ? { sessions } : {}), ...waitsOf(s) }
   }
   const [share] = sharedOf(s.share)
   const [visit] = visitOf(s.visit)
@@ -516,6 +512,7 @@ export function roomView(s: Status): RoomView {
   const seated = others.filter(p => !asking.has(p.name))
   return {
     kind: 'room',
+    ...(test ? { test } : {}),
     title: named(s.roomName) ?? named(s.folder),
     ...innerRooms(s),
     ...(s.houses?.length ? { houses: otherHouses(s) } : {}),
@@ -593,10 +590,8 @@ export function roomView(s: Status): RoomView {
     handOverToYou: s.handOverToYou && handName(s.handOverToYou.from) && handAt(s.handOverToYou.at) ? { from: s.handOverToYou.from, at: s.handOverToYou.at } : null,
     handOverPending: s.handOverPending && handName(s.handOverPending.to) && handAt(s.handOverPending.at) ? { to: s.handOverPending.to, at: s.handOverPending.at } : null,
     handedOver: handedOverIn(s),
-    ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
-    ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
-    ...(s.rules ? { rules: rulesOf(s) } : {}),
+    ...(Array.isArray(s.traces) ? { traces: tracesOf(s) } : {}),
   }
 }
 
@@ -653,7 +648,7 @@ export function preview(body: string): string {
     .join('')
 }
 
-// How every text /house prints for a phone starts, so the computer, which
+// How every text /inbox prints for a phone starts, so the computer, which
 // shares the transcript, can tell those rows apart and not draw them.
 export const CARD = '**Trail**'
 
@@ -662,15 +657,15 @@ export const CARD = '**Trail**'
 // keeps the text: better shown twice than not at all.
 const DRAWS_PANE = new Set(['terminal', 'desktop', 'vscode'])
 
-// Whether a command's output row on `surface` is /house's text for the phone,
+// Whether a command's output row on `surface` is /inbox's text for the phone,
 // to be drawn as nothing there. The row's text comes with the plugin's name in
-// front ("coffeehouse: ☕ …"), or bare.
+// front ("trail: **Trail** …"), or bare.
 export function hidesRoomText(surface: string, command: string, text: string, plugin: string): boolean {
   const bare = text.startsWith(`${plugin}: `) ? text.slice(plugin.length + 2) : text
-  return DRAWS_PANE.has(surface) && /(^|:)house$/.test(command) && bare.startsWith(CARD)
+  return DRAWS_PANE.has(surface) && /(^|:)inbox$/.test(command) && bare.startsWith(CARD)
 }
 
-// The room as markdown, for /house typed on a phone over Remote Control, where
+// The room as markdown, for /inbox typed on a phone over Remote Control, where
 // no pane is drawn. It says what the pane says, top to bottom: who is active
 // and idle, the questions waiting on you (each whole, as the inbox shows it,
 // with a reply Claude drafted), the newest of what came in since you looked,
@@ -702,7 +697,7 @@ export function roomText(view: RoomView): string {
     if (n.draft) blocks.push('_Claude drafted a reply:_', quote(n.draft))
     blocks.push(...reacted(n.reactions.filter(r => r.who !== me)))
   }
-  if (view.needsYouCount > MAX_ASKS) blocks.push(`_+${view.needsYouCount - Math.min(view.needsYou.length, MAX_ASKS)} more need you: open /house on your computer_`)
+  if (view.needsYouCount > MAX_ASKS) blocks.push(`_+${view.needsYouCount - Math.min(view.needsYou.length, MAX_ASKS)} more need you: open /inbox on your computer_`)
   const needed = new Set(view.needsYou.map(n => n.seq))
   const fresh = view.fresh.filter(m => !needed.has(m.seq)).slice(0, FRESH_TEXT_MAX)
   if (fresh.length) {
@@ -726,7 +721,7 @@ export function roomText(view: RoomView): string {
   if (view.me) blocks.push(...person(view.me, 'You'))
   const seatBy = new Map(view.onlineSeats.map(seat => [seat.name, seat]))
   // A busy room lists the first few online, active first, and names the
-  // rest, so /house on a phone stays a screen or two.
+  // rest, so /inbox on a phone stays a screen or two.
   for (const p of view.online.slice(0, PEOPLE_TEXT_MAX)) {
     const seat = seatBy.get(p.name)
     blocks.push(...(seat ? person(seat) : [`**${p.name}**${state(p.active) ? ` · ${state(p.active)}` : ''}`]))
@@ -737,22 +732,22 @@ export function roomText(view: RoomView): string {
   const offlineCount = offline.length + view.offlineMore
   if (offlineCount) blocks.push(offline.length ? `Offline (${offlineCount}) · ${someNames(offline)}` : `Offline (${offlineCount})`)
   if (!view.me && !view.online.length && !offlineCount) blocks.push('Nobody else here yet.')
-  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /house history_' : '_Everyone: /house history_')
+  blocks.push(view.needsYou.length ? '_Reply: /trail:messages · Everyone: /inbox history_' : '_Everyone: /inbox history_')
   return blocks.join('\n\n')
 }
 
-// How many online teammates /house lists as text, each with their last words.
+// How many online teammates /inbox lists as text, each with their last words.
 export const PEOPLE_TEXT_MAX = 8
 
-// How many of the newest messages /house shows as text under what's new.
+// How many of the newest messages /inbox shows as text under what's new.
 const FRESH_TEXT_MAX = 5
 
-// How many messages /house history lists as text, and how each is clipped: a
+// How many messages /inbox history lists as text, and how each is clipped: a
 // phone shows them one after another, so fewer than the pane, each short.
 export const HISTORY_TEXT_MAX = 15
 const TEXT_WIDTH = 60
 
-// The room's History as markdown, newest first, for /house history typed over
+// The room's History as markdown, newest first, for /inbox history typed over
 // Remote Control: who said what to whom, how long ago, and the message quoted
 // and cut to a few rows, with what is left out counted.
 export function historyText(messages: Heard[], me: string | undefined): string {

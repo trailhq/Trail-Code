@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import { buildContext, type BuildProgress } from "../src/context/build.js";
 import { tmpRepo, PassthroughSummarizer } from "./helpers.js";
 import type { FileSummary, SynthNode, Synthesizer } from "../src/index.js";
@@ -47,17 +47,24 @@ function nodesFor(batch: number, files: FileSummary[]): SynthNode[] {
 }
 
 /**
- * Answers in reverse batch order — the first call started is the last to land — and
- * records both the completion order and the high-water mark of calls in flight, so
- * a test can show the calls really did overlap.
+ * With `reverse`, answers in reverse batch order: each call waits for the next one to
+ * land, so the first call started is the last to land. That needs every call in flight
+ * at once; without it, each call answers on the next turn of the event loop. Records
+ * the completion order and the high-water mark of calls in flight, so a test can show
+ * the calls really did overlap.
  */
-class ReverseSynthesizer implements Synthesizer {
+class OrderedSynthesizer implements Synthesizer {
   readonly completionOrder: number[] = [];
   peakInFlight = 0;
   private inFlight = 0;
   private started = 0;
+  private readonly landed = Array.from({ length: BATCHES }, () => {
+    let resolve!: () => void;
+    const promise = new Promise<void>((r) => (resolve = r));
+    return { promise, resolve };
+  });
 
-  constructor(private readonly stepMs: number) {}
+  constructor(private readonly reverse: boolean) {}
 
   async synthesize(files: FileSummary[]): Promise<SynthNode[]> {
     // `mapWithConcurrency` hands each worker the next batch the moment it starts, so
@@ -66,11 +73,13 @@ class ReverseSynthesizer implements Synthesizer {
     this.inFlight++;
     this.peakInFlight = Math.max(this.peakInFlight, this.inFlight);
     try {
-      await sleep(this.stepMs * (BATCHES - batch));
+      await nextTurn();
+      if (this.reverse) await this.landed[batch + 1]?.promise;
       this.completionOrder.push(batch);
       return nodesFor(batch, files);
     } finally {
       this.inFlight--;
+      this.landed[batch]?.resolve();
     }
   }
 }
@@ -100,8 +109,8 @@ test("batches synthesize in parallel and the graph is byte-identical to a serial
   const orig = console.error;
   console.error = quiet;
   try {
-    const serial = new ReverseSynthesizer(5);
-    const parallel = new ReverseSynthesizer(5);
+    const serial = new OrderedSynthesizer(false);
+    const parallel = new OrderedSynthesizer(true);
     const a = await buildContext(serialDir, opts(serial, { synthConcurrency: 1, onProgress: quiet }));
     const b = await buildContext(parallelDir, opts(parallel, { synthConcurrency: BATCHES, onProgress: quiet }));
 
@@ -133,7 +142,7 @@ test("a first-wins tie is broken by batch order, not by which call landed first"
   const orig = console.error;
   console.error = () => {};
   try {
-    const synth = new ReverseSynthesizer(5);
+    const synth = new OrderedSynthesizer(true);
     const r = await buildContext(dir, opts(synth, { synthConcurrency: BATCHES }));
     assert.ok(r.nodes >= BATCHES);
     // Batch 0 lands last under the stand-in above, so this is batch 0's type only
@@ -183,7 +192,7 @@ test("synthesis progress climbs monotonically under concurrency", async () => {
   const orig = console.error;
   console.error = () => {};
   try {
-    await buildContext(dir, opts(new ReverseSynthesizer(5), {
+    await buildContext(dir, opts(new OrderedSynthesizer(true), {
       synthConcurrency: BATCHES,
       onProgress: (info: BuildProgress) => progress.push(info),
     }));
