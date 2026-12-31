@@ -3,7 +3,8 @@
 # run does the rest:
 #
 #   set the version (scripts/set-version.mjs), committed on release/v<version>
-#   → every CI job, on that commit
+#   → every CI job, on that commit. If main's own CI already passed on the
+#     commit it was made from, only the tests that read the version
 #   → both npm packages built, packed and tried (scripts/pack-release.mjs)
 #   → if the relay changed since the last release (scripts/relay-changed.mjs),
 #     the Relay workflow: staging, its end-to-end tests, then live. It goes
@@ -60,10 +61,13 @@ jobs:
     permissions:
       # To push release/v<version>. Main is pushed later, by the release job.
       contents: write
+      # To ask whether main's CI passed.
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.commit.outputs.sha }}
       relay: ${{ steps.relay.outputs.changed }}
+      tested: ${{ steps.ci.outputs.passed }}
     steps:
       - name: Only from main
         if: github.ref != 'refs/heads/main'
@@ -121,6 +125,22 @@ jobs:
             git push -q --force origin "HEAD:refs/heads/release/v${VERSION}"
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Not for a test release: CI doesn't run on a push to staging.
+      - name: Has main's CI passed on the commit this started from
+        id: ci
+        if: inputs.bump != 'test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Still running, failed, or no answer: all of CI runs here.
+          runs=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&branch=main&event=push&status=success" --jq '.total_count') || runs=0
+          if [ "$runs" -gt 0 ]; then
+            echo "CI passed on ${GITHUB_SHA}, so only the tests that read the version run again."
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "CI hasn't passed on ${GITHUB_SHA}, so all of it runs here."
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Did the relay change since the last release
         id: relay
         env:
@@ -137,9 +157,11 @@ jobs:
   test:
     name: Test
     needs: prepare
+    # Always run, never skipped: a skipped job skips all that follow it.
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}
+      version_only: ${{ needs.prepare.outputs.tested == 'true' }}
 
   pack:
     name: Build and pack
@@ -197,7 +219,8 @@ jobs:
     # After the tests and the packages, so a release that can't go out doesn't
     # change the live relay.
     needs: [prepare, test, pack]
-    if: needs.prepare.outputs.relay == 'true'
+    # Spelled out, since CI may have skipped most of its jobs.
+    if: ${{ !cancelled() && needs.prepare.outputs.relay == 'true' && needs.test.result == 'success' && needs.pack.result == 'success' }}
     uses: ./.github/workflows/relay.yml
     with:
       ref: ${{ needs.prepare.outputs.sha }}

@@ -6,13 +6,18 @@ on:
   # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
     branches: [main, staging, claude/trail-rooms]
-  # The Release workflow runs all of this on the commit it is about to publish.
+  # The Release workflow runs this on the commit it is about to publish: all of
+  # it, or only `version` when main's own run already passed.
   workflow_call:
     inputs:
       ref:
         description: The commit to test
         type: string
         required: true
+      version_only:
+        description: Only the tests that read the version, as all the others passed on the commit before it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,6 +47,7 @@ jobs:
             shard: 2/3
           - os: windows-latest
             shard: 3/3
+    if: ${{ !inputs.version_only }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
@@ -81,8 +87,34 @@ jobs:
           GRAFT_TEST_SHARD: ${{ matrix.shard }}
         run: npm test
 
+  # What a release's own commit changes is the version and the changelog's
+  # heading. A test that reads either belongs in this list.
+  version:
+    name: Version
+    if: ${{ inputs.version_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: node --import tsx --test test/set-version.test.ts test/test-release.test.ts test/cli-meta.test.ts test/plugin-packed.test.ts
+
   node24-wasm:
     name: Node 24 WASM regression
+    if: ${{ !inputs.version_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -108,6 +140,7 @@ jobs:
   # were written for. Jobs of their own, so no other job takes longer.
   rooms-server:
     name: Rooms server
+    if: ${{ !inputs.version_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -135,6 +168,7 @@ jobs:
   # node:sqlite and skip without it.
   relay:
     name: Relay
+    if: ${{ !inputs.version_only }}
     runs-on: ubuntu-latest
     # Takes about half a minute. Without this, a test that never ends holds the
     # run for GitHub's six hours.
@@ -166,6 +200,7 @@ jobs:
   # workflow runs the same test on staging before it goes live.
   rooms-e2e:
     name: Rooms end to end
+    if: ${{ !inputs.version_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -196,6 +231,7 @@ jobs:
   # and nothing installed but Claude Code.
   rooms-pane:
     name: Rooms pane
+    if: ${{ !inputs.version_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
