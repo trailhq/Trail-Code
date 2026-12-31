@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Remove on a board now says Delete.** What it takes off goes for everyone,
+  for good, and Remove read as if it might come back. The button on a board, the
+  cross on a task when you point at it, and the question each asks first all say
+  Delete. What they do is the same: a deleted board's tasks still move to
+  General.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

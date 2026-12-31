@@ -43,7 +43,7 @@ export type BoardRow = {
 export type BoardCard = { k: string; name: string; sub: string; yours: string | null; faces: Faceable[]; open: Action; on: BoardModel | null }
 export type BoardsModel = { create: Action; box: Box | null; boards: BoardCard[] }
 export type BoardModel = {
-  // Rename and Remove, for whoever made it and whoever made the house.
+  // Rename and Delete, for whoever made it and whoever made the house.
   edit: Action[]
   next: Asking | null
   create: Action
@@ -76,7 +76,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
   const to = (ask: BoardAsk, said: string) => act.changeBoard({ number: r.num, ...ask }, said)
   const part = (p: 'give' | 'move' | 'remove', label: string, name: string, icon: ToolIcon) => action(`${k}-${p}`, label, name, icon, () => act.toggleBoardPart(`${p}|${r.id}`))
   const link = r.link ? action(`${k}-open`, `${openWords(r.link)}, for “${r.title}”`, openWords(r.link), 'open', () => act.openLink(r.link!)) : null
-  const remove = open && r.mayEdit ? part('remove', `Take “${r.title}” off its board`, '×', 'clear') : null
+  const remove = open && r.mayEdit ? part('remove', `Delete “${r.title}”`, '×', 'clear') : null
   const others = b.boards.filter(x => x.id !== r.board)
   // Each has a picture, which the app draws beside its name: one with none
   // stands out from the rest.
@@ -105,7 +105,7 @@ function rowOf(c: Ctx, act: Actions, b: Board, r: BoardTask): BoardRow {
     : has('move') && others.length
       ? { ask: 'Move it to', acts: others.map((x, i) => action(`${k}-to-${i + 1}`, `“${r.title}”: to ${x.name}`, x.name, undefined, () => to({ move_to: x.id }, `Moved #${r.num} to ${x.name}.`))), box: null }
     : has('remove')
-      ? { ask: 'It goes for everyone, for good', acts: [action(`${k}-remove-now`, `Take “${r.title}” off for everyone`, 'Remove it', undefined, () => to({ remove: true }, `#${r.num} is gone.`))], box: null }
+      ? { ask: 'It goes for everyone, for good', acts: [action(`${k}-remove-now`, `Delete “${r.title}” for everyone`, 'Delete it', undefined, () => to({ remove: true }, `#${r.num} is gone.`))], box: null }
       : null
   const whose = r.state === 'open' ? 'nobody has it' : `${mine ? 'you have' : `${r.who} has`} it`
   return {
@@ -174,10 +174,10 @@ function boardModel(c: Ctx, act: Actions, b: Board, on: TeamBoard): BoardModel {
     : parts.includes('rename')
       ? { ask: 'Everyone in the team room sees its name', acts: [], box: { key: 'board-rename-to', placeholder: `A new name for ${name}`, submitLabel: 'Rename', submit: to => (to.trim() ? act.changeBoard({ on: on.id, rename_board: to.trim() }, 'It has its new name.') : act.toggleBoardPart('rename')) } }
       : parts.includes('drop')
-        ? { ask: `${name} will be removed for everyone.${all ? ` Its ${all === 1 ? 'task' : `${all} tasks`} will move to ${b.boards[0]!.name}.` : ''}`, acts: [action('board-drop-now', `Remove ${name} for everyone`, 'Remove it', undefined, () => act.changeBoard({ on: on.id, remove_board: true }, `${name} is gone.`))], box: null }
+        ? { ask: `${name} will be deleted for everyone.${all ? ` Its ${all === 1 ? 'task' : `${all} tasks`} will move to ${b.boards[0]!.name}.` : ''}`, acts: [action('board-drop-now', `Delete ${name} for everyone`, 'Delete it', undefined, () => act.changeBoard({ on: on.id, remove_board: true }, `${name} is gone.`))], box: null }
         : null
   return {
-    edit: on.mayEdit ? [action('board-rename', `Rename ${name}`, 'Rename', undefined, () => act.toggleBoardPart('rename')), action('board-drop', `Remove ${name}`, 'Remove', undefined, () => act.toggleBoardPart('drop'))] : [],
+    edit: on.mayEdit ? [action('board-rename', `Rename ${name}`, 'Rename', undefined, () => act.toggleBoardPart('rename')), action('board-drop', `Delete ${name}`, 'Delete', undefined, () => act.toggleBoardPart('drop'))] : [],
     next,
     create: action('board-new', `Add a task to ${name}`, 'Add a task', undefined, () => act.toggleBoardPart('new')),
     box: parts.includes('new') ? { key: 'board-title', placeholder: 'What needs doing? Everyone in the team room sees it', submitLabel: 'Add', submit: title => (title.trim() ? act.changeBoard({ on: on.id, add: [{ title: title.trim() }] }, `It’s on ${name}.`) : act.toggleBoardPart('new')) } : null,

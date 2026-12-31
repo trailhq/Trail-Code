@@ -145,7 +145,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await keys()).not.toContain('board-new')
   })
 
-  test(`Add a task is in the opened board, under its Rename and Remove, and New board stays with the list (${surface})`, async ($, on) => {
+  test(`Add a task is in the opened board, under its Rename and Delete, and New board stays with the list (${surface})`, async ($, on) => {
     const w = made(world(['Bea', { id: 'a', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
     const { keys, press, type, openOn, words } = await open($, on, surface, w)
     await openOn('launch')
@@ -202,14 +202,16 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   test(`whoever made a board renames it and takes it off, and its tasks go to General (${surface})`, async ($, on) => {
     const w = made(world(['Bea', { id: 'a', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'])
-    const { keys, words, press, type, openOn, seen } = await open($, on, surface, w)
+    const { keys, words, label, press, type, openOn, seen } = await open($, on, surface, w)
     await openOn('launch')
     await press('board-rename')
     await type('board-rename-to', 'Launch week')
     expect(w.boards[0]!.name).toBe('Launch week')
     expect(await words()).toContain('Launch week')
+    expect(await label('board-drop')).toBe('Delete')
     await press('board-drop')
-    expect(await words()).toContain('Launch week will be removed for everyone. Its task will move to General.')
+    expect(await words()).toContain('Launch week will be deleted for everyone. Its task will move to General.')
+    expect(await label('board-drop-now')).toBe(surface === 'desktop' ? 'Delete Launch week for everyone' : 'Delete it')
     expect(w.boards.length).toBe(1)
     await press('board-drop-now')
     expect(seen.asks).toEqual([{ on: 'launch', rename_board: 'Launch week' }, { on: 'launch', remove_board: true }])
@@ -275,7 +277,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
 
   test(`every button of an opened task has a picture in the app, and none in a terminal (${surface})`, async ($, on) => {
     // Nobody's, the person's, a teammate's and one that is done: between them
-    // they have every button there is but Remove, which is a cross.
+    // they have every button there is but Delete, which is a cross.
     const link = 'https://example.com/1'
     const w = made(world(['Bea', { id: 'a', title: 'One', link }], ['Bea', { id: 'b', title: 'Two', link, who: 'Maya' }], ['Bea', { id: 'c', title: 'Three', link, who: 'Bea' }], ['Bea', { id: 'd', title: 'Four', link }]), ['launch', 'Launch', 'Bea'])
     w.rows[3] = { ...w.rows[3]!, state: 'done' }
@@ -315,7 +317,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     expect(await keys()).toContain('board-new')
   })
 
-  test(`Remove is a cross at the end of an opened task's line, and still asks before it goes for everyone (${surface})`, async ($, on) => {
+  test(`Delete is a cross at the end of an opened task's line, and still asks before it goes for everyone (${surface})`, async ($, on) => {
     const w = world(['Maya', { id: 'a', title: 'One' }], ['Bea', { id: 'b', title: 'Two' }], ['Maya', { id: 'c', title: 'Three' }])
     w.rows[2] = { ...w.rows[2]!, state: 'done' }
     const { keys, label, words, press, openOn } = await open($, on, surface, w)
@@ -326,11 +328,13 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await press('bd-1-q')
     // Beside the title, ahead of the buttons, with no word of its own.
     expect((await its(1)).slice(0, 2)).toEqual(['bd-1-q', 'bd-1-remove'])
-    expect(await label('bd-1-remove')).toBe('Take “One” off its board')
-    expect(` ${await words()} `).not.toContain(' Remove ')
+    expect(await label('bd-1-remove')).toBe('Delete “One”')
+    expect(` ${await words()} `).not.toContain(' Delete ')
     if (surface === 'terminal') expect(await words()).toContain('×')
     await press('bd-1-remove')
     expect(await words()).toContain('It goes for everyone, for good')
+    expect(await label('bd-1-remove-now')).toBe(surface === 'desktop' ? 'Delete “One” for everyone' : 'Delete it')
+    if (surface === 'desktop') expect(await words()).toContain('Delete it')
     expect(tasks(w).length).toBe(3)
     await press('bd-1-remove-now')
     expect(tasks(w).map(r => r.title)).toEqual(['Two', 'Three'])
