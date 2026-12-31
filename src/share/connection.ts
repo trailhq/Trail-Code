@@ -8,9 +8,12 @@
  */
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
-import { isPlainName } from './names.js';
+import { changeIn } from '../../plugin/rooms/server/src/shared-todos.mjs';
+import { canOf, revOf, type FullAccess } from './access.js';
+import { plainWords } from './clean.js';
+import { isAside, isPlainName } from './names.js';
 import { relayConfig } from './relay.js';
-import type { Message, Room, Seat } from './room.js';
+import type { LogLine, Message, Room, Seat } from './room.js';
 import { decrypt, encrypt } from './seal.js';
 
 const RETRY_MS = 1000;
@@ -26,7 +29,8 @@ const WEB_CLIENT = 'coffeehouse-web';
 export type Over = 'expired' | 'closed';
 
 export interface Outgoing {
-  kind: 'tell' | 'answer' | 'work';
+  /** status: how a visitor's message stands (changes.ts). */
+  kind: 'tell' | 'answer' | 'work' | 'status';
   body: string;
   replyTo?: number;
   to?: string[];
@@ -44,6 +48,14 @@ export interface ConnectionOptions {
   seat: Seat;
   room: Room;
   log?: (line: string) => void;
+  /** What the share's owner asks from a browser: the relay's own frame. */
+  onOwner?: (frame: unknown) => void;
+  /** On every connect: who was removed from the share, by name. */
+  onRemoved?: (names: unknown) => void;
+  /** On every connect and change, in a share with permissions: who is let in, and what each may ask for. Null when it isn't known any more. */
+  onAccess?: (frame: unknown) => void;
+  /** A share with permissions: messages are kept as the person will see them, with nothing in them that doesn't show. */
+  plain?: boolean;
   heartbeatMs?: number;
   retryMs?: number;
 }
@@ -65,12 +77,16 @@ export class ShareConnection {
   private readonly opts: Required<ConnectionOptions>;
 
   constructor(opts: ConnectionOptions) {
-    this.opts = { log: () => {}, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
+    this.opts = { log: () => {}, onOwner: () => {}, onRemoved: () => {}, onAccess: () => {}, plain: false, heartbeatMs: HEARTBEAT_MS, retryMs: RETRY_MS, ...opts };
     this.retry = this.opts.retryMs;
   }
 
   get open(): boolean {
     return this.ws?.readyState === WebSocket.OPEN;
+  }
+  /** When the relay last said anything. */
+  get heardAt(): number {
+    return this.heard;
   }
 
   connect(): void {
@@ -120,6 +136,29 @@ export class ShareConnection {
     });
   }
 
+  /** Tells the relay, once a connection, that no visitor may make changes: its page shows who may, and may hold a list from an earlier version. */
+  sayNobodyMayChange(): void {
+    if (!this.open || this.saidOn === this.ws) return;
+    this.ws!.send(JSON.stringify({ type: 'may_change', names: [] }));
+    this.saidOn = this.ws;
+  }
+  private saidOn: WebSocket | null = null;
+
+  /** Tells the relay whether full access is on at this computer: once a connection, and when it changes. */
+  sayFullAccess(state: FullAccess): void {
+    if (!this.open || (this.toldFull?.on === this.ws && this.toldFull.state === state)) return;
+    this.ws!.send(JSON.stringify({ type: 'full_access', state }));
+    this.toldFull = { on: this.ws!, state };
+  }
+  private toldFull: { on: WebSocket; state: FullAccess } | null = null;
+
+  /** Tells the owner's browser what became of what it asked. False when it can't be now. */
+  answerOwner(answer: { id: string; ok: boolean; reason?: string }): boolean {
+    if (!this.open) return false;
+    this.ws!.send(JSON.stringify({ type: 'owner_answer', ...answer }));
+    return true;
+  }
+
   /** Again after a cut is harmless: the relay keeps one message an id. */
   private write(w: Waiting): void {
     this.ws!.send(w.frame);
@@ -150,6 +189,7 @@ export class ShareConnection {
 
     ws.on('open', () => {
       this.retry = this.opts.retryMs;
+      this.lost();
       ws.send(JSON.stringify({ type: 'sync', since: room.state().lastSeq }));
       for (const w of this.waiting.values()) this.write(w);
       this.watch(ws);
@@ -178,10 +218,16 @@ export class ShareConnection {
     ws.on('close', (code, reason) => {
       if (this.ws !== ws) return;
       clearInterval(this.heartbeat);
+      this.lost();
       // 4003: the relay ended the room for this member, and says how.
       if (code === 4003 && !this.over) this.end(/expired/.test(String(reason)) ? 'expired' : 'closed');
       this.again();
     });
+  }
+
+  /** Who is let in isn't known any more, once what the relay said last is handled. One closed here may be another process's to keep by now. */
+  private lost(): void {
+    this.handling = this.handling.then(() => (this.stopped ? undefined : this.opts.onAccess(null))).catch(() => {});
   }
 
   private watch(ws: WebSocket): void {
@@ -205,15 +251,20 @@ export class ShareConnection {
       this.waiting.get(frame.id)?.reject(String(frame.error));
       return;
     }
+    if (frame.type === 'owner') return this.opts.onOwner(frame);
+    if (frame.type === 'room') return this.opts.onRemoved(frame.removed);
+    if (frame.type === 'access') return this.opts.onAccess(frame);
+    if (frame.type === 'presence') return room.met(frame.members, seat.name);
     if (frame.type !== 'msg' || !Number.isInteger(frame.seq) || frame.room !== undefined) return;
     const m = await this.opened(frame);
-    if (m) room.append(m);
+    if (m && 'todo' in m) room.appendTodo(m.todo);
+    else if (m) room.append(m);
     else room.seen(frame.seq);
-    if (frame.from === seat.name) this.waiting.get(frame.id)?.resolve(frame.seq);
+    if (frame.from === seat.name && frame.owner !== true) this.waiting.get(frame.id)?.resolve(frame.seq);
   }
 
-  /** The message, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
-  private async opened(frame: any): Promise<Message | null> {
+  /** The message, or the change to the shared todos, when it is one to keep. Who sent it is what is sealed inside, and the relay must say the same. */
+  private async opened(frame: any): Promise<Message | { todo: LogLine } | null> {
     const { seat, log } = this.opts;
     let b: any;
     try {
@@ -222,7 +273,9 @@ export class ShareConnection {
       log(`trail share: message ${frame.seq} doesn't open with this share's key`);
       return null;
     }
-    if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from) || !KINDS.includes(b.kind)) return null;
-    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT };
+    if (b?.from !== frame.from || b.id !== frame.id || !isPlainName(b.from)) return null;
+    if (b.kind === 'work' && frame.owner !== true && changeIn(b.body)) return { todo: { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), body: b.body } };
+    if (!KINDS.includes(b.kind)) return null;
+    return { seq: frame.seq, from: b.from, ts: Number(frame.ts) || Date.now(), id: b.id, kind: b.kind, body: this.opts.plain ? plainWords(String(b.body ?? '')) : String(b.body ?? ''), replyTo: Number.isInteger(b.reply_to) ? b.reply_to : null, web: b.client?.name === WEB_CLIENT, ...(isAside(seat.name, b.to, String(b.body ?? '')) && { aside: true as const }), ...(frame.owner === true ? { owner: true as const } : { ...(canOf(frame.can) && { can: canOf(frame.can) }), ...(revOf(frame.rev) && { rev: revOf(frame.rev) }) }) };
   }
 }

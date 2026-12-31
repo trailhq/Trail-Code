@@ -1,0 +1,24 @@
+
+────────────────────────────────────────────────────────────────────────────────
+ Accessing workspace:
+ /home/sam/.coffeehouse/pro
+ jects/3b1c92e00fd45700/reviews/59863bccf63c5af6
+ Quick safety check: Is this a project you created or one you trust? (Like your
+ own code, a well-known open source project, or work from your team). If not,
+ take a moment to review what's in this folder first.
+ Claude Code'll be able to read, edit, and execute files here.
+ Files here can run code and change settings without asking. Security guide
+ This folder says it's in a worktree of:
+ │ /home/sam/.coffeehouse/c
+ │ lones/github.com/trailhq/coffeehouse
+ Saying yes trusts every worktree listed in the folder above, including ones
+ added later. Their settings, and that folder's git settings, skills, and
+ agents, can run commands.
+
+ ❯ No, exit
+   Yes, trust every listed worktree
+
+ enter to confirm · esc to cancel
+
+
+

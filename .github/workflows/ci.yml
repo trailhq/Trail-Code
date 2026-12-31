@@ -3,15 +3,28 @@ name: CI
 on:
   push:
     branches: [main]
+  # claude/trail-rooms: the shared branch that becomes main (#977). Take it out then.
   pull_request:
-    branches: [main]
+    branches: [main, staging, claude/trail-rooms]
+  # The Release workflow runs this on the commit it is about to publish: all of
+  # it, or only `version` when main's own run already passed.
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to test
+        type: string
+        required: true
+      version_only:
+        description: Only the tests that read the version, as all the others passed on the commit before it
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: test (${{ matrix.os }})
+    name: test (${{ matrix.os }}${{ matrix.shard && format(', {0}', matrix.shard) }})
     # Windows is not redundant coverage here: graft stores repo-relative paths and
     # parses them with `/` by hand, so a platform-separator leak matches nothing
     # rather than erroring. That class of bug is invisible to a posix-only matrix
@@ -19,15 +32,29 @@ jobs:
     # earned it immediately — it caught npx detection never firing on Windows and a
     # seeded worktree silently losing its freshness record. `fail-fast: false` so a
     # Windows-only failure still reports the Linux result.
+    #
+    # Windows takes about twice as long as Linux, so its test files are split over
+    # three runners. Each file runs on exactly one of them. To change the number,
+    # change every `shard` here: a missing one would leave its files untested.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+          - os: windows-latest
+            shard: 1/3
+          - os: windows-latest
+            shard: 2/3
+          - os: windows-latest
+            shard: 3/3
+    if: ${{ !inputs.version_only }}
     runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -54,16 +81,47 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Empty on Linux, which runs every file.
       - name: Test
+        env:
+          GRAFT_TEST_SHARD: ${{ matrix.shard }}
         run: npm test
 
-  node24-wasm:
-    name: Node 24 WASM regression
+  # What a release's own commit changes is the version and the changelog's
+  # heading. A test that reads either belongs in this list.
+  version:
+    name: Version
+    if: ${{ inputs.version_only }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: node --import tsx --test test/set-version.test.ts test/test-release.test.ts test/cli-meta.test.ts test/plugin-packed.test.ts
+
+  node24-wasm:
+    name: Node 24 WASM regression
+    if: ${{ !inputs.version_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - name: Setup Node.js
@@ -77,3 +135,122 @@ jobs:
 
       - name: Exercise every breadth grammar
         run: node --import tsx --test test/generic-node24.test.ts
+
+  # The rooms (plugin/rooms) keep the tests they came with, in the runners they
+  # were written for. Jobs of their own, so no other job takes longer.
+  rooms-server:
+    name: Rooms server
+    if: ${{ !inputs.version_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+          cache: npm
+
+      # Builds the server too, which some of the tests start as it ships.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+        working-directory: plugin/rooms/server
+
+  # The relay (relay/) is a package of its own. Node 22, since its tests need
+  # node:sqlite and skip without it.
+  relay:
+    name: Relay
+    if: ${{ !inputs.version_only }}
+    runs-on: ubuntu-latest
+    # Takes about half a minute. Without this, a test that never ends holds the
+    # run for GitHub's six hours.
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: relay
+
+      - name: Test
+        run: npm test
+        working-directory: relay
+
+  # Two teammates' rooms servers, through this commit's relay. The Relay
+  # workflow runs the same test on staging before it goes live.
+  rooms-e2e:
+    name: Rooms end to end
+    if: ${{ !inputs.version_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci && npm ci --prefix relay
+
+      - name: Test
+        env:
+          WRANGLER_SEND_METRICS: 'false'
+        run: |
+          (cd relay && exec npx --no-install wrangler dev --port 8787) > "$RUNNER_TEMP/relay.log" 2>&1 &
+          curl --fail --silent --show-error --retry 30 --retry-delay 1 --retry-all-errors http://localhost:8787/config || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
+          node plugin/rooms/server/test/e2e.mjs http://localhost:8787 || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
+
+  # Claude Code runs a mod's tests itself. They need no sign-in, no terminal
+  # and nothing installed but Claude Code.
+  rooms-pane:
+    name: Rooms pane
+    if: ${{ !inputs.version_only }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Empty but for a release: the commit that started the run.
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.357
+
+      # From another folder: Claude Code tests no mod from inside one it
+      # hasn't been told to trust.
+      - name: Test
+        run: claude plugin test "$GITHUB_WORKSPACE/plugin" < /dev/null
+        working-directory: ${{ runner.temp }}

@@ -1,0 +1,15 @@
+{"type": "ai-title", "aiTitle": "Fix the parser crash"}
+{"type": "attachment", "attachment": {"type": "hook_additional_context", "content": "coffeehouse: 3 unread"}}
+{"type": "user", "message": {"role": "user", "content": "Base directory for this skill: /x/skills/tdd\n\n# TDD"}, "timestamp": "2026-12-16T10:00:00Z", "isMeta": true}
+{"type": "user", "message": {"role": "user", "content": "Why does the parser crash on empty input?<system-reminder>Contents of /home/me/.claude/CLAUDE.md: secret plans</system-reminder>"}, "timestamp": "2026-12-16T10:00:00Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "private reasoning"}, {"type": "text", "text": "Let me look at the parser."}, {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/x/repo/src/parse.js"}}]}, "timestamp": "2026-12-16T10:00:01Z"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": "function parse(s) { return s[0]; }<system-reminder>memory: user works on Acme</system-reminder>"}]}, "timestamp": "2026-12-16T10:00:00Z"}
+{not json
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t2", "name": "Read", "input": {"file_path": "/etc/hosts"}}]}, "timestamp": "2026-12-16T10:00:01Z"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t2", "content": [{"type": "text", "text": "127.0.0.1 localhost"}]}]}, "timestamp": "2026-12-16T10:00:00Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "t3", "name": "Bash", "input": {"command": "cat .env"}}]}, "timestamp": "2026-12-16T10:00:01Z"}
+{"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t3", "content": "ANTHROPIC_API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123"}]}, "timestamp": "2026-12-16T10:00:00Z"}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "It indexes an empty string. Three ways to fix it."}]}, "timestamp": "2026-12-16T10:00:01Z"}
+{"type": "system", "content": "hook ran", "subtype": "stop_hook_summary"}
+{"type": "user", "message": {"role": "user", "content": "This session is being continued from a previous conversation..."}, "timestamp": "2026-12-16T10:00:00Z", "isCompactSummary": true}
+{"type": "assistant", "message": {"role": "assistant", "content": [{"type": "text", "text": "side chain"}]}, "timestamp": "2026-12-16T10:00:01Z", "isSidechain": true}

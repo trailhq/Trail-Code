@@ -114,6 +114,10 @@ export const EVENTS: Record<string, ReadonlySet<string>> = {
     'graft_turns_bucket', 'reported_turns_bucket',
   ]),
 
+  /** A Claude Code session was shared as a link, and the person closed one. Nothing about it: no topic, name, link or content. */
+  share_started: new Set<string>(),
+  share_closed: new Set<string>(),
+
   /* Learned skills (spec section 20). Every value is a member of a closed set
    * in {@link VALUES}; a skill's name, its steps, a command, a prompt, a lesson
    * or a path is never one of them, so none of those can travel. */
@@ -165,7 +169,7 @@ export const HOOK_MS_BUCKETS = ['<50ms', '50-100ms', '100-300ms', '300ms-1s', '1
  */
 export const VALUES: Record<string, Record<string, ReadonlySet<string>>> = {
   learning_rated: { vote: new Set(['up', 'down', 'none']) },
-  init_completed: { statusline: new Set(['trail', 'theirs', 'off']), scope: new Set(['just_me', 'team', 'unasked']) },
+  init_completed: { statusline: new Set(['trail', 'theirs', 'off']), scope: new Set(['just_me', 'team', 'unasked', 'inbox']) },
   cold_start: Object.fromEntries(INIT_KINDS.flatMap((k) => [`offered_${k}`, `kept_${k}`]).map((key) => [key, new Set(SMALL_COUNTS)])),
   note_asked: {
     kind: new Set(['fixed', 'corrected', 'undone', 'chose', 'overrode', 'shipped', 'explored']),

@@ -1,0 +1,26 @@
+{
+  "name": "coffeehouse-server",
+  "version": "0.1.81",
+  "description": "Coffeehouse's MCP server: the room tools any coding agent runs (Claude Code, Codex, Cursor or another).",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/trailhq/coffeehouse.git",
+    "directory": "plugin/server"
+  },
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/server.mjs --bundle --platform=node --format=esm --target=node18 --external:bufferutil --external:utf-8-validate --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --outfile=dist/server.mjs --metafile=dist/meta.json && node scripts/notices.mjs dist/meta.json && esbuild src/start-supervisor.mjs --bundle --platform=node --format=esm --target=node18 --outfile=dist/supervisor.mjs",
+    "test": "node --import ./test/clean-env.mjs --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "undici": "^6.29.2",
+    "ws": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

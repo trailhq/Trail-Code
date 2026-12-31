@@ -40,6 +40,7 @@ function scope(): string[] {
 const EXEMPT: Array<{ file: string; starts: string; why: string }> = [
   { file: "src/init/howtos.ts", starts: "memory", why: "Claude Code's own folder name (~/.claude/projects/<key>/memory), a path part, never shown" },
   { file: "src/init/look-back-mine.ts", starts: "notes", why: "the personal folder's name on disk (repos/<key>/notes), a path part, never shown" },
+  { file: "src/init/first-todos.ts", starts: "notion-memory-*", why: "the names of Notion's own tools, kept from the first look at someone's todos, never shown" },
 ];
 
 function stringsOf(file: string, source: string): Array<{ line: number; text: string }> {

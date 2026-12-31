@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { planInit, selectedWrites } from '../src/hosts/plan.js';
 import { runHostsInit } from '../src/hosts/init.js';
 import { hostIds } from '../src/hosts/registry.js';
@@ -119,6 +119,8 @@ test('selectedWrites filters to the chosen hosts only', () => {
 test('planInit honors --no-mcp / --no-hooks / --no-global like runHostsInit does (#329)', () => {
   const repo = fresh(); const home = fullHome();
   const byId = (plan: ReturnType<typeof planInit>, id: string) => plan.find((p) => p.id === id)!.writes;
+  // Names are matched below the repo or home: the temp folder's random name can contain "mcp".
+  const within = (w: { path: string; scope: string }) => relative(w.scope === 'global' ? home : repo, w.path);
 
   const full = planInit(repo, { home });
   assert.ok(byId(full, 'agents').some((w) => w.scope === 'global'), 'default plan lists the ~/.codex writes');
@@ -127,11 +129,11 @@ test('planInit honors --no-mcp / --no-hooks / --no-global like runHostsInit does
   const noMcp = planInit(repo, { home, mcp: false });
   for (const p of noMcp) for (const w of p.writes) {
     if (p.id === 'claude') continue;
-    assert.ok(!/mcp|config\.toml|settings\.json/.test(w.path) || w.path.endsWith('hooks.json'), `--no-mcp still plans ${w.path}`);
+    assert.ok(!/mcp|config\.toml|settings\.json/.test(within(w)) || w.path.endsWith('hooks.json'), `--no-mcp still plans ${w.path}`);
   }
 
   const noHooks = planInit(repo, { home, hooks: false });
-  assert.ok(!byId(noHooks, 'agents').some((w) => /hooks/.test(w.path)), '--no-hooks drops the Codex hooks');
+  assert.ok(!byId(noHooks, 'agents').some((w) => /hooks/.test(within(w))), '--no-hooks drops the Codex hooks');
   assert.ok(!byId(noHooks, 'cursor').some((w) => w.path.endsWith('hooks.json')), '--no-hooks drops the Cursor hooks');
 
   const noGlobal = planInit(repo, { home, global: false });

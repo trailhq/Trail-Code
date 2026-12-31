@@ -24,4 +24,8 @@ export const savePage = (folder: string, page: Page): void => writePrivate(file(
 export const readPage = (folder: string): Page | null => readJsonSafe<Page>(file(folder));
 
 /** An answer nobody read before it went, without the addresses its page doesn't show: Claude Code tells every session its account's. */
-export const withoutEmails = (body: string, folder: string): string => removeEmails(body, JSON.stringify(readPage(folder)) ?? '');
+export function emailsOut(folder: string): (text: string) => string {
+  let shown: string | undefined;
+  return (text) => removeEmails(text, (shown ??= JSON.stringify(readPage(folder)) ?? ''));
+}
+export const withoutEmails = (body: string, folder: string): string => emailsOut(folder)(body);

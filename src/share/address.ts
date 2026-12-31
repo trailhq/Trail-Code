@@ -1,10 +1,12 @@
+import { RELAY } from '../../plugin/rooms/server/src/addresses.mjs';
+
 /**
  * Where a shared session lives: the relay that keeps it sealed, the site
  * whose /s page opens it, and the link that names both.
  */
 
 /** The relay shares are made on. Its name is on the wire and in links already sent, so it stays. */
-export const LIVE_RELAY = 'https://coffeehouse.trailhq.workers.dev';
+export const LIVE_RELAY = RELAY;
 export const LIVE_SITE = 'https://team.trailhq.com';
 
 /** A relay on this machine, for testing, may be plain http. */
@@ -35,6 +37,9 @@ export function relayUrl(env: NodeJS.ProcessEnv = process.env): string {
   if (!url) throw new Error("TRAIL_RELAY_URL isn't an https address (plain http works only on this machine)");
   return url;
 }
+
+/** Where the people let in open a share after signing in: beside the page its link opens. */
+export const sharePage = (link: string, id: string): string => `${link.slice(0, link.indexOf('#'))}/?id=${encodeURIComponent(id)}`;
 
 function siteUrl(env: NodeJS.ProcessEnv): string {
   const own = env.TRAIL_SITE_URL?.trim();

@@ -22,10 +22,15 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const out = join(root, 'build', 'trail');
+// Where to lay it out: build/trail, or the folder given.
+const out = resolve(process.argv[2] ?? join(root, 'build', 'trail'));
 
 if (!existsSync(join(root, 'dist', 'bin', 'trail.js'))) {
   console.error('✗ dist/bin/trail.js not found — run `npm run build` first');
+  process.exit(1);
+}
+if (!existsSync(join(root, 'plugin', 'server', 'share.mjs'))) {
+  console.error('✗ plugin/server/share.mjs not found — run `npm run build` first');
   process.exit(1);
 }
 
@@ -34,7 +39,7 @@ const trail = {
   ...pkg,
   name: '@trailhq/trail-code',
   description:
-    "Your team's shared memory for coding agents: a code map on your machine, and the learnings, decisions and skills your whole team shares. Formerly graft.",
+    "Run 10x more Claude Code/Codex sessions without losing track. Answer them all from one place. Share a live session with a teammate when you need help. Team memory saves past decisions, so agents don't ask twice.",
   // The official MCP Registry accepts server.json only when the npm package it
   // names carries this, and it belongs to @trailhq/trail-code alone.
   mcpName: 'io.github.trailhq/trail-code',
@@ -47,7 +52,8 @@ delete trail.devDependencies;
 
 rmSync(out, { recursive: true, force: true });
 mkdirSync(out, { recursive: true });
-for (const f of pkg.files) {
+// A `!` entry keeps something out of the published tree, which npm does by it here too.
+for (const f of pkg.files.filter((f) => !f.startsWith('!'))) {
   const from = join(root, f);
   if (existsSync(from)) cpSync(from, join(out, f), { recursive: true });
 }

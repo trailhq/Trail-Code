@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "coffeehouse": {
+      "command": "sh",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/node.sh", "${CLAUDE_PLUGIN_ROOT}/server/dist/server.mjs"],
+      "env": {
+        "COFFEEHOUSE_AGENT": "grok",
+        "COFFEEHOUSE_CLIENT_FEATURES": "wake,server-wake,experimental-wake",
+        "COFFEEHOUSE_WAKE_COMMAND": "node {plugin}/adapters/grok/wake.mjs {session} {prompt}"
+      }
+    }
+  }
+}

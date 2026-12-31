@@ -61,9 +61,11 @@ test("a published page is kept, with its files' types and sizes", () => {
 test("files deleted right after the publish are still there, when they were caught", () => {
   const s = setup();
   const html = s.write("p.html", "<p>caught</p>");
+  // The call is asked for, then succeeds and is caught, then is read back out of the transcript, however long each takes.
+  const askedAt = Date.now();
   assert.equal(catchFiles(s.home, "s1", page(html), Date.now()), true);
   fs.rmSync(html);
-  s.publish("a1", { files: page(html) });
+  s.publish("a1", { files: page(html) }, { askedAt });
   const state = s.keep();
   assert.equal(item(state).state, "ok");
   assert.equal(shownText(s, state), "<p>caught</p>");

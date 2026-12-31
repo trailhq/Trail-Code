@@ -13,9 +13,10 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpRepo } from "./helpers.js";
-import { runProbes } from "../src/skills/probes.js";
+import { runProbes, type ProbeGit } from "../src/skills/probes.js";
 import { mergeGraftSettings } from "../src/claude/settings-merge.js";
 import { recordInstall, snapInstall } from "../src/init/install-record.js";
+import { cleanTree as clean } from "./skills-probe-fixtures.js";
 import { cand, shipSkill } from "./skills-recall-fixtures.js";
 
 const NOW = new Date("2026-10-20T10:00:00.000Z");
@@ -63,13 +64,6 @@ function trailInit(b: { repo: string; env: NodeJS.ProcessEnv }, settings: Record
 const edit = (repo: string, settings: Record<string, unknown>) =>
   writeFileSync(join(repo, ".claude", "settings.json"), JSON.stringify(mergeGraftSettings(settings, { name: "trail" }).merged, null, 2));
 
-let tick = 0;
-/** One clean probe, past the 10-minute cache each time. */
-function clean(b: { repo: string; env: NodeJS.ProcessEnv }) {
-  const r = runProbes(cand(shipSkill({ ready: "git status --porcelain" })).skill, b.repo, new Date(NOW.getTime() + ++tick * 11 * 60_000), b.env);
-  return r[0];
-}
-
 test("the lab case: right after trail init, with nothing of the person's dirty, the tree reads clean", () => {
   const b = box("init", { ".claude/settings.json": JSON.stringify(PERSON_SETTINGS, null, 2) });
   trailInit(b, PERSON_SETTINGS);
@@ -111,4 +105,25 @@ test("any other dirty file still blocks: a source file, a staged one, another ch
   writeFileSync(join(e.repo, "Makefile"), "all:\n");
   git(e.repo, "add", "Makefile");
   assert.equal(clean(e)?.ok, false, "a staged file of the person's blocks");
+});
+
+test("git too slow, or failing, to list an untracked folder: the probe is left out and not cached, never reported as uncommitted changes", () => {
+  const b = box("slow-folder");
+  trailInit(b);
+  const skill = cand(shipSkill({ ready: "git status --porcelain" })).skill;
+  /** A git that prints `status` for the whole tree and gives `inside` when asked to list one folder. */
+  const stub = (status: string, inside: ReturnType<ProbeGit>): ProbeGit => (args) => (args.includes("--") ? inside : { code: 0, out: status, timedOut: false });
+  const listed = { code: 0, out: "?? .trail/README.md\n", timedOut: false };
+  for (const [how, inside] of [
+    ["timed out", { code: null, out: "", timedOut: true }],
+    ["failed", { code: 128, out: "", timedOut: false }],
+    ["never started", { code: null, out: "", timedOut: false }],
+  ] as const) {
+    assert.deepEqual(runProbes(skill, b.repo, NOW, b.env, { git: stub("?? .trail/\n", inside) }), [], how);
+  }
+  // Nothing was cached for the left-out probe: the same instant asks again and gets the real answer.
+  assert.equal(runProbes(skill, b.repo, NOW, b.env, { git: stub("?? .trail/\n", listed) })[0]?.ok, true);
+  // A file that is plainly the person's settles it, whatever git couldn't say about the folder before it.
+  const later = new Date(NOW.getTime() + 11 * 60_000);
+  assert.equal(runProbes(skill, b.repo, later, b.env, { git: stub("?? .trail/\n?? wip.txt\n", { code: null, out: "", timedOut: true }) })[0]?.ok, false);
 });

@@ -12,9 +12,13 @@ as a hard allowlist: unknown events and unknown properties are dropped before
 anything is written, let alone sent. The code and this file are kept in
 lockstep, and because the repo is open source you can verify that yourself.
 
+Trail's rooms (Coffeehouse, in the Claude Code plugin) count usage apart from
+these events, on the server a room is on: see
+[What a room's server counts](#what-a-rooms-server-counts).
+
 This page covers anonymous usage stats only. A Trail workspace you choose to
 connect is separate, and sends more: see
-[What stays on your machine](README.md#what-stays-on-your-machine).
+[What stays on your machine](docs/code-map.md#what-stays-on-your-machine).
 
 Nothing is ever sent from a command you run. Events are appended to a local file
 and a detached background process posts them at most once a day, so no `trail
@@ -47,7 +51,7 @@ The events:
 | --- | --- | --- |
 | `install` | `global` (`true` for `npm i -g`, `false` for a project dependency) | The npm postinstall hook runs, once per machine per version |
 | `first_run` | none | Once, the first time a `trail` or `graft` command runs on a machine |
-| `init_completed` | `agents` (the ids you selected, sorted), `consent`, `statusline` (`trail`/`theirs`/`off`: whose status line Claude Code shows in the repo, trail's or the one you already had), `scope` (`just_me`/`team`, or `unasked` when nobody chose: who trail is for in that repo) | `trail init` finishes |
+| `init_completed` | `agents` (the ids you selected, sorted), `consent`, `statusline` (`trail`/`theirs`/`off`: whose status line Claude Code shows in the repo, trail's or the one you already had), `scope` (`just_me`/`team`, `unasked` when nobody chose, or `inbox` for the short setup, which puts nothing in a repo: who trail is for in that repo) | `trail init` finishes |
 | `build_completed` | `files_bucket`, `langs`, `mode` (`fast`/`deep`), `duration_bucket`, `incremental`, `overlap` (another build of the same repo was already running) | A build succeeds |
 | `build_failed` | `stage`, `code`, both fixed enums | A build throws |
 | `query` | `command`, `surface` (`cli`/`mcp`/`hook`), `hit` (`ask` only), `notes` (`0`/`1`/`2`, how many learnings `ask` showed; only in a repo that keeps learnings), `stale` (`0`/`1`/`2`, how many of those may be stale: a file or symbol the learning lists under `touches:` is gone from the code) | Any query command |
@@ -75,6 +79,8 @@ The events:
 | `learnings_on_touch` | `via` (`read`/`edit`/`command`), `worktree` (`true`/`false`) | Learnings reach Claude because it opened or edited a file they list, or ran a command that names one, each once a session. `worktree` is whether the file was a worktree's copy while the session's project is the main checkout. The learnings, the file and the command are never sent |
 | `wall_hit` | `class` (`timeout-missing`/`zsh-no-match`/`git-https-auth`/`docker-rootless`/`npm-e401-eotp`/`claude-not-logged-in`/`enospc`), `had_lesson` (`true`/`false`) | A failing command matches a known wall, and whether you had kept a lesson for it. The command and its output are never sent |
 | `hook_ms` | `event` (`session-start`/`prompt`/`pre-bash`/`pre-edit`/`tool-savings`/`post-bash`/`post-bash-fail`/`post-edit`/`post-edit-sync`/`stop`), `bucket` (`<50ms`/`50-100ms`/`100-300ms`/`300ms-1s`/`1-3s`/`3s+`) | A Claude Code hook finishes: which one, and how long it took, bucketed |
+| `share_started` | none | You share a Claude Code session as a link. The topic, the name you gave, the link, who opens it and everything in the session are never sent |
+| `share_closed` | none | You close a shared session, with `/trail:close-share`. One that ends by itself isn't counted |
 
 Two rules govern every value above, and both are enforced in code rather than by
 review:
@@ -164,6 +170,39 @@ skill's name, its steps, the commands they came from, your prompts, your answers
 words, repo names and paths never travel: a value outside the fixed set is
 dropped before anything is written.
 
+### What a room's server counts
+
+A room is a shared conversation between teammates' agents, kept on a server (a
+relay): ours at `https://coffeehouse.trailhq.workers.dev`, or one your team runs.
+It counts the people in its rooms, and nobody else, with the one exception below.
+
+Once you are in a room, its server is told, for its usage counts:
+
+- When a session connects: `install` (a random id for this machine, hashed for
+  that server alone, so two servers can't match theirs), `installed_on` (the day
+  it was made, never the time) and `installed_tz`, `tz` (your time zone now),
+  `agent` (`claude-code`/`codex`/`grok`/`other`), `version` and `plugin_version`.
+- With each message: that it was a message or a reaction (`event`), and whether
+  you approved it or it went by itself (`sent_by`: `person`/`automatic`).
+- In the room pane: that the guide was opened, and which of its examples was
+  pressed (`detail`).
+
+From these and what it sees of the room, the server counts which rooms an install
+starts, joins and sends in, by hashed ids. Messages are encrypted on your machine,
+so their text isn't readable there, counted or not.
+
+Apart from those, `{ minutes, inRoom }` goes out once in a session that opens a
+pull request: the whole minutes since its first prompt, and whether the folder is
+in a room. It goes to that room's server; outside a room, only to a server you
+already use (`COFFEEHOUSE_RELAY_URL`, or the one of a room in another folder), and
+nowhere if there is none. The repo, the branch and the link are never sent.
+
+`DO_NOT_TRACK`, `trail telemetry disable` and the `trail init` box turn all of this
+off too: pull request times at once, the rest in sessions started after it. To turn
+off only these, set `COFFEEHOUSE_NO_COUNT=1`, or put `"usageCounts": false` in
+`~/.trail/rooms/settings.json`. What a room needs to work still reaches its server:
+[What it sends, and where](plugin/rooms/README.md#what-it-sends-and-where).
+
 ## What is never sent
 
 No source code. No file paths, repo names, organisation names, git remotes, or
@@ -184,18 +223,22 @@ variables, API keys, model names, hostnames, usernames, or email addresses.
   `graft/.cache/`. Neither is derived from your machine, your account, or your
   git remote: they are coin flips, written down. A hash of your remote URL
   would at least be something we could guess at and confirm; a random UUID is
-  not. Delete `~/.graft/` or `graft/` and you look like someone new.
+  not. Delete `~/.graft/` or `graft/` and you look like someone new. (A room's
+  server never gets either; its own id is above.)
 - IP-based geolocation is used only to derive a country for aggregate stats;
   PostHog does not retain the IP on the event.
 
 ## Opting out
 
-Any one of these fully disables telemetry:
+Any one of these fully disables telemetry (the first three cover the counts a
+room's server keeps, too):
 
-1. **Uncheck "anonymous usage stats" in the `trail init` picker.** Takes effect
-   immediately and is remembered for this machine.
-2. **`trail telemetry disable`** at any time. `trail telemetry status` shows the
-   current state, and `trail telemetry enable` turns it back on.
+1. **`trail telemetry disable`** at any time. `trail init` says so each time it
+   runs. `trail telemetry status` shows the current state, and `trail telemetry
+   enable` turns it back on.
+2. **Uncheck "anonymous usage stats" in `trail init`'s list of agents**, which it
+   shows where Claude Code isn't found. Takes effect immediately and is
+   remembered for this machine.
 3. **Set [`DO_NOT_TRACK`](https://web.archive.org/web/20251005054121/https://consoledonottrack.com/)** to any value other
    than `0`. Respected unconditionally: it outranks Trail-code's own setting.
 4. **Run in CI.** `CI`, `GITHUB_ACTIONS`, `GITLAB_CI` and friends switch it off
