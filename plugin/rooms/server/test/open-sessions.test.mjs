@@ -8,6 +8,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { endOf, liveSessions, noteSetup, openSessions } from "../src/open-sessions.mjs";
 
 const NOW = Date.parse("2026-12-31T12:00:00Z");
@@ -152,4 +153,21 @@ test("a long conversation is read from its end alone", () => {
   const c = computer();
   c.session("s", "idle", [says("x".repeat(400_000), 30), says("Retry 3 times or 5?")]);
   assert.deepEqual(states(c.open()), { s: "asked" });
+});
+
+const HOOK = fileURLToPath(new URL("../../hooks/check-inbox.mjs", import.meta.url));
+const status = (c) => {
+  const dir = path.join(c.trailHome, "..", "work");
+  fs.mkdirSync(dir, { recursive: true });
+  return JSON.parse(execFileSync(process.execPath, [HOOK, "status"], { cwd: dir, encoding: "utf8", input: "", env: { ...process.env, CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: c.claudeDir, TRAIL_HOME: c.trailHome } }));
+};
+
+test("the pane's status carries them, an empty list where nothing is open, and nothing for anyone set up another way", () => {
+  const c = computer();
+  assert.deepEqual(status(c).openSessions, []);
+  c.session("s", "idle", [says("Retry 3 times or 5?")]);
+  assert.deepEqual(states(status(c).openSessions), { s: "asked" });
+  const never = computer({ setup: null });
+  never.session("s", "idle", [says("Retry 3 times or 5?")]);
+  assert.equal("openSessions" in status(never), false);
 });

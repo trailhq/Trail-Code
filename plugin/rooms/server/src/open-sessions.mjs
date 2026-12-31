@@ -58,6 +58,9 @@ export function noteSetup(trailHome, now = Date.now()) {
   }
 }
 
+// Whether this person was set up this way: for anyone else none of this is read.
+export const wasSetUp = (trailHome) => Number.isFinite(json(path.join(trailHome, FIRST_LOOK))?.at);
+
 const runs = (pid) => {
   try {
     process.kill(pid, 0);

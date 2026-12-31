@@ -1,6 +1,7 @@
 // What a session is asking the person, in its own words, and how the inbox
 // orders it. Pure: nothing here touches Claude Code.
 
+import type { OpenSession } from '../rooms/server/src/open-sessions.mjs'
 import type { Change } from './visitor'
 
 export { askedAtEnd } from '../rooms/server/src/asked-at-end.mjs'
@@ -254,6 +255,35 @@ export function runningOf({ kept, session, now }: { kept: Kept[]; session: strin
     if (!d || !Array.isArray(d.did) || typeof d.since !== 'number' || now - k.seenAt >= OPEN_MS || k.blocked) return []
     return [{ ...(str(d.headline) && { headline: cut(line(d.headline!), 90) }), ...(str(d.brief) && { brief: cut(line(d.brief!), 320) }), ...(str(d.now) && { now: cut(line(d.now!), 160) }), did: d.did.map((x) => cut(line(str(x)), 120)).filter(Boolean), of: Number(d.of) || 0, since: d.since, session: k.session, ...(k.chat && { chat: k.chat }), ...(k.title && { title: k.title }), ...(k.you && { you: k.you }), folder: base(k.folder), here: k.session === session, ...(k.bg && { bg: true as const }) }]
   }).sort((a, b) => b.since - a.since)
+}
+
+const STATES = new Set(['running', 'asked', 'waiting', 'stopped'])
+const isOpen = (x: unknown): x is OpenSession => {
+  const o = x as Partial<OpenSession> | null
+  return typeof o === 'object' && o !== null && /^[\w-]{1,128}$/.test(str(o.session)) && typeof o.folder === 'string' && typeof o.at === 'number' && STATES.has(str(o.state))
+}
+/**
+ * The sessions that were open before Trail was set up, as Claude Code's own
+ * files tell them (../rooms/server/src/open-sessions.mjs). They have no plugin
+ * to take an answer from the pane, and going on with one here would run it
+ * twice, so each is `open` and `before`: it has no choices, takes no words, and
+ * opens its own window. `known`: the sessions that speak for themselves.
+ */
+export function foundOf(open: unknown, known: ReadonlySet<string>, session: string): { items: Item[]; runs: Running[] } {
+  const items: Item[] = []
+  const runs: Running[] = []
+  for (const o of (Array.isArray(open) ? open : []).filter(isOpen)) {
+    if (o.session === session || known.has(o.session)) continue
+    const title = str(o.title)
+    const both = { session: o.session, ...(o.chat && { chat: o.chat }), ...(title && { title }), folder: o.folder }
+    if (o.state === 'running') {
+      runs.push({ ...both, did: [], of: 0, since: o.at, here: false })
+      continue
+    }
+    const ask = o.ask ? cut(line(o.ask), 300) : o.state === 'waiting' ? 'Waiting for you in its window' : 'Stopped part way'
+    items.push({ ...both, key: `${o.session}-found`, kind: 'asked', ask, ...(o.detail && { detail: cut(line(o.detail), 400) }), ...(Array.isArray(o.options) && { options: o.options.map(str).filter(Boolean) }), where: title ? `${title} · ${base(o.folder)}` : base(o.folder), at: o.at, blocked: o.state === 'waiting', here: false, open: true, before: true })
+  }
+  return { items, runs }
 }
 
 /** A call in words, for what a session with no task list is on. Never a command or a search itself, which may hold a secret. */

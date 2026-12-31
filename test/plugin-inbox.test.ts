@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, inboxOf, resumeCommand, type Item } from "../plugin/hooks/asks.js";
+import { foundOf, mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, inboxOf, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
 import { claudeCode } from "./plugin-engine.js";
 
@@ -621,4 +621,56 @@ test("a question a turn opens with is the person’s to answer once its session 
   assert.deepEqual([offer.go, offer.blocked], [undefined, undefined]);
   assert.equal(await asks({ waits: false }), undefined);
   assert.equal((await asks(null)).ask, "What’s the letter about?", "where it can’t say, it shows as it was put");
+});
+
+// ---- Sessions that were open before Trail was set up ----
+
+const OPEN = { session: "s1", folder: "/w/app", title: "Fix double refunds", at: 5, state: "asked" as const, ask: "Retry 3 times or 5?", options: ["3", "5"] };
+
+test("a session open before Trail shows what it asks, and can only be answered in its own window", () => {
+  const i = only(foundOf([OPEN], new Set(), "me").items);
+  assert.deepEqual([i.key, i.kind, i.open, i.before, i.ask, i.where, i.at], ["s1-found", "asked", true, true, "Retry 3 times or 5?", "Fix double refunds · app", 5]);
+  assert.deepEqual(choicesOf(i), [], "a press would go on with it a second time");
+  assert.equal(takesWords(i), false);
+  assert.equal(i.dismiss, undefined);
+});
+
+test("one that stands still until the person acts comes as blocked, one that stopped says so, and one at work is under Running", () => {
+  const got = foundOf([{ ...OPEN, session: "w", state: "waiting", ask: undefined, options: undefined }, { ...OPEN, session: "q", state: "waiting" }, { ...OPEN, session: "p", state: "stopped", ask: undefined, options: undefined }, { ...OPEN, session: "r", chat: "local_r", state: "running", ask: undefined, options: undefined }], new Set(), "me");
+  assert.deepEqual(got.items.map((i) => [i.session, i.ask, holdsUp(i)]), [["w", "Waiting for you in its window", true], ["q", "Retry 3 times or 5?", true], ["p", "Stopped part way", false]]);
+  assert.deepEqual(got.runs, [{ session: "r", chat: "local_r", title: "Fix double refunds", folder: "/w/app", did: [], of: 0, since: 5, here: false }]);
+});
+
+test("this session, and one that speaks for itself, aren't said twice", () => {
+  assert.deepEqual(foundOf([OPEN], new Set(["s1"]), "me"), { items: [], runs: [] });
+  assert.deepEqual(foundOf([OPEN], new Set(), "s1"), { items: [], runs: [] });
+});
+
+test("what isn't a session, or is shaped otherwise, is left out", () => {
+  assert.deepEqual(foundOf([null, 3, {}, { ...OPEN, session: "../x" }, { ...OPEN, at: "now" }, { ...OPEN, state: "odd" }] as any, new Set(), "me"), { items: [], runs: [] });
+  assert.deepEqual(foundOf("none" as any, new Set(), "me"), { items: [], runs: [] });
+});
+
+test("an open session that also left a question as closed is only the open one, so it is never gone on with twice", async () => {
+  const cc = await asker("Shall I tag it?");
+  age(cc.root, "s-asks", 5 * 60_000);
+  const at = await looker(cc.root);
+  assert.equal(only(await at.inbox()).open, false);
+  at.found([{ ...OPEN, session: "s-asks" }]);
+  const i = only(await at.inbox());
+  assert.deepEqual([i.open, i.key], [true, "s-asks-found"]);
+  at.found([]);
+  assert.equal(only(await at.inbox()).open, false);
+});
+
+test("where setup was the short one, a session with Trail leaves a mark that it speaks for itself, until it ends", async () => {
+  const plain = await looker(fs.mkdtempSync(path.join(os.tmpdir(), "marks-")));
+  assert.equal(fs.existsSync(path.join(plain.root, "inbox", ".on", "s-looks")), false);
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "marks-"));
+  fs.writeFileSync(path.join(root, "first-look.json"), '{"at":1}');
+  const cc = await looker(root);
+  const mark = path.join(root, "inbox", ".on", "s-looks");
+  assert.equal(fs.existsSync(mark), true);
+  await cc.raise("session.end", { reason: "other", sessionId: "s-looks" });
+  assert.equal(fs.existsSync(mark), false);
 });

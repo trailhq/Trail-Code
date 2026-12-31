@@ -122,6 +122,9 @@ export type Status = {
   // The person's own sessions that wait on them (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
+  // Their sessions that were open before Trail was set up (server/src/open-sessions.mjs);
+  // absent for anyone who wasn't set up the short way.
+  openSessions?: unknown
   // Which session of theirs sent each of their messages in this room.
   traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).

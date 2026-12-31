@@ -1,6 +1,6 @@
 import type { EngineInterface, On, ToolCallInput, ToolCheckInput, ToolCheckResult, TurnCompleteInput } from 'claude-code'
 
-import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
+import { addAsked, answering, answerTo, askedAtEnd, askedByCall, askedInBox, BEAT_MS, BOX_TOOL, cut, doingByCall, foundOf, inboxOf, KEPT_MS, mayAsk, OPEN_MS, readKept, runningOf, TYPED_MAX, type Ask, type Doing, type Item, type Kept, type Running } from './asks'
 import { BRIEF_AFTER_MS, briefIn, briefPrompt, JOB_AFTER_MS, JOB_AGAIN_MS, JOB_RETRY_MS, jobPrompt, JUDGE_AFTER_MS, judgePrompt, waitsIn } from './brief'
 import { callInput } from './visitor'
 import { PLAN_TOOL, planAfter, type Step } from '../rooms/hooks/todo-steps'
@@ -66,12 +66,15 @@ type State = {
   theirs: () => boolean
   /** The sessions that work now, as last read. */
   runs: Running[]
+  /** The sessions that were open before Trail, as the pane's status last had them, and the ones that say themselves how they are. */
+  open: unknown
+  known: Set<string>
   /** What the last turn may have asked, until its session says whether it did. */
   maybe?: Ask
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '' })
+const fresh = (): State => ({ session: '', pending: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set() })
 const s: State = fresh()
 
 // ---- The files ----
@@ -85,6 +88,7 @@ export async function trailHome($: EngineInterface): Promise<string> {
 async function folder($: EngineInterface): Promise<string> {
   return `${await trailHome($)}/inbox`
 }
+const markOf = async ($: EngineInterface, session: string) => `${await folder($)}/.on/${session.replace(/[^\w-]/g, '_')}`
 const fileOf = (dir: string, session: string) => `${dir}/${session.replace(/[^\w-]/g, '_')}.json`
 
 // The session's name, as Claude Code keeps it for `claude agents`. The inbox
@@ -247,6 +251,7 @@ async function look($: EngineInterface, now: number): Promise<void> {
   }
   s.items = inboxOf({ kept, session: s.session, home: await homeOf($), now })
   s.runs = runningOf({ kept, session: s.session, now })
+  s.known = new Set(kept.filter(k => now - k.seenAt < OPEN_MS).map(k => k.session))
   // The minutes that pass are drawn too.
   const drawn = JSON.stringify([s.items, s.runs, Math.floor(now / 60_000)])
   if (drawn === s.drawn) return
@@ -344,14 +349,32 @@ async function begin($: EngineInterface, id: string): Promise<void> {
   Object.assign(s, { session: id, pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
+  // From here this session says itself what it asks: nobody needs to read it
+  // from Claude Code's own files (../rooms/server/src/open-sessions.mjs).
+  if (await $.fs.exists(`${await trailHome($)}/first-look.json`)) await $.fs.write(await markOf($, id), '').catch(() => undefined)
   if (!had) return
   Object.assign(s, { asked: had.asked.map(a => ({ ...a, before: true })), you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
+const found = () => foundOf(s.open, s.known, s.session)
 /** What waits on the person now, as last read. */
-export const waiting = (): Item[] => [...s.shares, ...s.items]
+export const waiting = (): Item[] => {
+  const { items, runs } = found()
+  // One that is open is said as open, whatever it left behind as closed: going
+  // on with it from here would run it twice.
+  const live = new Set([...items, ...runs].map(i => i.session))
+  return [...s.shares, ...s.items.filter(i => !live.has(i.session)), ...items]
+}
 /** The person's sessions that work now, as last read. */
-export const runningNow = (): Running[] => s.runs
+export const runningNow = (): Running[] => [...s.runs, ...found().runs]
+/** Whether they were set up for this list alone: Home is theirs with nothing on it too. */
+export const listOnly = (): boolean => Array.isArray(s.open)
+/** The sessions that were open before Trail was set up, from the pane's status. */
+export function showFound($: EngineInterface, open: unknown): void {
+  if (JSON.stringify(open) === JSON.stringify(s.open)) return
+  s.open = open
+  $.ui.invalidate('ui.render')
+}
 /** What this session's shares ask of the person (asking.ts), which is in no file. */
 export function showShareWaits($: EngineInterface, items: Item[]): void {
   const same = JSON.stringify(items.map(i => ({ ...i, at: 0 }))) === JSON.stringify(s.shares.map(i => ({ ...i, at: 0 })))
@@ -431,6 +454,7 @@ export function inbox(on: On): void {
   on('session.end', async ($, e, next) => {
     // Closed by the person, or cleared: they are done with what it asked. Any
     // other end (the app putting an idle session away) leaves its questions.
+    await $.fs.remove(await markOf($, e.sessionId)).catch(() => undefined)
     const file = fileOf(await folder($), e.sessionId)
     const kept = s.wrote && (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
     if (kept) {

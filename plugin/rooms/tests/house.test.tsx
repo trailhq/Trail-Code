@@ -3355,6 +3355,29 @@ test('in a folder in no room, Todos and Decisions show, and the ways into a room
   await ui.unmount()
 })
 
+// Someone set up for the list alone: their sessions from before Trail are in
+// Home, and with none of them Home is still the list, not the ways into a room.
+test('sessions that were open before Trail are in Home, with no room and no list set up', async ($, on) => {
+  const open = [
+    { session: 'o1', folder: '/w/app', title: 'Fix double refunds', at: 5, state: 'asked', ask: 'Retry 3 times or 5?', options: ['3', '5'] },
+    { session: 'o2', folder: '/w/web', title: 'Speed up the build', at: 6, state: 'running' },
+  ]
+  await house($, on, 'desktop', true, { inRoom: false, openSessions: open } as unknown as Status, { houseAllTabs: false, houseTasksHere: false })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const said = (await texts(ui)).join('\n')
+  expect(said).toContain('Retry 3 times or 5?')
+  expect(said).toContain('Speed up the build')
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('start'))).toBe(false)
+  await ui.unmount()
+})
+
+test('with nothing open, Home for someone set up for the list alone is the list, empty', async ($, on) => {
+  await house($, on, 'desktop', true, { inRoom: false, openSessions: [] } as unknown as Status, { houseAllTabs: false, houseTasksHere: false })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key).startsWith('start'))).toBe(false)
+  await ui.unmount()
+})
+
 // A session that finished on a question holds nothing up: it is a todo, with
 // no list set up, with Rooms on or off.
 for (const allTabs of [true, false])
