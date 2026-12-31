@@ -534,24 +534,15 @@ test("a person's turn still running tools after half an hour keeps every tool wh
   }
 });
 
-test("with auto-answer on, a woken Grok turn may send answers, though Grok runs no prompt hook for it", () => {
+test("a woken Grok turn sends no answer in the person's own session, whatever they turned on: drafts only", () => {
   const home = tmp("coffeehouse-grok-answer-home-");
   const folder = roomAskedOf(home);
   const store = new Store(path.join(home, ".trail", "rooms"), folder);
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: true });
+  updateSettings(path.join(home, ".trail", "rooms"), { mode: "auto", modeAt: 1, autoAnswer: true });
   grokHook("session", { home, folder });
   store.updateHookState({ pendingWake: { session: "g1", seq: 1, mode: "answer" } });
   const send = (tool_input) => decision(grokHook("pretool", { home, folder, input: { tool_name: "coffeehouse__send", tool_input } }));
-  assert.equal(send({ kind: "tell", body: "hello" }), "deny", "only answers");
+  assert.equal(send({ kind: "tell", body: "hello" }), "deny");
+  assert.equal(send({ kind: "answer", reply_to: 1, body: "yes" }), "deny");
   assert.equal(store.hookState().automaticAnswers, undefined, "nothing let out, nothing noted");
-  assert.equal(send({ kind: "answer", reply_to: 1, body: "yes" }), "allow");
-  assert.deepEqual(Object.keys(store.hookState().automaticAnswers), ["main:1"], "the answer let out is noted, for this room, as going without the person");
-  grokHook("tool", {
-    home,
-    folder,
-    input: { tool_name: "coffeehouse__send", tool_input: { kind: "answer", reply_to: 1, body: "yes" }, tool_response: { content: [{ type: "text", text: "Sent as #9 to Priya." }] } },
-  });
-  assert.deepEqual(store.readJson("answered.json", []).map((a) => a.replyTo), [1], "noted for the inbox's 'answered for you'");
-  updateSettings(path.join(home, ".trail", "rooms"), { autoAnswer: false });
-  assert.equal(send({ kind: "answer", reply_to: 1, body: "yes" }), "deny", "auto-answer turned off since the wake: drafts only");
 });

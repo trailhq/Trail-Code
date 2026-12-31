@@ -982,7 +982,7 @@ export class RelayConnection {
   // room: the id of a room inside the coffeehouse; left out, the main room.
   // Every send says which usage event it is (message_sent, or reaction_sent
   // for a reaction) and who sent it: sentBy "person" (approved by them) or
-  // "automatic" (an away note, "Back.", an auto-answer). The payload is
+  // "automatic" (an away note, "Back.", a room agent's answer). The payload is
   // sealed, so the relay can't tell these itself. When and where are the
   // relay's own: the time it shows for the message, and the connection's
   // time zone. Someone who opted out of the counts sends neither.

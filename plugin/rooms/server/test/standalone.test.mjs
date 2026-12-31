@@ -166,17 +166,12 @@ test("Claude Code and another agent in one folder share that folder's room, and 
   try {
     for (const s of [codex, claude]) assert.match((await s.call("status")).text, /You are Alex in room r1/, "found from the folder alone");
 
-    const refused = await codex.call("auto_answer", { on: true });
-    assert.equal(refused.isError, true);
-    assert.match(refused.text, /can't (start a turn|wake)/);
-    const settingsFile = path.join(home, ".trail", "rooms", "settings.json");
-    const autoAnswer = () => (fs.existsSync(settingsFile) ? JSON.parse(fs.readFileSync(settingsFile, "utf8")).autoAnswer : undefined);
-    assert.notEqual(autoAnswer(), true, "nothing changed");
-    assert.equal((await codex.call("auto_answer", { on: false })).isError, false, "turning it off is always allowed");
     assert.equal((await codex.call("follow", { on: true })).isError, true);
 
-    assert.equal((await claude.call("auto_answer", { on: true })).isError, false);
-    assert.match((await claude.call("status")).text, /\/trail:mode auto/);
+    assert.equal((await claude.call("mode", { mode: "auto" })).isError, false);
+    const status = (await claude.call("status")).text;
+    assert.match(status, /\/trail:mode auto/);
+    assert.match(status, /Teammates' questions wait for your yes/);
   } finally {
     await codex.client.close();
     await claude.client.close();
@@ -269,7 +264,7 @@ test("the tools are named for what they do in a room, with no pair_ prefix left 
   const s = await plainSession({ home, cwd: tmp("coffeehouse-names-proj-") });
   try {
     const tools = (await s.client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ["auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "join", "leave", "message_session", "mode", "owner", "react", "read_shared_session", "review", "room", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
+    assert.deepEqual(tools, ["away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "join", "leave", "message_session", "mode", "owner", "react", "read_shared_session", "review", "room", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
   } finally {
     await s.client.close();
   }

@@ -70,7 +70,7 @@ function ofAgent(agents) {
 // only a turn that plainly started from the person keeps every tool). A turn
 // carrying the mark with no wake on its way is held too: a teammate can't
 // write a turn's text, so only the person could have typed it. A woken turn
-// may send answers only if auto-answer is on now, whatever it was at the wake.
+// may send answers only if this session answers now, whatever it was at the wake.
 export function startTurn() {
   const text = typeof input.prompt === "string" ? input.prompt : "";
   const autoAnswer = answersSomeone(settings(homeDir()), store);

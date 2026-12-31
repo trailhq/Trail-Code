@@ -11,8 +11,8 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newKey } from "../src/crypto.mjs";
 import { encodeInvite } from "../src/invite.mjs";
-import { isPublished, modeOf, setMode } from "../src/mode.mjs";
-import { NAMED_AT_ONCE, mayName, whereOf, addPerson, answerFor, answersAsker, answersSomeone, coversName, coversPerson, describePeople, namedAsksToAnswer, namedOnly, removePerson, ACTS_AGENT_ONLY, actFor, actsFor, actsForNames, actsInSession, actsMayReply, shownToActs, logActed, stopActingFor } from "../src/people.mjs";
+import { actsInSession, isPublished, modeOf, setMode } from "../src/mode.mjs";
+import { NAMED_AT_ONCE, mayName, whereOf, addPerson, answerFor, answersAsker, answersSomeone, coversName, coversPerson, describePeople, namedAsksToAnswer, namedOnly, removePerson, ACTS_AGENT_ONLY, actFor, actsFor, actsForNames, actsMayReply, shownToActs, logActed, stopActingFor } from "../src/people.mjs";
 import { Store, homeDir, settings, updateSettings } from "../src/store.mjs";
 import { WAKE_MARK, actsRules, nextWake, noteWakeSince, peopleOnly, wakePrompt, wakeRules } from "../src/wake.mjs";
 import { startServer } from "./session.mjs";
@@ -249,7 +249,7 @@ test("a send's check says when everyone it goes to is always allowed, and whom t
   assert.equal(check({ kind: "tell", to: ["Priya"], body: "x", house: "other" }).named, undefined);
 
   const answer = (reply_to) => check({ kind: "answer", reply_to, body: "yes" });
-  assert.equal(answer(1).answers, true);
+  assert.equal(answer(1).answers, false, "their question waits for the person all the same");
   assert.equal(answer(1).named, true);
   assert.equal(answer(2).answers, false);
   assert.equal(answer(2).open, true, "still a question waiting on the person");
@@ -267,8 +267,8 @@ test("the dialog's pick keeps only names that are teammates here, and at most th
   assert.deepEqual(answerFor(settings(r.home)), []);
 });
 
-test("a woken turn sends an answer only to a question from someone who is answered without the person", () => {
-  const r = room();
+test("a room agent's woken turn sends an answer only to a question from someone who is answered without the person", () => {
+  const r = room({ agent: true });
   r.store.appendMessage(ask(1));
   r.store.appendMessage(ask(2, { from: "Sam" }));
   addPerson(r.home, r.store, "Priya");

@@ -105,10 +105,9 @@ export function isSpareFolder(dir) {
 // One person's choices, for all their rooms: <home>/settings.json.
 //   mode         "auto" or "manual": how messages go out (mode.mjs, with
 //                modeAt, when it was chosen, and answerIn, the published
-//                coffeehouses questions are answered in). Absent until chosen.
-//   autoAnswer   the switch before mode: answer a teammate's question without
-//                the person, from a turn started while the session sat idle.
-//                Off unless true. Choosing a mode writes it too.
+//                coffeehouses auto holds in). Absent until chosen.
+//   autoAnswer   the switch before mode, still read (mode.mjs). Choosing a
+//                mode writes it too, for an older plugin on this computer.
 //   usageCounts  false asks a relay that counts usage to leave me out.
 //   reviewChecks commands my agent may run in a pull request's review copy,
 //                by name ({ "test": "npm ci && npm test" }); none unless set.

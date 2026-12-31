@@ -34,10 +34,8 @@
 // Enter. Nothing here decides for the person, and nothing a teammate wrote
 // goes into a prompt: only names, numbers and links.
 //
-// Rules are the person's standing yes as it already is (mode.mjs, people.mjs):
-// auto for everyone, and teammates always allowed. Turning one on or off is a
-// press here, as /trail:mode is in words. Answered today lists what the
-// pane sent and what went out without asking.
+// Answered today, from Settings, lists what the pane sent and what went out
+// without asking.
 //
 // Whether an action exists is decided here. The one not every app can draw is
 // opening one of your sessions' chats, a claude:// link only the desktop app
@@ -806,9 +804,6 @@ export function answeredRows(c: Ctx, now = Date.now()): AnsweredRow[] {
     .filter(e => sameDay(e.at, now))
   return [...mine, ...auto, ...reviewed].sort((a, b) => b.at - a.at).map((e, i) => ({ k: `ans-${i}`, time: clockOf(e.at), who: e.who, text: e.text }))
 }
-
-// How many rules are on: answering everyone, and each teammate always allowed.
-export const rulesOn = (c: Ctx) => (c.d.view.mode === 'auto' ? 1 : 0) + (c.d.view.rules?.people.length ?? 0)
 
 // The pull request two teammates may each have asked the person to review; null
 // for any other ask, and for one that opens the person's own message.
@@ -1646,64 +1641,13 @@ export function tasksModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   return { ...m, groups: rows.length ? [{ k: 'td-g-tasks', title: 'Todos', state: 'todo', rows }] : [], empty: rows.length ? null : m.empty }
 }
 
-// ------------------------------------------------------------ rules
-
-export type RuleRow = { k: string; name: string; scope: string; on: boolean; fresh: boolean; toggle: Action | null }
-// `answered`: the way to what went out today, by the person or by a rule.
-export type RulesModel = { answered: Action; back: Action; rows: RuleRow[]; note: string; readOnly: string | null }
-
-// What manual means, with who it doesn't hold back: the people always allowed.
-export const manualSays = (names: string[]): string =>
-  `every message is a draft first, and your yes sends it${names.length ? `, except what you ask to send ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]}` : ''}`
+// ------------------------------------------------------------ answered today
 
 // The way to them, in Settings.
-export const rulesLink = (c: Ctx, act: Actions): Action => action('dec-rules', `Rules, ${rulesOn(c)} on`, `${rulesOn(c)} on`, undefined, () => act.go({ kind: 'rules' }))
-
-export function rulesModel(c: Ctx, act: Actions): RulesModel {
-  const { d } = c
-  const v = d.view
-  const looking = Boolean(v.lookingAt)
-  const auto = v.mode === 'auto'
-  const listed = v.rules?.people ?? []
-  const off = (d.rulesOff ?? []).filter(n => !listed.some(p => p.name === n))
-  // Anyone else who could be, so that naming someone is a press here.
-  const more = looking || v.autoAnswer === true ? [] : (v.rules?.nameable ?? []).filter(n => !off.includes(n) && !listed.some(p => p.name === n))
-  const manual = manualSays(listed.map(p => p.name))
-  const fresh = d.rulesNew ?? []
-  const switchOf = (k: string, on: boolean, what: string, run: () => void) => (looking ? null : action(k, `${on ? 'Turn off' : 'Turn on'}: ${what}`, on ? 'On' : 'Off', undefined, run))
-  const everyone: RuleRow = {
-    k: 'rule-everyone',
-    name: 'Answer everyone',
-    scope: !auto
-      ? `Off: ${manual}.`
-      : v.rules?.published && v.autoAnswer !== true
-        ? 'Auto, but not in this room: anyone who can open its repo can ask, so answers here wait for you.'
-        : 'Auto: what you ask for goes without a second question, and teammates’ questions are answered from what your Claude knows.',
-    on: auto,
-    fresh: false,
-    toggle: switchOf('rule-everyone', auto, auto ? manual : 'auto, for everyone in all your rooms', () => act.setRule(null, !auto)),
-  }
-  const person = (name: string, on: boolean, login?: string, acts?: boolean): RuleRow => ({
-    k: `rule-p-${keyOf(name)}`,
-    name: `Always allow ${name}`,
-    scope: on
-      ? `${name}’s questions are answered from what your Claude knows${login ? `, signed in as ${login}` : ', by name in this room'}${acts ? '. Tools may run for them while you’re away' : ''}.`
-      : `Off: ${name}’s questions wait for you.`,
-    on,
-    fresh: fresh.includes(name),
-    toggle: switchOf(`rule-p-${keyOf(name)}`, on, on ? `${name}'s questions wait for you` : `always allow ${name}`, () => act.setRule(name, !on)),
-  })
-  const done = answeredRows(c, Date.now()).length
-  return {
-    answered: action('dec-answered', `Answered today, ${done}`, `Answered today · ${done}`, undefined, () => act.go({ kind: 'answered' })),
-    back: backAction(c, act),
-    rows: [everyone, ...listed.map(p => person(p.name, true, p.login, p.acts)), ...off.map(n => person(n, false)), ...more.map(n => person(n, false))],
-    note: 'A rule lets your Claude answer with words only. It is told to pass you anything that decides something, grants a permission or gives access, and a message that looks like it holds a key is always asked about. Those come here, to Decisions.',
-    readOnly: looking ? 'Rules are kept on this computer; change them from this folder’s own room.' : null,
-  }
+export const answeredLink = (c: Ctx, act: Actions): Action => {
+  const done = answeredRows(c).length
+  return action('dec-answered', `Answered today, ${done}`, String(done), undefined, () => act.go({ kind: 'answered' }))
 }
-
-// ------------------------------------------------------------ answered today
 
 export type AnsweredModel = { back: Action; rows: AnsweredRow[]; empty: string }
 export function answeredModel(c: Ctx, act: Actions, now = Date.now()): AnsweredModel {

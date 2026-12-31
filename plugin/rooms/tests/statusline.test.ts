@@ -12,7 +12,7 @@ const ASKED = { waitingOnMe: [{ who: 'Shrish', quote: 'Which branch are you on?'
 // `pane`: this client takes the /house command ('broken': but can't open the pane).
 // `roomShown`: the room pane is on screen when a wake starts (true: /house's, or the id of the pane shown).
 // `noNode`: what scripts/node.sh says when it finds no Node. `noSh`: there is no sh to run it with.
-type Options = { gate?: Promise<void>; background?: { asks: { seq: number; sends: boolean }[]; prompt?: string }; noNode?: string; noSh?: boolean; exitCode?: number; draft?: string; claimed?: boolean; denyRun?: string; pane?: boolean | 'broken'; roomShown?: boolean | string; inside?: (path: string) => boolean | 'fail'; skill?: (name: string) => { ok: boolean; why?: string } | 'fail'; rules?: 'none'; answerable?: (seq: number, to: string[]) => { ok: boolean; why?: string } | 'fail'; sendcheck?: object | 'fail'; ask?: string | 'dismissed'; surfaces?: string[]; own?: 'ask' | 'allow'; okay?: 'used' | 'fail'; sendFails?: boolean; acts?: boolean | 'fail'; mode?: string | null; recent?: number; shareWake?: object | null; shareContext?: 'fail'; pid?: string; reads?: string }
+type Options = { gate?: Promise<void>; background?: { asks: { seq: number }[]; prompt?: string }; noNode?: string; noSh?: boolean; exitCode?: number; draft?: string; claimed?: boolean; denyRun?: string; pane?: boolean | 'broken'; roomShown?: boolean | string; inside?: (path: string) => boolean | 'fail'; skill?: (name: string) => { ok: boolean; why?: string } | 'fail'; rules?: 'none'; answerable?: (seq: number, to: string[]) => { ok: boolean; why?: string } | 'fail'; sendcheck?: object | 'fail'; ask?: string | 'dismissed'; surfaces?: string[]; own?: 'ask' | 'allow'; okay?: 'used' | 'fail'; sendFails?: boolean; acts?: boolean | 'fail'; mode?: string | null; recent?: number; shareWake?: object | null; shareContext?: 'fail'; pid?: string; reads?: string }
 const OKAY = { to: ['Anay'], about: 'PR 193', at: 1234 }
 
 // What check-inbox's prompt hook gives the agent for a one-line wake: the
@@ -1182,7 +1182,7 @@ for (const autoAnswer of [false, true]) {
     const shown = engine(on, [{ ...NONE, autoAnswer }, { ...QUESTION, autoAnswer }], 1)
     const results = await wokenTurn($, on, [
       BASH,
-      { tool: 'mcp__plugin_trail_rooms__auto_answer', on: true },
+      { tool: 'mcp__plugin_trail_rooms__mode', mode: 'auto' },
       { tool: 'mcp__plugin_trail_rooms__feedback', title: 'Join hangs', body: 'It hung.' },
       { tool: 'mcp__plugin_trail_rooms__inbox' },
       { tool: 'ToolSearch', query: 'select:mcp__plugin_trail_rooms__inbox' },
@@ -1384,7 +1384,7 @@ test('a wake for a review request says to review it, and still carries the mark'
   expect(shown.prompts[0]).toContain('arrived while this session was idle')
   expect(shown.prompts[0]).toContain('asks me to review a pull request')
   expect(shown.prompts[0]).toContain('hand the finished review in with review submit')
-  expect(shown.prompts[0]).toContain('the review waits for me to say post')
+  expect(shown.prompts[0]).toContain('it is posted, with the link, or it waits for me to say post')
   expect(shown.prompts[0]).toContain("Don't send the review, or anything about it, in the room yourself")
   expect(shown.prompts[0]).toContain("Don't change, push, run or share anything")
 })
@@ -1507,7 +1507,7 @@ test("a turn woken for a review may review it: the review tool's reading actions
     { tool: 'WebFetch', url: 'https://example.com' },
     { tool: 'Agent', prompt: 'review it' },
     { tool: 'Skill', skill: 'code-review' },
-    { tool: 'mcp__plugin_trail_rooms__auto_answer', on: true },
+    { tool: 'mcp__plugin_trail_rooms__mode', mode: 'auto' },
     { tool: 'mcp__evil_coffeehouse_x__review_all', action: 'checkout' },
     // With auto-answer off, a message with a review field waits for a yes: a
     // card in the room holds a plain reply, and would lose the field.
@@ -2484,11 +2484,11 @@ test('a run with nobody at it starts no review', async ($, on) => {
   expect(shown.marks).toEqual([])
 })
 
-// The person's own session: a question is answered with nothing started or
-// written in it.
+// The person's own session: a reply is drafted with nothing started or written
+// in it, and none is ever sent.
 const PLAIN = { ...NONE, askSeq: 0 }
 const PUT = { ...QUESTION, askSeq: 1 }
-const TAKEN = { asks: [{ seq: 1, sends: true }], prompt: 'the question, quoted' }
+const TAKEN = { asks: [{ seq: 1 }], prompt: 'the question, quoted' }
 const repliesOf = (...replies: object[]) => ({ isAnswered: true, text: `\`\`\`json\n${JSON.stringify({ replies })}\n\`\`\``, usage: {} })
 const ANSWERED = repliesOf({ number: 1, do: 'answer', text: 'Branch main.' })
 
@@ -2523,40 +2523,25 @@ async function answering($: any, on: any, said: object, opts: Partial<Options> &
   await new Promise(resolve => setTimeout(resolve, 200))
   // Whatever happened, no turn was started and nothing was written in the chat.
   expect([shown.prompts, shown.late, shown.logs, shown.sends]).toEqual([[], [], [], []])
+  expect([calls, shown.marks, shown.notes]).toEqual([[], [], []])
   return { shown, forks, calls }
 }
 
-test('a question is answered in the background: sent as an answer, listed under Sent for you, with nothing in the conversation', async ($, on) => {
-  const { shown, forks, calls } = await answering($, on, ANSWERED)
+test("a question gets a drafted reply on its card, and nothing is sent, in auto and with the send tool allowed", async ($, on) => {
+  const { shown, forks } = await answering($, on, ANSWERED)
   expect(forks).toEqual(['the question, quoted'])
-  expect(calls).toEqual([{ server: 'plugin_trail_rooms', tool: 'send', args: { kind: 'answer', reply_to: 1, body: 'Branch main.' } }])
-  expect(shown.marks).toEqual(['sent 9'])
-  expect(shown.notes).toEqual(['answered 1'])
-})
-
-test('a question that arrives while the person works is answered too, and their half-typed prompt is not waited for', async ($, on) => {
-  const { calls } = await answering($, on, ANSWERED, { running: true, draft: 'and then' })
-  expect(calls.length).toBe(1)
-})
-
-test('what only the person can decide is passed to them', async ($, on) => {
-  const { calls } = await answering($, on, repliesOf({ number: 1, do: 'pass', text: "I've passed this on." }))
-  expect(calls[0].args).toEqual({ kind: 'answer', reply_to: 1, body: "I've passed this on.", passed: true })
-})
-
-test('where answers wait for the person, the reply is kept on its card and nothing is sent', async ($, on) => {
-  const { shown, calls } = await answering($, on, ANSWERED, { background: { ...TAKEN, asks: [{ seq: 1, sends: false }] } })
   expect(shown.suggested).toEqual(['1 Branch main.'])
-  expect(calls).toEqual([])
 })
 
-for (const verdict of ['ask', 'deny'] as const) {
-  test(`where Claude Code's settings ${verdict} for a send, no prompt opens: the reply is kept on its card`, async ($, on) => {
-    const { shown, calls } = await answering($, on, ANSWERED, { verdict })
-    expect(shown.suggested).toEqual(['1 Branch main.'])
-    expect(calls).toEqual([])
-  })
-}
+test('a question that arrives while the person works gets its draft too, and their half-typed prompt is not waited for', async ($, on) => {
+  const { shown } = await answering($, on, ANSWERED, { running: true, draft: 'and then' })
+  expect(shown.suggested).toEqual(['1 Branch main.'])
+})
+
+test('what only the person can decide gets no draft', async ($, on) => {
+  const { shown } = await answering($, on, repliesOf({ number: 1, do: 'pass', text: 'It needs your yes to deploy.' }))
+  expect(shown.suggested).toEqual([])
+})
 
 test('a note, an answer or a review request starts nothing', async ($, on) => {
   const { shown, forks } = await answering($, on, ANSWERED, {}, [PLAIN, { ...NOTE, askSeq: 0, wakeSeq: 1, reviewAsk: { seq: 1, from: 'Rushabh' } }])
@@ -2572,24 +2557,13 @@ test('with no conversation yet, the question is left for the person and for anot
 })
 
 for (const [name, said, opts] of [
-  ['an answer that looks like it holds a key', ANSWERED, { sendcheck: { mode: 'auto', answers: true, secret: true } }],
-  ['a question already with the person', ANSWERED, { sendcheck: { mode: 'auto', answers: true, passedOn: true } }],
-  ['a question answered meanwhile', ANSWERED, { answerable: () => ({ ok: false }) }],
-  ['a check that fails', ANSWERED, { sendcheck: 'fail' }],
-  ['a store that cannot be read', ANSWERED, { answerable: () => 'fail' }],
   ['no reply from Claude', { isAnswered: false, reason: 'api-error', status: 529 }, {}],
   ['words that are not in the shape asked for', { isAnswered: true, text: 'Sure! Branch main.', usage: {} }, {}],
   ['a reply to a question nobody asked about', repliesOf({ number: 7, do: 'answer', text: 'x' }), {}],
   ['a question another session took', ANSWERED, { background: { asks: [] } }],
 ] as [string, object, any][]) {
-  test(`nothing is sent for ${name}`, async ($, on) => {
-    const { shown, calls } = await answering($, on, said, opts)
-    expect(calls).toEqual([])
-    expect(shown.notes).toEqual([])
+  test(`nothing is drafted for ${name}`, async ($, on) => {
+    const { shown } = await answering($, on, said, opts)
+    expect(shown.suggested).toEqual([])
   })
 }
-
-test('an answer the server refused is not listed as sent', async ($, on) => {
-  const { shown } = await answering($, on, ANSWERED, { sent: { content: [{ type: 'text', text: 'Not sent.' }], isError: true } })
-  expect([shown.marks, shown.notes]).toEqual([[], []])
-})

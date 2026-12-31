@@ -61,7 +61,7 @@ export function wokenReviewRefused(review) {
 export const WOKEN_REVIEW_REFUSAL =
   "with nobody at the keyboard, no review message can be sent: hand a finished review in with the review tool (submit), and Trail posts it and tells the room itself.";
 
-// An answer the gate lets out with nobody at the keyboard (an auto-answer)
+// An answer the gate lets out with nobody at the keyboard (a room agent's)
 // is sent as automatic, not as the person's,
 // so the usage counts don't count it as theirs. The gate notes it in the
 // hook state, and the server's send that answers that question takes the
@@ -155,7 +155,7 @@ const REVIEW_END = "Then end on the review itself, so I can read it here: the ve
 const REVIEW_DRAFT =
   REVIEW_STEPS +
   REVIEW_END +
-  "Under it, say in one line what submit says: the review waits for me to say post. For any other message, draft the reply and show it to me for a yes. " +
+  "Under it, say in one line what submit says: it is posted, with the link, or it waits for me to say post. For any other message, draft the reply and show it to me for a yes. " +
   REVIEW_LIMITS;
 
 const REVIEW_ANSWER =

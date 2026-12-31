@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
 import { testVersionOf } from './test-bar'
@@ -119,19 +119,13 @@ export type Status = {
   test?: unknown
   // That coffeehouse is one made for a session the person shared.
   shared?: unknown
-  // How the person's messages go out, and whether questions are answered
-  // here without them.
-  mode?: unknown
-  autoAnswer?: unknown
-  // The person's own sessions that wait on them, and what answers for them
-  // here (absent from older scripts).
+  // The person's own sessions that wait on them (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
   // Which session of theirs sent each of their messages in this room.
   traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
   reviewsAsked?: unknown
-  rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
@@ -442,21 +436,6 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
   return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }
 
-// What answers for the person here, as the pane may show it. Null from an
-// older script.
-export function rulesOf(s: Pick<Status, 'rules'>): Rules | null {
-  const r = s.rules as { people?: unknown; nameable?: unknown; published?: unknown } | undefined
-  if (!r || typeof r !== 'object') return null
-  const plain = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9 .'’_-]{1,60}$/.test(v)
-  const people = (Array.isArray(r.people) ? r.people : []).flatMap(raw => {
-    const p = (raw ?? {}) as { name?: unknown; login?: unknown; acts?: unknown }
-    if (!plain(p.name)) return []
-    const login = typeof p.login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(p.login) ? p.login : null
-    return [{ name: p.name, ...(login ? { login } : {}), ...(p.acts === true ? { acts: true } : {}) }]
-  })
-  return { people, nameable: (Array.isArray(r.nameable) ? r.nameable : []).filter(plain), published: r.published === true }
-}
-
 // "Closes in 23h": whole hours, then days past two, so it changes seldom.
 export function closesIn(expiresAt: unknown, now = Date.now()): string | null {
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null
@@ -611,11 +590,8 @@ export function roomView(s: Status): RoomView {
     handOverToYou: s.handOverToYou && handName(s.handOverToYou.from) && handAt(s.handOverToYou.at) ? { from: s.handOverToYou.from, at: s.handOverToYou.at } : null,
     handOverPending: s.handOverPending && handName(s.handOverPending.to) && handAt(s.handOverPending.at) ? { to: s.handOverPending.to, at: s.handOverPending.at } : null,
     handedOver: handedOverIn(s),
-    ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
-    ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
     ...(Array.isArray(s.traces) ? { traces: tracesOf(s) } : {}),
-    ...(s.rules ? { rules: rulesOf(s) } : {}),
   }
 }
 

@@ -208,9 +208,6 @@ export type Actions = {
   setTab: (tab: 'rooms' | 'tasks' | 'people', on: boolean) => void
   setLayout: (layout: Layout) => void
   // Their yes or no to one board being read and saved to with their account.
-  // Rules: turn one on or off, a teammate's by name (null: answering
-  // everyone, the mode).
-  setRule: (name: string | null, on: boolean) => void
 }
 
 // A change the person made to their list here, until the feed shows it: a
@@ -291,9 +288,8 @@ export type HouseData = {
   // Decisions (house-decisions.ts): the one that is open, by key; what was
   // answered or hidden here; the answer in its few seconds before it goes;
   // the box for your own words as it is drawn, and the row it is open on;
-  // what was answered today; the people turned off or added in Rules since
-  // the pane opened; and this session's own id, so a wait of its own says
-  // "this chat".
+  // what was answered today; and this session's own id, so a wait of its own
+  // says "this chat".
   decFocus?: string | null
   decHidden?: string[]
   // `done`: it says done, so its todo is off the list too.
@@ -301,8 +297,6 @@ export type HouseData = {
   decDrawn?: string | null
   typing?: string | null
   decLog?: { at: number; text: string; by: 'you' | 'rule' }[]
-  rulesOff?: string[]
-  rulesNew?: string[]
   mySession?: string | null
   // The Rooms tab, on unless turned off (Settings); and the todo opened in Todos.
   // Minimal has no tabs, and nothing on Home but the decisions: with it, what is
