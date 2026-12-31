@@ -1,10 +1,13 @@
 # Changelog
 
-## 0.35.2
+## Unreleased
 
 - **A session you delete takes its decisions with it.** What it had asked you
   stayed under Decisions for up to three days, with no session left to answer
-  it in. One you close or archive still keeps its questions there.
+  it in. One you archive still keeps its questions there.
+
+## 0.35.2
+
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
   tasks on a board, your yes to the first covers the others it adds before it
   finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
