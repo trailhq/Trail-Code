@@ -3,7 +3,7 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, cardsModel, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-artifact-list'
 import { peopleOf } from '../hooks/house-scene'
@@ -1434,6 +1434,42 @@ test('what someone in a shared session wants is asked again in the chat, with no
   expect(pressed(NOBODY, { items: [wants] })).toEqual([['askShare', wants]])
   const full = its({ here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
   expect(minimalModel(contextOf(data(NOBODY, { items: [full, its({ key: 's2-a', session: 's2', at: ago(90) })] })), recorder().act, AT).rows.map(r => r.wait)).toEqual(['1h', ''])
+})
+
+// ---- the Cards view: a card for each of the person's own sessions
+
+test('a card of the Cards view leads where Minimal does, whatever its session is doing', () => {
+  const states: Partial<Its>[] = [{ chat: 'local_a' }, { chat: 'local_a', bg: true }, { open: true }, {}, { share: { room: 'r1', id: 'c1', what: 'change' }, here: true, open: true }]
+  for (const over of states) {
+    const both = [cardsModel, minimalModel].map(model => {
+      const { did, act } = recorder()
+      model(contextOf(data(NOBODY, { items: [its(over)] })), act, AT).rows[0]!.go!.run()
+      return did
+    })
+    expect(both[0]!.length).toBe(1)
+    expect(JSON.stringify(both[0])).toBe(JSON.stringify(both[1]))
+  }
+})
+
+test('the Cards view has the person’s own sessions alone, a review’s own among them, but none they cleared in another view', () => {
+  const status = putTo(QUESTION, REVIEW)
+  const [one, two] = [its({ chat: 'local_a' }), its({ key: 's2-a', session: 's2', at: ago(90) })]
+  const rows = (decHidden: string[]) => cardsModel(contextOf(data(status, { items: [one, two], decHidden })), recorder().act, AT).rows.map(r => r.key)
+  expect(rows([])).toEqual([one, two].map(hiddenItem))
+  expect(rows([hiddenItem(one)])).toEqual([hiddenItem(two)])
+  expect(rows([clearedId('decisions', hiddenItem(two))])).toEqual([hiddenItem(one)])
+})
+
+test('what someone in a shared session wants has a card that says so and can be pressed, and no cross, as it has its own no', () => {
+  const wants = its({ here: true, open: true, share: { room: 'r1', id: 'c1', what: 'change' } })
+  const full = its({ key: 's1-b', here: true, open: true, share: { room: 'r1', id: 'off', what: 'full' }, ask: 'Bea has full access to your shared session “the crash”' })
+  const { rows } = cardsModel(contextOf(data(NOBODY, { items: [wants, full] })), recorder().act, AT)
+  for (const r of rows) {
+    expect(r.session).toMatch(/^Your shared session/)
+    expect([Boolean(r.go), r.remove]).toEqual([true, null])
+  }
+  // Nothing waits for full access, so no time is said of it.
+  expect(rows.map(r => r.wait)).toEqual(['Asked 30m ago', ''])
 })
 
 test('a teammate’s ask with no session gets one, and the person is taken there', () => {

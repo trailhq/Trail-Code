@@ -1565,7 +1565,10 @@ async function startHeadline($: EngineInterface, e: SessionStartInput): Promise<
   await loadHidden($, hidden).catch(() => undefined)
   await safePoll($, seen, session, shown, unattended)
   const reads = oneAtATime()
-  $.clock.every(POLL_MS, () => reads(() => timedPoll($, seen, session, shown, unattended)))
+  $.clock.every(POLL_MS, () => {
+    void roomActions.keepUp().catch(() => undefined)
+    return reads(() => timedPoll($, seen, session, shown, unattended))
+  })
 }
 
 // The headline's start, in this file so it passes $ only to its own
@@ -1630,12 +1633,14 @@ export const headlineHooks: Hooks = on => {
   // said are read: the line is a button, and so is its label, so a press
   // anywhere on it lands. Nothing opens in the band itself. A survey has the
   // band to itself.
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     // A newer engine gives each plugin a row of its own and names whose this
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.
     const owner = (e as { plugin?: string }).plugin
     if ((owner !== undefined && owner !== $.plugin.name) || e.props.hasSurvey) return next(e)
-    const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : beside.on ? shown.current : withAgents(shown.current, waiting(), runningNow())
+    // With the Cards view on, a session the person took off it isn't said to wait.
+    const waits = (await roomActions.onCards().catch(() => null)) ?? waiting()
+    const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : beside.on ? shown.current : withAgents(shown.current, waits, runningNow())
     if (!headline) return next(e)
     // Hidden for this folder by the person: nothing is drawn outside a room.
     if (headline.outside !== undefined && hidden.has(headline.outside)) return next(e)
@@ -1687,7 +1692,7 @@ export const headlineHooks: Hooks = on => {
     // that fails, the command goes in the prompt box for them to run.
     const open = async () => {
       try {
-        await roomActions.open()
+        await roomActions.open(headline.action === JOIN)
       } catch {
         await $.prompt.fill({ text: command })
       }

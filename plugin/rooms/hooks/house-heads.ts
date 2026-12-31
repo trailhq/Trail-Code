@@ -34,6 +34,26 @@ export function sessionHead(i: Item): Head {
   return { title: i.ask, brief: i.detail && i.detail !== i.ask ? cut(i.detail, BRIEF_MAX) : null }
 }
 
+// A question put at length, as a title: the last thing it asks, which is what
+// there is to answer, cut at a word where that is long too.
+const TITLE_MAX = 70
+function shortAsk(ask: string): string {
+  if (ask.length <= TITLE_MAX) return ask
+  const asks = ask.match(/[^.!?]+(?:[.!](?=\S)[^.!?]+)*[.!?]+/g)?.map(s => s.trim()).filter(s => s.endsWith('?')) ?? []
+  return cut(asks.at(-1) ?? ask, TITLE_MAX)
+}
+
+// The same for a card of the Cards view: the agent's own words, never longer
+// than a title is, and in `full` what More shows: all it said where that was
+// cut, what it is about, and the choices where nothing there names them already.
+export function cardHead(i: Item): { title: string; full: string[] } {
+  const whole = i.kind === 'asked' || i.kind === 'question' ? i.ask : sessionHead(i).title
+  const title = shortAsk(whole)
+  const names = i.options?.length && !i.options.every(o => i.detail?.includes(`${o}: `)) ? `Choices: ${i.options.join(', ')}` : null
+  const full = [title === whole ? null : i.ask, i.detail !== i.ask ? i.detail : null, names, i.more ? `${i.more} more ${i.more === 1 ? 'question' : 'questions'} with it.` : null]
+  return { title, full: full.filter((x): x is string => Boolean(x)) }
+}
+
 // "[Do not merge] Add a Board" as its marks and its name.
 const MARKS = /^(?:\s*\[([^\]]{1,40})\]\s*)+/
 function namedPull(title: string): { name: string; mark: string | null } {
