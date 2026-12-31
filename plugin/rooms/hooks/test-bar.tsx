@@ -34,9 +34,9 @@ export function testBar(view: RoomView | null, open: boolean): TestBar | null {
   }
 }
 
-export function drawTestBar({ Box, Text, Button }: Pick<El, 'Box' | 'Text' | 'Button'>, graphic: boolean, bar: TestBar, toggle: () => void): RenderElement {
+export function drawTestBar({ Box, Text, Button }: Pick<El, 'Box' | 'Text' | 'Button'>, bar: TestBar, toggle: () => void): RenderElement {
   return (
-    <Box key="test-bar" flexDirection="column" flexShrink={0} {...(graphic ? { paddingX: 'sm' as const } : {})}>
+    <Box key="test-bar" flexDirection="column" flexShrink={0} paddingX="sm">
       <Box flexDirection="row">
         <Button key="test-version" label={bar.label} plain onPress={toggle}>
           <Text size="footnote" weight="semibold" color="claude" wrap="truncate-end">{`${bar.words} ${bar.lines.length ? '▴' : '▾'}`}</Text>

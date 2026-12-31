@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The Trail pane is now built for the Claude desktop app only.** The separate
+  terminal layout is gone, with its key shortcuts, key hints and sizes. In a
+  terminal, `/house` still opens the pane, but it draws the app's layout and
+  isn't supported. The `trail` command, room agents and the line above the
+  prompt work as before.
+
 ## 0.35.2
 
 - **Adding several tasks to a board asks you once.** When you ask Claude to put

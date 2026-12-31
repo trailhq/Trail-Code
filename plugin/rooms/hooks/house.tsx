@@ -1,8 +1,7 @@
 // The room pane: what /house and the line above the prompt open in a room,
 // and what opens by itself there. It reads the room from check-inbox status
 // and history, and acts through Coffeehouse's tools; the room is laid out
-// in house-screens.tsx (whose header says which file draws the app and
-// which the terminal; after the "first look" canvas): the room as a
+// in house-screens.tsx (after the "first look" canvas): the room as a
 // timeline with a message box at its foot, the rooms as pills, agents under
 // the person who made them, and New agent, which hands making one to Claude
 // in the chat.
@@ -32,23 +31,20 @@ import { noteHandOverPress } from './hand-over'
 import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
-import { HOME, back, current, go, makeAgentPrompt, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
+import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
 import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, SendBox, Target, WorkStarted } from './house-model'
-import { INVITE_HOURS, contextOf, openInvite } from './house-model'
-import type { DecKeys } from './house-decisions'
+import { INVITE_HOURS, openInvite } from './house-model'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-board'
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { namesOf } from './house-heads'
-import { DECISION_KEYS, GROUPS, WORK_FOR_MS, clearedId, decisionKey, decisionsHome, decisionsModel, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, ringAfter, todoKey, workOf } from './house-decisions'
+import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { drawTestBar, testBar } from './test-bar'
-import { forgetWindow, noteWindow, openedRow, opensAtFoot, paneRows } from './pane-rows'
-import { HOUSE_NAME_MAX, drawSetup, firstField } from './house-setup'
+import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
 import { LINE_MS, PANE_MS, latest, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
-import type { Abilities } from './surface'
-import { abilitiesOf, docksPanes, hasTerminal, pressedOn, steadyColumns } from './surface'
+import { abilitiesOf, docksPanes, pressedOn, steadyColumns } from './surface'
 
 const PANE = 'house-next'
 const TITLE = 'Trail'
@@ -110,7 +106,7 @@ const setup = atom({ plugin: 'trail', key: 'houseSetup' } as const, null as Room
 // The repo's coffeehouse being joined from the setup, the name typed for
 // start or join (null: none typed, the last one used), and what was wrong
 // with the name. The name field is drawn holding the last name used, which
-// doesn't change while the person types (the steady fields below say why).
+// doesn't change while the person types.
 const joining = atom({ plugin: 'trail', key: 'houseJoining' } as const, null as OpenRoom | null, { shape: 'house-joining-1' })
 const setupName = atom({ plugin: 'trail', key: 'houseSetupName' } as const, null as string | null)
 const startError = atom({ plugin: 'trail', key: 'houseStartError' } as const, null as string | null)
@@ -263,10 +259,8 @@ async function readHandled($: EngineInterface, key: string, x: HandledAsk): Prom
   await offLists($, key, x.title, ['cleared', x.room, String(x.seq), ...(at ? [`--house=${at}`] : [])])
 }
 async function offLists($: EngineInterface, key: string, title: string, kept: string[]): Promise<void> {
-  const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => k !== key), key])
   await update($, decFocusAt, () => null)
-  void focusFirst($, near)
   const failed = async (why: string) => {
     await update($, decHidden, h => h.filter(k => k !== key))
     $.ui.toast(`Couldn’t take “${title}” off your lists: ${why}`, { timeoutMs: 8000 })
@@ -289,7 +283,7 @@ async function stopWaiting($: EngineInterface, x: Move): Promise<void> {
 // Done on a For you item that opens your own message: check-inbox keeps it
 // cleared for the coffeehouse on screen, so the counts and the line above the
 // prompt leave it out too. Nothing goes to the room.
-async function clearMove($: EngineInterface, x: Move, after: string): Promise<void> {
+async function clearMove($: EngineInterface, x: Move): Promise<void> {
   if (!x.clear) return
   const failed = (why = '') => $.ui.toast(`Couldn’t clear that from For you${why ? `: ${why}` : '.'}`, { timeoutMs: 8000 })
   try {
@@ -298,7 +292,6 @@ async function clearMove($: EngineInterface, x: Move, after: string): Promise<vo
     // One you had added to is drawn from `kept` as well.
     await update($, kept, k => k.filter(y => !sameMove(y.move, x)))
     await poll($)
-    await focusIn($, after)
   } catch (err) {
     failed(oneLine(err instanceof Error ? err.message : String(err)))
   }
@@ -306,12 +299,11 @@ async function clearMove($: EngineInterface, x: Move, after: string): Promise<vo
 // Clear on a message Sent for you, or Clear all: check-inbox takes it off the
 // list it keeps in this folder's state (the coffeehouse on screen's), so it
 // is gone in every session here. Nothing goes to the room.
-async function clearSent($: EngineInterface, seq: number, older: boolean, after: string): Promise<void> {
+async function clearSent($: EngineInterface, seq: number, older: boolean): Promise<void> {
   try {
     const got = (await checkInbox($, ['clear-sent', String(seq), ...(older ? ['older'] : []), ...lookFlags(await read($, viewing))])) as { ok?: boolean }
     if (!got.ok) return void $.ui.toast('Couldn’t clear that from Sent for you.', { timeoutMs: 8000 })
     await poll($)
-    await focusIn($, after)
   } catch (err) {
     $.ui.toast(`Couldn’t clear that from Sent for you: ${oneLine(err instanceof Error ? err.message : String(err))}`, { timeoutMs: 8000 })
   }
@@ -374,114 +366,11 @@ let slowReads = 0
 let lastRead: string | undefined
 let paneReads = oneAtATime()
 
-// ---------------------------------------------------------------- the keyboard
-//
-// In a terminal the focus ring is the person's only pointer, so the pane
-// keeps it, and every move of it below is the terminal's alone (the app has
-// a pointer, and its focus is left as it was):
-// - /house opens the pane with the keyboard in it, on the first For you item.
-// - A screen that opens puts the ring on its ‹ Back; Back, by press or Esc,
-//   puts it on what opened the screen it left, so the place isn't lost.
-// - Esc puts away one thing a press: an open reply box, then who the box
-//   asks, then the screen (Back). On the pane's first screen it hands the
-//   keyboard to the prompt and the pane stays open: Esc never closes the
-//   pane, and never acts at the prompt (where Claude Code's own Esc is).
-// - ctrl+x tab moves between the pane and the prompt; the pane's foot says so.
-// The surface the pane was last drawn on, and the key of the control last
-// pressed in it (stable in a terminal: house-screens' pressedKey).
-let drawnOn: Abilities | null = null
-let lastPressed: string | null = null
-// What opened each screen down the way, by its place in nav.
-const openers: (string | null)[] = []
-// The rows the pane last asked for above the prompt (pane-rows.ts).
-let askedRows = 0
-
-// What opened the reply box, for the ring to go back to once it closes.
-let replyOpener: string | null = null
-// Where the ring is, by key. The terminal keeps the ring at its place in
-// the pane's order, not on its control, so a row drawn above it (a message
-// that came in, one just sent) or taken away (an item marked done) moves it
-// onto another control under the person's hands. After each such change the
-// ring is put back on the control it was on (keepRing).
-let ringAt: string | null = null
-
-// Puts the ring on the control drawn under `key`. A control that vanished
-// under the ring (a screen left, a box closed) takes the pane's keys with it,
-// so when the move is refused the pane asks for them again first (granted
-// while the prompt box is empty).
-async function focusIn($: EngineInterface, key: string | null): Promise<void> {
-  if (key) await ringOn($, [key])
-}
-
-// The ring on the first of these the pane takes.
-async function ringOn($: EngineInterface, keys: string[]): Promise<void> {
-  if (!drawnOn?.ring) return
-  const moved = async () => {
-    for (const key of keys) {
-      const got = await $.ui.focus({ requestId: PANE, key }).catch((err: unknown) => ({ deny: String(err) }))
-      if (got && typeof got === 'object' && 'deny' in got && got.deny) continue
-      // A move made inside a press isn't heard by this module's own ui.focus
-      // hook (a hook doesn't hear what is raised while it runs), so it is
-      // noted here too.
-      ringAt = key
-      return true
-    }
-    return false
-  }
-  if ((await moved()) || !open) return
-  // Each open sets the pane's height anew, so this one asks for what
-  // openHouse asked for.
-  await $.ui.open({ id: PANE, title: TITLE, rows: askedRows || paneRows(), focus: true }).catch(() => undefined)
-  await moved()
-}
-
-// Puts the ring back on its control after the pane changed under it. Only
-// while the pane holds the keys (a pane without them refuses the move), and
-// never to take them back.
-// Once the new drawing is up (a long one may still be laying out at the
-// first try), as scrollSoon waits.
-async function keepRing($: EngineInterface): Promise<void> {
-  if (!drawnOn?.ring || !ringAt) return
-  const key = ringAt
-  for (const ms of [120, 400]) {
-    await $.clock.sleep(ms).catch(() => undefined)
-    if (ringAt !== key) return
-    const got = await $.ui.focus({ requestId: PANE, key }).catch((err: unknown) => ({ deny: String(err) }))
-    if (got && typeof got === 'object' && 'deny' in got && got.deny) {
-      if (ringAt === key) ringAt = null
-      return
-    }
-  }
-}
-
 // Outside a room the pane has Todos and Decisions too, once there is anything
 // for them; with nothing it is the ways into a room alone.
 type Outside = Extract<RoomView, { kind: 'outside' }>
 const waitsOutside = (v: Outside): boolean => Boolean(v.feed?.sources.length || v.reviewsAsked?.length || waiting().length)
 const noRoom = (v: Outside): InRoom => ({ ...(roomView({ inRoom: true }) as InRoom), title: null, moves: { yours: [], waiting: [], closed: [], github: 'on' }, ...(v.feed ? { feed: v.feed } : {}), ...(v.agentsWaiting ? { agentsWaiting: v.agentsWaiting } : {}), ...(v.sessionQuestions ? { sessionQuestions: v.sessionQuestions } : {}), ...(v.reviewsAsked ? { reviewsAsked: v.reviewsAsked } : {}) })
-
-// Where the ring goes on a screen with no control of its own to go back to.
-async function firstStop($: EngineInterface, s: Screen): Promise<string | null> {
-  const seen = await read($, view)
-  if (seen?.kind === 'outside' && waitsOutside(seen) && s.kind !== 'rooms') return 'tab-decisions'
-  if (seen?.kind === 'outside') return firstField(await read($, setup), await read($, joining))
-  if (s.kind === 'room') {
-    const v = await read($, view)
-    if (v?.kind === 'room' && v.moves) return (await read($, roomOpen)) ? 'to-house' : (await read($, activityTab)) ? 'tab-activity' : 'tab-decisions'
-    return 'to-people'
-  }
-  if (s.kind === 'newroom') return 'room-name'
-  if (s.kind === 'invite') {
-    const v = await read($, view)
-    if (v?.kind === 'room' && (v.room ?? 'main') !== 'main') return 'add-name'
-    return openInvite(await read($, invite), v?.kind === 'room' ? v.arrivedLast : undefined) ? 'copy' : 'make-invite'
-  }
-  if (s.kind === 'peek') return 'peek-join'
-  if (s.kind === 'decisions') return 'tab-decisions'
-  if (s.kind === 'board') return s.id ? boardRowKey(s.id) : 'tab-board'
-  if (s.kind === 'rooms' || s.kind === 'houses') return null
-  return 'back'
-}
 
 // ---------------------------------------------------------------- reading
 
@@ -596,7 +485,6 @@ async function refreshSetup($: EngineInterface): Promise<void> {
 // the ways in again, and starts the pane over at its first screen.
 async function poll($: EngineInterface, within = 0): Promise<void> {
   const { view: next, heard: said, of } = await readSeen($, within)
-  let moved = false
   const was = await read($, view)
   // Too slow this time: what is on screen stays, where it is of the same room.
   if (next.kind === 'error' && tooSlow(next.why) && was && was.kind !== 'error' && of === lastRead && ++slowReads < SLOW_READS) return
@@ -617,17 +505,14 @@ async function poll($: EngineInterface, within = 0): Promise<void> {
   }
   if (JSON.stringify(await read($, view)) !== JSON.stringify(next)) {
     await update($, view, () => next)
-    moved = true
   }
   if (next.kind === 'room') {
     const was = await read($, heard)
     const now = said ?? (await readHeard($).catch(() => was))
     if (now && JSON.stringify(now) !== JSON.stringify(was)) {
       await update($, heard, () => now)
-      moved = true
     }
   }
-  if (moved) void keepRing($)
   await sayShown($)
 }
 
@@ -697,10 +582,6 @@ async function goTo($: EngineInterface, to: Screen): Promise<void> {
   await forgetDone($)
   await closeReply($)
   await update($, nav, n => go(n, to))
-  const depth = (await read($, nav)).length
-  openers.length = depth
-  openers[depth - 1] = lastPressed
-  void focusIn($, await firstStop($, to))
   if (to.kind === 'message') await sayShown($)
   if (to.kind === 'room') {
     await update($, shown, () => PAGE)
@@ -711,21 +592,11 @@ async function goTo($: EngineInterface, to: Screen): Promise<void> {
   if (to.kind === 'invite' || to.kind === 'newroom') toFoot($)
 }
 
-// A field drawn with a value is set to it whenever the value it is drawn
-// with changes, and a change to no value at all empties it. So in a terminal
-// the value a field is drawn with never changes while the person types:
-// letting it go at the first key (as the app does, below) emptied the field
-// under that key, and "hello" went as "ello". It changes only to put text in
-// or empty the box, between '' and none when it is to be emptied again
-// (steadyEmpty).
-const steady = () => Boolean(drawnOn?.steadyFields)
-const steadyEmpty = (drawn: string | null): string | null => (drawn === '' ? null : '')
-
 // The person typed in the box at the foot: the app keeps their words, so
 // the pane is redrawn only when the send icon or the box's height changes.
 async function typeFoot($: EngineInterface, text: string): Promise<void> {
   await update($, draft, () => text)
-  if (!steady() && (await read($, drawnDraft)) !== null) await update($, drawnDraft, () => null)
+  if ((await read($, drawnDraft)) !== null) await update($, drawnDraft, () => null)
   const has = text.trim() !== ''
   const long = text.length > 40 || text.includes('\n')
   if ((await read($, hasDraft)) !== has) await update($, hasDraft, () => has)
@@ -737,23 +608,21 @@ async function typeFoot($: EngineInterface, text: string): Promise<void> {
 // drops what was typed.
 async function setFoot($: EngineInterface, text: string): Promise<void> {
   await update($, draft, () => text)
-  const drawn = steady() && text === '' ? steadyEmpty(await read($, drawnDraft)) : text
-  await update($, drawnDraft, () => drawn)
+  await update($, drawnDraft, () => text)
   await update($, hasDraft, () => text.trim() !== '')
   await update($, longDraft, () => text.length > 40 || text.includes('\n'))
 }
 
 async function typeReply($: EngineInterface, text: string): Promise<void> {
   await update($, replyText, () => text)
-  if (!steady() && (await read($, drawnReply)) !== null) await update($, drawnReply, () => null)
+  if ((await read($, drawnReply)) !== null) await update($, drawnReply, () => null)
   const has = text.trim() !== ''
   if ((await read($, hasReply)) !== has) await update($, hasReply, () => has)
 }
 
 async function setReply($: EngineInterface, text: string): Promise<void> {
   await update($, replyText, () => text)
-  const drawn = steady() && text === '' ? steadyEmpty(await read($, drawnReply)) : text
-  await update($, drawnReply, () => drawn)
+  await update($, drawnReply, () => text)
   await update($, hasReply, () => text.trim() !== '')
 }
 
@@ -829,7 +698,7 @@ async function sendFromPane($: EngineInterface, typed: string, target: Target, b
   const there = house ? ` in ${house}` : ''
   const who = visit ? `${visit.host}'s session` : `${r ? r.from : to.length ? to.join(' and ') : room ? `#${room}` : 'the room'}${there}`
   // What happened is said in a toast, and in the transcript too: a toast is
-  // gone in seconds, and a terminal keeps no list of them.
+  // gone in seconds.
   const say = (line: string, toast = line, timeoutMs = 8000) => {
     $.ui.log(line)
     $.ui.toast(toast, { timeoutMs })
@@ -853,9 +722,6 @@ async function sendFromPane($: EngineInterface, typed: string, target: Target, b
     if (box === 'reply') await setReply($, '')
     else await setFoot($, '')
     await clearTarget($)
-    // The reply box is gone: the ring goes back to what opened it.
-    if (box === 'reply') void focusIn($, replyOpener)
-    else void keepRing($)
     await poll($)
     if (!r) toFoot($)
   } catch (err) {
@@ -922,12 +788,7 @@ async function addPeople($: EngineInterface, room: string, typed: string): Promi
 async function goBack($: EngineInterface): Promise<void> {
   await update($, moreOpen, () => false)
   await closeReply($)
-  const was = (await read($, nav)).length
-  const opener = openers[was - 1] ?? null
   await update($, nav, n => back(n))
-  const now = await read($, nav)
-  openers.length = now.length
-  void focusIn($, opener ?? (await firstStop($, now[now.length - 1] ?? HOME)))
 }
 
 // A hand-over of this coffeehouse, answered or taken back from the pane:
@@ -936,13 +797,6 @@ async function goBack($: EngineInterface): Promise<void> {
 // (before 2.1.335) it goes as a tool call, and the press is armed for
 // hand-over.ts's check just before, there alone, so a direct call leaves
 // nothing the agent could use. What happened goes in the transcript too.
-// The strip it was pressed on is gone after, so the ring goes where the
-// screen starts.
-async function handOverDone($: EngineInterface): Promise<void> {
-  await poll($)
-  const n = await read($, nav)
-  void focusIn($, await firstStop($, n[n.length - 1] ?? HOME))
-}
 async function answerHandOver($: EngineInterface, from: string, accept: boolean): Promise<void> {
   const say = (line: string, timeoutMs = 8000) => {
     $.ui.log(line)
@@ -960,7 +814,7 @@ async function answerHandOver($: EngineInterface, from: string, accept: boolean)
     if (isError) return void failed(oneLine(said) || 'the server refused it')
     // The pane says it in its own words; the server's are for Claude.
     say(accept ? 'You now run this room.' : `Declined ${from}'s offer.`, 6000)
-    await handOverDone($)
+    await poll($)
   } catch (err) {
     failed(err instanceof Error ? err.message : String(err))
   }
@@ -977,7 +831,7 @@ async function cancelHandOver($: EngineInterface, to: string): Promise<void> {
     const { said, isError } = await callServer($, 'hand_over', { to, action: 'cancel' }, `The user pressed Cancel on their offer of this room to ${to} in the Trail pane.`)
     if (isError) return void failed(oneLine(said) || 'the server refused it')
     say(`Took back the offer to ${to}.`, 4000)
-    await handOverDone($)
+    await poll($)
   } catch (err) {
     failed(err instanceof Error ? err.message : String(err))
   }
@@ -1043,7 +897,6 @@ async function undoDone($: EngineInterface): Promise<void> {
     if (back) await update($, kept, k => [...k.filter(x => !sameMove(x.move, back.move)), back])
     say(`Took back your reaction on ${m.from}'s message`, 4000)
     await poll($)
-    void keepRing($)
   } catch (err) {
     failed(err instanceof Error ? err.message : String(err))
   }
@@ -1175,12 +1028,7 @@ async function saveTodo($: EngineInterface, s: Change, quiet = false): Promise<v
   await setErrands($, list => [...list.filter(e => about(e) !== about(s) || (e.kind !== 'add' && (e.saved || e.batch))), next])
   if (s.kind === 'done' || s.kind === 'delete') await update($, todoOpen, o => (o === s.key ? null : o))
   if (s.kind === 'moved') await update($, decFocusAt, () => null)
-  // The box the keyboard was in is gone: back to what opened it.
-  if (s.kind === 'add') void focusFirst($, ['todo-new', 'tab-decisions'])
-  if (s.kind === 'sub-add' && s.key) void focusFirst($, [`${todoKey({ key: s.key })}-sub`, 'tab-decisions'])
   if (s.kind === 'delete') {
-    heldDelete = s.key ?? null
-    if (s.key) void focusFirst($, [`${todoKey({ key: s.key })}-undo`, 'tab-decisions'])
     // Undo is there first: nothing is deleted anywhere until it has gone.
     void (async () => {
       await $.clock.sleep(UNDO_MS).catch(() => undefined)
@@ -1235,19 +1083,13 @@ async function giveTodo($: EngineInterface, t: FeedTodo, list: string, who: stri
   await poll($).catch(() => undefined)
   const others = to.shared.people
   $.ui.toast(`${others.length ? `${others.slice(0, 2).join(' and ')}${others.length > 2 ? ' and others' : ''} can see it now.` : 'On the list you share.'}${gone ? '' : ' Yours stays on your own list too.'}`, { timeoutMs: 5000 })
-  void focusFirst($, ['tab-decisions'])
 }
-
-// The todo whose delete can still be undone, for `u`: the ui.key hook has no
-// time to read it.
-let heldDelete: string | null = null
 
 // A delete whose Undo has gone is made now: the one pressed at `at`.
 async function letGo($: EngineInterface, at: number): Promise<void> {
   const mine = (e: Errand) => e.held && e.at === at
   const gone = (await read($, errands)).find(mine)
   if (!gone) return
-  if (heldDelete === gone.key) heldDelete = null
   await setErrands($, list => list.map(e => {
     if (!mine(e)) return e
     const { held: _, ...rest } = e
@@ -1256,9 +1098,7 @@ async function letGo($: EngineInterface, at: number): Promise<void> {
   await sendErrands($)
 }
 async function keepTodo($: EngineInterface, key: string): Promise<void> {
-  if (heldDelete === key) heldDelete = null
   await setErrands($, list => list.filter(e => !(e.held && e.key === key)))
-  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-decisions'])
 }
 
 // One trip at a time, so two agents never write the same list at once: what
@@ -1650,11 +1490,6 @@ let answering: Answering | null = null
 let answerToken = 0
 // The item a press is being taken for, until it is the one waiting to go.
 let answerStarting: string | null = null
-// What Decisions shows while it is the screen on top, for its keys: every
-// decision's key in the list's order, the open one, the first control and
-// the row of each, and the answers of the open one. Read by the ui.key hook,
-// which has 50 ms and so can't read anything else.
-let decKeys: (DecKeys & { runs: (() => void)[] }) | null = null
 
 const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).replace(/\s\S*$/, '')}…`)
 
@@ -1670,21 +1505,19 @@ async function sizeDec($: EngineInterface, text: string): Promise<void> {
 async function typeDec($: EngineInterface, text: string): Promise<void> {
   await update($, decText, () => text)
   await sizeDec($, text)
-  if (!steady() && (await read($, decDrawn)) !== null) await update($, decDrawn, () => null)
+  if ((await read($, decDrawn)) !== null) await update($, decDrawn, () => null)
 }
 async function setDec($: EngineInterface, text: string): Promise<void> {
   await update($, decText, () => text)
   await sizeDec($, text)
-  const drawn = steady() && text === '' ? steadyEmpty(await read($, decDrawn)) : text
-  await update($, decDrawn, () => drawn)
+  await update($, decDrawn, () => text)
 }
-// Edit draft on an opened row: its box holds these words, with the keyboard
-// there; pressed again, it is empty.
+// Edit draft on an opened row: its box holds these words;
+// pressed again, it is empty.
 async function typeAnswer($: EngineInterface, key: string, words: string): Promise<void> {
   const open = (await read($, typing)) !== key
   await update($, typing, () => (open ? key : null))
   await setDec($, open ? (unsentWords.get(key) ?? words) : '')
-  if (open) void focusFirst($, ['dec-own'])
 }
 // A row opened or closed: the box is empty, unless words that couldn't be
 // sent wait in it.
@@ -1694,27 +1527,13 @@ async function boxFor($: EngineInterface, key: string | null): Promise<void> {
   await setDec($, unsent ?? '')
 }
 
-// The ring on the first of these that is drawn, once the screen has redrawn:
-// after a press only, as it takes the keys back where the control pressed took
-// them with it (the last decision answered, and `u` has to undo it).
-async function focusFirst($: EngineInterface, keys: string[]): Promise<void> {
-  if (!drawnOn?.ring) return
-  await $.clock.sleep(120).catch(() => undefined)
-  await ringOn($, keys)
-  // The new screen can take longer than that to be drawn.
-  void keepRing($)
-}
-
 // One opens in place, or closes: the page stays where it is.
 // Words typed as an answer that couldn't be sent, by the decision they are
 // for: in its box again when it is opened.
 const unsentWords = new Map<string, string>()
-async function decFocus($: EngineInterface, key: string | null, first: string): Promise<void> {
+async function decFocus($: EngineInterface, key: string | null): Promise<void> {
   await update($, decFocusAt, () => key)
   await boxFor($, key)
-  void focusFirst($, [first, 'tab-decisions'])
-  const title = decKeys?.rows?.get(key ?? '')
-  if (title) showOpened($, openedRow(title))
 }
 
 // From a decision to its todo, opened.
@@ -1722,7 +1541,6 @@ async function toTodo($: EngineInterface, key: string): Promise<void> {
   await unclear($, clearedId('todos', key))
   await update($, todoOpen, () => key)
   await showTab($, 'decisions')
-  void focusFirst($, [`${todoKey({ key })}-q`, 'tab-decisions'])
 }
 
 // From a teammate's ask in Todos to its decision, opened.
@@ -1731,7 +1549,6 @@ async function toDecision($: EngineInterface, key: string): Promise<void> {
   await update($, decFocusAt, () => key)
   await setDec($, unsentWords.get(key) ?? '')
   await showTab($, 'decisions')
-  void focusFirst($, ['dec-o1', 'tab-decisions'])
 }
 
 // ---------------------------------------------------------------- the boards
@@ -1769,7 +1586,6 @@ async function followBoard($: EngineInterface, ask: BoardAsk, from: Screen): Pro
   if (at.kind !== 'board') return
   if (ask.remove_board && at.id === ask.on) {
     // Its row in the list, which opened it, is gone too.
-    openers.length = 2
     return await goBack($)
   }
   if (ask.new_board === undefined || from.kind !== 'board' || at.id !== from.id) return
@@ -1777,18 +1593,16 @@ async function followBoard($: EngineInterface, ask: BoardAsk, from: Screen): Pro
   const made = ((await read($, view)) as { board?: Board } | null)?.board?.boards.find(b => plain(b.name) === plain(ask.new_board!))
   if (!made) return
   await openBoard($, made.id)
-  void focusFirst($, ['board-new'])
 }
 // One opened in the list, with nothing open on it yet, or closed there. Another
-// that was open closes, so what is under it moves: its row is kept in view, and
-// in a terminal what opened under it.
+// that was open closes, so what is under it moves: its row is kept in view.
 async function openBoard($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, () => [])
   await update($, boardOpen, () => null)
   const at = current(await read($, nav))
   if (at.kind === 'board' && at.id === id) return await goBack($)
   await goTo($, { kind: 'board', id })
-  scrollSoon($, { key: `${boardRowKey(id)}-${drawnOn?.pageScroll ? 'at' : 'row'}` })
+  scrollSoon($, { key: `${boardRowKey(id)}-at` })
 }
 async function openBoardTask($: EngineInterface, id: string): Promise<void> {
   await update($, boardParts, closeParts)
@@ -1800,13 +1614,10 @@ async function showOnBoard($: EngineInterface, id: string): Promise<void> {
   await showTab($, 'board')
   const r = ((await read($, view)) as { board?: Board } | null)?.board?.tasks.find(x => x.id === id)
   // On its board, open in the list as if it had been pressed there.
-  openers.length = 1
   if (r) {
     await update($, nav, n => go(n, { kind: 'board', id: r.board }))
-    openers[2] = boardRowKey(r.board)
     scrollSoon($, { key: `bd-${r.num}-row` })
   }
-  void focusFirst($, [...(r ? [`bd-${r.num}-q`] : []), 'tab-board'])
 }
 
 async function logAnswer($: EngineInterface, text: string): Promise<void> {
@@ -1852,11 +1663,9 @@ async function holdAnswer($: EngineInterface, key: string, x: Move, how: 'draft'
   } }
   await update($, decPending, () => ({ token, key, text: line, ...(how === 'done' ? { done: true } : {}) }))
   // It leaves the list while it waits to go, and nothing opens in its place.
-  const near = ringAfter(decKeys, key)
   await update($, decHidden, h => [...h.filter(k => !keys.includes(k)), ...keys])
   await update($, decFocusAt, () => null)
   await boxFor($, null)
-  void focusFirst($, near)
   void (async () => {
     await $.clock.sleep(UNDO_MS).catch(() => undefined)
     if (answering?.token === token) await flushAnswer($)
@@ -1886,7 +1695,6 @@ async function decUndo($: EngineInterface): Promise<void> {
     await setDec($, w.typed)
   }
   $.ui.toast('Undone: nothing was sent.', { timeoutMs: 4000 })
-  void focusFirst($, ['dec-o1', 'dec-own', 'tab-decisions'])
 }
 
 async function sendAnswer($: EngineInterface, key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string, room: string | undefined, house: string | undefined): Promise<void> {
@@ -1945,11 +1753,10 @@ async function decSendTyped($: EngineInterface, key: string, x: Move, typed?: st
 
 // The cross on a row of Todos or Decisions: off that tab, kept with the waits
 // hidden here. Nothing is sent, and nothing else about it changes.
-async function clearRow($: EngineInterface, id: string, near: string[]): Promise<void> {
+async function clearRow($: EngineInterface, id: string): Promise<void> {
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   await update($, decFocusAt, o => (o !== null && clearedId('decisions', o) === id ? null : o))
   await update($, todoOpen, o => (o !== null && clearedId('todos', o) === id ? null : o))
-  void focusFirst($, near)
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
@@ -1968,7 +1775,6 @@ async function unclear($: EngineInterface, id: string): Promise<void> {
 // session shows it.
 async function decHide($: EngineInterface, i: Item): Promise<void> {
   const id = hiddenItem(i)
-  const near = ringAfter(decKeys, id)
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
@@ -1976,7 +1782,6 @@ async function decHide($: EngineInterface, i: Item): Promise<void> {
   await closeRow($, id)
   if (i.dismiss) await dismiss($, i.dismiss).catch(() => undefined)
   $.ui.toast('Hidden until that session asks again.', { timeoutMs: 4000 })
-  void focusFirst($, near)
 }
 
 // The row with this key closes, in whichever list it is. Another that is open
@@ -1996,7 +1801,6 @@ async function closeRow($: EngineInterface, key: string): Promise<void> {
 async function answerAsk($: EngineInterface, i: Item, given?: number | string): Promise<void> {
   if (i.share) {
     if (typeof given !== 'number') return
-    const next = ringAfter(decKeys, hiddenItem(i))
     try {
       await answerShare($, i, given)
     } catch {
@@ -2004,13 +1808,12 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
     }
     if (i.share.what === 'request') return
     await update($, decFocusAt, () => null)
-    return void focusFirst($, next)
+    return
   }
   if (!i.dismiss) return
   const { id } = i.dismiss
   const answer = given ?? (await read($, decText))
   if (typeof answer === 'string' && !answer.trim()) return void $.ui.toast('Type your answer first.', { timeoutMs: 4000 })
-  const near = ringAfter(decKeys, hiddenItem(i))
   const said = i.here ? saysHere(id, answer) : null
   if (said) void answerHere($, id, () => runNow($, said, typeof answer === 'string' ? 'Send on an answer' : `“${i.options?.[answer]}”`))
   else if (!i.here && !i.open) {
@@ -2024,7 +1827,6 @@ async function answerAsk($: EngineInterface, i: Item, given?: number | string): 
     if (!sent && typed) return
   }
   await closeRow($, hiddenItem(i))
-  void focusFirst($, near)
 }
 
 // Nothing opens: what that session asks next comes to Home like any other.
@@ -2050,14 +1852,12 @@ async function copyCommand($: EngineInterface, text: string, surface: RenderSurf
 // there.
 async function feedHide($: EngineInterface, key: string, last?: string): Promise<void> {
   const id = `fd|${key}`
-  const near = ringAfter(decKeys, id)
   await update($, decHidden, h => [...h.filter(k => k !== id), id])
   const stored = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
   const next = [...(Array.isArray(stored) ? stored : []).filter((k): k is string => typeof k === 'string' && k !== id), id].slice(-300)
   await $.store.set(DEC_HIDDEN_KEY, next).catch(() => undefined)
   await closeRow($, id)
   $.ui.toast(`Done here. Nothing was sent.${last ? ` Nothing left to decide on #${last}.` : ''}`, { timeoutMs: 4000 })
-  void focusFirst($, near)
 }
 
 // A feed's link, in the person's browser: https only, as the feed was read.
@@ -2202,13 +2002,6 @@ function scrollSoon($: EngineInterface, to: 'start' | 'end' | { key: string }): 
   })()
 }
 
-// What a press opened in place comes into view: whole where it fits, from its
-// first line where it doesn't. Only in a terminal, where it can open under the
-// pane's last row.
-function showOpened($: EngineInterface, key: string): void {
-  if (!drawnOn?.pageScroll) scrollSoon($, { key })
-}
-
 // `seq`: a message there to open once the room is switched to, from For
 // you; the coffeehouse stays home under it. Otherwise the room's own page
 // opens.
@@ -2268,12 +2061,9 @@ async function showHouse($: EngineInterface, house: string | null, room?: string
   await clearTarget($)
   await poll($)
   const now = await read($, view)
-  // The setup lists the shared sessions first, and home in a terminal has For
-  // you first: from their top, not their foot.
-  const home = now?.kind === 'room' && now.moves && !now.visit && !drawnOn?.pageScroll && !(await read($, roomOpen))
-  if (home || (now?.kind === 'outside' && now.sessions)) toTop($)
+  // The setup lists the shared sessions first: from its top, not its foot.
+  if (now?.kind === 'outside' && now.sessions) toTop($)
   else toFoot($)
-  void focusIn($, now?.kind === 'room' && now.visit ? 'say' : null)
 }
 
 // The switcher: moves this session, Claude included, to that coffeehouse of
@@ -2445,33 +2235,30 @@ async function copySent($: EngineInterface, n: number, press: UiPressArgument): 
 // session or joins by a code starts in the prompt box for them to send.
 
 // The name, as typed: drawn on the buttons; the field keeps the person's own
-// typing (steady), so the drawn value doesn't change under the keys.
+// typing, so the drawn value doesn't change under the keys.
 async function typeName($: EngineInterface, text: string): Promise<void> {
   await update($, setupName, () => text)
   if (await read($, startError)) await update($, startError, () => null)
 }
 
-// A name start and join take; said beside the field, with the keyboard back
-// in it, when it isn't one.
+// A name start and join take; said beside the field when it isn't one.
 async function nameOk($: EngineInterface, name: string): Promise<boolean> {
   if (plainName(name)) {
     await update($, startError, () => null)
     return true
   }
   await update($, startError, () => (name ? NAME_RULE : NAME_FIRST))
-  void focusIn($, 'start-name')
   return false
 }
 
-// In a coffeehouse now: the pane starts at its first screen, with the
-// keyboard there, and the setup's name and choices go.
+// In a coffeehouse now: the pane starts at its first screen, and the
+// setup's name and choices go.
 async function inNow($: EngineInterface): Promise<void> {
   await update($, joining, () => null)
   await update($, setupName, () => null)
   await startOver($)
   await update($, nav, () => [HOME])
   await poll($)
-  void focusIn($, await firstStop($, HOME))
 }
 
 // The start screen's steps go back to the first: Set up closed, nothing
@@ -2562,21 +2349,11 @@ async function joinListed($: EngineInterface, room: ListedRoom, typed: string): 
 async function startJoin($: EngineInterface, entry: OpenRoom): Promise<void> {
   await update($, setupName, () => null)
   await update($, joining, () => entry)
-  replyOpener = lastPressed
-  void focusIn($, 'join-name')
 }
 
 async function cancelJoin($: EngineInterface): Promise<void> {
   await update($, joining, () => null)
   await update($, setupName, () => null)
-  void focusIn($, replyOpener ?? firstField(await read($, setup), null))
-}
-
-// A move the session makes to another folder: in an app Claude moves it, so
-// it starts in the prompt box; in a terminal only /cd moves a session.
-async function moveWithCd($: EngineInterface, place: Place, then: string): Promise<void> {
-  await fill($, `/cd ${place.path}`)
-  $.ui.toast(then, { timeoutMs: 8000 })
 }
 
 // Join as <name>, pressed: a coffeehouse this folder publishes is joined
@@ -2586,7 +2363,6 @@ async function confirmJoin($: EngineInterface, entry: OpenRoom, typed: string): 
   if (!plainName(name)) return void $.ui.toast("A name is 1 to 32 plain letters (A to Z), digits, spaces or . ' _ -", { timeoutMs: 6000 })
   if (!entry.here || !entry.invite) {
     await update($, joining, () => null)
-    if (drawnOn?.cdOnly) return void (await moveWithCd($, entry, `Send it to move this session to ${entry.label}, then join its room from /house.`))
     return void (await fill($, `Move this session to ${entry.path}, then join the room it publishes in ${entry.file}, as ${name}.`))
   }
   const failed = (why: string) => $.ui.toast(`Trail couldn't join ${entry.label}: ${why}`, { timeoutMs: 8000 })
@@ -2614,7 +2390,6 @@ async function seatInvite($: EngineInterface, value: string): Promise<void> {
   await update($, startError, () => null)
   await update($, pasting, () => false)
   await update($, seat, () => found)
-  void focusIn($, 'seat-name')
 }
 
 // When the person joined this folder's coffeehouse in this session: home
@@ -2635,7 +2410,7 @@ async function enterSeat($: EngineInterface, typed: string): Promise<void> {
   if (!at || entering) return
   if (!plainName(name)) {
     await update($, startError, () => (name ? NAME_RULE : NAME_FIRST))
-    return void focusIn($, 'seat-name')
+    return
   }
   const label = at.house ?? 'the room'
   const failed = (why: string) => update($, startError, () => why)
@@ -2672,11 +2447,10 @@ async function joinInvite($: EngineInterface, value: string): Promise<void> {
 
 // Open, on a coffeehouse this person is in from another folder.
 async function openElsewhere($: EngineInterface, place: Place): Promise<void> {
-  if (drawnOn?.cdOnly) return void (await moveWithCd($, place, `Send it to move this session to ${place.label}, where its room is.`))
   await fill($, `Move this session to ${place.path} and open its room.`)
 }
 
-// The session settled in another folder (a turn moved it, or /cd): outside a
+// The session settled in another folder (a turn moved it): outside a
 // coffeehouse the pane reads that folder's ways in, or its coffeehouse.
 async function followFolder($: EngineInterface): Promise<void> {
   if (!open || (await read($, view))?.kind === 'room' || (await projectDir($)) === setupFor) return
@@ -2723,23 +2497,17 @@ async function keepPrivate($: EngineInterface): Promise<void> {
   await $.store.set(KEPT_PRIVATE, next).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
-// Desktop scrolls the whole pane, so it opens at its foot: the newest
+// The whole pane scrolls, so it opens at its foot: the newest
 // message and the box under it, as a chat does.
 function toFoot($: EngineInterface): void {
   void $.ui.scroll({ in: PANE, to: 'end' }).catch(() => undefined)
 }
 
-// In a terminal, where home is the coffeehouse (For you, Waiting on), the
-// pane opens at its top: at its foot, all but the last of it is out of
-// sight. Set as the pane opens; its first drawing with home does it, so a
-// coffeehouse not read yet when it opens still opens at the top.
-let topPending = false
 function toTop($: EngineInterface): void {
   void $.ui.scroll({ in: PANE, to: 'start' }).catch(() => undefined)
 }
 
-// `asked`: by the person (/house, the line above the prompt), who then gets
-// the keyboard in it in a terminal.
+// `asked`: by the person (/house, the line above the prompt).
 async function openHouse($: EngineInterface, asked = false): Promise<void> {
   if (asked) await $.store.delete(CLOSED)
   // The pane opens on this folder's own coffeehouse, or on the shared session
@@ -2805,23 +2573,15 @@ async function openHouse($: EngineInterface, asked = false): Promise<void> {
     ticking = true
     $.clock.every(POLL_MS, () => void (open ? tick($).catch(() => undefined) : undefined))
   }
-  // Above the prompt the pane asks for as many rows as leave the line above
-  // the prompt in sight (pane-rows.ts). A size the person dragged to still
-  // wins, and a pane docked beside the transcript ignores it.
-  topPending = !stays
-  openers.length = 0
-  const keys = asked && hasTerminal(await $.session.surfaces().catch(() => [] as readonly RenderSurface[]))
-  askedRows = paneRows()
   // The earlier pane (id `room`, whose drawing is gone) may still be up
   // from before an update: it goes, so one Coffeehouse pane shows.
   await closeEarlierPane($).catch(() => undefined)
-  await $.ui.open({ id: PANE, title: TITLE, rows: askedRows, ...(keys ? { focus: true as const } : {}) })
+  await $.ui.open({ id: PANE, title: TITLE })
   // One already up on it stays where the person has scrolled it.
   if (seated || !stays) {
     if (opensAtFoot({ seated, view: await read($, view), depth: (await read($, nav)).length, roomOpen: await read($, roomOpen), activityTab: await read($, activityTab) })) toFoot($)
     else toTop($)
   }
-  if (seated) void focusIn($, 'seat-name')
   // Alone in a coffeehouse anyone invited can join: its standing code is
   // made as the pane opens, so the invite is there to copy, not a press
   // away. A private one's codes are single-use, so each is asked for.
@@ -2843,8 +2603,7 @@ async function changed($: EngineInterface, said: string, entered = false, joined
   // Started or joined from the chat: in the app, where the pane docks beside
   // the chat, it opens by itself, as it does when a session starts in a
   // room, so the person sees where they landed without pressing /house. It
-  // takes no keys (they may be typing). Not in a terminal, where it would
-  // sit over the chat. Entering a coffeehouse is a fresh ask, so a pane
+  // takes no keys (they may be typing). Entering a coffeehouse is a fresh ask, so a pane
   // closed before opens too.
   if (entered && !open && (await inApp($))) {
     await poll($)
@@ -2879,8 +2638,8 @@ async function closeEarlierPane($: EngineInterface): Promise<void> {
 // ---------------------------------------------------------------- hooks
 
 // Whether the pane docks beside the chat here (an app), so it may open by
-// itself. A phone (Remote Control) draws no pane: a terminal with one
-// attached is still a terminal here (surface.ts's docksPanes).
+// itself. Not in a session a program runs, nor on a phone (Remote Control),
+// which draw none (surface.ts's docksPanes).
 async function inApp($: EngineInterface): Promise<boolean> {
   return docksPanes(await $.session.surfaces())
 }
@@ -2920,17 +2679,14 @@ export const houseHooks: Hooks = on => {
   paneReads = oneAtATime()
   boardTried.clear()
   boardReading.clear()
-  askedRows = 0
-  forgetWindow()
   setupFor = null
   pasted = null
   toolNames.clear()
 
   // Its own matcher: the headline hooks session.start with none and the
   // room with { cwd: /^/ }, and a module may hook it once per matcher. This
-  // one also matches every folder, so every kind of start meets it: the
-  // terminal's, the desktop app's (a host with nobody at a terminal, which
-  // still draws panes) and one from a build that doesn't say which it is.
+  // one also matches every folder, so every kind of start meets it, one
+  // from a build that doesn't say which it is included.
   on('session.start', { cwd: /$/ }, async ($, e, next) => {
     const started = await next(e)
     if (beside.on) return started
@@ -2944,9 +2700,7 @@ export const houseHooks: Hooks = on => {
   // no coffeehouse: where the pane docks beside the chat it opens on the
   // seat the invite saves, and the name is asked there. The prompt still
   // enters, with a note for the agent, so it says where to look and doesn't
-  // ask for the name a second time. In a terminal, where the pane would sit
-  // over the chat, the agent asks, as it always has, and /house then opens
-  // on the seat. Its own matcher (what the person typed, which the desktop
+  // ask for the name a second time. Its own matcher (what the person typed, which the desktop
   // app stamps the same): the headline hooks prompt.submit with none, and a
   // module may hook it once per matcher.
   on('prompt.submit', { origin: { kind: 'composer' } }, async ($, e, next) => {
@@ -3005,12 +2759,10 @@ export const houseHooks: Hooks = on => {
     const onBoards = (await read($, boardParts)).filter(p => p !== 'done' && p !== 'closed')
     if (onBoards.length) {
       await update($, boardParts, closeParts)
-      void focusFirst($, onBoards.includes('new-board') ? ['board-make'] : ['board-new', 'board-make'])
       return {}
     }
     if (await read($, newTodo)) {
       await update($, newTodo, () => false)
-      void focusFirst($, ['todo-new'])
       return {}
     }
     if ((await read($, todoParts)).length) {
@@ -3027,7 +2779,6 @@ export const houseHooks: Hooks = on => {
     // Then the whole list of other coffeehouses, as its Close does.
     if ((await read($, view))?.kind === 'outside' && (await read($, allOthers))) {
       await update($, allOthers, () => false)
-      void focusIn($, 'start-others-more')
       return {}
     }
     // Then Set up, the invite field or a saved seat, back to the start
@@ -3038,7 +2789,6 @@ export const houseHooks: Hooks = on => {
       await update($, seat, () => null)
       pasted = null
       await update($, startError, () => null)
-      void focusIn($, 'start')
       return {}
     }
     // A suggested question nobody touched: Esc takes it back out of the box
@@ -3053,7 +2803,6 @@ export const houseHooks: Hooks = on => {
     }
     if (await read($, replyTo)) {
       await closeReply($)
-      void focusIn($, replyOpener)
       return {}
     }
     if (await read($, askTo)) {
@@ -3066,36 +2815,9 @@ export const houseHooks: Hooks = on => {
     return {}
   })
 
-  // Decisions' keys, in a terminal (house-decisions.ts's decisionKey says
-  // which do what, and when they go on as typed). Decided from what the last
-  // drawing showed, as a key has 50 ms.
-  on('ui.key', { component: 'Pane', requestId: PANE, key: [...DECISION_KEYS] }, async ($, e, next) => {
-    const keys = decKeys
-    const does = decisionKey(e.key, e, ringAt, keys, answering !== null, heldDelete)
-    if ('pass' in does) return next(e)
-    if ('undo' in does) void decUndo($)
-    else if ('keep' in does) void keepTodo($, does.keep)
-    else if ('focus' in does) void decFocus($, does.focus, does.first)
-    else if ('answer' in does) keys?.runs[does.answer - 1]?.()
-    return {}
-  })
-
-  // Which control was pressed, for the ring to go back to it (the keyboard,
-  // above). Only noted: the press goes on.
-  on('ui.press', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    lastPressed = e.element
-    return next(e)
-  })
-  on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
-    const moved = await next(e)
-    if (!moved.deny && e.element) ringAt = e.element
-    return moved
-  })
-
   on('ui.close', { id: PANE }, async ($, e, next) => {
     if (e.origin.kind === 'person') await $.store.set(CLOSED, true)
     open = false
-    ringAt = null
     await update($, nav, () => [HOME])
     // Said and seen: the hand-over's line goes with the pane, as Undo does.
     await update($, handedOverSaid, () => null)
@@ -3106,7 +2828,6 @@ export const houseHooks: Hooks = on => {
     await update($, decFocusAt, () => null)
     await update($, rulesOff, () => [])
     await update($, rulesNew, () => [])
-    decKeys = null
     return next(e)
   })
 
@@ -3116,29 +2837,8 @@ export const houseHooks: Hooks = on => {
     // headings, and the room's faces.
     const pics = 'Svg' in rest ? { Svg: rest.Svg } : {}
     const can = abilitiesOf(e, rest)
-    drawnOn = can
-    // Above the prompt in a terminal: once the window's height is known,
-    // or it changed, the pane asks again for the rows that leave the line
-    // above the prompt in sight. The keyboard stays where it is.
-    if (can.inline && open) {
-      noteWindow(e.viewport?.rows)
-      const want = paneRows()
-      if (want !== askedRows) {
-        askedRows = want
-        void $.ui.open({ id: PANE, title: TITLE, rows: want }).catch(() => undefined)
-      }
-    }
     const seen = await read($, view)
     if (!seen) return <Text dimColor>Reading the room…</Text>
-    // Home opens at its top, For you first; the room, opened before, at its
-    // newest message, as it does from Rooms.
-    if (topPending && seen.kind === 'room' && seen.moves && !seen.visit) {
-      topPending = false
-      if (!can.pageScroll) {
-        if ((await read($, roomOpen)) && (await read($, nav)).length <= 1) toFoot($)
-        else toTop($)
-      }
-    }
     // The café (the start screen's, and "Your coffeehouse is open") is as
     // wide as the pane, and as tall as that makes it. A scrollbar coming or
     // going changes the width by a cell or two, which resized the café,
@@ -3161,7 +2861,7 @@ export const houseHooks: Hooks = on => {
       )
     }
     const bar = testBar(seen, await read($, testOpen))
-    const testLine = bar ? drawTestBar({ Box, Text, Button }, can.cards, bar, () => void update($, testOpen, o => !o)) : undefined
+    const testLine = bar ? drawTestBar({ Box, Text, Button }, bar, () => void update($, testOpen, o => !o)) : undefined
     let start: RenderElement | undefined
     if (seen.kind === 'outside') {
       const found = await read($, setup)
@@ -3175,7 +2875,6 @@ export const houseHooks: Hooks = on => {
           typed: await read($, setupName),
           drawnName: found?.name ?? '',
           startError: await read($, startError),
-          first: can.ring ? firstField(found, entry) : null,
           settingUp: await read($, settingUp),
           drawnHouse: found?.here.label ?? '',
           typedHouse: await read($, houseTyped),
@@ -3204,21 +2903,19 @@ export const houseHooks: Hooks = on => {
           openElsewhere: place => void update($, allOthers, () => false).then(() => openElsewhere($, place)),
           moveTo: name => void moveSession($, name),
           fill: text => void fill($, text),
-          openSetup: () => void update($, settingUp, () => true).then(() => focusIn($, 'start-name')),
-          closeSetup: () => void update($, settingUp, () => false).then(() => focusIn($, 'start')),
+          openSetup: () => void update($, settingUp, () => true),
+          closeSetup: () => void update($, settingUp, () => false),
           typeHouse: text => void update($, houseTyped, () => text),
           open: (name, house) => void openCoffeehouse($, name, house),
-          openCode: () => void update($, pasting, () => true).then(() => focusIn($, 'invite')),
+          openCode: () => void update($, pasting, () => true),
           closeCode: () => void update($, pasting, () => false),
           seatInvite: value => void seatInvite($, value),
           enterSeat: name => void enterSeat($, name),
           closeSeat: () => {
             pasted = null
-            void update($, seat, () => null).then(() => update($, startError, () => null)).then(() => focusIn($, 'start'))
+            void update($, seat, () => null).then(() => update($, startError, () => null))
           },
-          // The control pressed goes as the list opens or closes, so the
-          // keyboard is put on the one that takes its place.
-          toggleOthers: () => void update($, allOthers, v => !v).then(async () => focusIn($, (await read($, allOthers)) ? 'start-others-close' : 'start-others-more')),
+          toggleOthers: () => void update($, allOthers, v => !v),
         },
       )
       if (!waitsOutside(seen)) return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
@@ -3319,19 +3016,17 @@ export const houseHooks: Hooks = on => {
         // on Send. Picking one drops the other.
         replyTo: m =>
           void (async () => {
-            replyOpener = lastPressed
             await update($, replyTo, () => m)
             await setReply($, '')
             if (m) await update($, askTo, () => null)
-            if (m) await focusIn($, `reply-${m.seq}`)
           })(),
         react: (m, what) => void react($, m, what),
         stopWaiting: x => void stopWaiting($, x),
         clearRoom: x => void clearRoom($, x),
         readHandled: (key, x) => void readHandled($, key, x),
         askDone: (key, x) => void offLists($, key, x.line, ['ask-done', x.key]),
-        clearMove: (x, after) => void clearMove($, x, after),
-        clearSent: (seq, older, after) => void clearSent($, seq, older, after),
+        clearMove: x => void clearMove($, x),
+        clearSent: (seq, older) => void clearSent($, seq, older),
         // In another coffeehouse, the words for Claude say which.
         chat: m => void fill($, replyStart(m.from, m.kind, m.seq, m.from === me).replace(/ with: $/, `${there} with: `)),
         draft: m =>
@@ -3341,27 +3036,22 @@ export const houseHooks: Hooks = on => {
             if (!there) await noteStarted($, v.room ?? 'main', m.seq, 'draft')
           })(),
         // Send on a reply Claude drafted: the press is the person's yes to the
-        // words the card shows whole. The ring goes to `after` once it's
-        // gone (the Send goes with the draft).
-        sendDraft: (m, text, after) => {
-          replyOpener = after ?? lastPressed
+        // words the card shows whole.
+        sendDraft: (m, text) => {
           void sendFromPane($, text, { reply: m }, 'reply', `The user pressed Send on the suggested reply to ${m.from}'s ${m.kind === 'ask' ? 'question' : 'message'} in the Trail pane${showing ? `, showing their room "${showing.house}"` : ''}.`)
         },
-        editDraft: (m, text, after, foot) =>
+        editDraft: (m, text, foot) =>
           void (async () => {
             // The draft opens in the reply box under the message, or on an
             // opened message in the box at the foot, which replies to it.
-            // Sent or put away, the ring goes to `after`: Edit goes with it.
-            replyOpener = after ?? lastPressed
             await update($, askTo, () => null)
             if (foot) {
               await update($, replyTo, () => null)
               await setFoot($, text)
-              return void (await focusIn($, 'say'))
+              return
             }
             await update($, replyTo, () => m)
             await setReply($, text)
-            await focusIn($, `reply-${m.seq}`)
           })(),
         answerHandOver: (from, accept) => void answerHandOver($, from, accept),
         cancelHandOver: to => void cancelHandOver($, to),
@@ -3372,14 +3062,12 @@ export const houseHooks: Hooks = on => {
             const has = await read($, draft)
             if (has.trim() !== '' && has !== suggested) {
               $.ui.toast('The box already has what you typed. Clear it to use a suggestion.', { timeoutMs: 6000 })
-              await focusIn($, 'say')
               return
             }
             await update($, askTo, () => name)
             await update($, replyTo, () => null)
             suggested = text
             await setFoot($, text)
-            await focusIn($, 'say')
           })(),
         ask: (s: Seat | null) =>
           void (async () => {
@@ -3387,10 +3075,6 @@ export const houseHooks: Hooks = on => {
             if (s) {
               await update($, replyTo, () => null)
               await update($, nav, () => [HOME])
-              // The keyboard goes to the box, or the question typed next goes
-              // to the person's own Claude. Once home is drawn: the screen
-              // this leaves has a box of the same name.
-              await focusFirst($, ['say'])
             }
           })(),
         makeAgent: () => void makeAgent($),
@@ -3434,7 +3118,7 @@ export const houseHooks: Hooks = on => {
         startWork: w => void startWork($, w),
         postReview: x => void postReview($, x),
         refreshTodos: () => void refreshTodos($),
-        deleteAdded: e => void deleteAdded($, e).then(() => focusFirst($, ['todo-new', 'tab-decisions'])),
+        deleteAdded: e => void deleteAdded($, e),
         saveTodo: s => void saveTodo($, s),
         keepTodo: key => void keepTodo($, key),
         giveTodo: (t, list, who) => void giveTodo($, t, list, who),
@@ -3442,15 +3126,11 @@ export const houseHooks: Hooks = on => {
           void (async () => {
             const was = (await read($, todoParts)).includes(`${part}|${key}`)
             await update($, todoParts, l => [...l.filter(p => p !== `${part}|${key}` && !((part === 'move' || part === 'give') && (p === `move|${key}` || p === `give|${key}`))), ...(was ? [] : [`${part}|${key}`])])
-            // The keyboard goes with the box, or what is typed goes to the chat.
-            if (part === 'sub') await focusFirst($, [`${todoKey({ key })}-sub${was ? '' : '-title'}`])
-            else if (!was) showOpened($, `${todoKey({ key })}-moves`)
           })(),
         toggleNewTodo: () =>
           void (async () => {
             const was = await read($, newTodo)
             await update($, newTodo, () => !was)
-            await focusFirst($, [was ? 'todo-new' : 'todo-title'])
           })(),
         openMove: x =>
           void (async () => {
@@ -3473,13 +3153,13 @@ export const houseHooks: Hooks = on => {
         keepPrivate: () => void keepPrivate($),
         undoDone: () => void undoDone($),
         toggleOriginal: seq => void update($, originals, o => (o.includes(seq) ? o.filter(x => x !== seq) : [...o, seq])),
-        decFocus: (key, first) => void decFocus($, key, first),
+        decFocus: key => void decFocus($, key),
         decAnswer: (key, x, how, text, also) => void decAnswer($, key, x, how, text, also),
         decType: text => void typeDec($, text),
         decSendTyped: (key, x, typed) => void decSendTyped($, key, x, typed),
         typeAnswer: (key, words) => void typeAnswer($, key, words),
         decUndo: () => void decUndo($),
-        clearRow: (id, near) => void clearRow($, id, near),
+        clearRow: id => void clearRow($, id),
         decHide: i => void decHide($, i),
         answerAsk: (i, answer) => void answerAsk($, i, answer),
         copyCommand: text => void copyCommand($, text, e.surface),
@@ -3490,10 +3170,6 @@ export const houseHooks: Hooks = on => {
           void update($, todoParts, l => l.filter(p => p === 'done|'))
           void update($, todoOpen, o => (o === key ? null : key))
           void boxFor($, null)
-          // The one that was open above it closes, and the keyboard's place moves.
-          const title = `${todoKey({ key })}-q`
-          void focusFirst($, [title])
-          showOpened($, openedRow(title))
         },
         changeBoard: (ask, said) => void changeBoard($, ask, said),
         openBoard: id => void openBoard($, id),
@@ -3510,13 +3186,6 @@ export const houseHooks: Hooks = on => {
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         setRule: (name, turnOn) => void setRule($, name, turnOn),
       }
-    // Decisions' keys act on what it shows now (the ui.key hook below).
-    const top = data.nav[data.nav.length - 1]
-    if (top?.kind === 'decisions' || (top?.kind === 'room' && decisionsHome(data))) {
-      const m = decisionsModel(contextOf(data), actions)
-      const runs = m.focused?.options.map(o => o.act.run) ?? []
-      decKeys = { order: m.order, focused: m.focused?.key ?? null, firsts: new Map(m.firsts), rows: new Map(m.order.map((key, i) => [key, m.rows[i]!.select.id])), options: runs.length, runs }
-    } else decKeys = null
     return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)
   })
 }
