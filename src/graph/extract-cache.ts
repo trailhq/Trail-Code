@@ -84,8 +84,13 @@ export function extractCachePath(outDir: string): string | null {
   return stamp === null ? null : join(outDir, CACHE_DIR, `${EXTRACT_CACHE_PREFIX}.${stamp}.json`);
 }
 
+/** How long a scratch file must sit untouched before it counts as abandoned. A live
+ * writer moves its mtime with every chunk, so it stays far inside this. */
+const STALE_SCRATCH_MS = 10 * 60 * 1000;
+
 /** Keep `.cache/` from growing a file per version forever: after writing, drop all
- * but the newest `keep` files sharing a prefix. Best-effort and never fatal — this
+ * but the newest `keep` files sharing a prefix, and the `.tmp` scratch files of
+ * writers killed before their rename (#958). Best-effort and never fatal — this
  * is a cache directory, and a failure here costs disk, not correctness. */
 export function pruneSidecars(cacheDir: string, prefix: string, keep = 2): void {
   try {
@@ -97,6 +102,24 @@ export function pruneSidecars(cacheDir: string, prefix: string, keep = 2): void 
       })
       .sort((a, b) => b.mtimeMs - a.mtimeMs);
     for (const f of mine.slice(keep)) rmSync(f.full, { force: true });
+  } catch {
+    /* nothing here is load-bearing */
+  }
+  sweepScratch(cacheDir, prefix);
+}
+
+function sweepScratch(cacheDir: string, prefix: string): void {
+  try {
+    const cutoff = Date.now() - STALE_SCRATCH_MS;
+    for (const f of readdirSync(cacheDir)) {
+      if (!f.startsWith(`${prefix}.`) || !f.endsWith(".tmp")) continue;
+      const full = join(cacheDir, f);
+      try {
+        if (statSync(full).mtimeMs < cutoff) rmSync(full, { force: true });
+      } catch {
+        /* its writer renamed it first */
+      }
+    }
   } catch {
     /* nothing here is load-bearing */
   }
