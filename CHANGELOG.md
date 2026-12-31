@@ -232,6 +232,10 @@
   Work on it.
 - **Later on an item** puts it away for 3 hours, until tomorrow or until next
   week. It is kept on this computer, and Bring back returns it at once.
+- **`trail build` writes its search index faster.** Every word was scanned for
+  Chinese, Japanese and Korean text, even in files with none. Rebuilding
+  `src/coreclr` from dotnet/runtime (4,273 files) went from 17.9 s to 14.8 s.
+  Search results are the same.
 
 ## 0.33.0
 

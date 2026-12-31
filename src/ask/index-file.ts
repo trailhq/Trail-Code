@@ -80,6 +80,9 @@ export function tokenize(text: string): string[] {
     .split(WORD_SEPARATOR)
     // A single CJK character can be a word or an entire identifier.
     .filter((t) => (t.length > 1 || CJK_CHARACTER.test(t)) && !STOP.has(t));
+  // Bigrams come only from CJK characters. Most code has none, so skip looking for
+  // them word by word.
+  if (!CJK_CHARACTER.test(normalized)) return words;
   const tokens: string[] = [];
   for (const word of words) {
     tokens.push(word);
