@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.35.4
 
 - **A decision opens on a page of its own.** Press one in the pane, in Standard or
   in Minimal, and it takes the place of the list: who asks, what to decide, a
