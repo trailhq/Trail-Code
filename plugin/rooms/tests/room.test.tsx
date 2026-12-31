@@ -435,7 +435,7 @@ test('a session with no folder lists the rooms but offers no Start', async ($, o
   const nowhere = { ...ROOMS, here: { ...ROOMS.here, label: 'scratch', path: '/tmp/Claude/scratch-workspaces/s', noFolder: true, repo: false, published: false }, open: [ROOMS.open[1]] }
   await roomSession($, on, { status: () => ({ inRoom: false }), step: argv => (argv.includes('rooms') ? nowhere : undefined) })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   expect(await ui.find({ type: 'Text', text: 'This session has no folder. Open a project folder first.' })).toBeTruthy()
   expect(await ui.find({ type: 'Button', key: 'start' })).toBeFalsy()
   expect(await ui.find({ type: 'Text', text: 'ROOMS YOU CAN JOIN' })).toBeTruthy()
@@ -827,7 +827,7 @@ test('a room the relay lists for this repo is offered in place of Start, with it
   const fresh = { here: { label: 'payments', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false }, name: 'Asha', joined: [], open: [], listed }
   await roomSession($, on, { status: () => ({ inRoom: false }), step: argv => (argv.includes('rooms') ? fresh : undefined) })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   const texts = (await ui.findAll({ type: 'Text' })).map(t => String(t.text))
   expect(texts).toContain('This repo already has a room')
   expect(texts).toContain('· 3 people')
@@ -857,30 +857,29 @@ test('with no room, Start a room opens Set up, and Open room makes a private one
   const fresh = { here: { label: 'infra', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false }, name: null, joined: [], open: [] }
   const { up, closed } = await roomSession($, on, { status: () => status, step: argv => (argv.includes('rooms') ? fresh : undefined) })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   const texts = async () => (await ui.findAll({ type: 'Text' })).map(t => String(t.text))
   expect(await texts()).toEqual([
-    'Let your agents talk',
+    // Its heading over this is a picture.
     'So nobody waits on you, and you only make the calls.',
+    'Start a room',
     'Nothing goes out without your yes.',
     'Have an invite code?',
-    'Keyboard: ctrl+x tab from the prompt, until you’re in here',
   ])
   // Start a coffeehouse starts nothing: it opens Set up.
   await ui.press({ key: 'start' })
   expect(calls).toHaveLength(0)
   expect(await texts()).toEqual([
     '‹ Back',
-    'Set up your room',
     'Your name',
     'Teammates see this next to your agent.',
     // No line under it: this name is the folder's, not a GitHub repo's.
     'Trail name',
+    'Open room',
     'Private, so only people you invite can join.',
     // Said before it starts: it is listed for the repo, with this person as
     // whom to ask (#226).
     'Teammates who start Trail in this repo are told to ask you for an invite.',
-    'Keyboard: ctrl+x tab from the prompt, until you’re in here',
   ])
   // The name is asked for only because none is known; nothing else is.
   await ui.press({ key: 'setup-open' })
@@ -893,9 +892,9 @@ test('with no room, Start a room opens Set up, and Open room makes a private one
   // In a coffeehouse now, in the same pane, the only one up.
   expect(closed).not.toContain('room')
   expect(up).toEqual(['house-next'])
-  // Started: the pane says it is open, with the invite made as it opened.
+  // Started: the pane shows the invite made as it opened, under a heading
+  // drawn as a picture.
   const opened = await texts()
-  expect(opened).toContain('Your room is open')
   expect(opened).toContain('Invite the person you ping most. Your agents start talking when they join.')
   // Nobody to read a message yet: no For you and no message box.
   expect(opened).not.toContain('For you')
@@ -915,7 +914,7 @@ test('with a name already known, Set up has it filled in, and Back goes to the s
   const known = { here: { label: 'infra', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false }, name: 'Asha', joined: [], open: [] }
   await roomSession($, on, { status: () => ({ inRoom: false }), step: argv => (argv.includes('rooms') ? known : undefined) })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   expect(await ui.find({ type: 'Input', key: 'start-name' })).toBeFalsy()
   await ui.press({ key: 'start' })
   expect((await ui.find({ type: 'Input', key: 'start-name' }))?.props.value).toBe('Asha')
@@ -939,7 +938,7 @@ test("when Start can't reach the server, the toast says so plainly and names no 
   const known = { here: { label: 'infra', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false }, name: 'Asha', joined: [], open: [] }
   await roomSession($, on, { status: () => ({ inRoom: false }), step: argv => (argv.includes('rooms') ? known : undefined) })
   await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
   await ui.press({ key: 'start' })
   await ui.press({ key: 'setup-open' })
   expect(toasts.at(-1)).toBe("Trail couldn't reach its server, so nothing was started. Check your connection and press Start again.")
@@ -956,7 +955,7 @@ test('each form in the pane opens with the keyboard in its first field', async (
     const fresh = { here: { label: 'infra', path: '/work', shown: '~/work', noFolder: false, repo: true, published: false }, name: null, joined: [], open: [] }
     await roomSession($, on, { status: () => ({ inRoom: false }), step: argv => (argv.includes('rooms') ? fresh : undefined) })
     await $.command.run({ command: 'house', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-    const ui = await $.ui.mount({ ...HOUSE, surface: 'terminal' })
+    const ui = await $.ui.mount({ ...HOUSE, surface: 'desktop' })
     await ui.press({ key: 'start' })
     const got = await fields(ui)
     expect(got[0]).toEqual({ key: 'start-name', focus: true })

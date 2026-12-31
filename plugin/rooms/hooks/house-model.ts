@@ -1,11 +1,8 @@
 // What is on the room pane's screens (house-screens.tsx), apart from how it
 // looks: the data a screen is drawn from, and, for the screens split so
-// far, a plain model of each, with the actions on it. Nothing here knows
-// which surface it is on. A renderer per look draws a model:
-// house-terminal.tsx in rows of words, house-app.tsx in cards with pictures
-// and hover. Whether an action exists is decided here, once, for every
-// surface; a renderer chooses only its look and where it sits (AGENTS.md,
-// principle 7).
+// far, a plain model of each, with the actions on it. house-app.tsx draws a
+// model in cards with pictures and hover. Whether an action exists is decided
+// here; what draws it chooses only its look and where it sits.
 
 import type { BoardAsk } from '../server/src/board.mjs'
 import type { BoardPart } from './house-board-tasks'
@@ -52,21 +49,18 @@ export type Actions = {
   // Done on a Waiting on item: hides it on this computer; nothing is sent.
   stopWaiting: (x: Move) => void
   // Done on a For you item that opens your own message (`clear`): off the
-  // list, on this computer; nothing is sent. `after`: as for clearSent.
-  clearMove: (x: Move, after: string) => void
+  // list, on this computer; nothing is sent.
+  clearMove: (x: Move) => void
   // Clear on a message Sent for you, or Clear all (`older`: every one up to
   // it): off this list, on this computer; the message stays in the room.
-  // `after`: in a terminal, the control the ring goes to once it's gone.
-  clearSent: (seq: number, older: boolean, after: string) => void
+  clearSent: (seq: number, older: boolean) => void
   // ↗: work it in the chat; ✻ Draft: ask Claude there for a draft.
   chat: (m: HouseReply) => void
   draft: (m: HouseReply) => void
   // A draft Claude already made: sent as it is, or put in the box to change.
-  // `after`: in a terminal, the control the ring goes to once it is sent
-  // (the Send it was pressed on goes with the draft). `foot`: the draft goes
-  // in the box at the foot, the reply box on an opened message.
-  sendDraft: (m: HouseReply, text: string, after?: string) => void
-  editDraft: (m: HouseReply, text: string, after?: string, foot?: boolean) => void
+  // `foot`: the draft goes in the box at the foot, the reply box on an opened message.
+  sendDraft: (m: HouseReply, text: string) => void
+  editDraft: (m: HouseReply, text: string, foot?: boolean) => void
   // An offer of this coffeehouse: Accept or Decline it; Cancel your own.
   answerHandOver: (from: string, accept: boolean) => void
   cancelHandOver: (to: string) => void
@@ -182,11 +176,11 @@ export type Actions = {
   // Show original on a reply: the message it answers, whole, or folded.
   toggleOriginal: (seq: number) => void
   // Decisions (house-decisions.ts). Open one in the list, by its key, or
-  // close it (null), and the keyboard on `first`.
-  decFocus: (key: string | null, first: string) => void
+  // close it (null).
+  decFocus: (key: string | null) => void
   // The cross on a row of Todos or Decisions: off that tab on this computer
-  // (`id`: clearedId). `near`: where the ring goes, the first there is.
-  clearRow: (id: string, near: string[]) => void
+  // (`id`: clearedId).
+  clearRow: (id: string) => void
   // An answer to whoever asked: Send the draft, your own words, On it or
   // Done. It goes after a few seconds, with Undo until then.
   decAnswer: (key: string, x: Move, how: 'draft' | 'words' | 'seen' | 'done', text: string, also?: { key: string; x: Move }[]) => void
@@ -259,7 +253,7 @@ export type TodoPart = 'move' | 'give' | 'sub' | 'done'
 export type WorkStarted = { key: string; chat: string; at: number }
 export type HouseData = {
   // What the surface can do (surface.ts): pictures, hover, a claude:// link,
-  // its size, and where the keyboard is.
+  // and its size.
   can: Abilities
   nav: Screen[]
   view: InRoom
@@ -437,8 +431,8 @@ export function contextOf(d: HouseData): Ctx {
 export type ToolIcon = 'reply' | 'claude' | 'seen' | 'done' | 'nudge' | 'github' | 'chat' | 'work' | 'move' | 'assign' | 'open' | 'home' | 'delete' | 'clear'
 
 // An action on a screen: its stable id (the control's key, before a press
-// renames it on desktop: pressed.ts), what a screen reader says, the word a
-// terminal draws (or the app beside its icon), and what pressing it does.
+// renames it: pressed.ts), what a screen reader says, the word drawn beside
+// its icon, and what pressing it does.
 // `off`: it can't be pressed yet, and why: drawn grey, and a press says so.
 export type Action = { id: string; label: string; name: string; icon?: ToolIcon; off?: string; run: (press?: UiPressArgument) => void }
 export const action = (id: string, label: string, name: string, icon: ToolIcon | undefined, run: (press?: UiPressArgument) => void): Action => ({ id, label, name, ...(icon ? { icon } : {}), run })
@@ -446,16 +440,16 @@ export const action = (id: string, label: string, name: string, icon: ToolIcon |
 // A reply Claude drafted while nobody was at the keyboard, held for the
 // person: shown whole, since Send sends exactly these words, with Send,
 // Edit (the words in the reply box, to change) and, where it isn't beside
-// it already, Done. `after`: where the ring goes once it is sent. `foot`:
+// it already, Done. `foot`:
 // Edit fills the box at the foot, which is the reply box on an opened
 // message.
 export type Held = { k: string; text: string; send: Action; edit: Action; done: Action | null }
-export function heldDraft(act: Actions, k: string, r: HouseReply, text: string, o: { after: string; done?: () => void; foot?: boolean }): Held {
+export function heldDraft(act: Actions, k: string, r: HouseReply, text: string, o: { done?: () => void; foot?: boolean }): Held {
   return {
     k,
     text,
-    send: action(`${k}-send`, 'Send', 'Send', undefined, () => act.sendDraft(r, text, o.after)),
-    edit: action(`${k}-edit`, 'Edit the draft in the box', 'Edit', undefined, () => act.editDraft(r, text, o.after, o.foot)),
+    send: action(`${k}-send`, 'Send', 'Send', undefined, () => act.sendDraft(r, text)),
+    edit: action(`${k}-edit`, 'Edit the draft in the box', 'Edit', undefined, () => act.editDraft(r, text, o.foot)),
     done: o.done ? action(`${k}-done`, `Done: tell ${r.from} it's done`, '✓ Done', 'done', o.done) : null,
   }
 }
@@ -473,8 +467,6 @@ export type MoveItem = {
   x: Move
   // On Waiting on: your own ask, drawn quieter.
   waiting: boolean
-  // For you's first item, where the terminal's keyboard starts.
-  first: boolean
   open: Action
   // Reply, On it and Done; on your own ask, Reply, Nudge and Done.
   tools: Action[]
@@ -483,8 +475,7 @@ export type MoveItem = {
   route: Route | null
   // A reply, away from its thread: "Prats replied to a thread".
   repliedTo: boolean
-  // The words after the name: before and after how long ago, which a narrow
-  // terminal leaves out.
+  // The words after the name: before and after how long ago.
   meta: { before: string[]; ago: string; after: string[] }
   line: string
   // What they asked, in their words, when the line doesn't already say it.
@@ -580,7 +571,7 @@ function moveTools(c: Ctx, act: Actions, x: Move, id: string, waiting: boolean):
       : x.clear
       ? [
           action(`${id}-t-re`, 'Add to your message', 'Reply', 'reply', () => reply(m)),
-          action(`${id}-t-done`, 'Done: take it off For you', 'Done', 'done', () => act.clearMove(x, 'tab-activity')),
+          action(`${id}-t-done`, 'Done: take it off For you', 'Done', 'done', () => act.clearMove(x)),
         ]
       : [
           action(`${id}-t-re`, `Reply to ${m.from}`, 'Reply', 'reply', () => reply(m)),
@@ -589,7 +580,7 @@ function moveTools(c: Ctx, act: Actions, x: Move, id: string, waiting: boolean):
         ]
 }
 
-export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first = false): MoveItem {
+export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean): MoveItem {
   const { d, me, room, needs } = c
   const k = `mv-${keyOf(x.key)}`
   const id = x.room ? `${k}-${keyOf(x.room)}` : k
@@ -662,7 +653,7 @@ export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first 
   // while its words are in the reply box.
   const here = !x.room || x.room === room
   const draft = !waiting && here && !replying ? (x.draft ?? needs.get(x.seq)?.draft) : undefined
-  const held = draft ? heldDraft(act, k, { seq: x.seq, from, kind: 'ask' }, draft, { after: id, done: () => act.react({ seq: x.seq, from, ...(x.room ? { room: x.room } : {}) }, 'done') }) : null
+  const held = draft ? heldDraft(act, k, { seq: x.seq, from, kind: 'ask' }, draft, { done: () => act.react({ seq: x.seq, from, ...(x.room ? { room: x.room } : {}) }, 'done') }) : null
   const reply = replying ? { m: { seq: x.seq, from, kind: x.kind === 'answer' || x.kind === 'waiting' || x.asks ? 'ask' : 'tell' } as Msg, to: waiting ? x.who : from } : null
   // A reply to you: what it answers, with Show original, which opens that
   // message whole. This room's items only: another room's opens there,
@@ -675,7 +666,6 @@ export function moveItem(c: Ctx, act: Actions, x: Move, waiting: boolean, first 
     id,
     x,
     waiting,
-    first,
     open: action(id, `Open: ${x.who}, ${x.line}${x.room ? `, in #${x.room}` : ''}`, 'Open', undefined, () => act.openMove(x)),
     tools: moveTools(c, act, x, id, waiting),
     face,
@@ -708,7 +698,6 @@ const theirOwn = (moves: Rows): boolean => moves.yours.some(x => !x.toRoom) || m
 // A teammate just sat down in a coffeehouse where nobody else was: who, for
 // the arrival screen. Null once anyone else is here too, or anything is
 // for the person or waiting on someone: home says those as it always does.
-// Decided here, once, for every surface.
 // `since` and `heard`: any message in the room since they sat down ends it
 // too, whoever said it. The welcome is for a room nobody has spoken in yet.
 export function arrivalOf(arrived: readonly string[] | undefined, people: People, moves: Rows | null, since?: number, heard: readonly { at?: number }[] = []): string[] | null {
@@ -725,8 +714,7 @@ export function arrivalOf(arrived: readonly string[] | undefined, people: People
 // from this week): nobody is told when a member leaves, so someone the
 // lists don't show can't be said to be in. Null
 // once it has been a while, or anything is for the person or waiting on
-// someone: home says those as it always does. Decided here, once, for
-// every surface.
+// someone: home says those as it always does.
 export const JOINED_HOURS = 8
 export function joinedOf(
   joinedAt: number | null | undefined,
@@ -749,31 +737,25 @@ export function homeModel(c: Ctx, act: Actions): HomeModel {
   const mv = c.moves!
   const sent = d.view.sentForYou ?? []
   const sentAll = Math.max(d.view.sentForYouCount ?? 0, sent.length)
-  // Cleared, the ring goes to the next one's Clear, so a few go in a row.
-  const afterClear = (i: number) => {
-    const next = sent[i + 1] ?? sent[i - 1]
-    return next ? `mv-s-${next.seq}-clear` : 'tab-activity'
-  }
   return {
     reconnecting: !d.view.connected,
     alone: d.people.others.length === 0 && d.people.offline.length === 0,
     arriving: arrivalOf(d.view.arrived, d.people, mv, d.view.arrivedAt, d.heard) !== null,
     joined: (joinedOf(d.joinedAt, d.view.invitedBy, d.people, mv, Date.now(), d.heard)?.length ?? 0) > 0,
-    yours: mv.yours.map((x, i) => moveItem(c, act, x, false, i === 0)),
+    yours: mv.yours.map(x => moveItem(c, act, x, false)),
     waiting: mv.waiting.map(x => moveItem(c, act, x, true)),
     // In auto, what went out today without asking first: who it went to
     // and its first line. A press opens the whole message.
-    // One line, however many the message has: a terminal draws each line
-    // break, and one long message would push the rest off the pane.
-    sent: sent.map((x, i) => ({
+    // One line, however many the message has.
+    sent: sent.map(x => ({
       seq: x.seq,
       line: `${routeText(routeOf({ from: me ?? 'You', to: x.to }, me, room))}: ${preview(x.body).replace(/\s+/g, ' ').trim()}`,
       ago: x.ago,
       open: action(`mv-s-${x.seq}`, `Open the message sent to ${x.to.join(', ') || 'the room'}`, 'Open', undefined, () => act.go({ kind: 'message', seq: x.seq })),
-      clear: action(`mv-s-${x.seq}-clear`, `Clear: take the message sent to ${x.to.join(', ') || 'the room'} off this list`, 'Clear', undefined, () => act.clearSent(x.seq, false, afterClear(i))),
+      clear: action(`mv-s-${x.seq}-clear`, `Clear: take the message sent to ${x.to.join(', ') || 'the room'} off this list`, 'Clear', undefined, () => act.clearSent(x.seq, false)),
     })),
     sentCount: sentAll > sent.length ? `${sent.length} of ${sentAll}` : String(sent.length),
-    clearSent: sent.length ? action('mv-sent-clear', 'Clear all: take every message off this list', 'Clear all', undefined, () => act.clearSent(Math.max(...sent.map(x => x.seq)), true, 'tab-activity')) : null,
+    clearSent: sent.length ? action('mv-sent-clear', 'Clear all: take every message off this list', 'Clear all', undefined, () => act.clearSent(Math.max(...sent.map(x => x.seq)), true)) : null,
     closed: {
       toggle: mv.closed.length ? action('mv-closed', d.closedOpen ? 'Hide what closed' : 'Show what closed on GitHub', `✓ ${mv.closed.length} closed on GitHub ${d.closedOpen ? '▴' : '▾'}`, undefined, act.toggleClosed) : null,
       open: d.closedOpen,
@@ -884,7 +866,7 @@ function openedTools(c: Ctx, act: Actions, key: string, x: Msg, draft: boolean):
     const w = c.moves?.waiting.find(v => (!v.room || v.room === c.room) && (v.seq === x.seq || v.key.startsWith(`seq:${x.seq}|`)))
     if (!w) {
       const y = clearable(c, x.seq)
-      return y ? [action(`${key}-clear`, 'Done: take it off For you', 'Done', 'done', () => act.clearMove(y, 'back'))] : null
+      return y ? [action(`${key}-clear`, 'Done: take it off For you', 'Done', 'done', () => act.clearMove(y))] : null
     }
     return [
       action(`${key}-nudge`, `Nudge ${w.who}: your Claude drafts a follow-up`, 'Nudge', 'nudge', () => act.fill(`Draft a follow-up to my ${x.kind === 'ask' ? 'question' : 'message'} #${x.seq}${w.room ? ` in #${w.room}` : ''}, for ${w.who}`)),
@@ -983,7 +965,7 @@ export function openedModel(c: Ctx, act: Actions, opened: number): OpenedModel {
       hoverable: m.from !== me || waitingOn(c, m.seq) || Boolean(clearable(c, m.seq)),
       trace: sentFrom(c, act, 'msg', m),
       waiting: !held && m.kind === 'ask' && !t.replies.length && !(m.reactions ?? []).some(r => r.what === 'done'),
-      held: held ? heldDraft(act, 'msg', { seq: m.seq, from: m.from, kind: m.kind }, held, { after: 'back', foot: true }) : null,
+      held: held ? heldDraft(act, 'msg', { seq: m.seq, from: m.from, kind: m.kind }, held, { foot: true }) : null,
       acts: openedActs(c, act, m),
     },
     replies: t.replies.map(r => {
@@ -1077,7 +1059,7 @@ export function timelineRow(c: Ctx, act: Actions, m: Msg, prefix = 'tl'): Row {
     forYou: mine && !replying
       ? {
           onIt: n!.mine === 'seen',
-          held: n!.draft ? heldDraft(act, k, r, n!.draft, { done: () => act.react(m, 'done'), after: k }) : null,
+          held: n!.draft ? heldDraft(act, k, r, n!.draft, { done: () => act.react(m, 'done') }) : null,
           plain: [
             action(`${k}-reply`, m.kind === 'ask' ? `Answer ${m.from}` : `Reply to ${m.from}`, m.kind === 'ask' ? 'Answer' : 'Reply', 'reply', () => act.replyTo(r)),
             action(`${k}-draft`, 'Ask your Claude for a draft', 'Draft', 'claude', () => act.draft(r)),

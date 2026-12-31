@@ -17,7 +17,6 @@ import type { Asks } from './background'
 import { heardPromptForPr, startPrClock } from './pr-time'
 import { NoNode, noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
-import { noteWindow } from './pane-rows'
 import { BOARD_TOOL, added, boardWords, dropAdd, letAdd, onlyAdds } from './board-asks'
 import { handedOverIn } from './room-scene'
 import { hasDesktop } from './surface'
@@ -1992,10 +1991,6 @@ export const headlineHooks: Hooks = on => {
   // anywhere on it lands. Nothing opens in the band itself. A survey has the
   // band to itself.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
-    // The window's height, for the room pane to size itself by before it
-    // first draws (pane-rows.ts); only a pane above a terminal's prompt
-    // asks for rows by it.
-    noteWindow(e.viewport?.rows)
     const headline = roomActions.visit ? connectedLine(roomActions.visit.host) : shown.current
     // A newer engine gives each plugin a row of its own and names whose this
     // is; 2.1.309 has one band and names nobody, so an unnamed row is ours.

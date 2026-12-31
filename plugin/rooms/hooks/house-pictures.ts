@@ -1,7 +1,6 @@
 // The room pane's pictures and the app's look: SVGs drawn as strings, and
-// the greys and sizes of its cards. The terminal draws none of it
-// (house-terminal.tsx says what it draws instead); the app renderer
-// (house-app.tsx) and the screens not split yet (house-screens.tsx) do.
+// the greys and sizes of its cards, for house-app.tsx and
+// house-screens.tsx.
 
 import { agentBlob } from './face-art'
 import { BADGE_SIZE, ON_BADGE, badgeColour } from './room-scene'
