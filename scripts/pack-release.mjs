@@ -43,7 +43,7 @@ const packages = [
 ].filter((p) => !options.only || p.command === options.only);
 if (!packages.length) fail(`--only ${options.only}: it is trail or graft`);
 const isTest = /-test\.\d+$/.test(version);
-if (isTest !== existsSync(join(root, 'dist', 'test-batch.json'))) fail(isTest ? `${version} doesn't say what it holds: run scripts/test-batch.mjs after the build` : `dist/test-batch.json is left from a test version: build again`);
+for (const list of ['dist/test-batch.json', 'plugin/test-batch.json']) if (isTest !== existsSync(join(root, list))) fail(isTest ? `${version} doesn't say what it holds: run scripts/test-batch.mjs after the build` : `${list} is left from a test version: delete it`);
 
 for (const { name, command, from, file } of packages) {
   // No lifecycle scripts: `prepare` would build again, over the stamped key.

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
+  and each todo is a title with its number, where it stands and how far along
+  it is on a line under it, and when it's due at the right. Those details no
+  longer squeeze or cover the title in a narrow pane.
+
+## 0.35.2
+
 - **Adding several tasks to a board asks you once.** When you ask Claude to put
   tasks on a board, your yes to the first covers the others it adds before it
   finishes, and in auto Trail doesn't ask at all, as with a message you ask for.
@@ -11,6 +18,11 @@
 - **The number on the Boards tab is how many boards there are.** It counted
   tasks, so six boards could say 40. What is open on each board, and what is
   yours, is still on its card in the list.
+- **A board opens where it is in the list.** Click one in the Boards tab and its
+  tasks show under its name, with your other boards still there; click it again
+  to close it. Add a task is now inside the board, under Rename and Remove. The
+  Assigned group is gone: what a teammate has is under To do with the rest, with
+  their name on it, and what is yours is still first.
 - **Remove on a board task is a cross.** It is at the end of the task's line
   once you open it, not one more button under it. It still goes for everyone,
   so it asks first.
@@ -18,10 +30,6 @@
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
   again, and what can't be deleted at once is cleaned up later.
-- **Decisions and Todos in Home look alike.** Todos has the same plain heading,
-  and each todo is a title with its number, where it stands and how far along
-  it is on a line under it, and when it's due at the right. Those details no
-  longer squeeze or cover the title in a narrow pane.
 - **A slow git no longer reads as uncommitted changes.** When a skill's steps
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
@@ -32,6 +40,9 @@
 - **Won't do is gone from a board task.** Mark it done, or remove one you added.
   When one won't be done, ask Claude to close it and say why. It still shows
   under Closed, and can be reopened.
+- **Every button on a board task has an icon.** In the desktop app only Mark
+  done had one, so it stood out. Now Assign, Move, the link and the rest have
+  one too.
 
 ## 0.35.1
 
