@@ -45,7 +45,7 @@ import { pageModel } from './house-page'
 import { answeredLink, answeredModel, decisionsModel, cardsModel, pendingOf, tasksModel } from './house-decisions'
 import { kitOf } from './house-kit'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
-import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TRAIL_SVG, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, inboxAsSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
+import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TRAIL_SVG, TREE_COL, TREE_IN, TREE_X, WORD, WORD_SVG, checkSvg, chevronSvg, cogSvg, inboxAsSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
 
 // The open screen's café reaches this many cells past the pane's margin at
 // each side (as the start screen's does); a wide press's padding above and
@@ -144,18 +144,16 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
     </Box>
     )
   }
-  // The Minimal view's own top: its name, cards or a list, and the cog for Settings. What is a
-  // team's (its rooms, its name, + Invite) isn't in this view.
-  // How many wait, beside its name. A decision's own page says which of them it is,
-  // and has no list to draw one way or the other.
-  const waiting = () => (cardsPage || page ? 0 : cardsModel(c, act).count)
+  // The Minimal view's own top: Trail, cards or a list, and the cog for Settings. What is a
+  // team's (its rooms, its name, + Invite) isn't in this view. The inbox's name and how many
+  // wait are over the list (house-cards.tsx). A decision's own page has no list to draw one
+  // way or the other.
   const cardsRow = () => (
     // As tall as the cog is with its press, which would be cut at the pane's top edge.
     <Box key="cards-top" flexDirection="row" alignItems="center" justifyContent="space-between" gap={1} minHeight={1.6} {...edge}>
       <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0}>
-        {Pic ? <Box key="logo" flexShrink={0}><Pic source={TRAIL_SVG} alt="Trail" width={LOGO} height={LOGO} /></Box> : null}
-        <Text weight="semibold">Decision Inbox</Text>
-        {waiting() ? <Text weight="semibold" color="claude">{String(waiting())}</Text> : null}
+        {Pic ? <Box key="logo" flexShrink={0}><Pic source={TRAIL_SVG} alt="" width={LOGO} height={LOGO} /></Box> : null}
+        {Pic ? <Box key="word" flexShrink={0}><Pic source={WORD_SVG} alt="Trail" width={WORD.width} height={WORD.height} /></Box> : <Text weight="bold">Trail</Text>}
       </Box>
       <Box flexDirection="row" alignItems="center" gap="md" flexShrink={0}>
         {cardsPage || page ? null : inboxAs()}

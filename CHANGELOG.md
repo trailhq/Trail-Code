@@ -42,7 +42,7 @@
   Settings there are two views, Standard and Minimal. A toggle at the top of
   Minimal, beside the Settings cog, has everything that waits on you as the list
   it was, a line each, or as cards. Both have the same decisions, the newest
-  first, and how many there are. A card also says who or which session asks, and
+  first, and how many there are, under Trail's name. A card also says who or which session asks, and
   More shows all of a long question. A click opens the decision. The cross now
   has Undo for eight seconds: nobody is told, and a session that asks keeps
   waiting. With more than 15 waiting, the first 12 are shown, with Show more and
