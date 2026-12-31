@@ -177,6 +177,8 @@ export type DecisionsModel = {
   // The tab's count: all of them.
   count: number
   empty: { title: string; line: string } | null
+  // While setup's look for what is pending on a new person goes on: where.
+  looking: string | null
   // Their sessions at work now, in rows like the others, and the open one's body.
   running: { rows: DecRow[]; focused: (Body & { origin: Origin }) | null }
   // In a room whose connection is down: what is here may be behind.
@@ -575,7 +577,7 @@ const boardOf = (c: Ctx): string | null => sourceOf(c.d.view.feed ?? null, {})?.
 // where it came from and its link. Never the rest of its words, which may
 // be someone else's (AGENTS.md, principle 4).
 export function feedPrompt(f: { title: string; source: string; where?: string; link?: string; num?: string; brought?: true; from?: string }, todo = false, review = false): string {
-  const what = todo ? `my todo${f.num ? ` #${f.num}` : ''}${f.brought ? '' : ` “${f.title}”`}` : `“${f.title}”`
+  const what = todo ? `my todo${f.num ? ` #${f.num}` : ''}${f.brought ? '' : ` “${f.title}”`}` : f.brought ? 'what is quoted below' : `“${f.title}”`
   return `Work on ${what}, from ${f.source}${f.where ? ` (${f.where})` : ''}${f.link ? `: ${f.link}` : ''}${review ? `. Post nothing before I say so. ${REVIEW_ENDS} Once it is posted, add the link under it` : ''}${f.brought ? `\n\n${quotedTitle(f)}` : ''}`
 }
 
@@ -955,9 +957,16 @@ function sessionsFoot(c: Ctx, waits: Decision[]): DecisionsModel['sessions'] {
   return { blocked, rest, label: `Sessions: ${joined([`${blocked} blocked`, rest])}` }
 }
 
-// Said in place of the list, once `left` of what `waits` is none.
+// What Home says while setup looks (server/src/first-todos.mjs), or null.
+const lookingOf = (d: HouseData): string | null => {
+  const own = d.view.feed?.sources.find(s => s.own)
+  return own?.looking === undefined ? null : lookingWords(own.looking)
+}
+
+// Said in place of the list, once `left` of what `waits` is none. Nobody but
+// the person here: no word of teammates.
 const emptyOf = (d: HouseData, waits: number, left: number): DecisionsModel['empty'] =>
-  left ? null : waits ? { title: 'Nothing else is waiting on you.', line: 'What you cleared here still waits where it was asked.' } : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' }
+  left ? null : lookingOf(d) ? { title: lookingOf(d)!, line: 'What is found shows up here.' } : !waits && ![...d.people.others, ...d.people.offline].length ? { title: 'Nothing is pending on you.', line: 'When a Claude Code session needs you, it shows up here.' } : waits ? { title: 'Nothing else is waiting on you.', line: 'What you cleared here still waits where it was asked.' } : { title: 'Nothing is waiting on you.', line: nobodyYet(d) ? 'What your agents and teammates need from you shows up here.' : d.view.feed ? 'Your agents are all working, no teammate is blocked, and nothing else waits on you.' : 'Your agents are all working, and no teammate is blocked.' }
 
 export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): DecisionsModel {
   const { d } = c
@@ -983,6 +992,7 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
     focused: open && shown,
     count: all.length,
     empty: emptyOf(d, waits.length, all.length),
+    looking: lookingOf(d),
     running: runningRows(c, act, now),
     reconnecting: !d.start && !d.view.connected,
     sessions: sessionsFoot(c, waits),
@@ -1708,14 +1718,13 @@ export function todosModel(c: Ctx, act: Actions, now = Date.now()): TodosModel {
   const own = feed?.sources.find(s => s.own)
   const problem = feed?.sources.find(s => s.problem)?.problem
   const alone = own && !feed!.sources.some(s => s.list && !s.own)
-  const looking = alone ? own.looking : undefined
   return {
     create: board ? action('todo-new', `New todo in ${board}`, 'New todo', undefined, act.toggleNewTodo) : null,
     box: board && d.newTodo ? { placeholder: (feed?.sources ?? []).filter(s => s.list || s.todos > 0).length > 1 ? `What needs doing? It goes on ${board}` : 'What needs doing?', submit: title => (title.trim() ? act.saveTodo({ kind: 'add', title: title.trim(), text: `Add “${title.trim()}” to ${listOf(c, board)} as a todo of mine` }) : act.toggleNewTodo()) } : null,
     groups,
     done: doneOf(c, act, errands, t => listOf(c, t.source, t.link), now),
-    empty: groups.length ? null : all.length ? { title: 'Nothing else on your list.', line: 'What you cleared here is still where it came from.' } : looking !== undefined ? { title: lookingWords(looking), line: 'They show here as they’re found.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.some(s => !s.shared) ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
-    sources: [...names, ...(looking !== undefined && groups.length ? [lookingWords(looking)] : [])].join(' · '),
+    empty: groups.length ? null : all.length ? { title: 'Nothing else on your list.', line: 'What you cleared here is still where it came from.' } : alone ? { title: 'Nothing on your list.', line: 'Press New todo and type one. It’s kept on this computer, and every session here shows it.' } : feed?.sources.some(s => !s.shared) ? { title: 'Nothing on your list.', line: 'Everything on your lists is done.' } : { title: 'No list here yet.', line: 'Your todos show here once Trail has read them.' },
+    sources: names.join(' · '),
     refresh: live.length || problem || unread ? {
       act: live.length ? action('todos-refresh', `Refresh: read your todos on ${live.map(s => s.name).join(' and ')} again`, 'Refresh', undefined, act.refreshTodos) : null,
       reading: reads.some(x => x.r?.reading),

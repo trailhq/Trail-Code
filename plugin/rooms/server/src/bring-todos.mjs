@@ -14,8 +14,8 @@ import { changeOwnTodos } from "./own-todos.mjs";
 // stay: emoji and some scripts are written with them.
 const UNSEEN = /(?![\u200c\u200d])[\p{Cf}\p{Co}\p{Cs}]/gu;
 // No curly quotes: the pane puts a title in them, and this can't end them.
-const plain = (v, max) => line(String(v ?? "").replace(/\p{Cc}/gu, " ").replace(UNSEEN, "").replace(/[“”„‟]/g, '"'), max);
-const place = (v) => plain(v, 30).replace(/[^\p{L}\p{M}\p{N} .&'’#@/+-]/gu, "").trim();
+export const plain = (v, max) => line(String(v ?? "").replace(/\p{Cc}/gu, " ").replace(UNSEEN, "").replace(/[“”„‟]/g, '"'), max);
+export const place = (v) => plain(v, 30).replace(/[^\p{L}\p{M}\p{N} .&'’#@/+-]/gu, "").trim();
 
 // The list the person keeps somewhere else, where a new todo of theirs goes
 // (sourceOf in house-decisions.ts picks the same one). Null: Trail's own.

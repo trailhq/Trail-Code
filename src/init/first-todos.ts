@@ -1,7 +1,7 @@
 /**
- * A new person's first todos: the first time they run `trail init`, a few that
- * are open for them are looked for and put on the list Trail keeps, so Todos
- * isn't empty when they first open Trail.
+ * What is pending on a new person elsewhere: the first time they run `trail
+ * init`, a few things that are open for them are looked for and wait in Home,
+ * so it isn't empty when they first open Trail.
  *
  * Their own Claude Code does it, headless and beside init: `beginFirstTodos`
  * marks it as begun and starts `trail _first-todos`, which outlives init
@@ -33,7 +33,7 @@ import { openPullRequests, unfinishedSessions } from "./open-work.js";
 
 type Env = NodeJS.ProcessEnv;
 type Look = { startedAt: number; where?: string; endedAt?: number; added?: number; why?: string; pid?: number };
-type Todo = { title: string; due?: string; brought?: boolean };
+type Todo = { title: string; due?: string; from?: string };
 
 /** The rooms' own code for the list and the mark, from the plugin this package carries. */
 interface Rooms {
@@ -45,7 +45,9 @@ interface Rooms {
   lookOf(home: string): Look | null;
   lookingIn(home: string): string | null;
   otherList(home: string): object | null;
-  ownTodos(home: string): { list: { todos: Todo[] } };
+  /** Whether the short setup was theirs, after which Home has their sessions itself. */
+  wasSetUp(trailHome: string): boolean;
+  foundItems(home: string): Todo[];
 }
 
 async function rooms(env: Env): Promise<Rooms | null> {
@@ -53,16 +55,16 @@ async function rooms(env: Env): Promise<Rooms | null> {
   if (!from) return null;
   const dir = join(from.dir, "rooms", "server");
   const part = (file: string) => import(pathToFileURL(join(dir, "src", `${file}.mjs`)).href);
-  const [store, first, bring, own] = await Promise.all([part("store"), part("first-todos"), part("bring-todos"), part("own-todos")]);
-  return { dir, ...first, otherList: bring.otherList, ownTodos: own.ownTodos, home: store.homeDir(env, env.HOME || homedir()) };
+  const [store, first, bring, open] = await Promise.all([part("store"), part("first-todos"), part("bring-todos"), part("open-sessions")]);
+  return { dir, ...first, otherList: bring.otherList, wasSetUp: open.wasSetUp, home: store.homeDir(env, env.HOME || homedir()) };
 }
 
 /** The person's Claude Code, on their PATH or where it is usually put. */
 const claudeIn = (env: Env) => claudeBin(env.HOME || homedir(), () => Boolean(commandOnPath("claude", env)));
 const inCI = (env: Env) => Boolean(env.CI && env.CI !== "0" && env.CI !== "false");
-const count = (n: number) => `${n} open todo${n === 1 ? "" : "s"}`;
+const count = (n: number) => `${n} thing${n === 1 ? "" : "s"} pending on you`;
 
-export const FIRST_TODOS_LINE = "· looking for your open todos in the Slack and email your Claude is connected to, only reading (about a minute)";
+export const FIRST_TODOS_LINE = "· Looking for what's pending on you in the Slack and email your Claude is connected to. It only reads.";
 
 /**
  * Starts it, if this person hasn't had it: the line to say now, and the lines
@@ -93,15 +95,15 @@ function endingOf(r: Rooms, person: boolean): string[] {
   try {
     const look = r.lookOf(r.home);
     const where = look?.where ? ` in ${look.where}` : "";
-    const todos = r.ownTodos(r.home).list.todos.filter((t) => t.brought);
+    const todos = r.foundItems(r.home);
     if (todos.length) {
       return [
         `✓ found ${count(todos.length)}${where}: ${todos.length === 1 ? "it's" : "they're"} in Trail, in Inbox`,
         ...(person ? todos.map((t) => `    ${t.title}${t.due ? ` · due ${t.due}` : ""}`) : []),
       ];
     }
-    if (r.lookingIn(r.home) !== null) return [`· still looking${where} for your open todos: they'll be in Trail, in Inbox`];
-    return look?.endedAt && !look.why && where ? [`· found nothing open for you${where}, so Todos starts empty`] : [];
+    if (r.lookingIn(r.home) !== null) return [`· still looking${where} for what's pending on you: it'll be in Trail, in Inbox`];
+    return look?.endedAt && !look.why && where ? [`· found nothing pending on you${where}`] : [];
   } catch {
     return [];
   }
@@ -255,7 +257,7 @@ export async function findFirstTodos(env: Env = process.env): Promise<void> {
     /* why says it failed */
   }
   try {
-    r.noteLook(r.home, { endedAt: Date.now(), added: r.ownTodos(r.home).list.todos.filter((t) => t.brought).length, ...(why ? { why } : {}) });
+    r.noteLook(r.home, { endedAt: Date.now(), added: r.foundItems(r.home).length, ...(why ? { why } : {}) });
   } catch {
     /* the pane stops saying it by itself */
   }
@@ -271,7 +273,7 @@ async function lookFor(r: Rooms, { cwd, until, env }: { cwd: string; until: numb
   const all = connectedIn(await listed(bin, cwd, quiet));
   const talk = all.filter((c) => c.place.talk);
   const connected = talk.length ? talk : all;
-  const here = talk.length ? { prs: [], sessions: [] } : { prs: await openPullRequests(env), sessions: unfinishedSessions(env.HOME || homedir()) };
+  const here = talk.length ? { prs: [], sessions: [] } : { prs: await openPullRequests(env), sessions: r.wasSetUp(env.TRAIL_HOME || join(env.HOME || homedir(), ".trail")) ? [] : unfinishedSessions(env.HOME || homedir()) };
   if (!connected.length && !here.prs.length && !here.sessions.length) return "nowhere to look";
   r.noteLook(r.home, { where: and([...connected.map((c) => c.place.name), ...(here.prs.length ? ["GitHub"] : []), ...(here.sessions.length ? ["your Claude Code sessions"] : [])]) });
   const list = {

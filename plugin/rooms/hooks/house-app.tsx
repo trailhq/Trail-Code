@@ -227,6 +227,7 @@ export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderN
         </Box>
       ) : null}
       {m.rows.length ? list('dec-list', m.rows, opened) : null}
+      {m.looking && !m.empty ? small('dec-looking', m.looking) : null}
       {m.running.rows.length ? kit.sectionHead('dec-running-h', 'Running', m.running.rows.length, false) : null}
       {m.running.rows.length ? list('dec-running', m.running.rows, m.running.focused ? openBody('dec', m.running.focused, null) : null) : null}
       {tasks}

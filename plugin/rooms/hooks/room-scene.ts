@@ -424,7 +424,7 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
     const minutes = num(x.minutes)
     const todo = text(x.todo, 20)
     const due = dayOf(x.due)
-    return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
+    return [{ key, source, title, ...(todo ? { todo } : {}), ...(due ? { due } : {}), ...(said ? { text: said } : {}), ...(from ? { from } : {}), ...(x.brought === true ? { brought: true as const } : {}), ...(where ? { where } : {}), ...(link ? { link } : {}), ...(at !== null ? { at } : {}), ...(ago ? { ago } : {}), ...(minutes !== null ? { minutes: Math.floor(minutes) } : {}) }]
   })
   const done: FeedDone[] = list(f.done, 21).flatMap(x => {
     const key = typeof x.key === 'string' && FEED_KEY.test(x.key) ? x.key : null

@@ -3386,7 +3386,7 @@ for (const allTabs of [true, false])
     const { kept, toasts } = await house($, on, 'desktop', true, finished, { houseAllTabs: allTabs })
     const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
     await pressKeyed(ui, 'tab-decisions')
-    expect(await texts(ui)).not.toContain('Nothing is waiting on you.')
+    expect(await texts(ui)).not.toContain('Nothing is pending on you.')
     // Counted on the tab, as anything else that waits on you.
     expect(String((await ui.findAll({ type: 'Button' })).find(b => /^tab-decisions/.test(String(b.key)))?.props.label)).toMatch(/^Home, 1/)
     await pressKeyed(ui, (await keysOf(ui)).find(k => k.startsWith('dc-ag') && k.endsWith('-q'))!)

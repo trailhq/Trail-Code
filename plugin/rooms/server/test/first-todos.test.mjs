@@ -8,7 +8,8 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { readFeed } from "../src/feed.mjs";
-import { LOOK_MS, lookingIn, lookOf, noteLook, startLook } from "../src/first-todos.mjs";
+import { otherList } from "../src/bring-todos.mjs";
+import { foundItems, keepFound, LOOK_MS, lookingIn, lookOf, noteLook, startLook } from "../src/first-todos.mjs";
 import { changeOwnTodos } from "../src/own-todos.mjs";
 import { startServer } from "./session.mjs";
 
@@ -67,8 +68,33 @@ test("the server that run is given has one tool, and adds five in all whatever i
   t.after(() => s.client.close());
   assert.deepEqual((await s.client.listTools()).tools.map((x) => x.name), ["add_todos"]);
   const some = (n, from) => ({ todos: Array.from({ length: n }, (_, i) => ({ title: `Todo ${from + i}` })) });
-  assert.match((await s.call("add_todos", some(3, 1))).text, /^Added 3 todos/);
-  assert.match((await s.call("add_todos", some(9, 4))).text, /^Added 2 todos/);
+  assert.match((await s.call("add_todos", some(3, 1))).text, /^Added 3/);
+  assert.match((await s.call("add_todos", some(9, 4))).text, /^Added 2/);
   assert.match((await s.call("add_todos", some(1, 20))).text, /^Nothing new to add/);
-  assert.deepEqual(readFeed(home).todos.map((x) => x.title), ["Todo 1", "Todo 2", "Todo 3", "Todo 4", "Todo 5"]);
+  const feed = readFeed(home);
+  assert.deepEqual(feed.decisions.map((x) => x.title), ["Todo 1", "Todo 2", "Todo 3", "Todo 4", "Todo 5"]);
+  // Theirs to add to: what setup finds is in Home, not on their list.
+  assert.deepEqual(feed.todos, []);
+});
+
+test("what setup finds waits in Home, marked as others' words, and is no list of the person's", () => {
+  const home = tmp();
+  const now = Date.now();
+  const got = keepFound(home, [{ title: "Reply to Sam\nabout \u202ethe “limit”", from: "Slack", link: "https://acme.example/p1", due: "2026-12-31" }, { title: "Read it", link: "http://acme.example/no" }], now);
+  assert.deepEqual([got.added.length, got.skipped], [2, []]);
+  const [one, two] = readFeed(home).decisions;
+  assert.deepEqual([one.title, one.from, one.link, one.due, one.at, one.brought], ['Reply to Sam about the "limit"', "Slack", "https://acme.example/p1", "2026-12-31", now, true]);
+  assert.equal(two.link, undefined);
+  assert.equal(otherList(home), null);
+  assert.deepEqual(foundItems(home), [{ title: 'Reply to Sam about the "limit"', due: "2026-12-31", from: "Slack" }, { title: "Read it" }]);
+  if (process.platform !== "win32") assert.equal(fs.statSync(path.join(home, "feed", "found-at-setup.json")).mode & 0o777, 0o600);
+});
+
+test("the same one isn't kept twice, by its link or its title, and five is the most", () => {
+  const home = tmp();
+  keepFound(home, [{ title: "Reply to Sam", link: "https://acme.example/p1" }]);
+  const again = keepFound(home, [{ title: "Answer Sam", link: "https://acme.example/p1" }, { title: "reply to sam" }, ...[1, 2, 3, 4, 5].map((n) => ({ title: `More ${n}` }))]);
+  assert.deepEqual(again.skipped.map((x) => x.title), ["Answer Sam", "reply to sam"]);
+  assert.deepEqual(foundItems(home).map((x) => x.title), ["Reply to Sam", "More 1", "More 2", "More 3", "More 4"]);
+  assert.deepEqual(foundItems(tmp()), []);
 });
