@@ -29,14 +29,14 @@ import { noNodeIn } from './node'
 import { coffeehouseTool } from './tool-names'
 import type { InRoom, Screen, Seat } from './house-scene'
 import { HOME, back, current, go, makeAgentPrompt, opensAtFoot, peopleOf, stopAgentPrompt, threadOf } from './house-scene'
-import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, Layout, SendBox, Target, WorkStarted } from './house-model'
+import type { Actions, BoardReads, Change, Errand, SessionCount, SessionInfo, Sessions, HouseData, InboxAs, Layout, SendBox, Target, WorkStarted } from './house-model'
 import { INVITE_HOURS, openInvite } from './house-model'
 import { saveSteps, todosNaming, boardKey, boardServer, doneTodos, openTodos, recentDone, sameTitle, saveToBoard } from './house-artifact-list'
 import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { namesOf } from './house-heads'
-import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, cardItems, todoWork, workOf } from './house-decisions'
+import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, CARDS_PAGE, cardItems, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { drawTestBar, testBar } from './test-bar'
 import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
@@ -192,9 +192,13 @@ const BOTH_TABS_KEY = 'houseAllTabs'
 // another, and kept for every folder.
 const LAYOUT_KEY = 'houseLayout'
 const layout = atom({ plugin: 'trail', key: 'houseLayout' } as const, 'standard' as Layout)
-// The Cards view's cards just removed, with their Undo still up, and those opened with More.
+// The Minimal view's cards just removed, with their Undo still up, and those opened with More.
 const cardsRemoved = atom({ plugin: 'trail', key: 'houseCardsRemoved' } as const, [] as string[])
 const cardsMore = atom({ plugin: 'trail', key: 'houseCardsMore' } as const, [] as string[])
+// How many it draws, and whether as cards or as a list, which is kept for next time.
+const cardsShown = atom({ plugin: 'trail', key: 'houseCardsShown' } as const, CARDS_PAGE)
+const INBOX_AS_KEY = 'houseInboxAs'
+const inboxAs = atom({ plugin: 'trail', key: 'houseInboxAs' } as const, 'list' as InboxAs)
 // The todo opened in Todos, by its key: its actions show under it.
 const todoOpen = atom({ plugin: 'trail', key: 'houseTodoOpen' } as const, null as string | null)
 const sameMove = (a: Move, b: Move) => a.key === b.key && (a.room ?? '') === (b.room ?? '')
@@ -1680,7 +1684,7 @@ async function decHide($: EngineInterface, i: Item): Promise<void> {
   $.ui.toast('Hidden until that session asks again.', { timeoutMs: 4000 })
 }
 
-// The cross on a card of the Cards view: gone from every session's inbox, with
+// The cross on a card of the Minimal view: gone from every session's inbox, with
 // Undo in its place here for a few seconds. The session that asks isn't told and
 // keeps waiting. A question of finished work is put away where it is kept once
 // Undo is over, as that can't be taken back.
@@ -1707,8 +1711,8 @@ async function keepHidden($: EngineInterface, change: (keys: string[]) => string
 async function offRemoved($: EngineInterface, key: string): Promise<void> {
   await update($, cardsRemoved, r => r.filter(k => k !== key))
 }
-async function cardRemove($: EngineInterface, i: Item): Promise<void> {
-  const key = hiddenItem(i)
+// `i`: the session's own question, where it is one.
+async function cardRemove($: EngineInterface, key: string, i?: Item): Promise<void> {
   const token = ++removals
   removing.set(key, token)
   await update($, cardsRemoved, r => [...r.filter(k => k !== key), key])
@@ -1724,7 +1728,7 @@ async function cardRemove($: EngineInterface, i: Item): Promise<void> {
     if (removing.get(key) !== token) return
     removing.delete(key)
     await offRemoved($, key)
-    if (i.dismiss) await dismiss($, i.dismiss)
+    if (i?.dismiss) await dismiss($, i.dismiss)
     // A reload ends the wait, and this module with it: the next one has the card
     // off the inbox, with no Undo.
   })().catch(() => undefined)
@@ -1739,16 +1743,16 @@ async function cardUndo($: EngineInterface, key: string): Promise<void> {
 }
 // What another session's inbox removed, or put back, is so in this one too.
 async function followHidden($: EngineInterface): Promise<void> {
-  if ((await read($, layout)) !== 'cards') return
+  if ((await read($, layout)) !== 'minimal') return
   const before = hides
   const stored = await $.store.get(DEC_HIDDEN_KEY).then(storedKeys, () => null)
   if (!stored || hides !== before || JSON.stringify(stored) === JSON.stringify(await read($, decHidden))) return
   await update($, decHidden, () => stored)
 }
-// What the Cards view has a card for, for the line above the message box; null
+// What the Minimal view has a card for, for the line above the message box; null
 // in the other views, where it goes by all that waits.
 async function onCards($: EngineInterface): Promise<Item[] | null> {
-  return (await read($, layout)) === 'cards' ? cardItems(waiting(), await read($, decHidden)) : null
+  return (await read($, layout)) === 'minimal' ? cardItems(waiting(), await read($, decHidden)) : null
 }
 
 // The row with this key closes, in whichever list it is. Another that is open
@@ -1847,6 +1851,11 @@ async function setLayout($: EngineInterface, to: Layout): Promise<void> {
   await $.store.set(LAYOUT_KEY, to).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
+async function setInboxAs($: EngineInterface, to: InboxAs): Promise<void> {
+  await update($, inboxAs, () => to)
+  await $.store.set(INBOX_AS_KEY, to).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
+}
+
 // What Decisions keeps across sessions: your sessions' waits hidden, and
 // what was answered today. An answer left waiting by a reload never went:
 // it shows again.
@@ -1856,7 +1865,10 @@ async function loadDecisions($: EngineInterface): Promise<void> {
   await update($, tasksHere, () => tasks === true)
   await update($, peopleHere, () => faces !== false)
   const picked = await $.store.get(LAYOUT_KEY).catch(() => undefined)
-  await update($, layout, () => (picked === 'minimal' || picked === 'cards' ? picked : 'standard'))
+  // Cards was a view of its own for a day, before Minimal had them.
+  await update($, layout, () => (picked === 'minimal' || picked === 'cards' ? 'minimal' : 'standard'))
+  const drawnAs = await $.store.get(INBOX_AS_KEY).catch(() => undefined)
+  await update($, inboxAs, () => (drawnAs === 'cards' || (drawnAs !== 'list' && picked === 'cards') ? 'cards' : 'list'))
   const boards = await $.store.get(BOARDS_KEY).catch(() => undefined)
   if (boards && typeof boards === 'object') await update($, boardsOk, () => Object.fromEntries(Object.entries(boards).filter((x): x is [string, boolean] => typeof x[1] === 'boolean')))
   const hidden = await $.store.get(DEC_HIDDEN_KEY).catch(() => undefined)
@@ -2457,6 +2469,7 @@ async function openHouse($: EngineInterface, asked = false, join = false): Promi
   if (lists) await update($, roomOpen, () => false)
   await update($, nav, () => first)
   await update($, shown, () => PAGE)
+  await update($, cardsShown, () => CARDS_PAGE)
   await loadFaces($)
   await loadDecisions($).catch(() => undefined)
   // A reopened pane draws the box with what was typed before.
@@ -2473,10 +2486,10 @@ async function openHouse($: EngineInterface, asked = false, join = false): Promi
   // Where the person went meanwhile stays.
   const at = await read($, view)
   if (!lists && onTodos(at) && same(await read($, nav), first)) await update($, roomOpen, () => false)
-  // An answer to the person came: it opens on that answer. Not in the Cards view,
+  // An answer to the person came: it opens on that answer. Not in the Minimal view,
   // which has nothing of a teammate's or of rooms, but for the way Join leads to.
-  const cards = (await read($, layout)) === 'cards'
-  const answer = asked && !joined && !cards ? roomActions.answer : null
+  const minimal = (await read($, layout)) === 'minimal'
+  const answer = asked && !joined && !minimal ? roomActions.answer : null
   if (answer !== null && at?.kind === 'room' && (await read($, heard))?.some(m => m.seq === answer)) {
     await update($, nav, n => go(n, { kind: 'message', seq: answer }))
     await sayShown($)
@@ -2492,7 +2505,7 @@ async function openHouse($: EngineInterface, asked = false, join = false): Promi
   else await update($, joinedAt, () => null)
   const seated = outside && pasted !== null && (await read($, setup)) !== null
   if (seated) await update($, seat, () => pasted)
-  if (seated || (outside && cards && join)) await update($, nav, () => [HOME, { kind: 'rooms' }])
+  if (seated || (outside && minimal && join)) await update($, nav, () => [HOME, { kind: 'rooms' }])
   open = true
   if (!ticking) {
     ticking = true
@@ -2837,9 +2850,9 @@ export const houseHooks: Hooks = on => {
           toggleOthers: () => void update($, allOthers, v => !v),
         },
       )
-      // The Cards view is there with nothing waiting too: its menu has the way
+      // The Minimal view is there with nothing waiting too: its cog has the way
       // here, and to the other views.
-      if (!waitsOutside(seen) && (await read($, layout)) !== 'cards') return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
+      if (!waitsOutside(seen) && (await read($, layout)) !== 'minimal') return testLine ? <Box flexDirection="column" gap="sm">{testLine}{start}</Box> : start
     }
     const v = seen.kind === 'outside' ? noRoom(seen) : seen
     const msgs = (await read($, heard)) ?? []
@@ -2850,10 +2863,10 @@ export const houseHooks: Hooks = on => {
     // An answer waiting to go that this module no longer holds (a reload
     // dropped it) has no Undo to offer: loadDecisions brings it back.
     const pending = await read($, decPending)
-    // Minimal and Cards have no tabs and show the decisions alone, so what is set
-    // of those waits until Standard is back.
+    // Minimal has no tabs and shows the decisions alone, so what is set of those
+    // waits until Standard is back.
     const shows = await read($, layout)
-    const tabless = shows !== 'standard'
+    const minimal = shows === 'minimal'
     const data: HouseData = {
         can: steady,
         nav: await read($, nav),
@@ -2902,6 +2915,8 @@ export const houseHooks: Hooks = on => {
         // One whose Undo this module no longer counts (a reload) has none.
         cardsRemoved: (await read($, cardsRemoved)).filter(k => removing.has(k)),
         cardsMore: await read($, cardsMore),
+        cardsShown: await read($, cardsShown),
+        inboxAs: await read($, inboxAs),
         decPending: pending && answering?.token === pending.token ? { key: pending.key, text: pending.text, ...(pending.done ? { done: true } : {}) } : null,
         decDrawn: await read($, decDrawn),
         decRows: await read($, decRows),
@@ -2910,9 +2925,9 @@ export const houseHooks: Hooks = on => {
         mySession: await sessionIdOf($),
         // In no room, the ways into one are under Rooms, always.
         layout: shows,
-        roomsTab: start || tabless ? true : await read($, roomsTab),
-        tasksHere: !tabless && (await read($, tasksHere)),
-        peopleHere: !tabless && (await read($, peopleHere)),
+        roomsTab: start || minimal ? true : await read($, roomsTab),
+        tasksHere: !minimal && (await read($, tasksHere)),
+        peopleHere: !minimal && (await read($, peopleHere)),
         todoOpen: await read($, todoOpen),
         workStarted: await read($, workStarted),
         errands: await read($, errands),
@@ -3097,8 +3112,11 @@ export const houseHooks: Hooks = on => {
         tell: words => $.ui.toast(words, { timeoutMs: 5000 }),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         setLayout: to => void setLayout($, to),
-        cardRemove: i => void cardRemove($, i),
+        cardRemove: (key, i) => void cardRemove($, key, i),
         cardUndo: key => void cardUndo($, key),
+        cardsNext: () => void update($, cardsShown, n => n + CARDS_PAGE),
+        cardsLess: () => void update($, cardsShown, () => CARDS_PAGE),
+        setInboxAs: to => void setInboxAs($, to),
         cardMore: key => void update($, cardsMore, o => (o.includes(key) ? o.filter(k => k !== key) : [...o, key])),
       }
     return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)

@@ -41,15 +41,14 @@
 // opening one of your sessions' chats, a claude:// link only the desktop app
 // opens; VS Code says where that session is instead.
 //
-// The Minimal view (Settings) shows the same decisions as a line each, which a
-// press takes to its session (`line`, minimalModel, house-minimal.tsx). The Cards
-// view has the person's own sessions alone (cardsModel, house-cards.tsx).
+// The Minimal view (Settings) has the same decisions as cards or a line each, and
+// a press goes to the session for it (`line`, cardsModel, house-cards.tsx).
 
 import { askingOf } from './house-asked'
 import type { Meta, Origin, Own } from './house-origin'
 import { joined, plainTitle } from './house-origin'
 import type { Head } from './house-heads'
-import { askedHead, cardHead, namesOf, namesPull, sessionHead } from './house-heads'
+import { askedHead, cardHead, namesOf, namesPull, sessionHead, TITLE_MAX } from './house-heads'
 import { runHead, runMore, type Run } from './house-running'
 import { giveChoices, sharedFrom, sharedLine, whoChoices } from './house-shared'
 import { boardKey } from './house-artifact-list'
@@ -97,10 +96,10 @@ export type Body = {
   // After the answers: Share.
   more: Action[]
 }
-// A decision as one line alone, as the Minimal view has it: a title that needs
-// nothing under it, when it was asked, or null where nothing says, and the way
-// to its session. What has none gets one started on it.
-export type Line = { title: string; at: number | null; go: () => void }
+// A decision as a card of the Minimal view, which answers nothing: a title that
+// needs nothing under it, who asks, since when, or null where nothing says, and the
+// way to its session. What has none gets one started on it. `chat`: the session on it.
+export type Line = { title: string; by: string; at: number | null; go: () => void; chat?: string | null }
 // The one that is open has the same keys whichever it is (dec-o1 to dec-o4,
 // dec-open, dec-type, ...); its row in the list is keyed by the decision.
 export type Decision = Body & {
@@ -131,6 +130,8 @@ export type Decision = Body & {
   // One of the person's sessions stands still until they answer. A question a
   // session ended its work on (push it? post it?) holds nothing up.
   blocked?: boolean
+  // Its wait is a date to be done by.
+  dated?: true
   // The todo it belongs to, if the feed lists it or the item names one.
   todo: Tie | null
   line: Line
@@ -362,7 +363,9 @@ function askedDecision(c: Ctx, act: Actions, x: Move, now: number, also: Move[] 
     line: {
       // What its session asks may not say of which pull request.
       title: review?.asks && x.pr && !namesPull(title, x.pr.number) ? `${pr}: ${title}` : title,
+      by: joined([all, where]),
       at: askedAtOf(x, now),
+      chat: review?.chat ?? null,
       go: () => (chat ? act.openChat(chat) : review?.take?.state === 'stuck' ? act.copyCommand(REVIEWS_IN_TMUX) : act.startWork({ ...workOn(c, x, review?.take?.state === 'ready' || review?.take?.state === 'held'), open: true, ...(review ? { again: true as const } : {}) })),
     },
   }
@@ -516,11 +519,6 @@ function toSession(c: Ctx, act: Actions, i: Item, chat: Action | null, start: Ac
   if (i.open) return () => act.tell(`It’s open in another window: ${i.title ? `“${i.title}”, in ${at}` : at}.`)
   return c.d.can.linksOpen && start ? () => start.run() : () => act.copyCommand(resumeCommand(at, i.session))
 }
-// A question this short names little by itself ("What should I do first?"). One
-// its session wrote a headline for stands on its own; without one, that
-// session's name comes first.
-const SHORT_ASK = 45
-const aloneTitle = (i: Item, title: string) => (i.title && !i.headline && i.kind !== 'permission' && i.kind !== 'plan' && title.length <= SHORT_ASK ? `${i.title}: ${title}` : title)
 function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
   const k = itemKey(i)
   const key = hiddenItem(i)
@@ -556,7 +554,7 @@ function itemDecision(c: Ctx, act: Actions, i: Item, now: number): Decision {
     start,
     own,
     // Full access stands until it is turned off: nothing has waited for it.
-    line: { title: aloneTitle(i, title), at: i.share?.what === 'full' ? null : i.at, go: toSession(c, act, i, chat, start && action(start.id, start.label, start.name, undefined, () => act.startWork({ ...work, open: true }))) },
+    line: { title, by: i.share ? '' : i.here ? 'This session' : i.title ?? '', at: i.share?.what === 'full' ? null : i.at, go: toSession(c, act, i, chat, start && action(start.id, start.label, start.name, undefined, () => act.startWork({ ...work, open: true }))) },
   }
 }
 
@@ -617,11 +615,12 @@ function feedDecision(c: Ctx, act: Actions, f: FeedDecision, now: number, last?:
     options: optionsOf(choices),
     select: action(`${k}-q`, `${who}: ${f.title}`, 'Open', undefined, () => act.decFocus(hiddenFeed(f))),
     lane: 'feed',
+    ...(due ? { dated: true as const } : {}),
     ...LOOSE,
     brief: f.text?.trim() || null,
     context: [notStarted(c, hiddenFeed(f))].filter((l): l is string => Boolean(l)),
     todo: tieOf(c, f.todo, f.source),
-    line: { title: f.title, at: f.at ?? (f.minutes === undefined && !f.ago ? null : now - (f.minutes ?? minutesOf(f.ago!)) * 60_000), go: () => act.startWork({ ...work, open: true }) },
+    line: { title: f.title, by: joined([who, f.where ?? (f.from ? f.source : null)]), at: f.at ?? (f.minutes === undefined && !f.ago ? null : now - (f.minutes ?? minutesOf(f.ago!)) * 60_000), go: () => act.startWork({ ...work, open: true }) },
   }
 }
 
@@ -766,7 +765,7 @@ function reviewDecision(c: Ctx, act: Actions, t: FeedTodo, now: number): Decisio
     context: did ? handledLines(did) : [],
     take: takeLines(did?.take),
     todo: { num: t.num ?? '', todo: t },
-    line: { title: title === t.title ? title : `${t.title}: ${title}`, at: null, go: toTodoSession(c, act, t, chat, now) },
+    line: { title: title === t.title ? title : `${t.title}: ${title}`, by: joined([t.source, t.num ? `#${t.num}` : null]), at: null, go: toTodoSession(c, act, t, chat, now) },
   }
 }
 // The way to a todo's session from the Minimal view: the one that reviewed it,
@@ -990,71 +989,117 @@ export function decisionsModel(c: Ctx, act: Actions, now = Date.now()): Decision
   }
 }
 
-// The Minimal view's: the same decisions, less the ones cleared there, a line
-// each. The newest first, so that what a session was left on days ago doesn't
-// stand over what has just come up; what nobody has a time for, last.
-export type MinimalRow = { k: string; from: From; face: Faceable | null; title: string; wait: string; go: Action; clear: Action }
-export type MinimalModel = { rows: MinimalRow[]; empty: DecisionsModel['empty']; reconnecting: boolean }
+// How long, in one short word.
 const shortWait = (at: number | null, now: number) => {
   if (at === null) return ''
   const m = Math.max(0, Math.floor((now - at) / 60_000))
   return m < 1 ? 'now' : m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`
 }
-export function minimalModel(c: Ctx, act: Actions, now = Date.now()): MinimalModel {
-  const waits = collect(c, act, now)
-  const all = waits.filter(x => !isCleared(c, 'decisions', x.key)).sort((a, b) => (b.line.at ?? 0) - (a.line.at ?? 0))
+// The Minimal view's: a card for everything that waits on the person, in one run.
+// `session`: whose it is, a session's name or who asks. `line`: the title where it
+// is all the row says, in the list. `face`: a teammate's, who
+// is drawn in place of where it is from. `full`: what More shows, while it is open.
+// `leads`: not this chat's own, whose press only says so, as the person is there.
+// `removed`: what is said in its place while its cross can be undone.
+// As cards or as a list it is the same: what, in which order, and what a press does.
+export type Card = { k: string; key: string; blocked: boolean; from: From; face: Faceable | null; session: string; title: string; line: string; full: string[]; wait: string; short: string; go: Action; leads: boolean; more: Action | null; remove: Action | null; removed: { line: string; undo: Action } | null }
+// `count`: all that wait, drawn or not. `more` and `less`: the rest of a long inbox,
+// and the way back to its start.
+export type CardsModel = { rows: Card[]; count: number; list: boolean; more: Action | null; less: Action | null; empty: DecisionsModel['empty']; reconnecting: boolean }
+// How many are drawn at first, and again with each Show more; and how many past
+// that are just drawn, as a button for one or two is no shorter than they are.
+export const CARDS_PAGE = 12
+const CARDS_SPARE = 3
+/** What the Minimal view has a card for of the person's own sessions: all that waits but what they took off it. */
+export const cardItems = (items: readonly Item[], hidden: readonly string[]): Item[] => items.filter(i => !hidden.includes(hiddenItem(i)) && !hidden.includes(clearedId('decisions', hiddenItem(i))))
+
+type CardParts = Pick<Card, 'k' | 'key' | 'blocked' | 'from' | 'face' | 'session' | 'title' | 'line' | 'full' | 'wait' | 'leads'> & { at: number | null; go: () => void; open: string; gone: string; item?: Item }
+function cardWith(c: Ctx, act: Actions, now: number, { at, go, open, gone, item, full, wait, ...x }: CardParts): Card {
+  const { k, key, title } = x
+  const shown = c.d.cardsMore?.includes(key) === true
+  const name = shown ? 'Less' : 'More'
   return {
-    rows: all.map(x => {
-      const { title, at, go } = x.line
-      const wait = shortWait(at, now)
-      return { k: x.k, from: x.from, face: x.face, title, wait, go: action(`${x.k}-q`, `${title}${wait === 'now' ? ', just asked' : wait ? `, waiting ${wait}` : ''}`, 'Open', undefined, go), clear: clearOf(act, 'decisions', { ...x, title }) }
-    }),
-    empty: emptyOf(c.d, waits.length, all.length),
-    reconnecting: !c.d.start && !c.d.view.connected,
+    ...x,
+    full: shown ? full : [],
+    wait: wait.replace(/^./, w => w.toUpperCase()),
+    short: shortWait(at, now),
+    go: action(`${k}-q`, [`${open}: ${title}`, x.blocked && BLOCKED, wait].filter(Boolean).join(', '), 'Open', undefined, go),
+    more: full.length ? action(`${k}-more`, `Show ${name.toLowerCase()} of ${title}`, name, undefined, () => act.cardMore(key)) : null,
+    // What someone in a shared session wants has its own no.
+    remove: item?.share ? null : action(`${k}-x`, `Remove “${title}” from the inbox`, 'Remove', 'clear', () => act.cardRemove(key, item)),
+    removed: c.d.cardsRemoved?.includes(key) ? { line: gone, undo: action(`${k}-undo`, `Undo: put “${title}” back`, 'Undo', undefined, () => act.cardUndo(key)) } : null,
   }
 }
-
-// The Cards view's: a card for each of the person's own sessions that waits, a
-// review's own among them, as what teammates ask is not in this view.
-// `full`: what More shows, while it is open. `go`: none on this chat's own, as
-// the person is there. `removed`: what is said in its place while its cross can
-// be undone.
-export type Card = { k: string; key: string; blocked: boolean; from: From; session: string; title: string; full: string[]; wait: string; go: Action | null; more: Action | null; remove: Action | null; removed: { line: string; undo: Action } | null }
-export type CardsModel = { rows: Card[]; empty: DecisionsModel['empty'] }
-/** What the Cards view has a card for: all that waits but what the person took off it. */
-export const cardItems = (items: readonly Item[], hidden: readonly string[]): Item[] => items.filter(i => !hidden.includes(hiddenItem(i)) && !hidden.includes(clearedId('decisions', hiddenItem(i))))
-// What stands still first, the longest waiting at the top; then the questions
-// of finished work, the newest first.
-const cardsOrder = (a: Item, b: Item) => Number(holdsUp(b)) - Number(holdsUp(a)) || (holdsUp(a) ? a.at - b.at : b.at - a.at)
+const askedAgo = (at: number | null, now: number) => (at === null ? '' : now - at < 60_000 ? 'asked just now' : `asked ${agoOfMs(now - at)}`)
+// A question this short names little by itself ("What should I do first?"). One
+// its session wrote a headline for stands on its own; without one, that
+// session's name comes first.
+const SHORT_ASK = 45
+const aloneTitle = (i: Item, title: string) => (i.title && !i.headline && i.kind !== 'permission' && i.kind !== 'plan' && title.length <= SHORT_ASK ? `${i.title}: ${title}` : title)
 function cardOf(c: Ctx, act: Actions, i: Item, now: number): Card {
   const { k, key, from, origin, line } = itemDecision(c, act, i, now)
   const { title, full } = cardHead(i)
   const blocked = holdsUp(i)
-  const ago = line.at === null ? '' : agoOfMs(now - line.at)
-  const wait = !ago ? '' : blocked ? waited(ago) : now - line.at! < 60_000 ? 'asked just now' : `asked ${ago}`
-  const open = c.d.cardsMore?.includes(key) === true
-  const name = open ? 'Less' : 'More'
-  return {
-    k,
-    key,
-    blocked,
-    from,
-    session: i.share ? origin.words : i.here ? 'This session' : i.title && i.title !== title ? i.title : 'Session',
-    title,
-    full: open ? full : [],
-    wait: wait.replace(/^./, x => x.toUpperCase()),
-    go: i.here && !i.share ? null : action(`${k}-q`, [`${i.share ? 'Answer in this chat' : 'Open the session that asks'}: ${title}`, blocked && BLOCKED, wait].filter(Boolean).join(', '), 'Open', undefined, line.go),
-    more: full.length ? action(`${k}-more`, `Show ${name.toLowerCase()} of ${title}`, name, undefined, () => act.cardMore(key)) : null,
-    // What someone in a shared session wants has its own no.
-    remove: i.share ? null : action(`${k}-x`, `Remove “${title}” from the inbox`, 'Remove', 'clear', () => act.cardRemove(i)),
-    removed: c.d.cardsRemoved?.includes(key) ? { line: blocked ? 'Removed. Claude is still waiting.' : 'Removed.', undo: action(`${k}-undo`, `Undo: put “${title}” back`, 'Undo', undefined, () => act.cardUndo(key)) } : null,
-  }
+  return cardWith(c, act, now, {
+    k, key, blocked, from, face: null, title, full, item: i,
+    line: aloneTitle(i, title),
+    session: i.share ? origin.words : line.by && line.by !== title ? line.by : 'Session',
+    wait: blocked && line.at !== null ? waited(agoOfMs(now - line.at)) : askedAgo(line.at, now),
+    at: line.at,
+    go: line.go,
+    open: i.share ? 'Answer in this chat' : i.here ? 'This session asks' : 'Open the session that asks',
+    leads: !i.here || Boolean(i.share),
+    gone: blocked ? 'Removed. Claude is still waiting.' : 'Removed.',
+  })
+}
+// What a teammate asks, or a feed or a todo has. Its key is the one Standard's
+// cross uses, so that it is off both.
+function otherCard(c: Ctx, act: Actions, x: Decision, now: number): Card {
+  const { line } = x
+  const title = cutTo(line.title, TITLE_MAX)
+  const asked = askedAgo(line.at, now)
+  const blocked = x.blocked === true
+  return cardWith(c, act, now, {
+    k: x.k, key: clearedId('decisions', x.key), blocked, from: x.from, title, line: line.title,
+    face: x.from === 'coffeehouse' ? x.face : null,
+    session: line.by,
+    full: [title === line.title ? null : line.title, x.brief].filter((l): l is string => Boolean(l)),
+    // A date to be done by, or that a todo is in review, says more than when it was asked.
+    wait: x.urgent && asked ? `urgent, ${asked}` : line.at === null || x.dated ? x.origin.wait : asked,
+    at: line.at,
+    go: line.go,
+    open: line.chat ? 'Open the session on it' : 'Open a session on it',
+    leads: true,
+    gone: blocked ? 'Removed. Claude is still waiting.' : x.lane === 'team' ? 'Removed. Nothing is sent.' : 'Removed.',
+  })
 }
 export function cardsModel(c: Ctx, act: Actions, now = Date.now()): CardsModel {
   // One just removed is there until its Undo is over.
   const hidden = (c.d.decHidden ?? []).filter(k => !c.d.cardsRemoved?.includes(k))
-  const rows = cardItems(c.d.items ?? [], hidden).sort(cardsOrder).map(i => cardOf(c, act, i, now))
-  return { rows, empty: rows.length ? null : { title: 'Nothing is waiting on you.', line: 'When a session needs an answer, it shows up here.' } }
+  const all = c.d.items ?? []
+  const theirs = collect(c, act, now).filter(x => x.lane !== 'agent')
+  // A review that a session of the person's is on has one card: the session's while
+  // it stands still, also once that is taken off, and otherwise that of who asked.
+  const still = new Set(all.filter(holdsUp).map(i => i.chat).filter(Boolean))
+  const said = new Set(theirs.map(x => x.line.chat).filter(Boolean))
+  const own = cardItems(all, hidden).filter(i => holdsUp(i) || !i.chat || !said.has(i.chat))
+  const others = theirs.filter(x => !(x.line.chat && still.has(x.line.chat)) && !hidden.includes(clearedId('decisions', x.key)))
+  const mine = (i: Item) => ({ key: hiddenItem(i), at: i.share?.what === 'full' ? 0 : i.at, card: () => cardOf(c, act, i, now) })
+  const other = (x: Decision) => ({ key: clearedId('decisions', x.key), at: x.line.at ?? 0, card: () => otherCard(c, act, x, now) })
+  // The newest first, so that what a session was left on days ago doesn't stand over
+  // what has just come up; what nobody has a time for, last.
+  const cards = [...own.filter(holdsUp).map(mine), ...others.map(other), ...own.filter(i => !holdsUp(i)).map(mine)].sort((a, b) => b.at - a.at)
+  const upTo = c.d.cardsShown ?? CARDS_PAGE
+  const left = cards.length - upTo > CARDS_SPARE ? cards.length - upTo : 0
+  return {
+    rows: (left ? cards.slice(0, upTo) : cards).map(x => x.card()),
+    count: cards.filter(x => !c.d.cardsRemoved?.includes(x.key)).length,
+    list: c.d.inboxAs === 'list',
+    more: left ? action('cards-all', `Show more: ${left} more decisions wait`, `Show more (${left})`, undefined, act.cardsNext) : null,
+    less: upTo > CARDS_PAGE && cards.length > CARDS_PAGE + CARDS_SPARE ? action('cards-less', `Show less: the first ${CARDS_PAGE} decisions`, 'Show less', undefined, act.cardsLess) : null,
+    empty: cards.length ? null : { title: 'You have no decisions pending.', line: 'When a session or a teammate needs a decision,\nit will show up here.' },
+    reconnecting: !c.d.start && !c.d.view.connected,
+  }
 }
 
 export function pendingOf(c: Ctx, act: Actions): Pending | null {
