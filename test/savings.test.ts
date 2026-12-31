@@ -4,7 +4,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { savingsFor, savingsLine, withSavings, toTokens, setInputRate, groupDigits } from '../src/context/savings.js';
+import { savingsFor, savingsLine, savingsTurnNudge, withSavings, toTokens, setInputRate, groupDigits } from '../src/context/savings.js';
 import { hasSavingsTally } from '../src/claude/tally.js';
 import type { GraphV1, NodeV1 } from '../src/graph/types.js';
 
@@ -114,6 +114,36 @@ test('a priced nudge still matches the reported-turns tally regex', () => {
   // Adding money to the example must not quietly zero `reportedTurns`, which
   // measures whether the agent told the user anything at all.
   assert.equal(hasSavingsTally('🌱 graft saved ~12,400 tokens (~$0.04) this turn'), true);
+});
+
+function withNudgeEnv<T>(value: string | undefined, fn: () => T): T {
+  const saved = process.env.GRAFT_NO_SAVINGS_NUDGE;
+  if (value === undefined) delete process.env.GRAFT_NO_SAVINGS_NUDGE;
+  else process.env.GRAFT_NO_SAVINGS_NUDGE = value;
+  try {
+    return fn();
+  } finally {
+    if (saved === undefined) delete process.env.GRAFT_NO_SAVINGS_NUDGE;
+    else process.env.GRAFT_NO_SAVINGS_NUDGE = saved;
+  }
+}
+
+test('GRAFT_NO_SAVINGS_NUDGE drops the end-of-reply nudge but keeps the savings line', () => {
+  withNudgeEnv('1', () => {
+    assert.equal(savingsTurnNudge(1200), '');
+    const footer = savingsLine('x'.repeat(40), { files: 2, baselineChars: 8000 });
+    assert.match(footer, /tokens saved ≈ [\d,]+ \(\d+%\)/);
+    assert.doesNotMatch(footer, /end of your reply/i);
+    assert.doesNotMatch(footer, /saved ~N tokens/);
+  });
+});
+
+test('GRAFT_NO_SAVINGS_NUDGE treats empty, 0 and false as enabled', () => {
+  for (const off of ['', '0', 'false']) {
+    withNudgeEnv(off, () => {
+      assert.match(savingsTurnNudge(1200), /end of your reply/i, `value ${JSON.stringify(off)}`);
+    });
+  }
 });
 
 test('setInputRate refuses a rate that would render as $NaN', () => {

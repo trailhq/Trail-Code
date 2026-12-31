@@ -2,6 +2,9 @@
 
 ## 0.35.3
 
+- **The end-of-reply savings nudge can be turned off.** Set
+  `GRAFT_NO_SAVINGS_NUDGE=1` to keep the per-call `tokens saved` line without
+  asking the agent to report a total in every reply.
 - **Teammates' questions wait for you; Claude no longer answers them in your
   name.** In auto, Claude answered on its own, often only to say the
   question had been passed to you. Now each question waits on Home,

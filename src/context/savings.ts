@@ -78,6 +78,11 @@ export function setInputRate(usdPerMtok: number | null): void {
       : null;
 }
 
+function savingsNudgeDisabled(): boolean {
+  const v = process.env.GRAFT_NO_SAVINGS_NUDGE;
+  return v !== undefined && v !== '' && v !== '0' && v !== 'false';
+}
+
 /** Appended to every retrieval footer so the agent reports the turn's running
  * total even when SKILL.md isn't loaded — the instruction rides along in the
  * tool output itself. Deliberately free of the `[graft] tokens saved ≈ <n>`
@@ -88,8 +93,11 @@ export function setInputRate(usdPerMtok: number | null): void {
  * agent has no way to price a token itself — the ask it's given has to contain
  * the number, not just request one. The example phrasing stays inside what
  * `hasSavingsTally` (claude/tally.ts) recognises, so adding money here does not
- * quietly zero the reported-turns metric. */
+ * quietly zero the reported-turns metric.
+ *
+ * Empty when `GRAFT_NO_SAVINGS_NUDGE` is set; the per-call savings line stays. */
 export function savingsTurnNudge(savedTokens: number): string {
+  if (savingsNudgeDisabled()) return '';
   const b = brand();
   const sum = ` — sum each such line across your ${b} calls — e.g. `;
   if (inputRateUsdPerMtok === null || savedTokens <= 0) {
