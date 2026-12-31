@@ -72,7 +72,7 @@ test("with nothing yet, the page says what would put something on the map", () =
   const { show } = page();
   const none = show(realm({ inRoom: false, me: null, room: null }));
   assert.match(none.panel, /^Your castle/);
-  assert.match(none.panel, /no todos yet\. Add one under Todos/);
+  assert.match(none.panel, /no todos yet\. Ask Claude to add one/);
   assert.match(none.panel, /isn’t in a room/);
   assert.match(none.panel, /Nothing is waiting on you/);
   assert.match(show(realm()).panel, /^Sam’s castle.*Nobody else is in this room yet\. Invite someone/s);
@@ -90,7 +90,7 @@ test("a list longer than the map gives what is going on a plot first, and says h
   assert.ok(on.includes("30") && on.includes("29"), "the one being worked on and the late one");
   assert.equal(on.length + w.left, 30);
   assert.ok(w.left > 0);
-  assert.ok(panel.includes(`The map holds ${on.length} of them; ${w.left} more are in Todos.`), panel);
+  assert.ok(panel.includes(`The map holds ${on.length} of them; ${w.left} more are on your list.`), panel);
 });
 
 test("todos are told apart by their list, not their number, and one without a number goes by its words", () => {

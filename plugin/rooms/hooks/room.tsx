@@ -86,8 +86,8 @@ async function checkInbox($: EngineInterface, args: string[], dir: string): Prom
 
 // The café, as the code still calls it: this room and the person's todos
 // drawn as a strategy game (cafe/), a page that cafe/serve.mjs serves on this
-// machine, opened in the browser by Visit in the header. One per session: the
-// first press starts it, and it ends with the session (the engine kills a
+// machine, opened in the browser by Visit in the pane's menu. One per session:
+// the first press starts it, and it ends with the session (the engine kills a
 // spawned child when the module unloads, a reload included, and the server
 // stops by itself within seconds once Claude Code's process is gone). A press
 // from another folder's room starts that room's in its place. The server

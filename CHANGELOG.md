@@ -10,7 +10,8 @@
   ride in on horseback. What waits on you is marked, and a todo past its date
   is under siege. It works with Trail's own list and any list your tools
   write, in a room or not. Nothing on the page changes a todo or a session.
-  It takes the place of the pixel café that opened there before.
+  Visit your room is in the ⋯ menu at the top of the Trail pane. The game takes
+  the place of the pixel café that opened there before.
 - **The line above the prompt is about your agents.** When one of your other
   sessions is blocked or needs your approval, such as for a permission, a plan
   or a merge, it gives that session's name and all it asks. When several wait,

@@ -172,7 +172,7 @@
       return {
         title: 'Agents on no todo',
         lines: [[`${free.filter((a) => a.busy).length} working`], [`${free.filter((a) => !a.busy).length} idle`]],
-        body: 'Open Claude sessions that aren’t linked to a todo. One you start with Work on it, under Todos, works in that todo’s empire.',
+        body: 'Open Claude sessions that aren’t linked to a todo. One you start from a todo in Trail works in that todo’s empire.',
         pic: () => A.tent('#d9845c').img,
         acts: [],
         head: ['In the camp', String(free.length)],
@@ -227,8 +227,8 @@
   // What the map is, or what would put something on it.
   function about(data, w) {
     return [
-      data.todos.length ? 'Each todo is an empire. Its steps are the buildings, and the Claude sessions on it are the villagers.' : 'You have no todos yet. Add one under Todos in Trail and it becomes an empire here.',
-      w.left ? `The map holds ${w.empires.length} of them; ${w.left} more ${w.left === 1 ? 'is' : 'are'} in Todos.` : null,
+      data.todos.length ? 'Each todo is an empire. Its steps are the buildings, and the Claude sessions on it are the villagers.' : 'You have no todos yet. Ask Claude to add one to your Trail todos and it becomes an empire here.',
+      w.left ? `The map holds ${w.empires.length} of them; ${w.left} more ${w.left === 1 ? 'is' : 'are'} on your list.` : null,
       !data.inRoom ? 'This folder isn’t in a room, so no teammates are on the map.' : data.allies.length ? null : 'Nobody else is in this room yet. Invite someone from Trail and their outpost appears.',
     ].filter(Boolean).join(' ')
   }
