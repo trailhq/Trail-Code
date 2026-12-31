@@ -3,12 +3,12 @@ import { itemsFrom } from './waits'
 
 import type { Actions, HouseData } from '../hooks/house-model'
 import { contextOf } from '../hooks/house-model'
-import { answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, rulesLink, rulesModel, rulesOn, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
+import { answeredLink, answeredRows, clearedId, collect, decisionsModel, dueOf, feedPrompt, hiddenItem, minimalModel, minutesOf, tasksModel, todosModel, openWords, fromOf } from '../hooks/house-decisions'
 import type { DecisionsModel } from '../hooks/house-decisions'
 import { docsIn, fieldsOf, wholeReply } from '../hooks/house-artifact-list'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
-import { agentsWaitingOf, feedOf, roomView, rulesOf } from '../hooks/room-scene'
+import { agentsWaitingOf, feedOf, roomView } from '../hooks/room-scene'
 import type { Status } from '../hooks/room-scene'
 import { abilitiesOf } from '../hooks/surface'
 import type { El } from '../hooks/house-model'
@@ -44,10 +44,7 @@ const STATUS = {
   freshSeqs: [],
   moves: { yours: [REVIEW, QUESTION, NOTE, STARTED], waiting: [], closed: [], github: 'on' },
   sentForYou: [{ seq: 9, to: ['Rushabh'], body: 'Please review PR 193.', ago: '2m' }],
-  mode: 'manual',
-  autoAnswer: false,
   agentsWaiting: WAITS,
-  rules: { people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Rushabh', 'Prats'], published: false },
 } as unknown as Status
 
 const EL = { Box: 'Box', Text: 'Text', Button: 'Button', Markdown: 'Markdown', Input: 'Input' } as unknown as El
@@ -117,9 +114,8 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   expect(open.rows.map(r => r.open)).toEqual([true, false, false, false])
   open.rows[0]!.select.run()
   expect(did.at(-1)).toEqual(['decFocus', null])
-  // Neither is on Home: Rules is in Settings, and what went out today on it.
-  expect(rulesLink(contextOf(data()), act).name).toBe('1 on')
-  expect(rulesModel(contextOf(data()), act).answered.name).toBe('Answered today · 1')
+  // What went out today is in Settings, not on Home.
+  expect(answeredLink(contextOf(data()), act).label).toBe('Answered today, 1')
 })
 
 test('everything a teammate needs from you is in Decisions: a question, a review, a merge, and what came back on your pull request; what you wait on is nowhere', () => {
@@ -266,40 +262,6 @@ test('an empty Decisions says how your agents and teammates are only where there
   expect(line(nothing, { sessions: { local_1: 'working' } })).toBe('Your agents are all working, and no teammate is blocked.')
 })
 
-test('Rules lists everyone who could be always allowed, except where everyone is answered already, or in another room', () => {
-  const names = (over: object = {}) => rulesModel(contextOf(data({ ...STATUS, ...over } as unknown as Status)), recorder().act).rows.map(r => r.name)
-  expect(names()).toEqual(['Answer everyone', 'Always allow Rushabh', 'Always allow Prats'])
-  for (const over of [{ autoAnswer: true }, { lookingAt: 'pricing' }]) expect(names(over)).toEqual(['Answer everyone', 'Always allow Rushabh'])
-})
-
-test('Rules: answering everyone and each teammate, with a switch each, and what no rule answers', () => {
-  const { did, act } = recorder()
-  const m = rulesModel(contextOf(data(STATUS, { rulesOff: ['Prats'] })), act)
-  expect(m.rows.map(r => [r.name, r.on])).toEqual([
-    ['Answer everyone', false],
-    ['Always allow Rushabh', true],
-    ['Always allow Prats', false],
-  ])
-  // Off still sends what goes to someone always allowed without a draft.
-  expect(m.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it, except what you ask to send Rushabh.')
-  const nobody = rulesModel(contextOf(data({ ...STATUS, rules: { people: [], nameable: [], published: false } } as unknown as Status)), act)
-  expect(nobody.rows[0]!.scope).toBe('Off: every message is a draft first, and your yes sends it.')
-  expect(m.rows[1]!.scope).toBe('Rushabh’s questions are answered from what your Claude knows, signed in as rnagda.')
-  expect(m.note).toContain('decides something, grants a permission or gives access')
-  m.rows[0]!.toggle!.run()
-  expect(did.at(-1)).toEqual(['setRule', null, true])
-  m.rows[1]!.toggle!.run()
-  expect(did.at(-1)).toEqual(['setRule', 'Rushabh', false])
-  expect(rulesOn(contextOf(data()))).toBe(1)
-  // In a coffeehouse a repo publishes, auto says answers there wait.
-  const published = rulesModel(contextOf(data({ ...STATUS, mode: 'auto', rules: { ...((STATUS as unknown as { rules: object }).rules), published: true } } as unknown as Status)), act)
-  expect(published.rows[0]!.scope).toContain('answers here wait for you')
-  // Another coffeehouse on screen: read only.
-  const there = rulesModel(contextOf(data({ ...STATUS, lookingAt: 'pricing' } as unknown as Status)), act)
-  expect(there.rows.every(r => r.toggle === null)).toBe(true)
-  expect(there.readOnly).toBeTruthy()
-})
-
 test("Answered today lists your answers from here and what went without asking, newest first", () => {
   const now = Date.now()
   const rows = answeredRows(contextOf(data(STATUS, { decLog: [{ at: now - 60000, text: 'To Prats: Staging first', by: 'you' }, { at: now - 3 * 86400000, text: 'Long ago', by: 'you' }] })), now)
@@ -309,18 +271,15 @@ test("Answered today lists your answers from here and what went without asking, 
   ])
 })
 
-test('what the status says of your sessions and rules is taken plainly, and an older script says nothing', () => {
+test('what the status says of your sessions is taken plainly, and an older script says nothing', () => {
   expect(minutesOf('2h')).toBe(120)
   expect(minutesOf('12m ago')).toBe(12)
   expect(minutesOf('just now')).toBe(0)
   const got = agentsWaitingOf({ agentsWaiting: [...WAITS, { session: 'bad id!', kind: 'permission', message: 'x', at: 1 }, { session: 'ok', kind: 'other', message: 'x', at: 1 }, { session: 'ok2', kind: 'question', message: 'x', at: 1, chat: 'claude://evil' }] })
   expect(got.map(w => w.session)).toEqual(['sess-1', 'sess-2', 'ok2'])
   expect(got[2]!.chat).toBe(undefined)
-  expect(rulesOf({})).toBe(null)
-  expect(rulesOf({ rules: { people: [{ name: 'Rushabh', login: 'rnagda' }, { name: '<script>' }], nameable: ['Prats', 42], published: 'yes' } })).toEqual({ people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Prats'], published: false })
-  const older = roomView({ ...STATUS, agentsWaiting: undefined, rules: undefined, mode: undefined, autoAnswer: undefined } as unknown as Status) as InRoom
+  const older = roomView({ ...STATUS, agentsWaiting: undefined } as unknown as Status) as InRoom
   expect(older.agentsWaiting).toBe(undefined)
-  expect(older.rules).toBe(undefined)
 })
 
 // ---------------------------------------------------------------- the feed

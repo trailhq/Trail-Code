@@ -5,9 +5,12 @@
 //              asked about
 //   named      for the people on the list, what auto does for everyone: a
 //              message the person asks to send them goes without a second
-//              question, and their questions are answered from what the agent
-//              knows. Everyone else is as the mode says.
-//   everyone   the mode is auto: what answersHere says, as before
+//              question, and a review they ask for is posted. Everyone else
+//              is as the mode says.
+//   everyone   the mode is auto
+//
+// In a room agent's session (actsInSession in mode.mjs) their questions are
+// answered too. In the person's own, every question waits for the person.
 //
 // The list only ever lets words out. A decision, a permission or access still
 // waits for the person, and so does anything that looks like a key, whoever
@@ -33,10 +36,9 @@
 // here and never by the agent.
 
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { recipientName } from "./agent.mjs";
-import { answersHere, isPublished, modeOf, passedOn } from "./mode.mjs";
+import { actsInSession, answersHere, autoHere, isPublished, modeOf, passedOn } from "./mode.mjs";
 import { reviewAsksOpen } from "./review.mjs";
 import { ASKED_HOLD_MS, houseKey, isPlainName, settings, updateSettings } from "./store.mjs";
 
@@ -101,32 +103,38 @@ export function coversName(s, store, name) {
   return coversPerson(s, { from: name, login: loginOf(store, name) }, whereOf(store));
 }
 
-// Whether an answer to this message may go without the person: everyone is
-// answered here, or its sender is on the list.
-export function answersAsker(s, store, message) {
-  return answersHere(s, store) || coversPerson(s, message, whereOf(store));
+// Whether a review this message asks for is posted without the person: auto
+// holds here, or its sender is on the list.
+export function postsReviewFor(s, store, message) {
+  return autoHere(s, store) || coversPerson(s, message, whereOf(store));
 }
+
+// Whether an answer to this message may go without the person: everyone is
+// answered here, or a room agent was told to answer its sender.
+export function answersAsker(s, store, message) {
+  return answersHere(s, store) || (actsInSession(store.home) && coversPerson(s, message, whereOf(store)));
+}
+
+// The people on the list a room agent answers here; nobody in the person's
+// own sessions.
+const answeredByName = (s, store) => (actsInSession(store.home) ? answerFor(s).filter((p) => countsHere(p, whereOf(store))).map((p) => p.name) : []);
 
 // Whether anyone at all is answered here without the person, so a woken turn
 // may send (each answer is then checked against its own asker).
 export function answersSomeone(s, store) {
-  if (answersHere(s, store)) return true;
-  const where = whereOf(store);
-  return answerFor(s).some((p) => countsHere(p, where));
+  return answersHere(s, store) || answeredByName(s, store).length > 0;
 }
 
 // The names to tell the agent when only some people are answered, or null
 // when everyone is (or nobody).
 export function namedOnly(s, store) {
   if (answersHere(s, store)) return null;
-  const where = whereOf(store);
-  const names = answerFor(s).filter((p) => countsHere(p, where)).map((p) => p.name);
+  const names = answeredByName(s, store);
   return names.length ? names : null;
 }
 
-// The people on the list who count here, for the room pane's Rules: each by
-// name, with the login the relay vouched for when there is one, and whether
-// tools may run for them.
+// The people on the list who count here: each by name, with the login the
+// relay vouched for when there is one, and whether tools may run for them.
 export function listedHere(s, store) {
   const where = whereOf(store);
   return answerFor(s)
@@ -139,7 +147,7 @@ export function listedHere(s, store) {
 // (mode.mjs) is for everyone in auto, less the ones it already holds.
 export function namedAsksToAnswer(store, s, now = Date.now()) {
   if (modeOf(s) === "auto" && answersHere(s, store)) return [];
-  if (!answerFor(s).length) return [];
+  if (!answeredByName(s, store).length) return [];
   const where = whereOf(store);
   const open = new Set(store.pending().toAnswer);
   return store.messages().filter((m) => {
@@ -189,14 +197,15 @@ export function removePerson(home, name, house = null) {
 }
 
 // The list in words, for status and the mode tool: the people who are on it
-// for this coffeehouse (`house`, as whereOf gives it).
-export function describePeople(s, house = null) {
+// for this coffeehouse (`house`, as whereOf gives it). `agent`: said in a room
+// agent's session, which answers them too.
+export function describePeople(s, house = null, { agent = false } = {}) {
   const people = answerFor(s).filter((p) => p.login || (Boolean(house) && p.house === house));
   if (!people.length) return "";
   const one = (p) => (p.login ? `${p.name} (signed in as ${p.login})` : `${p.name} (by name only, in this room alone: anyone who takes that name here counts as them, and it doesn't count if this room's invite is saved in a repo)`);
   const acting = people.filter((p) => p.acts).map((p) => p.name);
   return (
-    `Always allowed, whatever the mode: ${people.map(one).join("; ")}. What you ask to send them goes without asking again, and their questions are answered from what your agent knows; say "stop answering <name>" to take one off.` +
+    `Always allowed, whatever the mode: ${people.map(one).join("; ")}. What you ask to send them goes without asking again${agent ? ", and their questions are answered from what this agent knows" : ""}; say "stop always allowing <name>" to take one off.` +
     (acting.length
       ? ` May have tools run for them while you're away: ${acting.join(", ")}. In a turn started for their messages alone, Claude Code runs what this session's own permission settings already allow, and nothing else; each such turn is a line in ${ACTED_LOG} in your Trail folder. Say "stop running tools for <name>" to end it.`
       : "")
@@ -230,20 +239,11 @@ export function actsForNames(s, store) {
   return answerFor(s).filter((p) => p.acts && countsHere(p, where)).map((p) => p.name);
 }
 
-// Which of the person's sessions this applies in: only one with a Coffeehouse
-// folder of its own, which is what a coffeehouse agent is (skills/agent). The
-// person's own sessions, on the usual folder, stay words only: a teammate's
-// question never runs a tool in the checkout they are working in. The usual
-// folder is wherever they keep Trail's (TRAIL_HOME). A folder that can't be
-// told apart from it counts as the usual one.
+// Tools run for a teammate only in a room agent's session (actsInSession in
+// mode.mjs): a teammate's question never runs a tool in the checkout the
+// person is working in.
 export const ACTS_AGENT_ONLY =
   "Not changed: tools run for a teammate only in a room agent's session, which has a Trail folder of its own (/trail:agent makes one). Ask for it there.";
-export function actsInSession(home, userHome = os.homedir(), env = process.env) {
-  if (typeof home !== "string" || !home || typeof userHome !== "string" || !userHome) return false;
-  const at = path.resolve(home);
-  const trail = env.TRAIL_HOME || path.join(userHome, ".trail");
-  return ![".coffeehouse", ".unpair", path.join(".trail", "rooms"), path.resolve(trail, "rooms")].some((d) => at === path.resolve(userHome, d));
-}
 
 // Whether a turn nobody typed, woken from message `since` on, may run what
 // the session's own permissions allow: only for messages from people marked

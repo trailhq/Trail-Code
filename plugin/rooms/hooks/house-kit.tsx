@@ -14,7 +14,7 @@ import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark, scopeOf } from './house-model'
 import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
-import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, RulesModel, TakeLine } from './house-decisions'
+import type { AnsweredModel, Body, DecisionsModel, DecRow, Pending, TakeLine } from './house-decisions'
 import type { Origin } from './house-origin'
 import { decRowKey } from './house-decisions'
 
@@ -480,35 +480,13 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     </Box>
   )
 
-  // Rules: answering everyone (the mode) and each teammate always allowed,
-  // each with its switch, then what no rule ever answers.
-  const ruleSwitch = (a: Action, on: boolean) =>
+  // Something that is on or off, as a word to press.
+  const onOff = (a: Action, on: boolean) =>
     press(a.id, a.label, a.run, (
       <Box flexDirection="row">
         <Text {...(on ? { color: 'claude', weight: 'semibold' as const } : { dimColor: true })}>{on ? '● On' : '○ Off'}</Text>
       </Box>
     ), on)
-  const rulesPage = (m: RulesModel) => (
-    <Box key="rules" flexDirection="column" gap="sm" {...edge}>
-      {backRow()}
-      <Text key="rules-h" weight="semibold">Rules</Text>
-      {m.rows.map(r => (
-        <Box key={`${r.k}-row`} flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} paddingY="xs">
-          <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            <Text wrap="truncate-end">
-              <Text weight="semibold">{r.name}</Text>
-              {r.fresh ? <Text size="footnote" color="claude">{'  new'}</Text> : null}
-            </Text>
-            <Text size="footnote" dimColor wrap="wrap">{r.scope}</Text>
-          </Box>
-          <Box flexShrink={0}>{r.toggle ? ruleSwitch(r.toggle, r.on) : small(`${r.k}-state`, r.on ? 'On' : 'Off')}</Box>
-        </Box>
-      ))}
-      <Text key="rules-note" size="footnote" dimColor wrap="wrap">{m.note}</Text>
-      {m.readOnly ? <Text key="rules-ro" size="footnote" wrap="wrap">{m.readOnly}</Text> : null}
-      {toolWords('rules-pages', [m.answered])}
-    </Box>
-  )
   // Answered today: the time, who answered (you, or what went without
   // asking), and what.
   const answeredPage = (m: AnsweredModel) => (
@@ -541,5 +519,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, rulesPage, answeredPage, ruleSwitch, pendingBar }
+  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, decRow, openBody, takeView, hair, answeredPage, onOff, pendingBar }
 }

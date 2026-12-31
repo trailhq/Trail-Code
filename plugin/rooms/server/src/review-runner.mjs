@@ -10,7 +10,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { answersAsker } from "./people.mjs";
+import { postsReviewFor } from "./people.mjs";
 import { reviewAsksOpen } from "./review.mjs";
 import { checkoutTrusted, claudeConfigFile, recordTrust } from "./claude-trust.mjs";
 import { checkoutOf, checkoutReview, reviewSearchRoots } from "./review-copy.mjs";
@@ -270,7 +270,7 @@ export async function finishRun(home, key, { gh, now = Date.now, personSaid = fa
   if (result.commit !== run.commit.toLowerCase()) return failRun(home, key, `the review is of commit ${result.commit.slice(0, 7)}, not ${run.commit.slice(0, 7)}`, now(), { kept: run.resultFile });
   const store = storeFor(home, run);
   const asked = store.messages().find((m) => m.seq === run.seq) ?? { from: run.asker };
-  if (!personSaid && (keep || !answersAsker(settings(home), store, asked))) return settleRun(home, key, { state: "drafted", draft: run.resultFile, ...(typeof result.verdict === "string" && { verdict: result.verdict.slice(0, 100) }) }, now());
+  if (!personSaid && (keep || !postsReviewFor(settings(home), store, asked))) return settleRun(home, key, { state: "drafted", draft: run.resultFile, ...(typeof result.verdict === "string" && { verdict: result.verdict.slice(0, 100) }) }, now());
   const head = await headOfPr(run.pr, gh);
   if (typeof head.commit === "string" && head.commit && head.commit.toLowerCase() !== run.commit.toLowerCase()) return outdateRun(home, key, head.commit.toLowerCase(), now());
   const there = await postedAlready({ pr: run.pr, commit: run.commit, key }, gh);

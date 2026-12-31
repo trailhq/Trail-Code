@@ -75,7 +75,7 @@ const a = await session(dirA);
 const b = await session(dirB);
 
 const tools = (await a.client.listTools()).tools.map((t) => t.name).sort();
-assert.deepEqual(tools, ["add_todos", "auto_answer", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "list_todos", "make_private", "message_session", "mode", "react", "read_shared_session", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
+assert.deepEqual(tools, ["add_todos", "away", "badge", "feedback", "follow", "hand_over", "hand_over_answer", "history", "inbox", "invite", "invites", "join", "leave", "list_todos", "make_private", "message_session", "mode", "react", "read_shared_session", "remove", "require_sign_in", "review", "room", "rotate", "send", "send_later", "session_todos", "start", "stats", "status", "verify"]);
 
 const started = await a.call("start", { name: "Prathamesh", visibility: "public" });
 const invite = inviteIn(started);
@@ -191,7 +191,7 @@ assert.deepEqual(statusOf(dirA, "suggest", String(askSeq), "again"), { ok: false
 assert.equal(statusOf(dirA).fresh.some((m) => m.seq === askSeq), false, "nor does it come back as new to the one who answered it");
 assert.match(await a.call("status"), /Not yet read: your #5\./, "A's answer isn't read until Shrish reads it (#4 was the reaction)");
 assert.deepEqual(statusOf(dirB).replies, [{ seq: 5, who: "Prathamesh", quote: "HubSpot form; sales already lives there." }]);
-// As if that answer had gone out with nobody at A's keyboard (auto-answer).
+// As if that answer had gone out with nobody at A's keyboard (a room agent's answer).
 statusOf(dirA, "answered", String(askSeq));
 assert.deepEqual(statusOf(dirA).answeredForYou, [{ who: "Shrish", quote: "HubSpot form; sales already lives there." }]);
 assert.match(await a.call("inbox", { grouped: true }), /== Answered for you \(1\) ==[\s\S]*HubSpot form; sales already lives there\./);
@@ -360,7 +360,6 @@ assert.match(await x.call("inbox"), /ASK from Prathamesh's Claude to Alex[\s\S]*
 const toLabel = await x.call("send", { kind: "tell", body: "Codex here.", to: ["Prathamesh's Claude"] });
 assert.match(toLabel, /to Prathamesh\./, "addressed by the label Codex saw, it goes to Prathamesh");
 assert.doesNotMatch(toLabel, /hasn't been seen/);
-await assert.rejects(x.call("auto_answer", { on: true }), /can't start a turn/);
 await x.call("leave");
 await x.client.close();
 console.log("codex ok: a Codex-style session and Claude Code read each other");

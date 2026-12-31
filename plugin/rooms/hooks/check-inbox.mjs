@@ -43,7 +43,7 @@
 //               typed: it waits on the question's card in the room pane, for
 //               the person's Send, and goes nowhere until then
 //   answered N -> note that question N was answered with nobody at the
-//               keyboard (auto-answer), for the headline and the inbox
+//               keyboard (a room agent's answer), for the headline and the inbox
 //   seen     -> the person is back at the keyboard: drop those notes
 //   handed-over-seen AT -> the room pane said the hand-over made at AT:
 //               status stops listing it for this folder

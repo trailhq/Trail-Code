@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Teammates' questions wait for you; Claude no longer answers them in your
+  name.** In auto, Claude answered on its own, often only to say the
+  question had been passed to you. Now each question waits on Home,
+  in auto too, with a drafted reply where your Claude can write one, and it goes
+  only on your yes. The Rules page in the room's Settings is gone, and so are
+  `/trail:auto-answer` and its tool. `/trail:mode` still decides whether what
+  you ask to send goes without a second question, and "always allow" someone now
+  covers only that. Nothing changes for a room agent you set up, a session you
+  share live, or reviews you're asked for. Answered today is now in Settings.
 - **Boards are gone from team rooms.** The Boards tab, the tasks on them that
   showed on Home and Claude's `board` tool are all taken out, to keep Trail to
   what it's for. Your own todos stay as they are, and so does a list of yours

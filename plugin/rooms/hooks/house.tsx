@@ -36,7 +36,7 @@ import { saveToLocal } from './house-local'
 import { goesWhole, saveToShared } from './house-shared'
 import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type Step } from './todo-steps'
 import { namesOf } from './house-heads'
-import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, manualSays, onShared, sourceOf, hiddenItem, todoWork, workOf } from './house-decisions'
+import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
 import { drawTestBar, testBar } from './test-bar'
 import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
@@ -141,9 +141,8 @@ type Kept = { move: Move; at: number }
 const kept = atom({ plugin: 'trail', key: 'houseKept' } as const, [] as Kept[], { shape: 'house-kept-1' })
 // Decisions (house-decisions.ts): the one that is open, by key; what was
 // answered or hidden here; the answer in its few seconds before it goes; the
-// box for your own words, kept as the reply box is; what was answered today
-// (kept in the plugin's store too); and the people turned off or added in
-// Rules since the pane opened, so they stay listed with their switch.
+// box for your own words, kept as the reply box is; and what was answered
+// today (kept in the plugin's store too).
 type DecLog = { at: number; text: string; by: 'you' | 'rule' }
 const decFocusAt = atom({ plugin: 'trail', key: 'houseDecFocus' } as const, null as string | null)
 const decHidden = atom({ plugin: 'trail', key: 'houseDecHidden' } as const, [] as string[])
@@ -154,8 +153,6 @@ const decDrawn = atom({ plugin: 'trail', key: 'houseDecDrawn' } as const, null a
 // The row the box for your own words is open on, by its key.
 const typing = atom({ plugin: 'trail', key: 'houseTyping' } as const, null as string | null)
 const decLog = atom({ plugin: 'trail', key: 'houseDecLog' } as const, [] as DecLog[], { shape: 'house-dec-log-1' })
-const rulesOff = atom({ plugin: 'trail', key: 'houseRulesOff' } as const, [] as string[])
-const rulesNew = atom({ plugin: 'trail', key: 'houseRulesNew' } as const, [] as string[])
 // Your own sessions' waits hidden here, and what was answered today: kept
 // across sessions in the plugin's store.
 const DEC_HIDDEN_KEY = 'houseDecHidden'
@@ -1776,47 +1773,6 @@ async function setLayout($: EngineInterface, to: Layout): Promise<void> {
   await $.store.set(LAYOUT_KEY, to).catch(() => $.ui.toast('Couldn’t keep that for next time; it holds for now.'))
 }
 
-// Rules: the person's standing yes as it is kept (settings.json's mode and
-// answerFor, server/src/mode.mjs and people.mjs), changed by check-inbox as
-// the first send's Always allow is (statusline.ts). The press is the
-// person's own choice. This folder's coffeehouse only: the people always
-// allowed by name count in the one they were named in.
-async function alwaysAllow($: EngineInterface, name: string): Promise<void> {
-  if (await elsewhereNow($, 'Always allow')) return
-  const ok = await checkInbox($, ['answer-for', JSON.stringify([name])])
-    .then(r => (r as { ok?: unknown } | null)?.ok === true)
-    .catch(() => false)
-  if (!ok) return void $.ui.toast(`Couldn’t always allow ${name}. Ask Claude to “always allow ${name}”.`, { timeoutMs: 8000 })
-  await update($, rulesNew, n => [...n.filter(x => x !== name), name])
-  await update($, rulesOff, n => n.filter(x => x !== name))
-  $.ui.log(`${name} is always allowed now: your Claude answers their questions from what it knows.`)
-  $.ui.toast(`${name} is always allowed now. Anything that decides something still comes to Decisions.`, { timeoutMs: 6000 })
-  await poll($)
-}
-async function setRule($: EngineInterface, name: string | null, turnOn: boolean): Promise<void> {
-  if (await elsewhereNow($, 'Rules')) return
-  if (name !== null && turnOn) return alwaysAllow($, name)
-  const step = name === null ? ['mode', turnOn ? 'auto' : 'manual'] : ['stop-answer-for', name]
-  const ok = await checkInbox($, step)
-    .then(r => (r as { ok?: unknown } | null)?.ok === true)
-    .catch(() => false)
-  if (!ok) return void $.ui.toast('Trail couldn’t change that rule. Ask Claude, or use /trail:mode.', { timeoutMs: 8000 })
-  if (name !== null) {
-    await update($, rulesOff, n => [...n.filter(x => x !== name), name])
-    await update($, rulesNew, n => n.filter(x => x !== name))
-  }
-  const v = await read($, view)
-  const said =
-    name !== null
-      ? `${name} is no longer always allowed: their questions wait for you.`
-      : turnOn
-        ? 'Auto is on: what you ask for goes without a second question, and teammates’ questions are answered from what your Claude knows.'
-        : `Manual: ${manualSays(v?.kind === 'room' ? (v.rules?.people ?? []).map(p => p.name) : [])}.`
-  $.ui.log(said)
-  $.ui.toast(said, { timeoutMs: 6000 })
-  await poll($)
-}
-
 // What Decisions keeps across sessions: your sessions' waits hidden, and
 // what was answered today. An answer left waiting by a reload never went:
 // it shows again.
@@ -2710,10 +2666,8 @@ export const houseHooks: Hooks = on => {
     await update($, lastDone, () => null)
     // An answer or a delete still in its five seconds goes when they are up,
     // as it would have with the pane open: sent from here, in the close itself,
-    // it is refused. What was turned on or off there is listed afresh.
+    // it is refused.
     await update($, decFocusAt, () => null)
-    await update($, rulesOff, () => [])
-    await update($, rulesNew, () => [])
     return next(e)
   })
 
@@ -2869,8 +2823,6 @@ export const houseHooks: Hooks = on => {
         decRows: await read($, decRows),
         typing: await read($, typing),
         decLog: await read($, decLog),
-        rulesOff: await read($, rulesOff),
-        rulesNew: await read($, rulesNew),
         mySession: await sessionIdOf($),
         // In no room, the ways into one are under Rooms, always.
         layout: shows,
@@ -3061,7 +3013,6 @@ export const houseHooks: Hooks = on => {
         tell: words => $.ui.toast(words, { timeoutMs: 5000 }),
         setTab: (tab, turnOn) => void setTab($, tab, turnOn),
         setLayout: to => void setLayout($, to),
-        setRule: (name, turnOn) => void setRule($, name, turnOn),
       }
     return drawHouse({ Box, Text, Button, Markdown, Input, ...pics }, data, actions)
   })

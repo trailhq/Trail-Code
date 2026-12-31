@@ -124,7 +124,7 @@ Press **Ask a teammate** on a decision, or type `/share-session`. Pick who can o
 - **How long it lasts.** Three hours. After that it can still be read for 30 days. Stop sharing, on the page or with `/trail:close-share`, closes it for everyone at once and deletes it. Encrypted recovery copies can take up to 30 more days to clear.
 - **Carrying on from it.** The page gives your teammate a prompt to paste into Claude Code. Their Claude reads the session, also after it ended, and goes on in their own project. The code in the prompt works once, within 15 minutes.
 
-For people you work with every day, `/trail:start` makes an encrypted room, and their questions land in your inbox. You see each reply before it goes, until you choose **Always allow** for someone. After that your Claude answers them by itself, and may post reviews they ask for as comments from your GitHub account.
+For people you work with every day, `/trail:start` makes an encrypted room, and their questions land in your inbox. Your Claude can draft a reply, and it goes only on your yes. Choose **Always allow** for someone and what you ask to send them goes without a second question, and reviews they ask for may be posted as comments from your GitHub account.
 
 ## Answer it once
 
@@ -194,7 +194,7 @@ trail uninstall         # what it would remove; add -y to remove it
 
 ## What it won't do
 
-- Message your teammates on its own. It answers them in a session you shared, or once you've chosen **Always allow**.
+- Message your teammates on its own. It answers them only in a session you shared, or through a room agent you set up.
 - Deploy, delete or spend on a guess.
 - Let your agents hold meetings.
 - Do much for you if you run one session at a time.

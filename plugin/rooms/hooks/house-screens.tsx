@@ -40,7 +40,7 @@ import type { Actions, El, HouseData, Layout, Msg, Target } from './house-model'
 import { INVITE_HOURS, action, arrivalOf, contextOf, joinedOf, keyOf, openInvite, openedModel, roomModel, roomsModel, timelineRow } from './house-model'
 import { appDecisions, appMessage, appRoom, appRooms, appRow, appTodos, newTodo } from './house-app'
 import { appMinimal } from './house-minimal'
-import { answeredModel, decisionsModel, minimalModel, pendingOf, rulesLink, rulesModel, tasksModel } from './house-decisions'
+import { answeredLink, answeredModel, decisionsModel, minimalModel, pendingOf, tasksModel } from './house-decisions'
 import { kitOf } from './house-kit'
 import { drawSessions, drawVisit, leaveSession, sessionsLine, visitModel } from './house-sessions'
 import { CARD, CHIP, CLEAR, ICON, JOINT, LOGO, NEW_SVG, RAIL, RAIL_W, ROW_GAP, RULE, SURFACE, TRAIL_SVG, TREE_COL, TREE_IN, TREE_X, checkSvg, chevronSvg, cogSvg, helpSvg, jointSvg, radioSvg, seatSvg, toolSvg } from './house-pictures'
@@ -1313,7 +1313,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
           <Text weight="semibold" wrap="truncate-end">{name}</Text>
           <Text size="footnote" dimColor wrap="wrap">{what}</Text>
         </Box>
-        <Box flexShrink={0}>{kit.ruleSwitch(action(`tabs-${id}`, `${on ? 'Turn off' : 'Turn on'}: ${name}`, on ? 'On' : 'Off', undefined, () => act.setTab(id, !on)), on)}</Box>
+        <Box flexShrink={0}>{kit.onOff(action(`tabs-${id}`, `${on ? 'Turn off' : 'Turn on'}: ${name}`, on ? 'On' : 'Off', undefined, () => act.setTab(id, !on)), on)}</Box>
       </Box>
     )
     return (
@@ -1342,12 +1342,12 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
         {moves && !minimal ? tabPick('rooms', 'Rooms tab', 'Your rooms: their messages, and a box to write one.', Boolean(d.roomsTab)) : null}
         {moves && !minimal ? tabPick('people', 'People in Home', 'Who’s here, above your decisions. Off, someone who joins still shows.', d.peopleHere !== false) : null}
         {minimal ? null : tabPick('tasks', 'Todos in Home', 'Your todos and what is assigned to you, under your decisions. Off, they are kept and not shown.', Boolean(d.tasksHere))}
-        <Box key="settings-rules" flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
+        <Box key="settings-answered" flexDirection="row" alignItems="flex-start" gap={2} minWidth={0} {...edge}>
           <Box flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
-            <Text weight="semibold" wrap="truncate-end">Rules</Text>
-            <Text size="footnote" dimColor wrap="wrap">Whose questions your Claude may answer without asking you.</Text>
+            <Text weight="semibold" wrap="truncate-end">Answered today</Text>
+            <Text size="footnote" dimColor wrap="wrap">What you answered here, and what went out without asking you.</Text>
           </Box>
-          {kit.toolWords('settings-rules-go', [rulesLink(c, act)])}
+          {kit.toolWords('settings-answered-go', [answeredLink(c, act)])}
         </Box>
       </Box>
     )
@@ -1528,8 +1528,6 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       case 'decisions':
         // What waits on your answer.
         return decisionsScreen()
-      case 'rules':
-        return kit.rulesPage(rulesModel(c, act))
       case 'answered':
         return kit.answeredPage(answeredModel(c, act))
       case 'peek':
@@ -1579,7 +1577,7 @@ export function drawHouse(el: El, d: HouseData, act: Actions): RenderElement {
       ? (joinedHome ? welcomeFoot() : addSheet())
       : fs.kind === 'newroom'
         ? newRoomSheet()
-        : fs.kind === 'settings' || fs.kind === 'houses' || fs.kind === 'sessions' || fs.kind === 'howto' || fs.kind === 'decisions' || fs.kind === 'rules' || fs.kind === 'answered'
+        : fs.kind === 'settings' || fs.kind === 'houses' || fs.kind === 'sessions' || fs.kind === 'howto' || fs.kind === 'decisions' || fs.kind === 'answered'
           ? null
           : fs.kind === 'peek'
           ? peekBar(fs.name)

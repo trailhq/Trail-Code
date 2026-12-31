@@ -6,7 +6,7 @@ import type { Actions, El, HouseData } from '../hooks/house-model'
 import { contextOf, openedModel, roomModel, roomsModel } from '../hooks/house-model'
 import { kitOf } from '../hooks/house-kit'
 import { appDecisions, appMessage, appRoom, appRooms } from '../hooks/house-app'
-import { answeredModel, decisionsModel, hiddenItem, rulesModel } from '../hooks/house-decisions'
+import { answeredModel, decisionsModel, hiddenItem } from '../hooks/house-decisions'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
 import { roomView } from '../hooks/room-scene'
@@ -204,14 +204,6 @@ const SCREENS: Screen_[] = [
     ...x,
     model: (d: HouseData) => decisionsModel(contextOf(d), ACT),
     app: (d: HouseData, m: never) => appDecisions(APP_EL, kitOf(APP_EL, contextOf(d), ACT), m),
-  })),
-  ...[
-    { name: 'rules', over: deciding(DECIDING, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[], rulesOff: ['Prats'] }) },
-    { name: 'rules, in another room', over: deciding({ ...DECIDING, lookingAt: 'pricing' } as unknown as Status, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[] }) },
-  ].map(x => ({
-    ...x,
-    model: (d: HouseData) => rulesModel(contextOf(d), ACT),
-    app: (d: HouseData, m: never) => kitOf(APP_EL, contextOf(d), ACT).rulesPage(m),
   })),
   {
     name: 'answered today',

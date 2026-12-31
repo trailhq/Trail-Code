@@ -2057,19 +2057,10 @@ test('outside a room, See more opens the other rooms as a layer of their own, an
 // ---------------------------------------------------------------- decisions
 
 // Decisions: Prats's question with your Claude's draft (2h), Rushabh's
-// review (12m), and a session of yours waiting on a permission; Rushabh
-// always allowed, Prats could be.
+// review (12m), and a session of yours waiting on a permission.
 const WAITS = [{ session: 'sess-1', kind: 'permission', message: 'Claude needs your permission to use Bash', folder: 'web', path: '~/code/web', chat: 'local_def-456', at: 5, ago: '5m ago', minutes: 5 }]
-const DECIDING = { ...HELD_STATUS, mode: 'manual', autoAnswer: false, agentsWaiting: WAITS, rules: { people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Rushabh', 'Prats'], published: false } } as unknown as Status
+const DECIDING = { ...HELD_STATUS, agentsWaiting: WAITS } as unknown as Status
 const QUESTION = 'Which relay do we deploy first?'
-// Every check-inbox step a press ran, and an answer of ok to the ones Rules uses.
-const ruleSteps = (ran: string[][]) => (argv: readonly string[]) => {
-  const at = argv.findIndex(a => a === 'mode' || a === 'answer-for' || a === 'stop-answer-for')
-  if (at < 0) return undefined
-  ran.push(argv.slice(at))
-  return { ok: true }
-}
-
 test('Decisions is the first tab: teammates waiting on you, the longest first, then your own sessions that wait', async ($, on) => {
   await house($, on, 'desktop', true, DECIDING)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
@@ -2137,7 +2128,6 @@ test('an answer goes back to whoever asked a few seconds after the press, and Un
     await pressKeyed(ui, 'more-top')
     await pressKeyed(ui, 'settings')
   }
-  await pressKeyed(ui, 'dec-rules')
   await pressKeyed(ui, 'dec-answered')
   expect(await texts(ui)).toContain(`To Prats: ${HELD}`)
   await ui.unmount()
@@ -2252,31 +2242,6 @@ test('a second press once the first is waiting to go, before the pane redraws, i
   expect(calls.filter(c => c.tool === 'send').map(c => c.args)).toEqual([{ kind: 'answer', reply_to: 150, body: HELD, room: 'general' }])
   await clock.advance(6000)
   expect(calls.filter(c => c.tool === 'send')).toHaveLength(1)
-  await ui.unmount()
-})
-
-test('Rules turn answering everyone and each teammate on and off, those not yet allowed too', async ($, on) => {
-  const ran: string[][] = []
-  await house($, on, 'desktop', true, DECIDING, {}, HISTORY, {}, { steps: ruleSteps(ran) })
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pressKeyed(ui, 'tab-decisions')
-  if (await ui.find({ type: 'Button', key: 'settings' })) await pressKeyed(ui, 'settings')
-  else {
-    await pressKeyed(ui, 'more-top')
-    await pressKeyed(ui, 'settings')
-  }
-  await pressKeyed(ui, 'dec-rules')
-  // Prats isn't always allowed: listed, off, and a press turns it on.
-  await pressKeyed(ui, 'rule-p-Prats')
-  expect(ran.at(-1)).toEqual(['answer-for', '["Prats"]'])
-  const t = await texts(ui)
-  expect(t).toContain('Answer everyone')
-  expect(t).toContain('Always allow Rushabh')
-  expect(t.some(x => /grants a permission or gives access/.test(x))).toBe(true)
-  await pressKeyed(ui, 'rule-everyone')
-  expect(ran.at(-1)).toEqual(['mode', 'auto'])
-  await pressKeyed(ui, 'rule-p-Rushabh')
-  expect(ran.at(-1)).toEqual(['stop-answer-for', 'Rushabh'])
   await ui.unmount()
 })
 

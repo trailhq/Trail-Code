@@ -48,7 +48,7 @@ const IN_A_ROOM = [
   // An offer waits for a yes; a message they asked for goes as their mode
   // says, so an agent in auto doesn't start asking before every send.
   /What you offer waits for your user's yes/,
-  /How a message goes out otherwise follows their mode \(the send tool says how\): in auto, what they ask for and answers to teammates' questions go without asking again; only a message nobody asked for is offered first/,
+  /How a message goes out otherwise follows their mode \(the send tool says how\): in auto, what they ask for goes without asking again\. An answer to a teammate's question waits for their yes, and a message nobody asked for is offered first/,
   INFORMATION,
   /make none in a turn nobody is at/,
 ];
