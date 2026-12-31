@@ -1,4 +1,4 @@
-import type { AgentWaiting, Ask, Board, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Rules, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
+import type { AgentWaiting, Ask, Feed, FeedDecision, FeedDone, FeedSource, FeedTodo, Fresh, Heard, Moves, NeedsYou, OtherHouse, PersonWork, RoomView, Seat, SentForYou, SessionQuestion, SharedHere, SharedSessions, Trace, VisitHere } from '../types'
 
 import { reviewsAskedOf } from './github-asks'
 import { testVersionOf } from './test-bar'
@@ -119,24 +119,16 @@ export type Status = {
   test?: unknown
   // That coffeehouse is one made for a session the person shared.
   shared?: unknown
-  // How the person's messages go out, and whether questions are answered
-  // here without them.
-  mode?: unknown
-  autoAnswer?: unknown
-  // The person's own sessions that wait on them, and what answers for them
-  // here (absent from older scripts).
+  // The person's own sessions that wait on them (absent from older scripts).
   agentsWaiting?: unknown
   sessionQuestions?: unknown
   // Which session of theirs sent each of their messages in this room.
   traces?: unknown
   // Reviews asked of the person on GitHub (github-asks.ts).
   reviewsAsked?: unknown
-  rules?: unknown
   // The person's own list and what waits on them elsewhere, from their
   // feed folder (server/src/feed.mjs); absent from older scripts.
   feed?: unknown
-  // The house's boards (server/src/board.mjs); absent from older scripts.
-  board?: unknown
   // That session, or the one of someone else's that coffeehouse is; and every
   // session shared or visited.
   share?: unknown
@@ -444,21 +436,6 @@ export function feedOf(s: Pick<Status, 'feed'>): Feed | null {
   return { sources, todos, decisions, ...(done.length ? { done } : {}) }
 }
 
-// What answers for the person here, as the pane may show it. Null from an
-// older script.
-export function rulesOf(s: Pick<Status, 'rules'>): Rules | null {
-  const r = s.rules as { people?: unknown; nameable?: unknown; published?: unknown } | undefined
-  if (!r || typeof r !== 'object') return null
-  const plain = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9 .'’_-]{1,60}$/.test(v)
-  const people = (Array.isArray(r.people) ? r.people : []).flatMap(raw => {
-    const p = (raw ?? {}) as { name?: unknown; login?: unknown; acts?: unknown }
-    if (!plain(p.name)) return []
-    const login = typeof p.login === 'string' && /^[A-Za-z0-9-]{1,39}$/.test(p.login) ? p.login : null
-    return [{ name: p.name, ...(login ? { login } : {}), ...(p.acts === true ? { acts: true } : {}) }]
-  })
-  return { people, nameable: (Array.isArray(r.nameable) ? r.nameable : []).filter(plain), published: r.published === true }
-}
-
 // "Closes in 23h": whole hours, then days past two, so it changes seldom.
 export function closesIn(expiresAt: unknown, now = Date.now()): string | null {
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) return null
@@ -512,31 +489,6 @@ function waitsOf(s: Status) {
   }
 }
 
-// The boards as the pane may show them, held to the same as the feed is.
-export function boardOf(s: Pick<Status, 'board'>): Board | null {
-  const b = s.board as { me?: unknown; people?: unknown; tasks?: unknown; boards?: unknown } | undefined
-  if (!b || typeof b !== 'object' || typeof b.me !== 'string') return null
-  const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max) : '')
-  const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0)
-  const id = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,40}$/.test(v) ? v : '')
-  const boards = (Array.isArray(b.boards) ? b.boards : []).flatMap((x: Record<string, unknown>): Board['boards'] => {
-    const [at, name] = [id(x?.id), text(x?.name, 40)]
-    const ended = x?.ended as { done?: unknown; closed?: unknown } | undefined
-    return at && name ? [{ id: at, name, by: text(x.by, 32), mayEdit: x.mayEdit === true, ended: { done: n(ended?.done), closed: n(ended?.closed) } }] : []
-  })
-  if (!boards.length) return null
-  const tasks = (Array.isArray(b.tasks) ? b.tasks : []).flatMap((x: Record<string, unknown>): Board['tasks'] => {
-    const title = text(x?.title, 200)
-    const state = (['open', 'assigned', 'done', 'closed'] as const).find(k => k === x?.state)
-    if (!title || !state || !n(x.num) || !id(x.id)) return []
-    const [note, why] = [text(x.note, 500), text(x.why, 120)]
-    const link = typeof x.link === 'string' && /^https:\/\/[^\s@]+$/.test(x.link) ? x.link : ''
-    const board = boards.find(k => k.id === x.board) ?? boards[0]!
-    return [{ board: board.id, num: n(x.num), id: id(x.id), title, state, who: text(x.who, 32), by: text(x.by, 32), mayEdit: x.mayEdit === true, ...(note ? { note } : {}), ...(link ? { link } : {}), ...(why ? { why } : {}) }]
-  })
-  return { me: b.me, people: (Array.isArray(b.people) ? b.people : []).map(p => text(p, 32)).filter(Boolean), boards, tasks }
-}
-
 export function roomView(s: Status): RoomView {
   const sessions = sharedSessions(s)
   const test = testVersionOf(s.test)
@@ -558,7 +510,6 @@ export function roomView(s: Status): RoomView {
     active: Array.isArray(s.active) ? new Set(s.active) : null,
   }
   const seated = others.filter(p => !asking.has(p.name))
-  const board = boardOf(s)
   return {
     kind: 'room',
     ...(test ? { test } : {}),
@@ -639,12 +590,8 @@ export function roomView(s: Status): RoomView {
     handOverToYou: s.handOverToYou && handName(s.handOverToYou.from) && handAt(s.handOverToYou.at) ? { from: s.handOverToYou.from, at: s.handOverToYou.at } : null,
     handOverPending: s.handOverPending && handName(s.handOverPending.to) && handAt(s.handOverPending.at) ? { to: s.handOverPending.to, at: s.handOverPending.at } : null,
     handedOver: handedOverIn(s),
-    ...(s.mode === 'auto' || s.mode === 'manual' || s.mode === null ? { mode: s.mode } : {}),
-    ...(typeof s.autoAnswer === 'boolean' ? { autoAnswer: s.autoAnswer } : {}),
     ...waitsOf(s),
     ...(Array.isArray(s.traces) ? { traces: tracesOf(s) } : {}),
-    ...(board ? { board } : {}),
-    ...(s.rules ? { rules: rulesOf(s) } : {}),
   }
 }
 

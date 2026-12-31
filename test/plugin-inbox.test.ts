@@ -64,7 +64,8 @@ test("a call that waits says what it wants in plain words", () => {
   assert.equal(askedInBox({ recap: "All done." }), null);
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
-  assert.equal(resumeCommand("~/work/my app", "s1"), "cd '~/work/my app' && claude --resume s1");
+  assert.equal(resumeCommand("~/work/my app", "s1"), "cd ~/'work/my app' && claude --resume s1", "the shell reads ~ only outside quotes");
+  assert.equal(resumeCommand("/srv/it's here", "s1"), "cd '/srv/it'\\''s here' && claude --resume s1");
 });
 
 test("another session's inbox has the question, what the person had asked for, and its chat", async () => {

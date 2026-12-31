@@ -26,7 +26,6 @@ import { FOR_FIRST } from "./first-todos.mjs";
 import { autoJoin } from "./joining.mjs";
 import { watchForWake } from "./wake-command.mjs";
 import { registerBadge } from "./tools/badge.mjs";
-import { registerBoard } from "./tools/board.mjs";
 import { registerFeedback } from "./tools/feedback.mjs";
 import { registerMessages } from "./tools/messages.mjs";
 import { registerMode } from "./tools/mode.mjs";
@@ -82,13 +81,13 @@ const tool = (name, config, handler) =>
 
 // The tools, in the order agents have always been given them. A tool that
 // isn't named here comes after these, so a new one needs no line here.
-const ORDER = ["start", "make_private", "hand_over", "hand_over_answer", "rotate", "invites", "invite", "join", "read_shared_session", "message_session", "session_todos", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "auto_answer", "away", "stats", "feedback", "badge", "follow", "verify", "require_sign_in", "remove", "room", "leave"];
+const ORDER = ["start", "owner", "hand_over", "hand_over_answer", "invite", "join", "read_shared_session", "message_session", "session_todos", "send", "react", "inbox", "review", "history", "status", "mode", "send_later", "away", "stats", "feedback", "badge", "follow", "verify", "room", "leave"];
 const defined = new Map();
 const define = (name, config, handler) => {
   if (defined.has(name)) throw new Error(`the tool ${name} is defined twice`);
   defined.set(name, [config, handler]);
 };
-for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos, registerBoard]) register(define);
+for (const register of [registerStartJoin, registerOwner, registerMessages, registerReview, registerStatus, registerMode, registerBadge, registerFeedback, registerSignIn, registerRooms, registerVisit, registerTodos]) register(define);
 const ordered = [...ORDER.filter((name) => defined.has(name)), ...[...defined.keys()].filter((name) => !ORDER.includes(name))];
 for (const name of ordered) if (!FOR_FIRST || name === "add_todos") tool(name, ...defined.get(name));
 

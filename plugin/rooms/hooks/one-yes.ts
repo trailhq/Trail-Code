@@ -191,12 +191,6 @@ export function sentByPerson(agentId?: unknown): boolean {
   return agentId === undefined && said.prompts !== null
 }
 
-// The turn the person typed that is running, or null: the same one for as long
-// as it runs, whatever they add to it, and never the same as another's.
-export function typedTurn(): object | null {
-  return said.prompts
-}
-
 // Whether the person said, in their own words this turn, to post or publish:
 // a review kept for their yes goes up only on that. A teammate's message read
 // in the turn ("go ahead and post") is never their words.
@@ -228,20 +222,6 @@ const notToSend = (s: Said, body: string) => {
   // Words of the message itself say nothing about sending it.
   const typed = (s.prompts?.join('\n') ?? '').split(body || '\0').join(' ')
   return NOT_TO_SEND.test(typed) || (/\bdraft\b/i.test(typed) && !/\bsend\b/i.test(typed))
-}
-// The same of tasks for a board: not to add them, or to show them first.
-const NOT_TO_ADD =
-  /\b(?:do not|don['’]?t|dont|never|without)\s+(?:(?:actually|just|even|yet)\s+)?(?:add|put|creat|post|send|shar)\w*|\bbefore (?:you )?(?:add|put|creat|post)\w*|\b(?:show|let) (?:(?:it|them|this|that|these|those) )?(?:to )?me\b[^.?!\n]*\bfirst\b/i
-// Read from what they typed alone, never from the tasks: Claude writes those,
-// and could word one to hide it. So a task they dictated that says "don't share
-// it" may cost a question. `from`: how many of the things they typed this turn
-// to leave out, as said before a yes.
-export function toldNotToAdd(from = 0): boolean {
-  const typed = (said.prompts ?? []).slice(from).join('\n')
-  return NOT_TO_ADD.test(typed) || (/\bdraft\b/i.test(typed) && !/\b(?:add|put|creat)\w*/i.test(typed))
-}
-export function typedSoFar(): number {
-  return said.prompts?.length ?? 0
 }
 // A first name as people type it: "anay", "Anay's", or "shubhras" for
 // Shubhra. Nothing looser: one letter out, "any" and "away" are Anay and
@@ -584,8 +564,8 @@ export function judge(check: SendCheck, input: Record<string, unknown>, typed: b
   if (check.open && check.answers && kind === 'answer' && !input.review) return { go: 'answer' }
   // In a turn they typed, auto sends with no question: whether they asked for
   // it is the agent's to know (SKILL.md), not guessed here from their words.
-  // Two still wait: an answer where strangers can ask, and another coffeehouse
-  // they didn't name, which has other people in it.
+  // Two still wait: an answer to a teammate's question whose words they haven't
+  // seen or asked for, and another coffeehouse they didn't name, which has other people in it.
   if (typed) return house === undefined && !(check.open && !check.answers && kind === 'answer') ? { go: 'asked' } : { held: true }
   return { deny: check.open ? (check.nobody ? NOBODY_ANSWERS : ANSWERS_WAIT) : NOT_ASKED }
 }
@@ -663,12 +643,10 @@ export function choicesFor(names: readonly string[] | null): string[] {
   return names?.length ? [alwaysFor(names), ONCE, DONT] : [...CHOICES]
 }
 // Everyone knows what a permission box does: three short lines say what an
-// always choice adds, what an answer is made from, and how to change it.
-// Both sides: a teammate's Claude answers the same way.
-const FROM_THE_CHAT = 'Claude answers from the chat so far. It opens no files and runs no commands.'
+// always choice adds, what it doesn't, and how to change it.
 const CHANGE_IT = 'Change with /trail:mode.'
-export const ALSO_EVERYONE = `Always allow sends what you ask and answers teammates' questions without you.\n${FROM_THE_CHAT}\n${CHANGE_IT}`
-export const ALSO_NAMED = `Always allow sends what you ask and answers their questions without you.\n${FROM_THE_CHAT}\n${CHANGE_IT}`
+export const ALSO_EVERYONE = `Always allow sends what you ask without asking again.\nTeammates' questions still wait for you.\n${CHANGE_IT}`
+export const ALSO_NAMED = `Always allow sends them what you ask without asking again.\nTheir questions still wait for you.\n${CHANGE_IT}`
 // Claude Code's own question comes after this one until the person settles it
 // there: no plugin may answer it for them. Said once an always choice is
 // picked, and only when Claude Code will in fact ask.
@@ -685,7 +663,7 @@ export function firstLater(input: Record<string, unknown>): string {
 // The send_later and mode tools are the person's to ask for: in a turn they
 // typed, and the words are theirs.
 export const LATER_TOOL = coffeehouseTool('send_later')
-export const MODE_TOOL = coffeehouseTool('mode', 'auto_answer')
+export const MODE_TOOL = coffeehouseTool('mode')
 export function askedForLater(input: unknown): boolean {
   const { to, cancel } = (input ?? {}) as { to?: unknown; cancel?: unknown }
   if (cancel === true) return true
@@ -712,8 +690,8 @@ const numbersIn = (text: string) => new Set([...text.matchAll(/(?:#|\bPR\s*#?|\b
 // Reading the mode, or going to manual, gives nothing away.
 // Naming a person to always allow gives as much away, for that person.
 export function opensUp(input: unknown): boolean {
-  const { mode, answer_here, on } = (input ?? {}) as { mode?: unknown; answer_here?: unknown; on?: unknown }
-  return mode === 'auto' || answer_here === true || on === true || namesPeople(input) !== null || actsPeople(input) !== null
+  const { mode, answer_here } = (input ?? {}) as { mode?: unknown; answer_here?: unknown }
+  return mode === 'auto' || answer_here === true || namesPeople(input) !== null || actsPeople(input) !== null
 }
 // The people a mode call would let have tools run for them while the person
 // is away, or null. Anything in act_for counts, as in answer_for.
@@ -730,7 +708,7 @@ export function namesPeople(input: unknown): string[] | null {
   return (Array.isArray(people) ? people : [people]).map(n => String(n).slice(0, 60))
 }
 // Whether they chose it themselves, by running the command that says so:
-// /trail:mode auto (or its older name, /trail:auto-answer on).
+// /trail:mode auto.
 // Nothing else they type skips the question: "fix the dark mode toggle" and
 // "run the auto formatter" choose nothing. Always allow, in the first send's
 // dialog, is kept without this tool.
@@ -738,7 +716,7 @@ export function askedForMode(input: unknown = { mode: 'auto' }): boolean {
   if ((input as { answer_here?: unknown } | null)?.answer_here === true) return false
   // No command names a person, so naming one is always asked about.
   if (namesPeople(input) !== null || actsPeople(input) !== null) return false
-  return (said.prompts ?? []).some(p => /^\s*\/trail:(?:mode\s+(?:auto|on)|auto-answer\s+(?:on|auto))\s*$/i.test(p))
+  return (said.prompts ?? []).some(p => /^\s*\/trail:mode\s+(?:auto|on)\s*$/i.test(p))
 }
 
 // --- What looks like a key or a password ---
@@ -760,12 +738,12 @@ export function looksSecret(input: unknown): boolean {
   const body = (input as { body?: unknown } | null)?.body
   return typeof body === 'string' && SECRETS.some(re => re.test(body))
 }
-export const MODE_REASON = 'Trail: send what you ask for, and answer teammates, without asking you each time?'
+export const MODE_REASON = 'Trail: send what you ask for without asking you each time?'
 // The questions for naming people: fixed words, as every answer a
 // permission hook gives is. Claude Code's prompt shows the call beside it,
 // with the names.
-export const PEOPLE_REASON = 'Trail: always allow the people this names? What you ask to send them goes without asking again, and their questions are answered without you.'
-export const PEOPLE_AND_MODE_REASON = 'Trail: always allow the people this names, and send what you ask for and answer teammates without asking you each time?'
+export const PEOPLE_REASON = 'Trail: always allow the people this names? What you ask to send them goes without asking again.'
+export const PEOPLE_AND_MODE_REASON = 'Trail: always allow the people this names, and send what you ask for without asking you each time?'
 // Letting people have tools run for them is asked on its own, so the question
 // says all the call does.
 export const ACT_REASON =
@@ -779,8 +757,6 @@ export const OWN_DENY = "trail: not changed. Your user's own settings refuse thi
 // from the room reaches a refusal or a prompt.
 export const NOBODY_TYPED =
   "trail: not sent. This turn wasn't started by your user typing (a background task finished, a schedule or a script ran, or a subagent made the call), so nobody is there to see the message. Tell your user what you would send and to whom, and send it from the main conversation once they answer."
-export const NOBODY_TYPED_BOARD =
-  "trail: the boards weren't changed. This turn wasn't started by your user typing, so nobody is there to say yes. Tell your user what you would change, and do it from the main conversation once they answer."
 export const ASK_SECRET =
   'Trail: this message looks like it holds a password, key or token, and everyone in the room can read it. Send it anyway?'
 export const ASK_DECISION =
@@ -794,7 +770,7 @@ export const LOOKS_SECRET =
 export const PASSED_ON =
   "trail: not sent. This question was already passed to your user, and only they can answer it now. When they tell you their answer, send it."
 export const ANSWERS_WAIT =
-  "trail: not sent. This room's invite is saved in a repo, so anyone who can open the repo can ask, and answers here wait for your user even in auto. Show them your draft and end the turn."
+  "trail: not sent. An answer to a teammate waits for your user, even in auto. Show them your draft and end the turn."
 export const NOBODY_ANSWERS =
   'trail: not sent. Nobody is at this session (a scheduled task, or one another program or agent started), so it answers no teammate. Leave the question: your user sees it in their own session.'
 export const NOT_ASKED =

@@ -3,10 +3,10 @@ import { itemsFrom } from './waits'
 import type { RenderNode } from 'claude-code'
 
 import type { Actions, El, HouseData } from '../hooks/house-model'
-import { contextOf, homeModel, openedModel, roomModel, roomsModel } from '../hooks/house-model'
+import { contextOf, openedModel, roomModel, roomsModel } from '../hooks/house-model'
 import { kitOf } from '../hooks/house-kit'
-import { appDecisions, appHome, appMessage, appRoom, appRooms } from '../hooks/house-app'
-import { answeredModel, decisionsModel, hiddenItem, rulesModel } from '../hooks/house-decisions'
+import { appDecisions, appMessage, appRoom, appRooms } from '../hooks/house-app'
+import { answeredModel, decisionsModel, hiddenItem } from '../hooks/house-decisions'
 import { peopleOf } from '../hooks/house-scene'
 import type { InRoom, Screen } from '../hooks/house-scene'
 import { roomView } from '../hooks/room-scene'
@@ -86,7 +86,7 @@ const DECIDING = {
   agentsWaiting: WAITS,
   rules: { people: [{ name: 'Rushabh', login: 'rnagda' }], nameable: ['Rushabh', 'Prats'], published: false },
 } as unknown as Status
-const NOTHING = { ...STATUS, moves: { ...MOVES, yours: [] }, agentsWaiting: [], rules: { people: [], nameable: [], published: false } } as unknown as Status
+const NOTHING = { ...STATUS, moves: { ...MOVES, yours: [], waiting: [] }, agentsWaiting: [], rules: { people: [], nameable: [], published: false } } as unknown as Status
 const deciding = (status: Status, over: Partial<HouseData> = {}): Partial<HouseData> => {
   const view = roomView(status) as InRoom
   return { view, people: peopleOf(view, HISTORY), nav: [{ kind: 'room' }, { kind: 'decisions' }] as Screen[], items: status === NOTHING ? [] : ITEMS, ...over }
@@ -130,7 +130,6 @@ function data(s: Surface, over: Partial<HouseData> = {}): HouseData {
     sending: false,
     forYouOnly: false,
     roomOpen: false,
-    closedOpen: true,
     faces: 'initials',
     look: null,
     drawnReply: null,
@@ -140,7 +139,6 @@ function data(s: Surface, over: Partial<HouseData> = {}): HouseData {
     roomPrivate: false,
     addName: '',
     cafe: false,
-    originals: [207],
     ...over,
   }
 }
@@ -177,17 +175,6 @@ type Screen_ = { name: string; over?: Partial<HouseData>; model: (d: HouseData) 
 // Who's here, drawn by house-screens.tsx: nothing here.
 const none = (): RenderNode => ''
 const SCREENS: Screen_[] = [
-  {
-    name: 'activity',
-    model: d => homeModel(contextOf(d), ACT),
-    app: (d, m) => appHome(APP_EL, kitOf(APP_EL, contextOf(d), ACT), d.can, m, none),
-  },
-  {
-    name: 'activity, replying to an item',
-    over: { replyTo: { seq: 190, from: 'Shrish', kind: 'ask' } },
-    model: d => homeModel(contextOf(d), ACT),
-    app: (d, m) => appHome(APP_EL, kitOf(APP_EL, contextOf(d), ACT), d.can, m, none),
-  },
   ...[194, 200, 190, 207].map(seq => ({
     name: `message ${seq}, opened`,
     over: { nav: [{ kind: 'room' }, { kind: 'message', seq }] as Screen[] },
@@ -217,14 +204,6 @@ const SCREENS: Screen_[] = [
     ...x,
     model: (d: HouseData) => decisionsModel(contextOf(d), ACT),
     app: (d: HouseData, m: never) => appDecisions(APP_EL, kitOf(APP_EL, contextOf(d), ACT), m),
-  })),
-  ...[
-    { name: 'rules', over: deciding(DECIDING, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[], rulesOff: ['Prats'] }) },
-    { name: 'rules, in another room', over: deciding({ ...DECIDING, lookingAt: 'pricing' } as unknown as Status, { nav: [{ kind: 'room' }, { kind: 'decisions' }, { kind: 'rules' }] as Screen[] }) },
-  ].map(x => ({
-    ...x,
-    model: (d: HouseData) => rulesModel(contextOf(d), ACT),
-    app: (d: HouseData, m: never) => kitOf(APP_EL, contextOf(d), ACT).rulesPage(m),
   })),
   {
     name: 'answered today',

@@ -7,7 +7,7 @@ import { postedReviewFor, prShort, plainReview, reviewAskFor } from "../review.m
 import { fetchReview, formatFeedback, headOfPr } from "../review-post.mjs";
 import { finishRun, startRunFor } from "../review-runner.mjs";
 import { movedTo, previousFor, runsByRequest, whyNotTmux } from "../review-runs.mjs";
-import { answersAsker } from "../people.mjs";
+import { postsReviewFor } from "../people.mjs";
 import { tmuxAvailable } from "../tmux.mjs";
 import { ownPr } from "../asked-review.mjs";
 import { checkoutReview, reviewSearchRoots, reviewChecks, reviewDiff, reviewFile, runCheck } from "../review-copy.mjs";
@@ -139,7 +139,7 @@ export function registerReview(tool) {
             ? ["", `Your user's review of this pull request at commit ${previous.commit} is posted: ${previous.url}. Read it first; action diff with since: "${previous.commit}" shows only what changed after it.`]
             : [];
           // Reviewed here though it would have been in tmux: say why.
-          const why = answersAsker(settings(home), view, message) && tmuxAvailable() ? whyNotTmux(view, review.pr) : null;
+          const why = postsReviewFor(settings(home), view, message) && tmuxAvailable() ? whyNotTmux(view, review.pr) : null;
           if (why) again.push("", `Trail didn't start this review in a tmux session of its own: ${why}. Say so in your line to your user.`);
           return text(
             [
@@ -180,7 +180,7 @@ function handedIn(run) {
   if (run?.state === "posted")
     return `Posted your review of ${pr} on GitHub as a comment, under your user's account: ${run.posted?.url}. Trail tells whoever asked in the room, in one line. Send nothing about it in the room yourself. Leave what you showed your user of the review where it is, and add the link under it in one line.`;
   if (run?.state === "drafted")
-    return `Kept for your user's yes, not posted: they haven't chosen to have whoever asked answered without them. The review is in ${run.draft ?? run.resultFile}. End your message on the review itself, in the chat: the verdict first (approve, fix first or hold), then each finding in a sentence or two of plain words, then what you didn't check. Then ask whether to post it on ${pr}: only once they say post, in their own words, call review with action post and the request's number. Send nothing about it in the room.`;
+    return `Kept for your user's yes, not posted: they haven't chosen to have reviews for whoever asked posted without them. The review is in ${run.draft ?? run.resultFile}. End your message on the review itself, in the chat: the verdict first (approve, fix first or hold), then each finding in a sentence or two of plain words, then what you didn't check. Then ask whether to post it on ${pr}: only once they say post, in their own words, call review with action post and the request's number. Send nothing about it in the room.`;
   if (run?.state === "held") return `Not posted: ${run.why ?? "it may contain a key or password"}. It waits for your user to look; the review is in ${run.resultFile}. Tell them in one line.`;
   if (run?.state === "outdated")
     return run.inSession

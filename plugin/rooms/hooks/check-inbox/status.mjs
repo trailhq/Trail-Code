@@ -5,8 +5,8 @@ import { agentName } from "../../server/src/agent.mjs";
 import { firstWords, headlineItems, needsYou, roomPresence } from "../../server/src/inbox.mjs";
 import { cleanLabel } from "../../server/src/invite.mjs";
 import { rememberHouseName } from "../../server/src/house-name.mjs";
-import { namedOnly, actsFor, actsForNames, listedHere, mayName } from "../../server/src/people.mjs";
-import { answersHere, asksToAnswer, isPublished, modeOf, sentForYou } from "../../server/src/mode.mjs";
+import { namedOnly, actsFor, actsForNames } from "../../server/src/people.mjs";
+import { answersHere, asksToAnswer, modeOf, sentForYou } from "../../server/src/mode.mjs";
 import { notPostedFor, reviewAsksWaiting, reviewOf } from "../../server/src/review.mjs";
 import { reviewLines } from "../../server/src/review-runs.mjs";
 import { isJustMe } from "../../server/src/just-me.mjs";
@@ -15,8 +15,6 @@ import { sessionQuestions } from "../../server/src/questions.mjs";
 import { tracesIn } from "../../server/src/session-traces.mjs";
 import { waitingSessions } from "../../server/src/waiting.mjs";
 import { readFeed } from "../../server/src/feed.mjs";
-import { boardView } from "../../server/src/board.mjs";
-import { boardOf } from "../../server/src/board-files.mjs";
 import { sharedLists } from "../../server/src/shared-lists.mjs";
 import { MAIN_ROOM, PENDING_MS, closesAsk, homeDir, isPlainName, settings, shares } from "../../server/src/store.mjs";
 import { anyLinks } from "../../server/src/session-links.mjs";
@@ -36,7 +34,7 @@ import { backgroundAsks, startsTurns } from "./background.mjs";
 import { ago, MAX_QUESTIONS, notInBackground, personBadge, readable, suggestedOpen, unsigned, whole } from "./shared.mjs";
 
 // How long a question read in one session is left to it before another, idle
-// one is woken to answer it (auto).
+// one is woken to answer it (a room agent's).
 const LEFT_OPEN_MS = 3 * 60 * 1000;
 // How many messages sent without a question the room pane lists.
 const SENT_SHOWN = 5;
@@ -148,17 +146,6 @@ function feedFor(ownOnly, now = Date.now()) {
         decisions: f.decisions.map((d) => (d.at ? { ...d, ...since(d.at) } : d)),
       },
     };
-  } catch {
-    return {};
-  }
-}
-
-// The house's boards (server/src/board.mjs), for the pane's tab of them. A
-// session someone shared has none, nor a house on a relay from before it.
-function boardHere() {
-  try {
-    const board = house.sharedKind() ? null : boardOf(house);
-    return board ? { board: boardView(board) } : {};
   } catch {
     return {};
   }
@@ -280,20 +267,9 @@ function printStatus() {
     // permission or a choice (server/src/waiting.mjs), longest first, for
     // the pane's Decisions. Absent when none does, and from an older script.
     ...waitsNow(moves, others),
-    // What everyone in the house sees on its Board. Absent from an older script.
-    ...boardHere(),
-    // What answers for the person here, for the pane's Rules: the people
-    // always allowed who count here (people.mjs), the teammates who could be
-    // named, and whether a repo publishes this coffeehouse (where answering
-    // everyone waits for a yes of its own). Absent from an older script.
-    rules: {
-      people: listedHere(mine, store),
-      nameable: others.filter((n) => mayName(store, n)),
-      published: isPublished(store),
-    },
     ...reviewsFor(room.room),
     ...tracesHere(),
-    // In auto, the newest question put to the person that some session read
+    // For a room agent, the newest question put to it that some session read
     // and left unanswered a while: it wakes an idle session once.
     openAsk: leftOpen ? { seq: leftOpen.seq, from: plain(leftOpen.from), agent: agentName(leftOpen.client) } : null,
     // What went out without a question in the last day, newest first.

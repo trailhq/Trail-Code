@@ -131,22 +131,12 @@ test("Claude Code's notification notes the session in or out of a room, status l
   assert.equal(hook(home, here.projectDir, ["status", "--pane"]).agentsWaiting, undefined);
 });
 
-test("status says what answers for the person here, and the pane's Rules turn a teammate on and off and the mode with them", () => {
+test("status carries no rules for answering: the pane has none to show, and a step that set one is gone", () => {
   const home = tmp("coffeehouse-waiting-home-");
   const here = joined(home, path.join(tmp("coffeehouse-waiting-"), "todos"));
   here.updateState({ members: ["Me", "Prats", "Anay"], presenceKnown: true });
-  const rules = () => hook(home, here.projectDir, ["status", "--pane"]).rules;
-  assert.deepEqual(rules(), { people: [], nameable: ["Prats", "Anay"], published: false });
+  // Always allowing someone is still the first-send dialog's to keep.
   assert.deepEqual(hook(home, here.projectDir, ["answer-for", JSON.stringify(["Prats"])]), { ok: true });
-  assert.deepEqual(rules().people, [{ name: "Prats" }]);
-  assert.deepEqual(hook(home, here.projectDir, ["stop-answer-for", "Prats"]), { ok: true });
-  assert.deepEqual(rules().people, []);
-  assert.deepEqual(settings(home).answerFor ?? [], []);
-  // Someone who isn't on the list, or isn't a plain name, changes nothing.
-  assert.deepEqual(hook(home, here.projectDir, ["stop-answer-for", "Prats"]), { ok: false });
-  assert.deepEqual(hook(home, here.projectDir, ["stop-answer-for", "../x"]), { ok: false });
-  assert.deepEqual(hook(home, here.projectDir, ["mode", "auto"]), { ok: true });
-  assert.equal(hook(home, here.projectDir, ["status", "--pane"]).mode, "auto");
-  assert.deepEqual(hook(home, here.projectDir, ["mode", "manual"]), { ok: true });
-  assert.equal(hook(home, here.projectDir, ["status", "--pane"]).mode, "manual");
+  assert.equal(settings(home).answerFor.length, 1);
+  assert.equal(hook(home, here.projectDir, ["status", "--pane"]).rules, undefined);
 });

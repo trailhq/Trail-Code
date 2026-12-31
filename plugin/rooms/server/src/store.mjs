@@ -105,10 +105,9 @@ export function isSpareFolder(dir) {
 // One person's choices, for all their rooms: <home>/settings.json.
 //   mode         "auto" or "manual": how messages go out (mode.mjs, with
 //                modeAt, when it was chosen, and answerIn, the published
-//                coffeehouses questions are answered in). Absent until chosen.
-//   autoAnswer   the switch before mode: answer a teammate's question without
-//                the person, from a turn started while the session sat idle.
-//                Off unless true. Choosing a mode writes it too.
+//                coffeehouses auto holds in). Absent until chosen.
+//   autoAnswer   the switch before mode, still read (mode.mjs). Choosing a
+//                mode writes it too, for an older plugin on this computer.
 //   usageCounts  false asks a relay that counts usage to leave me out.
 //   reviewChecks commands my agent may run in a pull request's review copy,
 //                by name ({ "test": "npm ci && npm test" }); none unless set.
@@ -1800,22 +1799,6 @@ export class Store {
   // owner: whoever shared it wrote it in a browser, and not the session.
   appendWork(work) {
     return this.appendApart("work.jsonl", { seq: work.seq, from: work.from, ts: work.ts, body: String(work.body), ...(work.owner && { owner: true }) });
-  }
-
-  // The house's boards as the relay last sent them (board-link.mjs): { tasks,
-  // boards, ended }, or null where the relay keeps none. board() is null too
-  // before any came, or when the copy can't be read or is from before there
-  // could be several: the next connection writes it.
-  saveBoard(board) {
-    this.house().writeJson("board.json", { board });
-  }
-  board() {
-    try {
-      const { board } = this.house().readJson("board.json", {});
-      return Array.isArray(board?.tasks) && Array.isArray(board.boards) && board.ended ? board : null;
-    } catch {
-      return null;
-    }
   }
 
   // And what it says became of a message someone asked it (reply_to).

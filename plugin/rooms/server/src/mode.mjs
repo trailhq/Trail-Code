@@ -1,19 +1,24 @@
 // How a person's messages go out: auto or manual, one setting for all their
 // coffeehouses (settings.json, `mode`), changed with /trail:mode.
 //
-//   auto    what they ask for is sent without a second question, and
-//           teammates' questions are answered from what their agent knows
+//   auto    what they ask for is sent without a second question
 //   manual  every message is a draft first, and one yes sends it, except to
 //           the people always allowed (people.mjs)
 //   unset   they haven't chosen: the first send asks (Always allow, Allow
 //           once, Don't send). Nobody is put in auto without choosing it.
 //
-// `autoAnswer`, the switch before this one, is still read: someone who turned
-// it on and hasn't chosen a mode keeps exactly that (questions answered while
-// a session sits idle, everything else asked about). Choosing a mode writes
+// A teammate's question always waits for the person, whatever the mode: only
+// a room agent, and a session they shared live, answer without them
+// (answersHere).
+//
+// `autoAnswer`, the switch before this one, is still read: with it on and no
+// mode chosen, reviews they are asked for are posted as in auto (autoHere) and
+// everything else is asked about. Choosing a mode writes
 // it too, so an older plugin on the same computer does the nearest thing, and
 // one that turns it off takes auto off here.
 
+import os from "node:os";
+import path from "node:path";
 import { publishedRoomId } from "./rooms.mjs";
 import { ASKED_HOLD_MS, settings, updateSettings } from "./store.mjs";
 
@@ -50,18 +55,37 @@ export function isPublished(store) {
   return publishedRoomId(store.projectDir) === room.room;
 }
 
-// Whether the agent may answer teammates here without the person. In auto it
-// may, except in a published coffeehouse, until they say it may there too
-// (settings.answerIn, by the coffeehouse's id). Someone who only turned on
-// the old switch keeps what it did, everywhere. A shared session is apart
-// from all of that: in one the person shared live, their yes to its preview
-// is the yes (live-share.mjs); in one they visit, nobody answers for them.
-export function answersHere(s, store) {
+// Whether this session is a room agent's (skills/agent): one with a Trail
+// folder of its own. The usual folder, the person's own sessions', is wherever
+// they keep Trail's (TRAIL_HOME). A folder that can't be told apart from it
+// counts as the usual one.
+export function actsInSession(home, userHome = os.homedir(), env = process.env) {
+  if (typeof home !== "string" || !home || typeof userHome !== "string" || !userHome) return false;
+  const at = path.resolve(home);
+  const trail = env.TRAIL_HOME || path.join(userHome, ".trail");
+  return ![".coffeehouse", ".unpair", path.join(".trail", "rooms"), path.resolve(trail, "rooms")].some((d) => at === path.resolve(userHome, d));
+}
+
+// Whether auto holds here: in a published coffeehouse only once they say it
+// does there too (settings.answerIn, by the coffeehouse's id). Someone who
+// only turned on the old switch keeps what it did, everywhere. It decides
+// whether a review they are asked for is posted without them. A shared session
+// is apart from all of that: in one the person shared live, their yes to its
+// preview is the yes (live-share.mjs); in one they visit, nobody answers.
+export function autoHere(s, store) {
   const kind = store.sharedKind?.();
   if (kind) return kind === "live";
   if (modeOf(s) !== "auto") return s?.autoAnswer === true;
   if (!isPublished(store)) return true;
   return s.answerIn === ALL || (Array.isArray(s.answerIn) && s.answerIn.includes(store.house().room()?.room));
+}
+
+// Whether a teammate's question may be answered here without the person: only
+// in a session they shared live, and by a room agent, which they made to
+// answer and which answers under its own name. In the person's own sessions
+// nothing is answered in their name without their yes.
+export function answersHere(s, store) {
+  return autoHere(s, store) && (Boolean(store.sharedKind?.()) || actsInSession(store.home));
 }
 
 // Turns that on or off for one published coffeehouse.
@@ -72,8 +96,8 @@ export function setAnswerHere(home, roomId, on) {
   updateSettings(home, { answerIn: on ? [...others, roomId] : others });
 }
 
-// Questions the agent answers in a turn already running, or that were read
-// and left: open ones put to the person, since they chose auto (an old
+// Questions a room agent answers in a turn already running, or that were read
+// and left: open ones put to it, since it was set to auto (an old
 // question isn't answered because they just switched), less requests to
 // review (a review has a turn of its own), one asked for in words included,
 // and those passed on to them.

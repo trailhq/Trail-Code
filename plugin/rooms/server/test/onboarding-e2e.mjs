@@ -103,7 +103,7 @@ const privCode = inviteIn(await p.call("start", { name: "Priya", visibility: "pr
 const q = await session(tmp("proj-q-"));
 assert.match(await q.call("join", { invite: privCode, name: "Quinn" }), /Joined as Quinn/);
 await assert.rejects(x.call("join", { invite: privCode, name: "Second" }), /already used/);
-assert.match(await a.call("make_private"), /private/i);
+assert.match(await a.call("owner", { action: "make_private" }), /private/i);
 await b.close();
 const b2 = await session(b.dir, b.home);
 await until("Bilal back in the room after it went private", async () => /Asha|Chen|Dana/.test(await b2.call("status")));
@@ -157,7 +157,7 @@ console.log("directory ok");
 const before = new Store(r.home, repo).room();
 fs.writeFileSync(path.join(repo, ".coffeehouse.json"), `${JSON.stringify({ invite: encodeInvite(before) }, null, 2)}\n`);
 const badge = (await r.call("badge", { link: "https://example.com" })).match(/https?:\/\/\S+\/badge\/[A-Za-z0-9_-]{22}/)[0];
-const rotated = await r.call("rotate");
+const rotated = await r.call("owner", { action: "rotate" });
 assert.match(rotated, /invite was changed/);
 const after = new Store(r.home, repo).room();
 assert.notEqual(after.token, before.token);
@@ -214,7 +214,7 @@ assert.equal(gRoom.name, "Chen");
 // Rotation: the file gets a new code; Farid, still on the old token, pulls
 // and takes the new one through it.
 const sBefore = new Store(s1.home, pub).room();
-assert.match(await s1.call("rotate"), /now has the room's new code/);
+assert.match(await s1.call("owner", { action: "rotate" }), /now has the room's new code/);
 const sAfter = new Store(s1.home, pub).room();
 assert.notEqual(sAfter.code, sBefore.code);
 assert.equal(JSON.parse(fs.readFileSync(path.join(pub, ".coffeehouse.json"), "utf8")).code, codeForRepo(sAfter.relayUrl, sAfter.code));

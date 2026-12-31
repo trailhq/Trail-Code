@@ -28,9 +28,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting } from './inbox'; export { answerShare, askShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare } = await import(pathToFileURL(built).href);
+const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, saysHere, waiting, answerShare, askShare } = await import(pathToFileURL(built).href);
 
 /** Who raised an event: Claude Code itself, or this plugin's own call. */
 const CORE = { plugin: "engine", tier: "core" };
@@ -211,6 +211,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     },
     /** Presses choice `n` of what a share asks. */
     answerShare: (i: Item, n: number): Promise<void> => answerShare($, i, n),
+    /** Presses one in the pane's Minimal view, which asks it again here. */
+    askShare: (i: Item): Promise<void> => askShare($, i),
     /** Puts a question away, as the pane's Hide does. */
     dismiss: (i: Item) => dismiss($, i.dismiss),
     /** Answers another session's question, as its pane does: a choice by its number, or words typed. */

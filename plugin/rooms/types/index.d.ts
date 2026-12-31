@@ -148,13 +148,6 @@ export type Trace = { seq: number; session: string; folder: string; chat?: strin
 // person's own tools leave them in ~/.coffeehouse/feed (server/src/feed.mjs):
 // a todo board, a digest of mail or chat. Read as data: what they say may be
 // others' words.
-// The house's boards, that everyone in it sees and changes: `general` first,
-// then those people made. A task is on the one `board` names. `who`: whoever
-// has it, or "". `people`: the others in the house. `ended`: how many ended on
-// each board, as only the newest are here.
-export type BoardTask = { board: string; num: number; id: string; title: string; note?: string; link?: string; who: string; state: 'open' | 'assigned' | 'done' | 'closed'; why?: string; by: string; mayEdit: boolean }
-export type TeamBoard = { id: string; name: string; by: string; mayEdit: boolean; ended: { done: number; closed: number } }
-export type Board = { me: string; people: string[]; boards: TeamBoard[]; tasks: BoardTask[] }
 export type FeedTodo = { key: string; source: string; num?: string; title: string; note?: string; due?: string; priority?: number; status: 'todo' | 'doing' | 'review' | 'waiting'; link?: string; owners?: string[]; mine: boolean; steps?: { done: number; total: number }; next?: string; left?: string[]; subtasks?: { title: string; done: boolean; link?: string; session?: string }[]; sessions?: { id: string; title: string; status?: 'running' | 'needs you' | 'idle' | 'done' }[]; brought?: true; from?: string; by?: string; mayEdit?: boolean }
 // One of the person's marked done, and when. The rest is for its row once it
 // is put back.
@@ -171,11 +164,6 @@ export type FeedSource = { id: string; name: string; link?: string; file?: strin
 export type SharedWith = { side: 'host' | 'visit'; room: string; topic: string; me: string; people: string[] }
 // `done`: the last todos marked done, the newest first.
 export type Feed = { sources: FeedSource[]; todos: FeedTodo[]; decisions: FeedDecision[]; done?: FeedDone[] }
-// What answers for the person here, for the room pane's Rules: the people
-// always allowed who count here (with the login the relay vouched for, and
-// whether tools may run for them), the teammates who could be named, and
-// whether a repo publishes this coffeehouse.
-export type Rules = { people: { name: string; login?: string; acts?: boolean }[]; nameable: string[]; published: boolean }
 // A message that went out today without asking the person first (auto).
 export type SentForYou = { seq: number; to: string[]; body: string; ago: string }
 export type NeedsYou = Badge & { seq: number; from: string; kind: string; to: string[]; body: string; ago: string; agent?: string; mine: 'done' | 'seen' | null; reactions: Reaction[]; draft?: string; replyTo?: RepliedTo; review?: { kind: 'request' | 'findings' | 'fixes' | 'waiting' | 'decisions'; pr: string } }
@@ -326,23 +314,14 @@ export type RoomView =
       handOverToYou: { from: string; at: number } | null
       handOverPending: { to: string; at: number } | null
       handedOver: { from: string; to: string; at: number } | null
-      // How the person's messages go out (null: not chosen yet), and whether
-      // teammates' questions are answered here without them. Absent from an
-      // older script.
-      mode?: 'auto' | 'manual' | null
-      autoAnswer?: boolean
-      // The person's own sessions that wait on them, the longest first, and
-      // what answers for them here. Absent from an older script.
+      // The person's own sessions that wait on them, the longest first. Absent
+      // from an older script.
       agentsWaiting?: AgentWaiting[]
       sessionQuestions?: SessionQuestion[]
       traces?: Trace[]
       // Reviews asked of the person on GitHub, that no message is about.
       reviewsAsked?: Move[]
       feed?: Feed
-      rules?: Rules | null
-      // The house's boards (server/src/board.mjs). Absent from an older script,
-      // and in a session someone shared.
-      board?: Board
     }
 
 // One thing a teammate told the room, as check-inbox's `person` prints it;
@@ -477,9 +456,6 @@ export type HouseScreen =
   // teammates and from their own sessions; and its two pages, the rules
   // that answer for them and what was answered today.
   | { kind: 'decisions' }
-  // Every board of the house, or the one opened.
-  | { kind: 'board'; id?: string }
-  | { kind: 'rules' }
   | { kind: 'answered' }
 // How faces are drawn in the room pane: initials on a colour, or the
 // café's pixel characters. Kept across sessions in the plugin's store.
@@ -589,9 +565,6 @@ declare module 'claude-code' {
       houseTodoPlan: { steps: { title: string; status: 'pending' | 'in_progress' | 'completed'; todo?: true | 'dropped' }[]; put: string[] }
       // What is open in an opened todo: `move|` or `sub|` and its key.
       houseTodoParts: string[]
-      // The boards: the task opened, by its id, and what is open there.
-      houseBoardOpen: string | null
-      houseBoardParts: string[]
       houseNewTodo: boolean
       // Whether each board may be read and written with the person's claude.ai
       // account, by artifact and collection; and whether that account is here.
@@ -622,6 +595,8 @@ declare module 'claude-code' {
       // Rooms and Activity beside Todos and Decisions, kept across sessions
       // in the plugin's store. The todo opened in Todos, by its key.
       houseRoomsTab: boolean
+      // Which view of Home the person picked in Settings, kept the same way.
+      houseLayout: 'standard' | 'minimal'
       houseActivityTab: boolean
       houseTodoOpen: string | null
       // Decisions, past the three in front of you: whether what can wait is

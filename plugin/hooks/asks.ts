@@ -287,4 +287,8 @@ export function doingByCall(tool: string, input: Record<string, unknown>): strin
 /** What opens a session that runs in the background. */
 export const attachCommand = (session: string): string => `claude attach ${session.slice(0, 8)}`
 /** What takes the person back to a session that is closed. */
-export const resumeCommand = (folder: string, session: string): string => `cd ${/^[\w./~-]+$/.test(folder) ? folder : `'${folder.replace(/'/g, `'\\''`)}'`} && claude --resume ${session}`
+export const resumeCommand = (folder: string, session: string): string => {
+  // The shell reads ~ only outside quotes.
+  const [home, rest] = folder.startsWith('~/') ? ['~/', folder.slice(2)] : ['', folder]
+  return `cd ${home}${/^[\w./~-]*$/.test(rest) ? rest : `'${rest.replace(/'/g, `'\\''`)}'`} && claude --resume ${session}`
+}

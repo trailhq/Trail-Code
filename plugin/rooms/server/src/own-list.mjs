@@ -13,7 +13,7 @@
 // `brought`, and `from`, where it was: "Slack".
 //
 // A todo has the same fields as one on a claude.ai board, so one set of rules
-// (fieldsOf in house-board.ts) says what a change writes to either. `last` is
+// (fieldsOf in house-artifact-list.ts) says what a change writes to either. `last` is
 // the highest number given so far: one freed by a delete is never given
 // again. `dropped` is what was deleted, by title and link, so nothing Claude
 // brings puts one back. `version` goes up with every change to that todo, and a change names

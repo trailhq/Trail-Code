@@ -5,11 +5,57 @@
 - **A session you delete takes its decisions with it.** What it had asked you
   stayed under Decisions for up to three days, with no session left to answer
   it in. One you archive still keeps its questions there.
+
+## 0.35.3
+
+- **Teammates' questions wait for you; Claude no longer answers them in your
+  name.** In auto, Claude answered on its own, often only to say the
+  question had been passed to you. Now each question waits on Home,
+  in auto too, with a drafted reply where your Claude can write one, and it goes
+  only on your yes. The Rules page in the room's Settings is gone, and so are
+  `/trail:auto-answer` and its tool. `/trail:mode` still decides whether what
+  you ask to send goes without a second question, and "always allow" someone now
+  covers only that. Nothing changes for a room agent you set up, a session you
+  share live, or reviews you're asked for. Answered today is now in Settings.
+- **One tool for who can get into a room, instead of five.** Making a room
+  private, requiring GitHub sign-in, changing the invite, removing someone and
+  listing invites are now one tool, so Claude has less to read and choose from.
+  The commands, such as `/trail:rotate`, are the same. Claude Code now asks you
+  about each of these changes, even if you chose "always allow", and Claude can
+  make them only in a turn you typed. Listing invites is left to your settings.
+  If your own permission rules name one of the five old tools, name `owner`
+  instead.
+- **Boards are gone from team rooms.** The Boards tab, the tasks on them that
+  showed on Home and Claude's `board` tool are all taken out, to keep Trail to
+  what it's for. Your own todos stay as they are, and so does a list of yours
+  kept on claude.ai. Once a team room's relay is updated, the tab goes from
+  older versions of Trail too. Tasks already on a board are no longer shown
+  anywhere, and nothing deletes them from the relay.
+- **A Minimal view of the pane.** Under View in Settings, pick Minimal and Home
+  is just your decisions, one line each: where it's from, what it is and how
+  long it has waited, the newest first. Click one and you're in the session that
+  asks. What has no session yet, such as a review a teammate asked for, gets one
+  started on it, which asks before it posts anything. A cross to clear a row
+  shows when you point at it. There are no tabs: Rooms is in the ⋯ menu.
+  Standard, the view you have now, stays as it is and is what you get until you
+  pick the other.
+- **Trail's own logo is at the top of the pane,** where the cup was.
+- **The command that reopens a session works in a folder with a space in its
+  name.** When you copied it from the pane for a folder under your home folder,
+  the `~` was inside quotes, where a shell doesn't read it, so it couldn't find
+  the folder.
 - **The Trail pane looks the same in a terminal as in the Claude desktop app.**
   It is built for the app, and a terminal now draws that same layout, without
   the pictures. The separate terminal layout is gone, with its key shortcuts,
   key hints and sizes. The `trail` command, room agents and the line above the
   prompt work as before.
+- **The Activity tab is gone. Home is where you see what needs your decision.**
+  Activity listed the same questions, review requests and pull request feedback
+  a second time. Its Waiting on list, what you had asked others and not heard
+  back on, is gone too, with its Nudge and Done, and so are its lists of what
+  was sent for you and what closed on GitHub. If you had Activity on, the pane
+  now opens on Home, and its switch is gone from Settings. Home says when Trail
+  is reconnecting, so it never looks up to date when it isn't.
 
 ## 0.35.2
 

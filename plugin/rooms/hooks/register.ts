@@ -5,11 +5,11 @@ import { beside } from './beside'
 import { roomHooks } from './room'
 import { houseHooks } from './house'
 import { LATER_REASON, LATER_TOOL, MODE_REASON, MODE_TOOL, OWN_DENY, ASK_DECISION, ASK_SECRET, LATER_NUMBER, LOOKS_SECRET, PERSON_ONLY, askedForLater, askedForMode, laterTopic, namesPeople, actsPeople, ACT_ALONE, ACT_REASON, PEOPLE_AND_MODE_REASON, PEOPLE_REASON, looksSecret, opensUp, takeAsk, takeGrant } from './one-yes'
-import { NOBODY_TYPED, NOBODY_TYPED_BOARD, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PROPOSED, REACT_TOOL, SEND_DENIED, SEND_TOOL, forgetSaid, proposedReaction, seenByPerson, sentByPerson, takeHere, takePress } from './one-yes'
-import { BOARD_ADDS_NOT_SEEN, BOARD_ADDS_THEN_CLAUDE_CODE, BOARD_NOT_SEEN, BOARD_REMOVES, BOARD_TOOL, askedToAdd, boardCheck } from './board-asks'
+import { NOBODY_TYPED, NOBODY_TYPED_REACT, NOT_SEEN, REACT_DENIED, REACT_NOT_PROPOSED, REACT_TOOL, SEND_DENIED, SEND_TOOL, forgetSaid, proposedReaction, seenByPerson, sentByPerson, takeHere, takePress } from './one-yes'
 import { MESSAGE_DENIED, MESSAGE_TOOL, messageInput, TODOS_TOOL, todoWordsOf } from './links'
 import { prTimeHooks } from './pr-time'
 import { SECOND_ROOM_REASON, START_DENIED, START_TOOL, SUBAGENT_SECOND_ROOM, wantsSecondRoom } from './second-room'
+import { OWNER_REASON, OWNER_TOOL, onlyLists } from './owner-asks'
 import { ACCEPT_REASON, CANCEL_REASON, DECLINE_REASON, HAND_OVER_ANSWER_TOOL, HAND_OVER_DENIED, HAND_OVER_TOOL, OFFER_REASON, SUBAGENT_HAND_OVER, isAccept, isCancel, takeHandOverPress } from './hand-over'
 
 export type Hooks = (on: On) => void
@@ -105,18 +105,6 @@ async function check($: EngineInterface, e: ToolCheckInput, next: (e: ToolCheckI
     if (secret) return { decision: 'ask', reason: ASK_SECRET }
     return { decision: 'ask', reason: NOT_SEEN }
   }
-  if (BOARD_TOOL.test(e.tool)) {
-    const says = boardCheck(e.input, e.agentId, inWokenTurn())
-    if (says === 'on') return next(e)
-    if (says === 'nobody') return { decision: 'deny', reason: NOBODY_TYPED_BOARD }
-    const own = await $.tool.check({ tool: e.tool, input: e.input }).catch(() => null)
-    if (own?.decision !== 'allow' && own?.decision !== 'ask') return { decision: 'deny', reason: OWN_DENY }
-    if (says === 'removes') return { decision: 'ask', reason: BOARD_REMOVES }
-    if (says === 'unseen') return { decision: 'ask', reason: BOARD_NOT_SEEN }
-    askedToAdd(e.input)
-    if (own.decision === 'ask') return { decision: 'ask', reason: BOARD_ADDS_THEN_CLAUDE_CODE }
-    return { decision: 'ask', reason: BOARD_ADDS_NOT_SEEN }
-  }
   // A yes given ahead, and the mode: the person's own words in a turn they
   // typed, or Claude Code's prompt. Going to manual, or reading the mode,
   // gives nothing away. All of it goes on to their settings.
@@ -170,6 +158,12 @@ async function check($: EngineInterface, e: ToolCheckInput, next: (e: ToolCheckI
   // never the agent's choice. A subagent's is refused; a fresh press of
   // Accept or Decline in the pane goes on; anything else always gets
   // Claude Code's prompt, unless the person's own settings deny it.
+  if (OWNER_TOOL.test(e.tool) && !onlyLists(e.input)) {
+    if (inWokenTurn() || !sentByPerson(e.agentId)) return { decision: 'deny', reason: PERSON_ONLY }
+    const own = await $.tool.check({ tool: e.tool, input: e.input }).catch(() => null)
+    if (own?.decision !== 'allow' && own?.decision !== 'ask') return { decision: 'deny', reason: OWN_DENY }
+    return { decision: 'ask', reason: OWNER_REASON }
+  }
   if (HAND_OVER_TOOL.test(e.tool) || HAND_OVER_ANSWER_TOOL.test(e.tool)) {
     if (e.agentId !== undefined) return { decision: 'deny', reason: SUBAGENT_HAND_OVER }
     const answer = HAND_OVER_ANSWER_TOOL.test(e.tool)

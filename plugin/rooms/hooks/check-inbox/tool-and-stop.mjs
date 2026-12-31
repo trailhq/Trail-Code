@@ -15,8 +15,7 @@ import { endTurn } from "./wakes.mjs";
 
 // Who sent these, with the agent each came from: "Priya"'s Codex.
 const labels = (messages) => [...new Set(messages.map((m) => `${q(m.from)}'s ${agentName(m.client)}`))].join(", ");
-// In auto, what the agent does with a question it reads while working: the
-// person chose that it is answered without asking them.
+// What a room agent in auto does with a question it reads while working.
 const answering = () => modeOf(settings(homeDir())) === "auto" && answersHere(settings(homeDir()), store);
 // The same, when only the people they named are answered (people.mjs).
 const answerNamed = (names) =>
@@ -47,7 +46,7 @@ export function afterTool() {
   // This session's agent just read the inbox: it has seen everything there.
   if (/(^|__)(inbox|history)$/.test(String(input.tool_name ?? ""))) noteTold(store.state().lastSeq, ["toldFor", "stopToldFor"]);
   else if (forYou.length && !quiet) {
-    // A question is answered in the background, without breaking into the
+    // A reply is drafted in the background, without breaking into the
     // person's turn; what they are told is what they may be waiting for.
     const fresh = inBackground() ? forYou.filter((m) => m.kind !== "ask") : forYou;
     if (!fresh.length) return;
@@ -77,7 +76,7 @@ export function quietStop() {
 // A turn ends: keep going once for what's new for the person.
 export function afterStop() {
   // The person's turn is over: what's new waits in the pane and on the line,
-  // and a question is answered in the background.
+  // and a reply to a question is drafted in the background.
   if (inBackground()) return endTurn();
   // Anything addressed to the person that this session's agent hasn't been
   // told of: a question, and also a note or an answer.
