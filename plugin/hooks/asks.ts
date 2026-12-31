@@ -165,12 +165,14 @@ export function askedAtEnd(answer: string): { ask: string; detail?: string; opti
   }
   if (!last) return null
   const said = line(last)
-  const sentences = said.match(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g)?.map((x) => x.trim()).filter(Boolean) ?? []
+  const found = [...said.matchAll(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g)].map((m) => ({ text: (m[0] ?? '').trim(), question: m.index! + (m[0] ?? '').lastIndexOf('?') })).filter((x) => x.text)
+  const sentences = found.map((x) => x.text)
   const at = sentences.findLastIndex((x) => /\?["')\]]*$/.test(x))
   // A sentence or so may follow ("I'd go with the first."); more than that and it was only passed on the way.
   if (at < 0 || sentences.slice(at + 1).join(' ').length > 160) return null
   const ask = sentences[at]!
   if (/^(?:is there )?anything else\b/i.test(ask)) return null
+  if (insideSentQuote(said, found[at]!.question)) return null
   const before = [sentences.slice(0, at).join(' ') || (parts.length ? line(parts.at(-1)!) : ''), sentences.slice(at + 1).join(' ')].filter(Boolean).join(' … ')
   return { ask: cut(ask, 300), ...(before && { detail: cut(before, 400) }), ...(options && { options: options.slice(0, 6) }) }
 }
@@ -184,9 +186,30 @@ const WANTS = /\b(?:let me know|tell me|send me|share (?:the|your)|give me|pleas
  */
 export function mayAsk(answer: string): string | null {
   const text = answer.replace(/```[\s\S]*?(?:```|$)/g, '').replace(/https?:\/\/\S+/g, '')
-  const said = text.split('\n').filter((l) => !/^\s*>/.test(l)).flatMap((l) => line(l.replace(LIST, '')).match(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g) ?? []).map((x) => x.trim()).filter(Boolean)
-  const found = said.find((x) => /\?["')\]]*$/.test(x) && !/\banything else\b/i.test(x)) ?? said.find((x) => WANTS.test(x))
-  return found ? cut(found, 300) : null
+  const said = text.split('\n').filter((l) => !/^\s*>/.test(l)).flatMap((l) => {
+    const one = line(l.replace(LIST, ''))
+    return [...one.matchAll(/.+?(?:[.!?]+(?=["')\]]*(?:\s|$))["')\]]*|$)/g)].map((m) => {
+      const raw = m[0] ?? ''
+      return { one, text: raw.trim(), at: m.index! + (raw.length - raw.trimStart().length) }
+    })
+  }).filter((x) => x.text)
+  const question = said.find((x) => /\?["')\]]*$/.test(x.text) && !/\banything else\b/i.test(x.text) && !insideSentQuote(x.one, x.at + x.text.lastIndexOf('?')))
+  if (question) return cut(question.text, 300)
+  const wants = said.find((x) => WANTS.test(x.text) && !insideSentQuote(x.one, x.at + x.text.search(WANTS)))
+  return wants ? cut(wants.text, 300) : null
+}
+
+const SENT_QUOTE = /(?:^|[.!?…]\s*|[—–-]\s+)(?:I(?:'ve|\s+have)?\s+)?(?:just\s+)?sent\b(?![^:]*\b(?:I|we|asked|said|replied|wrote|told|need|want|wonder|know|should)\b)[^:]*:\s*["“]/i
+function sentQuoteRange(said: string): { start: number; end: number } | null {
+  const m = SENT_QUOTE.exec(said)
+  if (!m) return null
+  const start = m.index + m[0].length
+  const close = said.slice(start).search(/["”]/)
+  return { start, end: close < 0 ? said.length : start + close }
+}
+function insideSentQuote(said: string, at: number): boolean {
+  const quote = sentQuoteRange(said)
+  return quote !== null && at >= quote.start && at < quote.end
 }
 
 /** The desktop app's next-step box, which says what a turn leaves to the person better than its text does. */
