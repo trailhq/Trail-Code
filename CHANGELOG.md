@@ -12,6 +12,11 @@
   session was closed, but its folder on your computer was still being written
   to as it was deleted, so you were told something went wrong. Now it is tried
   again, and what can't be deleted at once is cleaned up later.
+- **A yes you give in the pane sends the message.** When Claude ended by asking
+  whether to send something and you answered it in Trail's pane, the message was
+  refused as one you hadn't asked for. Your answer there now counts as yours, for
+  the one turn it starts. "Don't send it" there still holds the message, and
+  nothing else that starts a turn counts as you.
 - **A slow git no longer reads as uncommitted changes.** When a skill's steps
   came in, "Uncommitted changes here" could show in a repo where the only new
   files were the ones `trail init` wrote, because git took too long to list
