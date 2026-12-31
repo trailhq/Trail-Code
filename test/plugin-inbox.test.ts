@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { mayAsk, runningOf, askedAtEnd, askedByCall, askedInBox, choicesOf, holdsUp, resumeCommand, type Item } from "../plugin/hooks/asks.js";
 import { briefIn, briefPrompt, HEADLINE_MAX } from "../plugin/hooks/brief.js";
@@ -132,6 +133,29 @@ test("a permission of a session that is gone isn't shown; its question still is,
   const it = only(await cc.inbox());
   assert.deepEqual([it.ask, it.open, it.chat], ["Should the old ones go?", false, undefined]);
   assert.match(resumeCommand(it.folder!, it.session), /claude --resume s-asks$/);
+});
+
+test("a deleted session's question goes; a closed one's stays while its conversation is there", async () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
+  // Where the stand-in says this session's conversation is.
+  const transcript = path.join(root, "s.jsonl");
+  fs.writeFileSync(transcript, "{}\n");
+  await asker("Should the old ones go?", { root });
+  assert.equal(kept(root, "s-asks").transcript, transcript);
+  const cc = await looker(root);
+  age(root, "s-asks", 5 * 60_000);
+  assert.deepEqual(asks(await cc.inbox()), ["Should the old ones go?"], "closed or archived: still theirs to answer");
+  fs.rmSync(transcript);
+  assert.deepEqual(await cc.inbox(), []);
+  assert.equal(kept(root, "s-asks"), null, "gone for every session's pane");
+});
+
+test("a session with no conversation on disk doesn't read as deleted", async () => {
+  const a = await asker("Should the old ones go?");
+  assert.equal("transcript" in kept(a.root, "s-asks"), false);
+  age(a.root, "s-asks", 5 * 60_000);
+  const cc = await looker(a.root);
+  assert.deepEqual(asks(await cc.inbox()), ["Should the old ones go?"]);
 });
 
 test("a question put away from another session's inbox stays away", async () => {

@@ -108,6 +108,19 @@ function doingNow(): Doing | undefined {
   return { ...(now && { now: cut(now, 160) }), did: s.steps.filter(x => x.status === 'completed').map(x => cut(x.title, 120)).slice(-12), of: s.steps.length, since: s.since, ...s.job }
 }
 
+// Named only once it is there: a session that keeps no conversation must not
+// read as deleted.
+async function transcriptHere($: EngineInterface): Promise<string | undefined> {
+  const at = (await $.session.info().catch(() => null))?.transcriptPath
+  return at && (await $.fs.exists(at).catch(() => false)) ? at : undefined
+}
+
+// Whether the person deleted a closed session: its conversation was on disk
+// and isn't any more. Where that can't be read, it counts as there.
+async function deleted($: EngineInterface, k: Kept): Promise<boolean> {
+  return typeof k.transcript === 'string' && !(await $.fs.exists(k.transcript).catch(() => true))
+}
+
 async function keep($: EngineInterface, now: number): Promise<void> {
   const file = fileOf(await folder($), s.session)
   const there = s.wrote || s.asked.length ? ((await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null) : null
@@ -134,7 +147,8 @@ async function keep($: EngineInterface, now: number): Promise<void> {
   // background service was started from.
   const bg = (await $.env.get('CLAUDE_CODE_SESSION_KIND')) === 'bg'
   const chat = bg ? s.chat : await $.env.get('CLAUDE_CODE_HOST_SESSION_ID')
-  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), ...(doing && { doing }), asked: s.asked }
+  const transcript = await transcriptHere($)
+  const kept: Omit<Kept, 'seenAt'> = { v: 1, session: s.session, ...(chat && /^local_[\w-]{1,64}$/.test(chat) && { chat }), ...(bg && { bg: true as const }), folder: await $.session.cwd(), ...(transcript && { transcript }), ...(s.title && { title: s.title }), ...(s.you && { you: s.you }), ...(blocked && { blocked }), ...(doing && { doing }), asked: s.asked }
   const text = JSON.stringify(kept)
   if (text === s.wrote && now - s.wroteAt < BEAT_MS && !there?.answer) return
   await $.fs.write(file, JSON.stringify({ ...kept, seenAt: now }))
@@ -207,8 +221,9 @@ async function look($: EngineInterface, now: number): Promise<void> {
     if (f.kind !== 'file' || !f.name.endsWith('.json')) continue
     const k = await $.fs.read(`${dir}/${f.name}`).then(readKept, () => null)
     if (!k) continue
-    // Nobody is left to take out what a session that crashed was asking.
-    if (now - k.seenAt >= OPEN_MS && !k.asked.some(a => now - a.at < KEPT_MS)) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
+    // Nobody is left to take out what a session that crashed was asking, nor
+    // one the person deleted.
+    if (now - k.seenAt >= OPEN_MS && (!k.asked.some(a => now - a.at < KEPT_MS) || (await deleted($, k)))) await $.fs.remove(`${dir}/${f.name}`).catch(() => undefined)
     else kept.push(k)
   }
   s.items = inboxOf({ kept, session: s.session, home: await homeOf($), now })

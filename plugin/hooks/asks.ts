@@ -40,6 +40,8 @@ export type Kept = {
   title?: string
   /** What the person last typed there. */
   you?: string
+  /** Its conversation on disk, once it is there. Deleting the session takes that away; closing or archiving it doesn't. */
+  transcript?: string
   /** Written again while the session runs: one that stops saying so is closed. */
   seenAt: number
   /** It stopped in the middle of its work for this. */
