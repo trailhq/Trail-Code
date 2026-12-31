@@ -8,10 +8,13 @@ The run (`.github/workflows/release.yml`):
 2. runs every CI job on that commit;
 3. builds and packs `@trailhq/trail-code` and `@nanonets/graft`, installs each file and starts its command;
 4. deploys the relay, if it changed since the last release: to staging, through the end-to-end tests there, then live ([below](#the-relay));
-5. puts the version commit on `main`, tags it `v<version>` and makes a GitHub Release from the changelog section;
-6. publishes `@trailhq/trail-code` to npm, then `@nanonets/graft`.
+5. puts the version commit on `main` and tags it `v<version>`;
+6. publishes `@trailhq/trail-code` to npm, then `@nanonets/graft`;
+7. waits until npm serves both, usually 5 to 8 minutes after the upload;
+8. makes a GitHub Release from the changelog section, so what GitHub calls Latest can be installed.
 
 - **A job failed:** press "Re-run failed jobs". Nothing already done is done twice.
+- **"Wait until npm has it" failed:** both packages were published, but npm didn't serve them within 20 minutes. Look at [status.npmjs.org](https://status.npmjs.org), then press "Re-run failed jobs": it only waits again, then makes the GitHub Release.
 - **`main` moved during the run:** nothing was published. Press the button again. The relay is not deployed once `main` has moved, so an older one can't replace a fix put live meanwhile. If it was deployed before that, it stays live, which older plugins are fine with.
 - **The relay's part failed:** nothing was published. If it stopped at staging or its tests, the live relay is as it was.
 - **The version is already on `main`** (bumped in a pull request): pick `current`, which releases it as it is.
