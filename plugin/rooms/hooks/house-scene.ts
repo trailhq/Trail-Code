@@ -61,73 +61,12 @@ export function titleOf(s: Screen): string {
       return 'Your team rooms'
     case 'sessions':
       return 'Shared sessions'
-    case 'howto':
-      return 'How to use'
     case 'decisions':
       return 'Home'
     case 'answered':
       return 'Answered today'
   }
 }
-
-// ------------------------------------------------------------ how to use
-
-// The ways teams use Coffeehouse, for How to use, in the order a new user
-// meets them: each with a short note and its Try it. Try it only fills the
-// chat: it asks the person's own agent for a draft, or opens the command
-// that makes one, so the person sees what would go before anything does.
-// Fixed words: nothing from the room goes into a prompt.
-export type HowToUse = { key: string; title: string; line: string; tryIt: string }
-const SHOW = 'Show me the draft set apart as a quote and end on exactly: Send it?'
-export const HOW_TO_USE: readonly HowToUse[] = [
-  {
-    key: 'onboarding',
-    title: 'Onboarding',
-    line: 'Catch up on what the team has decided and who is on what, and ask teammates and their agents about the code.',
-    tryIt: `Draft one question from me for the teammate who knows the part of the code I'm starting on: what should I read or know first? ${SHOW}`,
-  },
-  {
-    key: 'reviews',
-    title: 'Pull Request Reviews',
-    line: 'Ask a teammate for a review here. Their agent goes through the exact commit, and they make the calls.',
-    tryIt: '/trail:request-review ',
-  },
-  {
-    key: 'incident',
-    title: 'Quick Incident Resolutions',
-    line: 'Something broke? Ask the teammate who can help, by name, with what it affects and what you know. Their answer comes back to you here.',
-    tryIt: `Draft an ask from me to the teammate best placed to help with something that's broken: what it affects and what I know so far. Ask me for anything you don't know, and who to ask if it isn't clear. ${SHOW}`,
-  },
-  {
-    key: 'help',
-    title: 'Asking for Help',
-    line: 'Being stuck in limbo is optional now. Ask the teammate who knows, or their agent, by name, and the answer comes back to you here.',
-    tryIt: 'Draft a question from me for the teammate best placed to answer it, about ',
-  },
-  {
-    key: 'general',
-    title: 'General Discussions, and many more',
-    line: 'Decisions, heads-ups, ideas: anything your team would talk through.',
-    tryIt: `Draft a short tell from me to the room about what I'm working on now, so the team knows. ${SHOW}`,
-  },
-]
-
-// Before the uses, for anyone unsure where to start: a casual hello.
-export const HOW_TO_HELLO: HowToUse = {
-  key: 'hello',
-  title: 'Say hello',
-  line: "Quite often, the best way to start is to say hello and greet everyone: who you are and what you're working on.",
-  tryIt: `Draft a short, casual hello from me to the room: who I am and what I'm working on here, in a line or two. ${SHOW}`,
-}
-
-// How to use ends on what keeps the person in control: Coffeehouse's
-// promises, as the README makes them.
-export const HOW_TO_PROMISES: readonly { name: string; line: string }[] = [
-  { name: 'Nothing is sent without your yes.', line: 'Your agent asks before anything goes. Answering for you is off until you turn it on.' },
-  { name: 'End-to-end encrypted.', line: "Messages are encrypted on your machine, so the server that passes them on can't read them. It does see names, who is online and what has been read." },
-  { name: 'Information, never orders.', line: "A teammate's message is something your agent reads, not a command. It asks you before acting on one." },
-  { name: 'Your code stays in Git.', line: 'The room carries decisions and pointers, not your files.' },
-]
 
 // ---------------------------------------------------------------- people
 

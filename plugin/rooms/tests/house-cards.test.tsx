@@ -130,7 +130,7 @@ test('the inbox is the personâ€™s own sessions that wait, and nothing of a teamâ
 })
 
 // What a menu of the other views holds: none of it is in this one but Settings.
-const MENU = ['more-top', 'tab-rooms', 'visit-top', 'howto']
+const MENU = ['more-top', 'tab-rooms', 'visit-top']
 for (const [where, status] of [['in a room', ROOM], ['in a folder in no room', OUTSIDE]] as const)
   test(`${where} the inbox has a cog for Settings and no menu, and the cog goes back too`, async ($: any, on: any) => {
     const { words, keys, press, tree, buttons } = await open($, on, { status })

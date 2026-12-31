@@ -371,13 +371,6 @@ async function checkInbox($: EngineInterface, args: string[], timeoutMs = READ_M
   return JSON.parse(ran.stdout)
 }
 
-// One of the guide's moments, for the relay's usage counts: check-inbox's
-// guide step queues it in this folder's state, and the server sends it (and
-// drops it for someone who opted out). A count is never worth an error.
-async function guide($: EngineInterface, event: string, detail?: string): Promise<void> {
-  await checkInbox($, ['guide', event, ...(detail ? [detail] : [])]).catch(() => undefined)
-}
-
 // check-inbox's flags for the coffeehouse on screen: none for this folder's.
 const lookFlags = (v: Viewing | null): string[] => (v ? [`--house=${v.house}`, ...(v.room ? [`--room=${v.room}`] : [])] : [])
 
@@ -2929,10 +2922,6 @@ export const houseHooks: Hooks = on => {
       }
     const actions: Actions = {
         go: s => void goTo($, s),
-        // The guide, opened from the ? in the top row; a Try it in it. Each
-        // is one of the guide's moments for the counts.
-        openGuide: () => void goTo($, { kind: 'howto' }).then(() => guide($, 'guide_open', 'button')),
-        tryIt: (use, text) => void fill($, text).then(() => guide($, 'guide_nudge_click', use)),
         back: () => void goBack($),
         // Reply and Ask aim the box at the foot; what is typed there goes
         // on Send. Picking one drops the other.

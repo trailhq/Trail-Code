@@ -30,6 +30,9 @@
   Coffeehouse, is no longer offered; on a phone, `/inbox` now answers with your
   room as text, as `/house` did. The line above the prompt starts with Trail's
   own mark in the app, where the cup was.
+- **How to use Trail is gone from the pane.** The menu at the top of the pane
+  now holds Visit your room and Settings. The page it opened, with its examples
+  to try, is removed too, and so are the counts of how often it was opened.
 
 ## 0.35.3
 

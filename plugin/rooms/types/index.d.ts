@@ -446,8 +446,6 @@ export type HouseScreen =
   | { kind: 'peek'; name: string }
   | { kind: 'newroom' }
   | { kind: 'settings' }
-  // How teams use Coffeehouse, and the moves behind each, from the top row.
-  | { kind: 'howto' }
   // The person's coffeehouses, from the name in the top row.
   | { kind: 'houses' }
   // The sessions they shared, and the ones they visit.
@@ -481,7 +479,7 @@ declare module 'claude-code' {
       houseOffline: boolean
       // Show was pressed on the earlier invites still open.
       houseEarlierOpen: boolean
-      // The header's menu (Visit, How to use, Settings) is open, in the app.
+      // The header's menu (Visit, Settings) is open, in the app.
       houseMoreOpen: boolean
       houseTestOpen: boolean
       houseMaking: boolean

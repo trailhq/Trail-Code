@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { READ_FROM, readFiles, trailInbox, trailOwn, trailTimer } from './trail-own'
 
-import { HOME, HOW_TO_HELLO, HOW_TO_PROMISES, HOW_TO_USE, back, go, opensAtFoot, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
+import { HOME, back, go, opensAtFoot, ownerOf, peopleOf, threadOf, timelineOf, titleOf, makeAgentPrompt, whoTo, sentBy, repliedToOf } from '../hooks/house-scene'
 import type { Screen } from '../hooks/house-scene'
 import { arrivalOf, joinedOf } from '../hooks/house-model'
 import { cafeSeatsAlt, cafeSvg } from '../hooks/cafe-scene'
@@ -14,7 +14,7 @@ import type { Heard } from '../types'
 // room.tsx): found by its first key, whatever press it's on.
 type Mounted = { findAll: (q: { type: string }) => Promise<{ key?: unknown }[]>; press: (q: { key: string }) => Promise<unknown> }
 // What the header's menu (⋯) holds.
-const TUCKED = ['visit-top', 'howto', 'settings']
+const TUCKED = ['visit-top', 'settings']
 async function pressKeyed(ui: Mounted, base: string): Promise<void> {
   const at = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')}(~\\d+)?$`)
   const find = async () => (await ui.findAll({ type: 'Button' })).find(x => at.test(String(x.key)))
@@ -265,8 +265,6 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   const looks: string[] = []
   // Every read, by what it asked check-inbox for.
   const reads: string[][] = []
-  // The guide's moments, as the pane handed them to check-inbox's guide step.
-  const guides: string[][] = []
   // Where the switcher moved this session (check-inbox focus): '' is back.
   const focuses: string[] = []
   let movedTo: string | null = null
@@ -277,10 +275,6 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
     if (opts.late?.(e.argv)) return { deny: '$.process.run(sh) aborted: still running after 15000ms' }
     const stepped = opts.steps?.(e.argv, e.init?.stdin)
     if (stepped) return ran(JSON.stringify(stepped))
-    if (e.argv.includes('guide')) {
-      guides.push(e.argv.slice(e.argv.indexOf('guide') + 1))
-      return ran(JSON.stringify({ ok: true }))
-    }
     if (e.argv.includes('focus')) {
       const to = e.argv.find(a => a.startsWith('--house='))?.slice('--house='.length) ?? ''
       focuses.push(to)
@@ -387,7 +381,7 @@ async function house($: Kit[0], on: Kit[1], surface: 'desktop' | 'terminal' = 'd
   const auto = [...opened]
   const timersAtStart = timers.length
   await $.command.run({ command: 'inbox', args: '' } as unknown as Parameters<typeof $.command.run>[0])
-  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, inbox, looks, opened, opens, auto, reads, guides, up, closed, timers, timersAtStart, focuses }
+  return { filled, switched, registered, calls, toolCalls, toasts, logs, kept, inbox, looks, opened, opens, auto, reads, up, closed, timers, timersAtStart, focuses }
 }
 
 const texts = async (ui: { findAll: (q: { type: string }) => Promise<{ text?: unknown }[]> }) => (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? ''))
@@ -1028,165 +1022,22 @@ test('with no other room, or an older script, the top row is as it was: no switc
   await ui.unmount()
 })
 
-const WELCOME = 'Hello there! Welcome to Trail!'
-
-test('How to use is a page of its own, and each Try it only starts a draft, with nothing from the room in it', () => {
-  expect(titleOf({ kind: 'howto' })).toBe('How to use')
-  // Back from it is the room.
-  expect(back(go([HOME], { kind: 'howto' }))).toEqual([HOME])
-  // The ways teams use Coffeehouse, in the order a new user meets them.
-  expect(HOW_TO_USE.map(u => u.title)).toEqual(['Onboarding', 'Pull Request Reviews', 'Quick Incident Resolutions', 'Asking for Help', 'General Discussions, and many more'])
-  for (const u of HOW_TO_USE) {
-    expect(u.line.length).toBeGreaterThan(0)
-    // Try it asks the person's own Claude for a draft, or opens the command
-    // that makes one: the person sees it before anything goes.
-    expect(/^Draft |^\/trail:/.test(u.tryIt)).toBe(true)
-  }
-  // People are at the core: you ask teammates and their agents, and in a
-  // review the person makes the calls while their agent does the reading.
-  const line = (key: string) => HOW_TO_USE.find(u => u.key === key)!.line
-  expect(line('onboarding')).toContain('ask teammates and their agents')
-  expect(line('help')).toContain('Ask the teammate who knows, or their agent, by name')
-  expect(line('reviews')).toContain('and they make the calls')
-  // An incident goes to the person who can help, as an ask, not to everyone.
-  expect(line('incident')).toContain('Ask the teammate who can help')
-  expect(HOW_TO_USE.find(u => u.key === 'incident')!.tryIt).toMatch(/^Draft an ask from me to the teammate best placed to help/)
-  // Privacy and control says only what is true: a review request asks a
-  // short question rather than showing a message, and the relay sees names,
-  // presence and read marks, though never what is said.
-  const promise = (name: string) => HOW_TO_PROMISES.find(p => p.name === name)!.line
-  expect(promise('Nothing is sent without your yes.')).toContain('Your agent asks before anything goes')
-  expect(promise('Nothing is sent without your yes.')).not.toContain('every message')
-  expect(promise('End-to-end encrypted.')).toContain("so the server that passes them on can't read them")
-  expect(promise('End-to-end encrypted.')).toContain('It does see names')
-  // For anyone unsure where to start: a casual hello, drafted for them to see first.
-  expect(HOW_TO_HELLO.title).toBe('Say hello')
-  expect(HOW_TO_HELLO.line).toMatch(/^Quite often, the best way to start is to say hello and greet everyone/)
-  expect(HOW_TO_HELLO.tryIt).toMatch(/^Draft a short, casual hello from me to the room/)
-  expect(HOW_TO_HELLO.tryIt).toContain('Send it?')
-  // Each Try it is counted by its key, so the keys are exactly the uses the
-  // counts take: server/src/guide-events.mjs keeps its own copy, and its test
-  // checks it against this same list.
-  expect([HOW_TO_HELLO.key, ...HOW_TO_USE.map(u => u.key)]).toEqual(['hello', 'onboarding', 'reviews', 'incident', 'help', 'general'])
-  // Keys are unique: each Try it is its own button.
-  expect(new Set(HOW_TO_USE.map(u => u.key)).size).toBe(HOW_TO_USE.length)
-})
-
-test('How to use opens from the top row: a welcome, the ways teams use Trail, Try it starts the draft in the chat, and it ends on privacy and control', async ($, on) => {
-  const { filled, calls } = await house($, on)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await pressKeyed(ui, 'howto')
-  const t = await texts(ui)
-  // A welcome first, for someone new: what Coffeehouse is, then the ways teams use it, numbered.
-  expect(t).toContain(WELCOME)
-  expect(t).toContain('Trail helps you get more done by facilitating collaboration between your teammates and their agents.')
-  expect(t).toContain('Here are some of the ways teams use Trail')
-  expect(t.indexOf(WELCOME)).toBeLessThan(t.indexOf('1. Onboarding'))
-  // A hello to start with, between the welcome and the uses.
-  expect(t).toContain(HOW_TO_HELLO.title)
-  expect(t).toContain(HOW_TO_HELLO.line)
-  expect(t.indexOf(HOW_TO_HELLO.title)).toBeGreaterThan(t.indexOf(WELCOME))
-  expect(t.indexOf(HOW_TO_HELLO.title)).toBeLessThan(t.indexOf('1. Onboarding'))
-  await pressKeyed(ui, 'howto-try-hello')
-  expect(filled.splice(0)).toEqual([HOW_TO_HELLO.tryIt])
-  // No list of moves: the uses carry it.
-  expect(t).not.toContain('The moves')
-  HOW_TO_USE.forEach((u, i) => {
-    expect(t).toContain(`${i + 1}. ${u.title}`)
-    expect(t).toContain(u.line)
-  })
-  expect(t).toContain('Try it puts a request in your chat, for your agent to draft.')
-  // It ends on privacy and control, after every use, so the person leaves it trusting what they'll try.
-  expect(t).toContain('Privacy and control')
-  for (const promise of ['Nothing is sent without your yes.', 'End-to-end encrypted.', 'Information, never orders.', 'Your code stays in Git.']) {
-    expect(t).toContain(promise)
-    expect(t.indexOf(promise)).toBeGreaterThan(t.indexOf(`${HOW_TO_USE.length}. ${HOW_TO_USE.at(-1)!.title}`))
-  }
-  expect(t.some(x => /Claude/.test(x))).toBe(false)
-  // Room between the welcome's lines, and between the promises.
-  const gap = async (key: string) => (await ui.find({ type: 'Box', key }) as { props?: { gap?: unknown } } | undefined)?.props?.gap
-  expect(await gap('howto-top')).toBe('md')
-  expect(await gap('howto-privacy')).toBe('md')
-  // A page, so no message box at its foot.
-  expect(await ui.find({ type: 'Input', key: 'say' })).toBeFalsy()
-  // Try it puts the start of a draft in the chat. Nothing is sent.
-  const sent = calls.length
-  await pressKeyed(ui, 'howto-try-incident')
-  expect(filled.splice(0)).toEqual([HOW_TO_USE.find(u => u.key === 'incident')!.tryIt])
-  expect(calls.length).toBe(sent)
-  // ‹ goes back to the room.
-  await pressKeyed(ui, 'back')
-  expect(await texts(ui)).toContain(LAUNCH)
-  await ui.unmount()
-})
-
-// The room carries no banner for How to use: joining already offers a hello,
-// and the guide waits behind ? in the top row.
-const NUDGE = /Learn how to use/
-// Someone who hasn't said anything yet: the same room, without Shrish's own
-// message in it.
-const NEW_HISTORY = HISTORY.filter(m => m.from !== 'Shrish')
-
-test('the room has no banner for How to use: the guide is behind ? in the top row', async ($, on) => {
-  const { kept } = await house($, on, 'desktop', true, STATUS, {}, NEW_HISTORY)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(await texts(ui)).toContain(LAUNCH)
-  expect((await texts(ui)).some(t => NUDGE.test(t))).toBe(false)
-  expect((await ui.findAll({ type: 'Button' })).some(b => /^howto-nudge/.test(String(b.key)))).toBe(false)
-  await pressKeyed(ui, 'howto')
-  expect((await texts(ui)).some(t => t.includes(WELCOME))).toBe(true)
-  expect(kept.houseHowToClosed).toBeUndefined()
-  await ui.unmount()
-})
-
-test("the guide's moments go to the counts: the guide opened from ?, and a Try it", async ($, on) => {
-  const { guides } = await house($, on, 'desktop', true, STATUS, {}, NEW_HISTORY)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect(guides).toEqual([])
-  await pressKeyed(ui, 'howto')
-  await pressKeyed(ui, 'howto-try-incident')
-  await pressKeyed(ui, 'back')
-  await pressKeyed(ui, 'howto')
-  await pressKeyed(ui, 'howto-try-hello')
-  expect(guides).toEqual([
-    ['guide_open', 'button'],
-    ['guide_nudge_click', 'incident'],
-    ['guide_open', 'button'],
-    ['guide_nudge_click', 'hello'],
-  ])
-  await ui.unmount()
-})
-
-test("the app's header keeps the café, the guide and Settings in one menu", async ($, on) => {
+test("the app's header keeps the café and Settings in one menu", async ($, on) => {
   await house($, on, 'desktop', true, { ...STATUS, moves: MOVES } as unknown as Status)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   const keys = async () => (await ui.findAll({ type: 'Button' })).map(b => String(b.key).replace(/~\d+$/, ''))
   // The header is the name, + Invite and the menu.
   expect(await keys()).toEqual(expect.arrayContaining(['invite-top', 'more-top']))
   expect(await keys()).not.toContain('settings')
-  expect(await keys()).not.toContain('howto')
+  expect(await keys()).not.toContain('visit-top')
   await pressKeyed(ui, 'more-top')
-  expect(await keys()).toEqual(expect.arrayContaining(['howto', 'settings']))
+  expect(await keys()).toEqual(expect.arrayContaining(['visit-top', 'settings']))
   expect(await texts(ui)).toContain('Settings')
   // Pressed again, it closes; a row closes it and goes there.
   await pressKeyed(ui, 'more-top')
   expect(await keys()).not.toContain('settings')
   await pressKeyed(ui, 'settings')
-  expect(await keys()).not.toContain('howto')
-  await ui.unmount()
-})
-
-// A pick moves the session, Claude included, so the guide's Try it drafts in
-// the coffeehouse on screen. Only a look at another one (lookingAt) hides ?.
-test('the guide is for the room Claude talks in: after a pick moves the session, ? is still there', async ($, on) => {
-  const { focuses } = await house($, on, 'desktop', true, WITH_HOUSES, {}, NEW_HISTORY)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key) === 'howto')).toBe(true)
-  await pressKeyed(ui, 'to-houses')
-  await pressKeyed(ui, 'house-pricing')
-  expect(focuses).toEqual(['pricing'])
-  expect(await texts(ui)).toContain('#billing')
-  expect((await ui.findAll({ type: 'Button' })).some(b => String(b.key) === 'howto')).toBe(true)
+  expect(await keys()).not.toContain('visit-top')
   await ui.unmount()
 })
 
@@ -2279,7 +2130,7 @@ test("a visit is a conversation with that session: its title, its time, its mess
   expect(bodies).toEqual(['This is my session about the exports bug.', 'Why a queue?', 'The retries needed it.'])
   expect((await ui.findAll({ type: 'Input' })).map(i => String(i.key))).toEqual(['say'])
   const keys = await keysOf(ui)
-  for (const gone of ['invite-top', 'visit-top', 'to-people', 'to-rooms', 'to-houses', 'tab-rooms', 'new-room', 'howto', 'settings', 'close-share', 'invite-row', 'alone-invite']) expect(keys).not.toContain(gone)
+  for (const gone of ['invite-top', 'visit-top', 'to-people', 'to-rooms', 'to-houses', 'tab-rooms', 'new-room', 'settings', 'close-share', 'invite-row', 'alone-invite']) expect(keys).not.toContain(gone)
   await pressKeyed(ui, 'leave-session')
   expect(await keysOf(ui)).toContain('to-houses')
   await ui.unmount()

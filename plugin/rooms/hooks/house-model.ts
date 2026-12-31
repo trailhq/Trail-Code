@@ -38,10 +38,6 @@ export type SendBox = 'foot' | 'reply'
 export type Actions = {
   go: (s: Screen) => void
   back: () => void
-  // How to use opened from the ? in the top row.
-  openGuide: () => void
-  // A Try it in How to use: the start of a draft in the chat.
-  tryIt: (use: string, text: string) => void
   replyTo: (m: HouseReply | null) => void
   react: (m: { seq: number; from: string; room?: string }, what: 'done' | 'seen') => void
   // Done on a Waiting on item: hides it on this computer; nothing is sent.
@@ -101,7 +97,7 @@ export type Actions = {
   // Show and Hide, on the earlier invites still open.
   toggleEarlier: () => void
   // Opens and closes the header's menu, where the app keeps Visit your
-  // coffeehouse, How to use and Settings.
+  // coffeehouse and Settings.
   toggleMore: () => void
   toggleForYou: () => void
   toggleRoom: () => void

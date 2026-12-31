@@ -164,11 +164,6 @@ export const TRAIL_SVG =
 // The page it opens is open: the cog in the accent colour, no fill behind.
 export const cogSvg = (open: boolean) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path d="${COG}" fill="${open ? '#d97757' : '#8a877f'}" fill-rule="evenodd"/></svg>`
-// How to use: a question mark in a ring, in the cog's colours.
-export const helpSvg = (open: boolean) => {
-  const c = open ? '#d97757' : '#8a877f'
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><circle cx="8" cy="8" r="6.6" fill="none" stroke="${c}" stroke-width="1.4"/><path d="M6.1 6.3a1.95 1.95 0 1 1 2.7 1.8c-.5.2-.8.6-.8 1.1v.5" fill="none" stroke="${c}" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="11.5" r=".85" fill="${c}"/></svg>`
-}
 
 // Where the tree's line turns from the owner's line to an agent: the
 // stroke in the middle, as the line is, rounded on the last one.

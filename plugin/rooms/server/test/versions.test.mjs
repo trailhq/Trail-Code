@@ -12,7 +12,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { newKey } from "../src/crypto.mjs";
-import { queueGuideEvent, takeGuideEvents } from "../src/guide-events.mjs";
 import { installParams } from "../src/install.mjs";
 import { RelayConnection } from "../src/relay-client.mjs";
 import { Store, agentSessionDir, agentSessionPluginVersion, bindAgentSession, bindSession, boundPluginRoot, boundPluginVersion, boundProjectDir, packageVersion } from "../src/store.mjs";
@@ -46,16 +45,6 @@ test("a Codex or Grok session's file keeps the plugin's version too, read by its
   assert.equal(agentSessionPluginVersion(home, "nobody"), null);
 });
 
-test("a guide moment is queued with the version of the plugin that queued it", () => {
-  let h = {};
-  h = { ...h, ...queueGuideEvent(h, { event: "guide_open", detail: "button" }, 1000, "0.1.68") };
-  h = { ...h, ...queueGuideEvent(h, { event: "guide_nudge_click", detail: "hello" }, 1001) };
-  assert.deepEqual(takeGuideEvents(h).events, [
-    { event: "guide_open", detail: "button", pluginVersion: "0.1.68" },
-    { event: "guide_nudge_click", detail: "hello" },
-  ]);
-});
-
 test("every frame that can make an event says the plugin's version, read fresh each time, and the connection says it too", async () => {
   const store = new Store(tmpHome(), "/projects/demo");
   const room = { relayUrl: "http://relay.test", room: "r1", token: "t", key: newKey(), name: "Me", member: "m".repeat(43) };
@@ -71,15 +60,11 @@ test("every frame that can make an event says the plugin's version, read fresh e
   await conn.send({ kind: "tell", body: "again" }, 5).catch(() => {});
   void conn.joinInnerRoom("pricing0001").catch(() => {});
   void conn.createInnerRoom("launch").catch(() => {});
-  store.updateHookState((h) => queueGuideEvent(h, { event: "guide_open", detail: "button" }, 1000, "0.1.67"));
-  store.updateHookState((h) => queueGuideEvent(h, { event: "guide_nudge_click", detail: "hello" }, 1001));
-  await conn.sendGuideEvents();
   await new Promise((r) => setTimeout(r, 20));
   const of = (type) => frames.filter((f) => f.type === type).map((f) => f.plugin_version);
   assert.deepEqual(of("send"), ["0.1.68", "0.1.69"]);
   assert.deepEqual(of("room_join"), ["0.1.69"]);
   assert.deepEqual(of("room_create"), ["0.1.69"]);
-  assert.deepEqual(of("event"), ["0.1.67", "0.1.69"], "a queued moment keeps the version that queued it");
 });
 
 test("someone who opted out sends no plugin version, on the connection or any frame", async () => {
@@ -97,19 +82,16 @@ test("someone who opted out sends no plugin version, on the connection or any fr
   assert.equal(frames.some((f) => "plugin_version" in f), false);
 });
 
-test("the hooks write the rooms' version for their session, and stamp it on a guide moment they queue", () => {
+test("the hooks write the rooms' version for their session", () => {
   const home = tmpHome();
   const project = fs.mkdtempSync(path.join(os.tmpdir(), "coffeehouse-versions-project-"));
   const script = path.join(here, "../../hooks/check-inbox.mjs");
   const env = { PATH: process.env.PATH, HOME: home, TRAIL_ROOMS_HOME: home, CLAUDE_PROJECT_DIR: project, CLAUDE_PID: "4242" };
   // A session starting: its hooks record their folder and plugin version.
   execFileSync(process.execPath, [script, "session"], { env, input: JSON.stringify({ cwd: project, session_id: "s1", source: "startup" }), encoding: "utf8" });
-  // The pane's guide step, run by those same hooks' files.
-  execFileSync(process.execPath, [script, "guide", "guide_open", "button"], { env, encoding: "utf8" });
   const mine = packageVersion(path.join(here, ".."));
   assert.match(mine, /^\d+\.\d+\.\d+/);
   assert.equal(boundPluginVersion(home, 4242), mine);
-  assert.deepEqual(new Store(home, project).hookState().guideEvents.map((e) => e.pluginVersion), [mine]);
 });
 
 // The folder too, so the session's server can move to the version its hooks
