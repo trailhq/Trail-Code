@@ -378,8 +378,8 @@ export function stopAgentPrompt(s: Seat): string {
 // Which rows show, where the pane holds more than fits. As it opens, a list
 // (Todos, Decisions, the ways into a room) is read from its top. A room's
 // messages open at the newest, and a seat asks for the name at the foot.
-export function opensAtFoot(o: { seated: boolean; view: RoomView | null; depth: number; roomOpen: boolean; activityTab: boolean }): boolean {
+export function opensAtFoot(o: { seated: boolean; view: RoomView | null; depth: number; roomOpen: boolean }): boolean {
   if (o.seated) return true
   if (o.view?.kind !== 'room' || o.depth > 1) return false
-  return !o.view.moves || Boolean(o.view.visit) || o.roomOpen || o.activityTab
+  return !o.view.moves || Boolean(o.view.visit) || o.roomOpen
 }

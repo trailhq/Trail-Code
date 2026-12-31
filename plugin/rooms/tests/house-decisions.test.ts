@@ -74,7 +74,6 @@ function data(status: Status = STATUS, over: Partial<HouseData> = {}): HouseData
     sending: false,
     forYouOnly: false,
     roomOpen: false,
-    closedOpen: false,
     faces: 'initials',
     look: null,
     drawnReply: null,
@@ -121,6 +120,33 @@ test('Decisions holds what waits on an answer: teammates the longest waiting fir
   // Neither is on Home: Rules is in Settings, and what went out today on it.
   expect(rulesLink(contextOf(data()), act).name).toBe('1 on')
   expect(rulesModel(contextOf(data()), act).answered.name).toBe('Answered today · 1')
+})
+
+test('everything a teammate needs from you is in Decisions: a question, a review, a merge, and what came back on your pull request; what you wait on is nowhere', () => {
+  const own = (n: number, kind: string, line: string) => ({ key: `github.com/acme/app#${n}|Prats`, seq: n, who: 'Prats', from: 'Shrish', kind, line, ago: '1h', pr: { ...PR37, url: `https://github.com/acme/app/pull/${n}`, number: n }, body: line, clear: `pr${n}` })
+  const yours = [
+    QUESTION,
+    REVIEW,
+    { ...own(41, 'review', 'Merge PR 41'), from: 'Prats', merge: true, ask: true, title: 'Merge PR 41', clear: undefined },
+    own(42, 'changes', 'Asked for changes on PR 42'),
+    own(43, 'comments', 'Left comments on PR 43'),
+    own(44, 'approved', 'Approved your PR 44'),
+    { ...own(45, 'fix', 'The button is off by one'), from: 'Prats', clear: undefined },
+    NOTE,
+  ]
+  const waiting = [{ key: 'seq:190|Prats', seq: 190, who: 'Prats', kind: 'waiting', line: 'Can you try the invite link?', ago: '1d', body: 'Can you try the invite link?' }]
+  const at = (moves: object, status: object = {}) => decisionsModel(contextOf(data({ ...STATUS, agentsWaiting: [], moves: { closed: [], github: 'on', ...moves }, ...status } as unknown as Status, { items: [] })), recorder().act)
+  const m = at({ yours, waiting })
+  expect(m.count).toBe(7)
+  const all = listed(m).join('\n')
+  for (const said of [QUESTION.line, 'Review PR 37', 'Merge PR 41', 'Asked for changes on PR 42', 'Left comments on PR 43', 'Approved your PR 44', 'The button is off by one']) expect(all).toContain(said)
+  expect(all).not.toContain('Shipped the fix')
+  // With only what you wait on left, nothing is waiting on you.
+  const none = at({ yours: [], waiting })
+  expect([none.count, none.rows.length, none.empty?.title]).toEqual([0, 0, 'Nothing is waiting on you.'])
+  expect(JSON.stringify(none)).not.toContain('invite link')
+  // Read while the connection is down, that may be behind, and it says so.
+  expect([none.reconnecting, at({ yours: [], waiting: [] }, { connected: false }).reconnecting]).toEqual([false, true])
 })
 
 test('a question whose reply is only being drafted stays in Decisions until the reply goes; one your Claude is working on doesn’t', () => {
@@ -210,7 +236,7 @@ test('a review of your own pull request: Done takes it off For you and sends not
   expect(labels).not.toContain('On it')
   expect(f.own).toBe(null)
   f.options.find(o => o.act.name === 'Done')!.act.run()
-  // Cleared on this computer, as Activity's Done does: no reaction goes to the room.
+  // Cleared on this computer, so no reaction goes to the room.
   expect(did).toEqual([['clearMove', own]])
   // A teammate's review keeps On it, Done and the box.
   const theirs = decisionsModel(contextOf(data(STATUS, { decFocus: PRATS })), act).focused!
