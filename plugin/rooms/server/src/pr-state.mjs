@@ -24,7 +24,7 @@ const NO_LOGIN_MS = 60 * 60 * 1000;
 // stderr too, where `gh auth status` writes), rejects on failure.
 export function runGh(args, { timeoutMs = 20000, both = false } = {}) {
   return new Promise((resolve, reject) => {
-    execFile("gh", args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, env: { ...process.env, GH_PROMPT_DISABLED: "1" } }, (err, out, errOut) => {
+    execFile("gh", args, { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024, windowsHide: true, env: { ...process.env, GH_PROMPT_DISABLED: "1" } }, (err, out, errOut) => {
       if (!err) return resolve(both ? `${out}\n${errOut}` : out);
       // GitHub answers a number that isn't a pull request with an error
       // beside the rest of the data, and gh then exits 1: keep what it said.
