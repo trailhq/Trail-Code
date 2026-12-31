@@ -1,8 +1,8 @@
-// The house's boards in the pane, as models: the list of them, and one opened,
-// with what is on it and what can be pressed. And what on them is the person's,
-// as rows of their Decisions, where it is worked on and never changed: what is
-// done there stays theirs. The rules are the server's (server/src/board.mjs),
-// which every press goes to.
+// The house's boards in the pane, as models: the list of them, and the one
+// opened there, with what is on it and what can be pressed. And what on them is
+// the person's, as rows of their Decisions, where it is worked on and never
+// changed: what is done there stays theirs. The rules are the server's
+// (server/src/board.mjs), which every press goes to.
 
 import type { Board, BoardTask, TeamBoard } from '../types'
 import type { BoardAsk } from '../server/src/board.mjs'
@@ -39,12 +39,10 @@ export type BoardRow = {
   next: Asking | null
 }
 // A board in the list: what is on it, how much of that is the person's, and who
-// has something there.
-export type BoardCard = { k: string; name: string; sub: string; yours: string | null; faces: Faceable[]; open: Action }
+// has something there. `on`: opened, what is on it, under it in the list.
+export type BoardCard = { k: string; name: string; sub: string; yours: string | null; faces: Faceable[]; open: Action; on: BoardModel | null }
 export type BoardsModel = { create: Action; box: Box | null; boards: BoardCard[] }
 export type BoardModel = {
-  name: string
-  back: Action
   // Rename and Remove, for whoever made it and whoever made the house.
   edit: Action[]
   next: Asking | null
@@ -133,37 +131,42 @@ const onIt = (b: Board, x: TeamBoard): string => {
   return ([[n('open'), 'open'], [n('assigned'), 'assigned'], [x.ended.done, 'done'], [x.ended.closed, 'closed']] as const).filter(([k]) => k).map(([k, word]) => `${k} ${word}`).join(' · ')
 }
 
-// The list. What is made there opens (house.tsx), to be filled at once.
-export function boardsModel(c: Ctx, act: Actions, b: Board): BoardsModel {
+// A board's row in the list, by its id: its press, and what it goes by there.
+export const boardRowKey = (id: string) => `bo-${keyOf(id)}`
+
+// The list, with the one opened (`opened`, its id) open in its place. What is
+// made there opens (house.tsx), to be filled at once.
+export function boardsModel(c: Ctx, act: Actions, b: Board, opened: string | null): BoardsModel {
   return {
     create: action('board-make', 'New board', 'New board', undefined, () => act.toggleBoardPart('new-board')),
     box: (c.d.boardParts ?? []).includes('new-board') ? { key: 'board-name', placeholder: 'Name the board, such as Launch', submitLabel: 'Create', submit: name => (name.trim() ? act.changeBoard({ new_board: name.trim() }, 'Your board is ready. Add what needs doing.') : act.toggleBoardPart('new-board')) } : null,
     boards: b.boards.map(x => {
-      const k = `bo-${keyOf(x.id)}`
+      const k = boardRowKey(x.id)
+      const on = x.id === opened
       const taken = b.tasks.filter(r => r.board === x.id && r.state === 'assigned')
       const yours = taken.filter(r => r.who === b.me).length
       const sub = onIt(b, x) || 'Nothing on it yet'
-      return { k, name: x.name, sub, yours: yours ? `${yours} yours` : null, faces: [...new Set(taken.map(r => r.who))].map(name => faceOf(c, name)), open: action(k, `Open ${x.name}: ${sub}${yours ? `, ${yours} yours` : ''}`, 'Open', undefined, () => act.openBoard(x.id)) }
+      return { k, name: x.name, sub, yours: yours ? `${yours} yours` : null, faces: [...new Set(taken.map(r => r.who))].map(name => faceOf(c, name)), open: action(k, `${on ? 'Close' : 'Open'} ${x.name}: ${sub}${yours ? `, ${yours} yours` : ''}`, on ? 'Close' : 'Open', undefined, () => act.openBoard(x.id)), on: on ? boardModel(c, act, b, x) : null }
     }),
   }
 }
 
-// One opened, by its id.
-export function boardModel(c: Ctx, act: Actions, b: Board, id: string): BoardModel {
+// What is on the one opened.
+function boardModel(c: Ctx, act: Actions, b: Board, on: TeamBoard): BoardModel {
   const parts = c.d.boardParts ?? []
-  const on = b.boards.find(x => x.id === id) ?? b.boards[0]!
   const { name, ended } = on
   const all = b.tasks.filter(r => r.board === on.id && (r.state === 'open' || r.state === 'assigned')).length + ended.done + ended.closed
-  const rows = (state: State, which: (r: BoardTask) => boolean = () => true) => b.tasks.filter(r => r.board === on.id && r.state === state && which(r)).map(r => rowOf(c, act, b, r))
+  const rows = (which: (r: BoardTask) => boolean) => b.tasks.filter(r => r.board === on.id && which(r)).map(r => rowOf(c, act, b, r))
+  const yours = (r: BoardTask) => r.state === 'assigned' && r.who === b.me
   // The person's own come first: Home shows them only where Settings says so.
+  // The rest is one list, whether or not somebody has it: each row says who.
   const groups = [
-    { k: 'board-mine', title: 'Assigned to you', state: 'assigned' as const, rows: rows('assigned', r => r.who === b.me) },
-    { k: 'board-open', title: 'Open', state: 'open' as const, rows: rows('open') },
-    { k: 'board-assigned', title: 'Assigned', state: 'assigned' as const, rows: rows('assigned', r => r.who !== b.me) },
+    { k: 'board-mine', title: 'Assigned to you', state: 'assigned' as const, rows: rows(yours) },
+    { k: 'board-todo', title: 'To do', state: 'open' as const, rows: rows(r => r.state === 'open' || (r.state === 'assigned' && !yours(r))) },
   ].filter(g => g.rows.length)
   const folds = ([['done', 'Done'], ['closed', 'Closed']] as const).filter(([state]) => ended[state]).map(([state, title]) => {
     const open = parts.includes(state)
-    const its = open ? rows(state) : []
+    const its = open ? rows(r => r.state === state) : []
     return { k: `board-g-${state}`, title, state, count: ended[state], open, toggle: action(`board-${state}`, `${open ? 'Hide' : 'Show'} what is ${state}, ${ended[state]}`, open ? 'Hide' : 'Show', undefined, () => act.toggleBoardPart(state)), rows: its, more: !open || its.length >= ended[state] ? null : its.length ? `These are the newest ${its.length}.` : 'These ended too long ago to show here.' }
   })
   const next: Asking | null = !on.mayEdit
@@ -174,8 +177,6 @@ export function boardModel(c: Ctx, act: Actions, b: Board, id: string): BoardMod
         ? { ask: `${name} will be removed for everyone.${all ? ` Its ${all === 1 ? 'task' : `${all} tasks`} will move to ${b.boards[0]!.name}.` : ''}`, acts: [action('board-drop-now', `Remove ${name} for everyone`, 'Remove it', undefined, () => act.changeBoard({ on: on.id, remove_board: true }, `${name} is gone.`))], box: null }
         : null
   return {
-    name,
-    back: action('board-back', 'Back to every board', '‹ Boards', undefined, act.back),
     edit: on.mayEdit ? [action('board-rename', `Rename ${name}`, 'Rename', undefined, () => act.toggleBoardPart('rename')), action('board-drop', `Remove ${name}`, 'Remove', undefined, () => act.toggleBoardPart('drop'))] : [],
     next,
     create: action('board-new', `Add a task to ${name}`, 'Add a task', undefined, () => act.toggleBoardPart('new')),

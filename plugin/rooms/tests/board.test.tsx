@@ -119,14 +119,54 @@ for (const surface of ['desktop', 'terminal'] as const) {
     for (const t of ['General', 'Nothing on it yet', 'Launch', '1 open · 1 assigned', '1 yours', 'Bugs', '1 open']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
     await press('bo-launch')
-    for (const t of ['Launch', 'Open', 'Assigned', 'Task the demo', 'Pick a date']) expect(await words()).toContain(t)
+    for (const t of ['Launch', 'Assigned to you', 'To do', 'Task the demo', 'Pick a date']) expect(await words()).toContain(t)
     expect(await words()).not.toContain('Fix the login')
-    await press('board-back')
     await press('bo-bugs')
     expect(await words()).toContain('Fix the login')
     expect(await words()).not.toContain('Pick a date')
     // Bugs is Bea's: Maya can't rename it or take it off.
     expect((await keys()).filter(k => k === 'board-rename' || k === 'board-drop')).toEqual([])
+  })
+
+  test(`a board opens in its place in the list, with the others still there, and closes when pressed again (${surface})`, async ($, on) => {
+    const w = made(world(['Bea', { id: 'a', title: 'Fix the login', board: 'bugs' }], ['Bea', { id: 'b', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
+    const { keys, label, press } = await open($, on, surface, w)
+    const list = async () => (await keys()).filter(k => /^bo-|^bd-\d+-q$/.test(k))
+    await press('tab-board')
+    expect(await label('bo-launch')).toMatch(/^Open Launch/)
+    await press('bo-launch')
+    expect(await list()).toEqual(['bo-general', 'bo-launch', 'bd-2-q', 'bo-bugs'])
+    expect(await label('bo-launch')).toMatch(/^Close Launch/)
+    // Another opens in its own place, and the first closes.
+    await press('bo-bugs')
+    expect(await list()).toEqual(['bo-general', 'bo-launch', 'bo-bugs', 'bd-1-q'])
+    await press('bo-bugs')
+    expect(await list()).toEqual(['bo-general', 'bo-launch', 'bo-bugs'])
+    expect(await keys()).not.toContain('board-new')
+  })
+
+  test(`Add a task is in the opened board, under its Rename and Remove, and New board stays with the list (${surface})`, async ($, on) => {
+    const w = made(world(['Bea', { id: 'a', title: 'Pick a date', board: 'launch' }]), ['launch', 'Launch', 'Maya'], ['bugs', 'Bugs', 'Bea'])
+    const { keys, press, type, openOn, words } = await open($, on, surface, w)
+    await openOn('launch')
+    const board = (await keys()).filter(k => /^bo-|^board-|^bd-\d+-q$/.test(k))
+    expect(board).toEqual(['board-make', 'bo-general', 'bo-launch', 'board-rename', 'board-drop', 'board-new', 'bd-1-q', 'bo-bugs'])
+    // One made while another is open opens in its stead.
+    await press('board-make')
+    await type('board-name', 'Docs')
+    expect(await words()).toContain('Nothing on Docs yet.')
+    expect(await keys()).not.toContain('bd-1-q')
+  })
+
+  test(`what someone else has is in the one list of what is left to do, with who has it (${surface})`, async ($, on) => {
+    const w = world(['Bea', { id: 'a', title: 'Theirs', who: 'Bea' }], ['Bea', { id: 'b', title: 'Free' }], ['Bea', { id: 'c', title: 'Mine', who: 'Maya' }])
+    const { ui, keys, words, openOn, label } = await open($, on, surface, w)
+    await openOn()
+    const texts = (await ui.findAll({ type: 'Text' })).map(t => String(t.text ?? '').trim())
+    expect(texts.filter(t => /^(Assigned to you|To do|Open|Assigned)( \d+)?$/.test(t)).map(t => t.replace(/ \d+$/, ''))).toEqual(['Assigned to you', 'To do'])
+    expect((await keys()).filter(k => /^bd-\d+-q$/.test(k))).toEqual(['bd-3-q', 'bd-1-q', 'bd-2-q'])
+    expect(await words()).toContain(surface === 'desktop' ? 'Bea' : 'Theirs  · Bea')
+    expect(await label('bd-1-q')).toContain('Bea has it')
   })
 
   test(`the number on the Boards tab is how many boards there are, not their tasks (${surface})`, async ($, on) => {
@@ -152,7 +192,6 @@ for (const surface of ['desktop', 'terminal'] as const) {
     await type('board-title', 'Task the demo')
     expect(seen.asks).toEqual([{ new_board: 'Launch week' }, { on: 'n1', add: [{ title: 'Task the demo' }] }])
     expect(await words()).toContain('Task the demo')
-    await press('board-back')
     expect((await keys()).filter(k => k.startsWith('bo-'))).toEqual(['bo-general', 'bo-n1'])
     // A second of the same name is refused, and what was typed can be changed.
     await press('board-make')
@@ -206,7 +245,7 @@ for (const surface of ['desktop', 'terminal'] as const) {
     const w = world(['Bea', { id: 'a', title: 'Fix the login', note: 'It fails on Safari' }], ['Bea', { id: 'b', title: 'Write the notes', who: 'Bea' }])
     const { keys, label, words, press, seen, openOn } = await open($, on, surface, w)
     await openOn()
-    for (const t of ['Open', 'Assigned', 'Fix the login', 'Write the notes']) expect(await words()).toContain(t)
+    for (const t of ['To do', 'Fix the login', 'Write the notes']) expect(await words()).toContain(t)
     await press('bd-1-q')
     expect(await words()).toContain('Bea added it.')
     expect(await words()).toContain('It fails on Safari')
@@ -369,12 +408,14 @@ for (const surface of ['desktop', 'terminal'] as const) {
       expect(seen.said.length).toBe(1)
       expect(seen.said[0]).toContain('Fix the login')
     }
-    // Shown on the board it is on, opened, with the list behind it.
+    // Shown on the board it is on, both opened, in the list of them.
     await press(`${k}-board`)
     expect(await keys()).toContain('bd-1-give')
     expect(await words()).not.toContain('Not mine')
-    await press('board-back')
-    expect((await keys()).filter(x => x.startsWith('bo-'))).toEqual(['bo-general', 'bo-bugs'])
+    const list = async () => (await keys()).filter(x => /^bo-|^bd-\d+-q$/.test(x))
+    expect(await list()).toEqual(['bo-general', 'bo-bugs', 'bd-1-q'])
+    await press('bo-bugs')
+    expect(await list()).toEqual(['bo-general', 'bo-bugs'])
     expect(seen.asks).toEqual([])
   })
 

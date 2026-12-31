@@ -216,8 +216,8 @@ export type Actions = {
   // A todo opened in Todos, or closed again (pressed twice).
   openTodo: (key: string) => void
   // The house's boards: a change to them (`said` once it is made), a board
-  // opened, a task on it opened, a part of either opened, and a task shown
-  // there from Decisions, or back.
+  // opened or closed, a task on it opened, a part of either opened, and a task
+  // shown there from Decisions, or back.
   changeBoard: (ask: BoardAsk, said: string) => void
   openBoard: (id: string) => void
   openBoardTask: (id: string) => void
@@ -832,7 +832,7 @@ export function roomsModel(c: Ctx, act: Actions): RoomsModel {
 
 // ‹ Back, on every screen but the tabs: to the room, or the screen under it.
 // Home is Decisions with no Activity (Settings).
-export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Home' : `#${c.room}`) : s.kind === 'board' ? (s.id ? 'the board' : 'Boards') : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Home' : 'Back')
+export const backTo = (c: Ctx, s: Screen) => (s.kind === 'room' ? (!c.d.activityTab && !c.d.roomOpen && c.d.view.moves ? 'Home' : `#${c.room}`) : s.kind === 'board' ? 'Boards' : s.kind === 'people' ? "Who's here" : s.kind === 'person' ? s.name : s.kind === 'rooms' ? 'All rooms' : s.kind === 'houses' ? 'Your team rooms' : s.kind === 'sessions' ? 'Shared sessions' : s.kind === 'decisions' ? 'Home' : 'Back')
 export const backAction = (c: Ctx, act: Actions): Action => action('back', `Back to ${backTo(c, c.under)}`, '‹ Back', undefined, act.back)
 
 // One message of an opened thread, the first or a reply.
