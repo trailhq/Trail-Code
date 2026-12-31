@@ -31,7 +31,6 @@ const SETTLE_MS = 1_000
 export type Shell = {
   /** The visitor whose turn this is, or null in the person's own. */
   visitor: () => string | null
-  attended: () => boolean
 }
 
 type State = {
@@ -56,6 +55,8 @@ type State = {
   items: Item[]
   shares: Item[]
   drawn: string
+  /** Its inbox runs: what it asks waits on the person. */
+  on: boolean
   ticking: boolean
   /** A turn runs now. */
   running: boolean
@@ -81,7 +82,7 @@ type State = {
   /** The question a headline is being written for, or was last tried for. */
   briefed: string
 }
-const fresh = (): State => ({ session: '', pending: new Map(), cards: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set(), spoke: 'no' })
+const fresh = (): State => ({ session: '', pending: new Map(), cards: new Map(), asked: [], box: undefined, you: '', title: '', wrote: '', wroteAt: 0, written: new Set(), items: [], shares: [], drawn: '', on: false, ticking: false, running: false, since: 0, steps: [], call: '', jobAt: 0, jobOn: '', theirs: () => false, runs: [], briefed: '', open: undefined, known: new Set(), spoke: 'no' })
 const s: State = fresh()
 
 // ---- The files ----
@@ -391,12 +392,16 @@ async function rowsHere($: EngineInterface): Promise<readonly Row[]> {
 // this plugin again (an update, /reload-plugins) with those it has.
 const RESUMED = 'before'
 async function begin($: EngineInterface, id: string): Promise<void> {
-  Object.assign(s, { session: id, spoke: 'no', pending: new Map(), asked: [], you: '', title: '', chat: undefined, wrote: '', written: new Set(), running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
+  // What was noted before this first look is this session's own, asked before anyone was shown it.
+  const first = s.session === ''
+  Object.assign(s, { session: id, title: '', chat: undefined, wrote: '', written: new Set() })
+  if (!first) Object.assign(s, { spoke: 'no', pending: new Map(), asked: [], you: '', running: false, steps: [], call: '', job: undefined, jobAt: 0, jobOn: '', briefed: '', maybe: undefined })
   const file = fileOf(await folder($), id)
   const had = (await $.fs.exists(file)) ? readKept(await $.fs.read(file)) : null
   if (!had) return
-  const asked = had.asked.length ? askedBefore(had.asked, await rowsHere($)) : []
-  Object.assign(s, { asked, you: had.you ?? '', title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
+  // Spoken to since, it has its answer to what it closed on.
+  const asked = had.asked.length && !s.you ? askedBefore(had.asked, await rowsHere($)) : []
+  Object.assign(s, { asked: [...asked, ...s.asked], you: s.you || (had.you ?? ''), title: had.title ?? '', chat: had.chat, wrote: RESUMED, written: new Set(had.asked.map(a => a.id)) })
 }
 
 const found = () => foundOf(s.open, s.known, s.session)
@@ -443,9 +448,22 @@ function pend(shell: Shell, id: string, tool: string, input: Record<string, unkn
   s.pending.set(id, { id, at: Date.now(), ...what, ...(visitor && { visitor }) })
 }
 
+/**
+ * Whether the desktop app runs this session itself, which it can do for long
+ * before a window shows it. A session that a command or an agent of the app's
+ * starts has the app's marks too, and Claude Code's own beside them.
+ */
+export async function runByApp($: EngineInterface): Promise<boolean> {
+  if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT')) !== 'claude-desktop' || !(await $.env.get('CLAUDE_CODE_HOST_SESSION_ID'))) return false
+  return !(await $.env.get('CLAUDECODE')) && !(await $.env.get('CLAUDE_CODE_CHILD_SESSION')) && (await $.env.get('CLAUDE_CODE_SESSION_KIND')) !== 'bg'
+}
+
+/** Once a session, however often it is told that someone is there. */
 export async function startInbox($: EngineInterface): Promise<void> {
+  const first = !s.on
+  s.on = true
   await tick($).catch(() => undefined)
-  $.clock.every(TICK_MS, () => tick($).catch(() => undefined))
+  if (first) $.clock.every(TICK_MS, () => tick($).catch(() => undefined))
 }
 
 /** The person came back to this session: what it asked is theirs to have answered. */
@@ -518,7 +536,7 @@ export function turnOver(shell: Shell, e: TurnCompleteInput): void {
 
 /** A permission check's verdict, only heard. */
 export function checked(shell: Shell, e: ToolCheckInput, verdict: ToolCheckResult): void {
-  if (verdict.decision === 'ask' && e.tool_use_id && shell.attended()) pend(shell, e.tool_use_id, e.tool, (e.input ?? {}) as Record<string, unknown>)
+  if (verdict.decision === 'ask' && e.tool_use_id && s.on) pend(shell, e.tool_use_id, e.tool, (e.input ?? {}) as Record<string, unknown>)
 }
 
 export function inbox(on: On): void {
