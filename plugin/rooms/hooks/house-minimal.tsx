@@ -1,6 +1,6 @@
 // The Minimal view of Home, which Settings has under View: what waits on the
-// person as one plain list and nothing else. A row is the logo of where it is
-// from, its title and how long it has waited. A press on it goes to its
+// person as one plain list and nothing else. A row is the face of who asked in a
+// room or the logo of where it is from, its title and how long it has waited. A press on it goes to its
 // session; nothing opens in place, and nothing is answered here.
 //
 // It draws house-decisions.ts's minimalModel. The Standard view is
@@ -12,7 +12,7 @@ import { scopeOf } from './house-model'
 import type { Kit } from './house-kit'
 import type { MinimalModel, MinimalRow } from './house-decisions'
 import { decRowKey } from './house-decisions'
-import { CARD, CLEAR, FROM_WORDS, fromSvg, toolSvg } from './house-pictures'
+import { CARD, CLEAR, toolSvg } from './house-pictures'
 
 // A row's own room, inside its press and not around it: the row is as wide as
 // the pane and reaches the lines over and under it, so all of it lights.
@@ -32,7 +32,7 @@ export function appMinimal(el: El, kit: Kit, m: MinimalModel): RenderNode {
         <Box key={`${r.k}-main`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={0}>
           <Button key={pressedKey(r.go.id)} label={r.go.label} plain onPress={pressing(r.go.id, r.go.run)} hover={{ color: 'text' }}>
             <Box flexDirection="row" alignItems="center" gap="sm" minWidth={0} {...ROOM} hover={lit}>
-              {Pic ? <Box flexShrink={0}><Pic source={fromSvg(r.from)} alt={FROM_WORDS[r.from]} width={18} height={18} /></Box> : null}
+              {Pic ? <Box flexShrink={0}>{kit.fromIcon(`${r.k}-face`, r.from, r.face, 18)}</Box> : null}
               <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end">{r.title}</Text></Box>
               <Box minWidth={3} flexShrink={0} justifyContent="flex-end"><Text size="footnote" dimColor hover={{ ...lit, color: CLEAR, dimColor: false }}>{r.wait}</Text></Box>
             </Box>

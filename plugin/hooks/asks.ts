@@ -26,6 +26,8 @@ export type Ask = {
   before?: boolean
   /** The session said it can't go on until the person answers. The desktop app's box says so, or the session does with its headline (brief.ts). */
   blocked?: boolean
+  /** The session has settled on its next step and waits for a yes alone, as it said with its headline. */
+  go?: boolean
 }
 
 // One session's file in ~/.trail/inbox/.
@@ -78,6 +80,7 @@ export type Item = {
   where: string
   at: number
   blocked: boolean
+  go?: true
   here: boolean
   /** Whether its session runs now. */
   open: boolean
@@ -259,7 +262,7 @@ export function inboxOf({ kept, session, home, now }: { kept: Kept[]; session: s
     // One answered from a pane is on its way there. Where that comes to
     // nothing, a closed session's shows again.
     const sent = k.answer && (open || ('at' in k.answer && now - k.answer.at < TYPED_MS)) ? k.answer.id : null
-    for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
+    for (const a of k.asked) if (now - a.at < KEPT_MS && a.id !== sent) items.push({ ...of(a), blocked: a.blocked === true, ...(a.go === true && !a.blocked && { go: true as const }), ...(a.before && { before: true }), dismiss: { session: k.session, id: a.id } })
   }
   return items
 }

@@ -82,13 +82,13 @@ test("a question a turn ended on holds nothing up; a call still waiting does", a
   for (const kind of ["permission", "question", "plan"] as const) assert.equal(holdsUp({ kind }), true, kind);
 });
 
-test("a later turn that isn't the person's leaves the question as it was, and the session shows it again", async () => {
+test("a later turn that isn't the person's leaves the question as it was", async () => {
   const a = await asker("Should I draft the message?");
   await a.prompt("a teammate wrote", { kind: "plugin", name: "coffeehouse" });
   await a.end("I couldn't read that message.");
   await a.tick();
   const [q] = kept(a.root, "s-asks").asked;
-  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true], "the line above the prompt shows it again");
+  assert.deepEqual([q.ask, q.buried], ["Should I draft the message?", true]);
 });
 
 test("the person's next prompt settles it", async () => {
@@ -600,8 +600,12 @@ test("a question a turn opens with is the person’s to answer once its session 
     assert.equal(forks.length, 1);
     return kept(a.root, "s-asks")?.asked[0];
   };
-  const yes = await asks({ headline: "Say what the letter to your principal is about", brief: "Nothing is drafted.", blocked: true });
+  const yes = await asks({ headline: "Say what the letter to your principal is about", brief: "Nothing is drafted.", needs: "blocked" });
   assert.deepEqual([yes.ask, yes.headline, yes.blocked], ["What’s the letter about?", "Say what the letter to your principal is about", true]);
+  const go = await asks({ headline: "Send the letter to your principal", needs: "go-ahead" });
+  assert.deepEqual([go.go, go.blocked], [true, undefined], "one that waits for a yes alone");
+  const offer = await asks({ headline: "Write a shorter one too", needs: "neither" });
+  assert.deepEqual([offer.go, offer.blocked], [undefined, undefined]);
   assert.equal(await asks({ waits: false }), undefined);
   assert.equal((await asks(null)).ask, "What’s the letter about?", "where it can’t say, it shows as it was put");
 });

@@ -359,11 +359,6 @@ export function showShareWaits($: EngineInterface, items: Item[]): void {
   s.shares = items
   $.ui.invalidate('ui.render')
 }
-/** This session's own question, when it went on without the person and the question scrolled away. */
-export const buriedHere = (): Ask | undefined => s.asked.findLast(a => a.buried)
-export async function dismissHere($: EngineInterface, id: string): Promise<void> {
-  await dismiss($, { session: s.session, id })
-}
 /** Reads everything again now, the shares too. */
 export async function lookAgain($: EngineInterface): Promise<void> {
   await tick($).catch(() => undefined)
