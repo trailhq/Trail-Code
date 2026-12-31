@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 
 import { cardHead } from '../hooks/house-heads'
 import type { Item } from '../../hooks/asks'
+import { fromSvg } from '../hooks/house-pictures'
 import { trailInbox, trailOwn } from './trail-own'
 
 // The Minimal view of Home, which Settings has under View: a card for each of the
@@ -610,6 +611,17 @@ test('this session’s own card says so, and has no chevron: a press says that t
   expect((await buttons()).filter(b => /s1.*-q$/.test(plain(b.key))).map(b => b.props?.label)).toEqual([expect.stringMatching(/^This session asks: Which headline do we use\?/)])
   expect((await buttons()).filter(b => /s1.*-x$/.test(plain(b.key))).length).toBe(1)
 })
+
+for (const [how, kept] of [['cards', {}], ['a list', LIST]] as const)
+  test(`as ${how} a teammate is their face, and what came by mail is its logo, not its sender's initials`, async ($: any, on: any) => {
+    const mail = { key: 'mail:a', source: 'Mail digest', title: 'Pick a date', from: 'Sam Lee', where: 'Gmail', at: Date.now() - 3 * 3_600_000 }
+    const status = { ...ASKED, feed: { sources: [{ name: 'Mail digest', decisions: 1, todos: 0 }], decisions: [mail], todos: [] } }
+    const { tree } = await open($, on, { waits: [], status, kept })
+    const rows = (await tree()).filter(n => n.type === 'Button' && /-q$/.test(plain(n.key ?? n.props?.key)))
+    const picture = (t: string) => under(rows.find(n => said(n).includes(t))!).map(n => n.props?.source).find(x => typeof x === 'string')
+    expect(picture('Pick a date')).toBe(fromSvg('mail'))
+    expect(picture(VENUE)).toContain('AL')
+  })
 
 test('a card is its icon, its title and its chevron, all one press, with the cross and More laid over it', async ($: any, on: any) => {
   const { tree } = await open($, on)

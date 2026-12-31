@@ -1063,7 +1063,7 @@ function otherCard(c: Ctx, act: Actions, x: Decision, now: number): Card {
   const blocked = x.blocked === true
   return cardWith(c, act, now, {
     k: x.k, key: clearedId('decisions', x.key), blocked, from: x.from, title, line: line.title,
-    face: x.from === 'coffeehouse' ? x.face : null,
+    face: x.face,
     session: line.by,
     full: [title === line.title ? null : line.title, x.brief].filter((l): l is string => Boolean(l)),
     // A date to be done by, or that a todo is in review, says more than when it was asked.
