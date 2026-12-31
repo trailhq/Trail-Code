@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-- **The Trail pane is now built for the Claude desktop app only.** The separate
-  terminal layout is gone, with its key shortcuts, key hints and sizes. In a
-  terminal, `/house` still opens the pane, but it draws the app's layout and
-  isn't supported. The `trail` command, room agents and the line above the
+- **The Trail pane looks the same in a terminal as in the Claude desktop app.**
+  It is built for the app, and a terminal now draws that same layout, without
+  the pictures. The separate terminal layout is gone, with its key shortcuts,
+  key hints and sizes. The `trail` command, room agents and the line above the
   prompt work as before.
 
 ## 0.35.2
