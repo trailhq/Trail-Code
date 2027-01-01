@@ -28,9 +28,9 @@ const built = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-")),
 // (`beside` below), and have their tests in plugin/rooms/tests.
 const engine = path.join(path.dirname(built), "claude-code.mjs");
 fs.writeFileSync(engine, "export const atom = (ref, initial) => ({ ref, initial });\nexport const read = async ($, a) => a.initial;\nexport const update = async () => undefined;\n");
-buildSync({ stdin: { contents: "export { register } from './register'; export { answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting } from './inbox'; export { answerShare, askShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
+buildSync({ stdin: { contents: "export { register } from './register'; export { answerCard, answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting } from './inbox'; export { answerShare, askShare } from './asking'", resolveDir: path.join(pluginDir, "hooks"), loader: "ts" }, bundle: true, format: "esm", outfile: built, alias: { "claude-code": engine }, tsconfigRaw: "{}", jsxFactory: "h" });
 (globalThis as any).h = () => null;
-const { register, answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting, answerShare, askShare } = await import(pathToFileURL(built).href);
+const { register, answerCard, answerClosed, answerHere, answerThere, dismiss, lookAgain, runningNow, saysHere, showFound, waiting, answerShare, askShare } = await import(pathToFileURL(built).href);
 
 /** Who raised an event: Claude Code itself, or this plugin's own call. */
 const CORE = { plugin: "engine", tier: "core" };
@@ -43,14 +43,14 @@ type Entry = { event: string; match: Record<string, unknown>; hook: Hook; caught
 /** The hook that runs now. What it raises through `$` skips it, and runs every other of the plugin's. */
 const inHook = new AsyncLocalStorage<Entry>();
 
-/** `rules`: what the session's own permission settings say of a tool. */
-export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {} }: { root?: string; env?: Record<string, string>; rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
+/** `rules`: what the session's own permission settings say of a tool. `rows`: its conversation, for one loaded again or resumed. */
+export function claudeCode({ rules = {}, mode = "default", interactive = true, surfaces = ["terminal"], id = SESSION, root: shared, env = {}, rows = [] }: { rows?: any[]; root?: string; env?: Record<string, string>; rules?: Record<string, string>; mode?: string | undefined; interactive?: boolean; surfaces?: string[]; id?: string } = {}) {
   const root = shared ?? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trail-plugin-home-")));
   const home = path.join(root, "live-shares");
   const cc = {
     /** Where this session's conversation is, and which paths can't be read. */
     transcript: path.join(root, "s.jsonl"), unread: (_: string): boolean => false,
-    root, home, mode: mode as string | undefined, id, box: "", rules,
+    root, home, mode: mode as string | undefined, id, box: "", rules, rows: [...rows],
     ran: [] as any[], toasts: [] as string[], submitted: [] as string[], scripts: [] as string[], sleep: async (_ms: number): Promise<void> => {}, logs: [] as string[],
     /** Script calls that fail, and what else fails. */
     broken: new Set<string>(), /** Script calls answered here instead. */ says: {} as Record<string, unknown>, checkFails: false, drop: null as string | null,
@@ -83,7 +83,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     store: { get: async (k: string) => structuredClone(cc.stored.get(k)), set: async (k: string, v: unknown) => void cc.stored.set(k, structuredClone(v)), delete: async (k: string) => void cc.stored.delete(k) },
     mcp: { call: async (server: string, tool: string, args: any) => (cc.called.push({ tool, args }), { content: [{ type: "text", text: cc.mcp(tool, args) }], server }) },
     agent: { spawn: async ({ prompt }: any) => ({ agentId: `a${cc.spawned.push(prompt)}` }) },
-    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: cc.transcript, platform: "macos", state: cc.state }), surfaces: async () => surfaces },
+    session: { id: async () => cc.id, cwd: async () => root, info: async () => ({ transcriptPath: cc.transcript, platform: "macos", state: cc.state }), surfaces: async () => surfaces, messages: async ({ last = Infinity }: any = {}) => structuredClone(cc.rows.slice(-last)) },
     process: {
       hookEnv: async () => ({ CLAUDE_PID: String(PID) }),
       run: async (argv: string[], init: any) => {
@@ -203,7 +203,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
       await raise("turn.start", { text: wrap(own, "trail"), turnId: "t" });
       return (told.get(own) ?? []).join("\n");
     },
-    end: (answer = "") => raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" }),
+    end: (answer = "") => (cc.rows.push({ role: "assistant", text: answer, toolUses: [] }), raise("turn.complete", { reason: "answer", answer, isAborted: false, turnId: "t" })),
     /** What waits on the person, as the pane is given it (plugin/rooms/hooks/house.tsx draws it), read again now. */
     async inbox(): Promise<Item[]> {
       await lookAgain($);
@@ -222,6 +222,8 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Answers another session's question, as its pane does: a choice by its number, or words typed. */
     answerThere: (i: Item, answer: number | string): Promise<boolean> => answerThere($, i.dismiss, answer),
     answerClosed: (i: Item, answer: number | string, go: (to: { session: string; folder: string; words: string }) => Promise<boolean>): Promise<boolean> => answerClosed($, i.dismiss, answer, go),
+    /** Answers Claude Code's own question in the pane of the chat that asks it. */
+    answerCard: (i: Item, words: string): boolean => answerCard($, i.card, words),
     /** Answers this session's own question; `went`: whether the chat took it. */
     async answerHere(i: Item, answer: number | string, went = true): Promise<string | null> {
       const said = saysHere(i.dismiss!.id, answer);
@@ -231,6 +233,7 @@ export function claudeCode({ rules = {}, mode = "default", interactive = true, s
     /** Calls a tool; `ran` when it reached Claude Code. */
     async call(tool: string, input: any = {}, agentId?: string, origin: any = CORE, raiser?: Entry) {
       const e = { ...input, tool, tool_use_id: `u${++calls}`, ...(agentId && { agentId }) };
+      if (!agentId) cc.rows.push({ role: "assistant", text: "", toolUses: [{ tool_use_id: e.tool_use_id, tool, input }] });
       return through(e, origin, async (x) => (cc.ran.push(x), await cc.during(x), cc.fails(x) !== null ? { result: cc.fails(x), isError: true } : { result: cc.result(tool) }), raiser);
     },
     /** An agent starts, by the call that asked for it. */

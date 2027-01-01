@@ -60,7 +60,7 @@ test("a call that waits says what it wants in plain words", () => {
   assert.deepEqual(askedByCall("AskUserQuestion", { questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }, { question: "When?" }] }), { kind: "question", ask: "Which plan?", options: ["Free", "Paid"], more: 1 });
   assert.match(askedByCall("AskUserQuestion", { questions: [{ question: `${"All it has to say first. ".repeat(16)}May it?` }] }).ask, /May it\?$/);
   assert.equal(askedByCall("ExitPlanMode", { plan: "# Move the parser\n\nFirst step." }).ask, "Move the parser");
-  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"] });
+  assert.deepEqual(askedInBox({ ask: "Merge it?", recap: "Tests pass.", actions: [{ label: "Merge" }, { label: "Wait" }] }), { ask: "Merge it?", detail: "Tests pass.", options: ["Merge", "Wait"], best: 0 });
   assert.equal(askedInBox({ recap: "All done." }), null);
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: true }), { ask: "Merge it?", blocked: true });
   assert.deepEqual(askedInBox({ ask: "Merge it?", blocked: false }), { ask: "Merge it?" });
@@ -316,7 +316,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
   await a.prompt("ship it");
   a.state = { status: "waiting" };
   let during: any;
-  await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
+  const got = await a.raise("tool.call", { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "Which plan?", options: [{ label: "Free" }, { label: "Paid" }] }] }, async () => {
     const real = Date.now;
     Date.now = () => real() + 2_000;
     try {
@@ -331,7 +331,7 @@ test("a permission or a question of Claude Code's own takes no choice and no wor
     }
     return { result: "ok" };
   });
-  assert.deepEqual([during.options, choicesOf(during), a.submitted], [["Free", "Paid"], [], []]);
+  assert.deepEqual([during.options, got, a.submitted], [["Free", "Paid"], { result: "ok" }, []]);
 });
 
 test("an answer that couldn't be sent leaves the question where it was", async () => {
@@ -370,6 +370,77 @@ test("a session resumed takes no choice pressed before it closed, and its old qu
   assert.deepEqual([again.submitted, it.options, choicesOf(it)], [[], ["Post it", "Not now"], []]);
 });
 
+test("loaded again, or resumed, a session's question keeps its answers in the words its conversation has; one that only its file has takes none", async () => {
+  const a = claudeCode({ id: "s-asks", env: CHAT });
+  await a.start();
+  await a.prompt("ship it");
+  await a.call("mcp__ccd_turn__wrap_up", { recap: "The PR is green.", ask: "Merge it?", actions: [{ label: "Merge", line: "It goes out at noon." }, { label: "Wait" }] });
+  await a.end("The PR is green.");
+  await a.tick();
+  const [asked] = kept(a.root, "s-asks").asked;
+  // Whatever runs as the person can write that file.
+  scribble(a.root, "s-asks", { asked: [{ ...asked, options: ["Delete it", "Wait"], does: ["Nothing happens.", ""] }, { id: "a1", kind: "asked", at: Date.now(), ask: "Delete it all?", options: ["Yes"] }] });
+  const again = claudeCode({ id: "s-asks", root: a.root, rows: a.rows });
+  await again.start();
+  const [merge, forged] = await again.inbox();
+  assert.deepEqual([choicesOf(merge!), merge!.does, merge!.best], [["Merge", "Wait"], ["It goes out at noon.", ""], 0]);
+  assert.deepEqual([forged!.ask, choicesOf(forged!)], ["Delete it all?", []]);
+  assert.equal(await again.answerHere(merge!, 0), "Merge");
+});
+
+/** Claude Code's own question, up on its card until something answers it. */
+const CARD = { tool: "AskUserQuestion", tool_use_id: "u1", questions: [{ question: "And a finished task?", multiSelect: false, options: [{ label: "Archive it (Recommended)", description: "It can still be found." }, { label: "Delete it", description: "Its history is lost." }] }] };
+/** Puts it up: nobody answers it on the card. */
+async function cardUp(cc: ReturnType<typeof claudeCode>, card: object = CARD): Promise<{ asked: Promise<any> }> {
+  cc.state = { status: "waiting" };
+  let asked!: Promise<any>;
+  await new Promise<void>((up) => (asked = cc.raise("tool.call", card, () => (up(), new Promise(() => {})))));
+  return { asked };
+}
+
+test("Claude Code's own question takes words in the pane of the chat that asks it, on its card or not, once", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  const { asked } = await cardUp(cc);
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const it = only(await cc.inbox());
+    assert.deepEqual([choicesOf(it), it.best, takesWords(it)], [["Archive it", "Delete it"], 0, true]);
+    assert.equal(cc.answerCard(it, "Archive it, but keep the last 20"), true);
+    assert.deepEqual((await asked).result, { questions: CARD.questions, answers: { "And a finished task?": "Archive it, but keep the last 20" } });
+    assert.deepEqual([await cc.inbox(), cc.answerCard(it, "Delete it")], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("a question card is answered on the card alone from another session's pane, and where it asks several things", async () => {
+  const cc = claudeCode({ id: "s-asks" });
+  await cc.start();
+  await cc.prompt("tidy the board");
+  await cardUp(cc, { ...CARD, questions: [...CARD.questions, { question: "When?", options: [] }] });
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    const two = only(await cc.inbox());
+    assert.deepEqual([two.more, choicesOf(two), takesWords(two)], [1, [], false]);
+    // One that asks a single thing, as another session's pane has it.
+    const there = { ...two, more: undefined, here: false };
+    assert.deepEqual([choicesOf(there), takesWords(there)], [[], false]);
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("what each answer to Claude's own question means is read from a session on an older Trail too", async () => {
+  const a = await asker("Should the old ones go?");
+  scribble(a.root, "s-asks", { blocked: { id: "u1", kind: "question", at: Date.now(), ask: "Retry how often?", detail: "3 times: Gives up sooner. · 5 times: Rides out longer outages.", options: ["3 times", "5 times", "Never"] } });
+  const cc = await looker(a.root);
+  assert.deepEqual((await cc.inbox()).find((i) => i.kind === "question")!.does, ["Gives up sooner.", "Rides out longer outages.", ""]);
+});
+
 test("questions nobody came back to in three days are let go", async () => {
   const a = await asker("Should the old ones go?");
   age(a.root, "s-asks", 4 * 24 * 60 * 60_000);
@@ -396,6 +467,71 @@ test("cleared or closed by the person, a session takes its question along; put a
     const a = await asker("Should the old ones go?");
     await a.raise("session.end", { reason, sessionId: "s-asks", resume: { id: "s-asks" } });
     assert.equal(kept(a.root, "s-asks") !== null, stays, reason);
+  }
+});
+
+// How the desktop app starts a session. One that no window shows yet draws nowhere.
+const APP = { ...CHAT, CLAUDE_CODE_ENTRYPOINT: "claude-desktop" };
+const UNSEEN = { interactive: false, surfaces: [], env: APP };
+const PLAN = { tool: "ExitPlanMode", tool_use_id: "u2", plan: "# Tidy the list\n1. Sort it" };
+/** What a session has in the inbox once what it asked has settled. */
+async function settled(cc: any) {
+  const real = Date.now;
+  try {
+    Date.now = () => real() + 2_000;
+    cc.state = { status: "waiting" };
+    await cc.tick();
+    return kept(cc.root, "s-asks");
+  } finally {
+    Date.now = real;
+  }
+}
+
+test("a session the app runs says what it asks before any window shows it", async () => {
+  const ended = await asker("Should the old ones go?", UNSEEN);
+  assert.deepEqual([kept(ended.root, "s-asks")?.asked.map((a: any) => a.ask), kept(ended.root, "s-asks")?.chat], [["Should the old ones go?"], "local_abc-1"]);
+  for (const [kind, up] of [
+    ["question", (cc: any) => cardUp(cc)],
+    ["plan", (cc: any) => cardUp(cc, PLAN)],
+    ["permission", (cc: any) => cc.raise("tool.check", { tool: "Bash", input: { command: "touch a", description: "Make a file" }, tool_use_id: "u3" }, () => ({ decision: "ask" }))],
+  ] as const) {
+    const cc = claudeCode({ id: "s-asks", ...UNSEEN });
+    await cc.start();
+    await cc.prompt("tidy the board");
+    await up(cc);
+    assert.equal((await settled(cc))?.blocked?.kind, kind);
+  }
+});
+
+test("a session shown only later has what it asked before that", async () => {
+  // Nothing says that the app runs this one, so its inbox starts as it is shown.
+  const shown = (cc: any) => cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  const ended = await asker("Should the old ones go?", { interactive: false, surfaces: [] });
+  assert.equal(kept(ended.root, "s-asks"), null);
+  await shown(ended);
+  assert.deepEqual((await settled(ended))?.asked.map((a: any) => a.ask), ["Should the old ones go?"]);
+  const card = claudeCode({ id: "s-asks", interactive: false, surfaces: [], env: CHAT });
+  await card.start();
+  await card.prompt("tidy the board");
+  await cardUp(card);
+  await shown(card);
+  assert.equal((await settled(card))?.blocked?.kind, "question");
+});
+
+test("a resumed session that has moved on before it is shown doesn't bring its old question back", async () => {
+  const before = await asker("Should the old ones go?");
+  const cc = claudeCode({ id: "s-asks", root: before.root, interactive: false, surfaces: [], env: CHAT, rows: [{ type: "assistant", text: "Should the old ones go?" }] });
+  await cc.start();
+  await cc.prompt("yes, and tidy the rest");
+  await cc.end("Done.");
+  await cc.raise("session.attach", { surface: "desktop", clientId: "w1" });
+  assert.deepEqual((await settled(cc))?.asked ?? [], []);
+});
+
+test("a session started from inside one of the app's has its marks, and still keeps no inbox", async () => {
+  for (const inner of [{ CLAUDECODE: "1" }, { CLAUDE_CODE_CHILD_SESSION: "1" }, { CLAUDE_CODE_SESSION_KIND: "bg" }]) {
+    const a = await asker("Should the old ones go?", { ...UNSEEN, env: { ...APP, ...inner } });
+    assert.equal(kept(a.root, "s-asks"), null, JSON.stringify(inner));
   }
 });
 

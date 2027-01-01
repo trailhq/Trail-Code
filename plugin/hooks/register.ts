@@ -1,7 +1,7 @@
 import type { AgentSpawnInput, EngineInterface, PromptSubmitInput, Register, RenderSurface, ToolCallInput, ToolCallResult, ToolCheckInput } from 'claude-code'
 
 import { engine, links, TRAIL_MS } from './engine'
-import { callBegan, callEnded, checked, inbox, personTyped, startInbox, turnBegan, turnOver, type Shell } from './inbox'
+import { callBegan, callEnded, checked, inbox, orInPane, personTyped, runByApp, startInbox, turnBegan, turnOver, type Shell } from './inbox'
 import { openByItself } from '../rooms/hooks/house'
 import { rooms } from '../rooms/hooks/register'
 import { CHANGES_FILES, inRepo, reachesTrail } from './keep-out'
@@ -767,7 +767,6 @@ async function sharesTools($: EngineInterface, read: boolean): Promise<boolean> 
 // What the inbox (inbox.ts) and the pane ask of this module.
 const shell: Shell = {
   visitor: () => s.visitor?.from ?? null,
-  attended: () => s.attended,
 }
 
 export const register: Register = on => {
@@ -979,7 +978,7 @@ export const register: Register = on => {
     const next: Next = async x => {
       callBegan(shell, x)
       try {
-        return await through(x)
+        return await orInPane(x, through(x))
       } finally {
         callEnded(x)
       }
@@ -1049,6 +1048,8 @@ export const register: Register = on => {
     // visitor's message. One a program runs (claude -p, the SDK) doesn't.
     s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
     if (s.attended) await attend($)
+    // What one in the app asks waits on the person before a window shows it too.
+    else if (await runByApp($)) await startInbox($)
     return done
   })
 
