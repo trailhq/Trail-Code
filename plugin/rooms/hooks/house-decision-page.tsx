@@ -74,7 +74,16 @@ export function appDecisionPage(el: El, kit: Kit, m: PageModel): RenderNode {
     </Box>
   )
   // Beside each other there is no room to say which is suggested.
-  const answer = (a: PageAnswer) => button(a.act, said(a.act.id, a.name, a.does, a.suggested && p.stacked), { wide: p.stacked })
+  const held = (a: PageAnswer) => button(a.act, said(a.act.id, a.name, a.does, a.suggested && p.stacked), { wide: p.stacked })
+  // Where a button draws only its label: a short answer is that label, and a
+  // longer one stands whole beside its number, which is the button.
+  const numbered = (a: PageAnswer, i: number) => (p.stacked ? (
+    <Box key={`${a.act.id}-at`} flexDirection="row" alignItems="flex-start" gap="sm" minWidth={0}>
+      <Box flexShrink={0}>{kit.labelled(a.act, String(i + 1), { filled: a.suggested })}</Box>
+      {said(a.act.id, a.name, a.does, a.suggested)}
+    </Box>
+  ) : kit.labelled(a.act, a.name, { filled: a.suggested }))
+  const answer = kit.can.buttonsHold ? held : numbered
 
   return (
     <Box key="dec-page" flexDirection="column" gap="md" flexGrow={1}>
@@ -110,7 +119,7 @@ export function appDecisionPage(el: El, kit: Kit, m: PageModel): RenderNode {
       {p.asks || p.answers.length || p.listed.length || p.lead || p.only ? (
         <Box key="dec-page-answers" flexDirection="column" gap="sm" minWidth={0} {...edge}>
           {p.asks ? <Text key="dec-page-asks" size="footnote" dimColor wrap="wrap">{`Claude asks: “${p.asks}”`}</Text> : null}
-          {p.answers.length ? <Box key="dec-page-press" flexDirection={p.stacked ? 'column' : 'row'} gap="xs" minWidth={0}>{p.answers.map(answer)}</Box> : null}
+          {p.answers.length ? <Box key="dec-page-press" flexDirection={p.stacked ? 'column' : 'row'} {...(kit.can.buttonsHold ? { gap: 'xs' as const } : { columnGap: 1, rowGap: 0.4, flexWrap: p.stacked ? 'nowrap' as const : 'wrap' as const })} minWidth={0}>{p.answers.map((a, i) => answer(a, i))}</Box> : null}
           {p.listed.length ? (
             <Box key="dec-page-listed" flexDirection="column" minWidth={0} borderStyle="round" borderColor={RULE} paddingX={0} paddingY={0}>
               {p.listed.flatMap((o, i) => [

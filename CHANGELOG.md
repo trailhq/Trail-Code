@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **The Trail pane works in VS Code.** In Claude Code's VS Code extension the pane
+  never listed what your sessions ask, since a session there starts before a
+  window shows it and only the desktop app's window counted. It now lists them,
+  and the pane is drawn for how VS Code shows a button: its label alone. Each
+  decision is a card to read with Open and Clear at its foot, and a long answer
+  stands whole beside a numbered button. The desktop app's pane is unchanged.
 - **A decision opens on a page of its own.** Press one in the pane, in Standard or
   in Minimal, and it takes the place of the list: who asks, what to decide, a
   short summary, and each answer with what it does and which one Claude suggests.
