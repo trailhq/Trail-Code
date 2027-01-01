@@ -218,3 +218,24 @@ test('a missing shim never throws — events resolve empty', async () => {
   const prompt = await handlers.get('before_agent_start')!({ prompt: 'anything at all' }, ctx);
   assert.equal(prompt, undefined);
 });
+
+test('adapter spawns node instead of process.execPath so standalone Pi does not recurse (#908)', async () => {
+  const home = fresh();
+  const shim = stubShim(home);
+  const template = piExtensionTemplate(shim, 'trail');
+  assert.ok(!template.includes('process.execPath'), 'adapter must not spawn process.execPath');
+  assert.ok(template.includes('spawn("node", [SHIM, sub]'), 'adapter spawns node explicitly');
+
+  const { handlers } = await loadAdapter(home, shim, 'trail');
+  const ctx = ctxFor(home);
+  const origExecPath = process.execPath;
+  process.execPath = join(home, 'fake-standalone-pi');
+  try {
+    await handlers.get('session_start')!({ type: 'session_start' }, ctx);
+    const res = await handlers.get('before_agent_start')!({ prompt: 'hello' }, ctx);
+    assert.ok(res?.message?.content.includes('session-start pack'), 'orientation delivered via node');
+    assert.ok(res?.message?.content.includes('prompt pack'), 'prompt pack delivered via node');
+  } finally {
+    process.execPath = origExecPath;
+  }
+});
