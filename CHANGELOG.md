@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Python imports now link to the files they load.** `import pkg.models`,
+  `from pkg import models` and relative imports such as `from ..settings import X`
+  were recorded as unknown modules, so a change to a file that only holds
+  constants showed no dependents in `trail blast`.
 - **A decision opens on a page of its own.** Press one in the pane, in Standard or
   in Minimal, and it takes the place of the list: who asks, what to decide, a
   short summary, and each answer with what it does and which one Claude suggests.
