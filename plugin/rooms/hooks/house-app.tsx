@@ -209,8 +209,8 @@ export function appDecisions(el: El, kit: Kit, m: DecisionsModel, tasks: RenderN
   const { Box, Text } = el
   const { small, edge, hair, decRow, openBody } = kit
   const list = (key: string, rows: DecRow[], body: RenderNode | null) => (
-    <Box key={key} flexDirection="column" gap="sm" {...edge}>
-      {rows.flatMap((r, i) => [i ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, body)])}
+    <Box key={key} flexDirection="column" gap={kit.can.buttonsHold ? 'sm' : 0.6} {...edge}>
+      {rows.flatMap((r, i) => [i && kit.can.buttonsHold ? <Box key={`${r.k}-line`} flexDirection="row">{hair(`${r.k}-hair`)}</Box> : null, decRow(r, body)])}
     </Box>
   )
   return (

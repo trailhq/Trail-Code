@@ -9,6 +9,9 @@ import type { RenderSurface, UiPressArgument } from 'claude-code'
 export type Abilities = {
   // It draws pictures (Svg): faces, icons, the logo.
   pictures: boolean
+  // A Button draws what it holds. VS Code's draws its label alone, on one line,
+  // so there what is to be read stands beside the button (label-buttons.ts).
+  buttonsHold: boolean
   // It opens a claude:// link to another chat: the desktop app alone.
   linksOpen: boolean
   // It runs on this machine, so the browser opens here (the café). A phone
@@ -32,6 +35,7 @@ export function abilitiesOf(e: Drawn, elements: object = {}): Abilities {
   const rows = e.props.scroll?.bodyRows
   return {
     pictures: Boolean((elements as { Svg?: unknown }).Svg),
+    buttonsHold: e.surface !== 'vscode',
     linksOpen: e.surface === 'desktop',
     onThisMachine: e.surface !== 'mobile',
     ...(columns === undefined ? {} : { columns }),

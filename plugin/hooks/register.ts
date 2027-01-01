@@ -46,6 +46,7 @@ import {
 } from './visitor'
 import { olderShare, shareTyped } from './sharing'
 import { whoFrom } from '../rooms/server/src/shared-todos.mjs'
+import { docksPanes } from '../rooms/hooks/surface'
 
 // Trail's plugin: what a visitor writes to a session the person shares starts a
 // turn there, once it is idle, which is held to talking: no tool runs in it.
@@ -1044,19 +1045,19 @@ export const register: Register = on => {
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
-    // A session in a terminal or the desktop app has someone to hear of a
+    // A session in a terminal, the desktop app or VS Code has someone to hear of a
     // visitor's message. One a program runs (claude -p, the SDK) doesn't.
-    s.attended = e.isInteractive || (await $.session.surfaces().catch((): readonly RenderSurface[] => [])).includes('desktop')
+    s.attended = e.isInteractive || docksPanes(await $.session.surfaces().catch((): readonly RenderSurface[] => []))
     if (s.attended) await attend($)
     // What one in the app asks waits on the person before a window shows it too.
     else if (await runByApp($)) await startInbox($)
     return done
   })
 
-  // The app can start a session before a window shows it.
+  // The app can start a session before a window shows it, and VS Code always does.
   on('session.attach', async ($, e, next) => {
     const done = await next(e)
-    if (!s.attended && e.surface === 'desktop') {
+    if (!s.attended && docksPanes([e.surface])) {
       s.attended = true
       await attend($)
       await openByItself($).catch(() => undefined)

@@ -518,6 +518,13 @@ test("a session shown only later has what it asked before that", async () => {
   assert.equal((await settled(card))?.blocked?.kind, "question");
 });
 
+test("a session that VS Code shows after it started keeps what it asks", async () => {
+  const cc = await asker("Should the old ones go?", { interactive: false, surfaces: [] });
+  assert.equal(kept(cc.root, "s-asks"), null);
+  await cc.raise("session.attach", { surface: "vscode", clientId: "v1" });
+  assert.deepEqual((await settled(cc))?.asked.map((a: any) => a.ask), ["Should the old ones go?"]);
+});
+
 test("a resumed session that has moved on before it is shown doesn't bring its old question back", async () => {
   const before = await asker("Should the old ones go?");
   const cc = claudeCode({ id: "s-asks", root: before.root, interactive: false, surfaces: [], env: CHAT, rows: [{ type: "assistant", text: "Should the old ones go?" }] });

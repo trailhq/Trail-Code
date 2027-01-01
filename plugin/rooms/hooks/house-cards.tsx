@@ -125,8 +125,28 @@ export function appCards({ Box, Text, Button }: El, kit: Kit, m: CardsModel, pan
     </Box>
   )
 
+  // Where a button draws only its label, and nothing shows under the pointer:
+  // the card or line to read, and its presses as buttons beside it.
+  const labelledRow = (r: Card) => (
+    <Box key={decRowKey(r)} flexDirection={m.list ? 'row' : 'column'} alignItems={m.list ? 'center' : 'stretch'} gap={m.list ? 1 : 0.3} minWidth={0} flexShrink={0} width="100%">
+      {m.list ? (
+        <Box key={`${r.k}-main`} flexDirection="row" alignItems="center" gap="sm" flexGrow={1} flexShrink={1} minWidth={0}>
+          <Box flexShrink={0}>{icon(r, 18)}</Box>
+          <Box flexGrow={1} flexShrink={1} minWidth={0}><Text wrap="truncate-end">{r.line}</Text></Box>
+          <Box flexShrink={0}><Text size="footnote" dimColor>{r.short}</Text></Box>
+        </Box>
+      ) : drawn(r)}
+      <Box key={`${r.k}-does`} flexDirection="row" gap={1} flexShrink={0} {...(m.list ? {} : { paddingX: PAD })}>
+        {kit.labelled(r.go, 'Open')}
+        {r.more ? kit.labelled(r.more, r.more.name, { quiet: true }) : null}
+        {r.remove ? kit.labelled(r.remove, r.remove.name, { quiet: true }) : null}
+      </Box>
+    </Box>
+  )
+
   const drawnRow = (r: Card) => {
     if (r.removed) return gone(r, r.removed)
+    if (!kit.can.buttonsHold) return labelledRow(r)
     if (m.list) return lined(r)
     const body = drawn(r)
     return (

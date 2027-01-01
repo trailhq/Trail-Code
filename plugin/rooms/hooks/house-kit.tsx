@@ -13,7 +13,7 @@ import type { Route, Screen } from './house-scene'
 import { seatOf } from './house-scene'
 import type { Action, Actions, Ctx, El, Faceable, Held, Msg, Row, ToolIcon } from './house-model'
 import { action, backAction, backTo as backToOf, mark, scopeOf } from './house-model'
-import { FOLDER_SVG, SESSION_SVG, BLOCKED_DOT, CHIP, CLEAR, FROM_WORDS, RULE, SEND, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
+import { BLOCKED_DOT, CARD, CHIP, CLEAR, FOLDER_SVG, FROM_WORDS, RULE, SEND, SESSION_SVG, faceSvg, fromSvg, sendSvg, toolSvg } from './house-pictures'
 import type { AnsweredModel, DecisionsModel, DecRow, Pending, TakeLine } from './house-decisions'
 import type { Origin, Own } from './house-origin'
 import { decRowKey } from './house-decisions'
@@ -291,6 +291,7 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
   // in that colour, so it is as large as the rest. The app rounds every frame
   // by the same amount, so a button this tall has corners and not round ends.
   const rowButton = (a: Action, o: { session?: boolean; filled?: boolean } = {}) => {
+    if (!can.buttonsHold) return labelled(a, a.name, o)
     const ink = o.filled ? { color: 'inverseText' } : {}
     return (
       <Box key={`${a.id}-chip`} minWidth={0}>
@@ -402,8 +403,32 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
     if (who && from === 'coffeehouse') return face(key, who, px)
     return Pic ? <Pic source={fromSvg(from)} alt={FROM_WORDS[from]} width={px} height={px} /> : null
   }
+  // A press with its words beside it, where a button draws only its label.
+  const labelled = (a: Action, label: string, o: { filled?: boolean; quiet?: boolean } = {}) => (
+    <Button key={pressedKey(a.id)} label={label} {...(o.filled ? { variant: 'primary' as const } : {})} {...(o.quiet ? { dimColor: true } : {})} onPress={pressing(a.id, a.run)} />
+  )
+  // A row there: a card with its title and brief to read, and what can be done
+  // with it as buttons at its foot.
+  const labelledRow = (r: DecRow, opened: RenderNode | null) => (
+    <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0} borderStyle="round" borderColor={RULE} backgroundColor={CARD} paddingX={1.2} paddingY={0.5}>
+      <Box key={`${r.k}-from`} flexShrink={0} width={3} paddingTop={0.1}>{fromIcon(`${r.k}-face`, r.from, r.face, 18) ?? claudeMark(`${r.k}-face`, 24)}</Box>
+      <Box key={`${r.k}-main`} flexDirection="column" gap={0.2} flexGrow={1} flexShrink={1} minWidth={0}>
+        <Box key={`${r.k}-title`} flexDirection="row" alignItems="flex-start" gap="xs" minWidth={0}>
+          {r.blocked ? blockedDot(`${r.k}-blocked`) : null}
+          <Box flexGrow={1} flexShrink={1} minWidth={0}><Text weight="semibold" wrap="wrap">{r.title}</Text></Box>
+        </Box>
+        {r.brief ? <Text key={`${r.k}-brief`} size="footnote" wrap="wrap" {...(r.open ? {} : { maxLines: 2 })}>{r.brief}</Text> : null}
+        {originLine(r.k, r.origin, r.open)}
+        {r.open ? opened : null}
+        <Box key={`${r.k}-does`} flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={0.3} paddingTop={0.4}>
+          {labelled(r.select, r.select.name)}
+          {r.clear ? labelled(r.clear, 'Clear', { quiet: true }) : null}
+        </Box>
+      </Box>
+    </Box>
+  )
   // `opened`: what is drawn under the row that is open.
-  const decRow = (r: DecRow, opened: RenderNode | null) => (
+  const decRow = (r: DecRow, opened: RenderNode | null) => !can.buttonsHold ? labelledRow(r, opened) : (
     <Box key={decRowKey(r)} flexDirection="row" alignItems="flex-start" gap={1} minWidth={0} flexShrink={0}>
       {Pic ? (
         <Box key={`${r.k}-from`} flexShrink={0} width={3} alignItems="flex-start" paddingTop={0.1}>
@@ -472,5 +497,5 @@ export function kitOf(el: El, c: Ctx, act: Actions) {
       </Box>
     ) : null
 
-  return { me, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, fromIcon, blockedDot, decRow, openBody, ownBox, takeLines, takeView, hair, answeredPage, onOff, pendingBar, rowButton }
+  return { me, can, labelled, Pic, keep, pressing, pressedKey, head, tool, toolBar, toolWords, small, face, round, edge, bleed, PRESS, ROOMY, press, count, backTo, backRow, sendIcon, replyBox, draftBlock, rowPress, sectionHead, reconnecting, mainActs, goneMessage, rowWords, clearX, originLine, decFoot, fromIcon, blockedDot, decRow, openBody, ownBox, takeLines, takeView, hair, answeredPage, onOff, pendingBar, rowButton }
 }

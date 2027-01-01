@@ -38,6 +38,7 @@ import { MOST_STEPS, PLAN_TOOL, STEPS_NOTE, TOO_MANY, marked, planAfter, type St
 import { namesOf } from './house-heads'
 import { GROUPS, WORK_FOR_MS, clearedId, freshErrands, onShared, sourceOf, hiddenItem, CARDS_PAGE, cardItems, unarchived, todoWork, workOf } from './house-decisions'
 import { drawHouse } from './house-screens'
+import { labelButtons } from './label-buttons'
 import { drawTestBar, testBar } from './test-bar'
 import { HOUSE_NAME_MAX, drawSetup } from './house-setup'
 import { LINE_MS, PANE_MS, latest, oneAtATime, READ_MS, SLOW_READS, tooSlow } from './latest'
@@ -2820,7 +2821,8 @@ export const houseHooks: Hooks = on => {
   })
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Markdown, Input, ...rest } = $.ui.resolve(e)
+    const all = $.ui.resolve(e)
+    const { Box, Text, Button, Markdown, Input, ...rest } = abilitiesOf(e, all).buttonsHold ? all : labelButtons(all)
     // Pictures, where the surface draws them: the start screen's café and
     // headings, and the room's faces.
     const pics = 'Svg' in rest ? { Svg: rest.Svg } : {}
